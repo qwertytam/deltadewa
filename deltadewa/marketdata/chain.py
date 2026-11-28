@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final
@@ -45,6 +45,7 @@ __all__ = [
     "MatchFlag",
     "OccTerms",
     "finite_number",
+    "first_trading_day",
     "is_trading_day",
     "parse_occ_symbol",
     "session_close",
@@ -270,6 +271,13 @@ def is_trading_day(day: date) -> bool:
     return bool(
         _NYSE.isBusinessDay(QtLib.Date(day.day, day.month, day.year)),
     )
+
+
+def first_trading_day(day: date) -> date:
+    """Return *day* if the NYSE is open on it, else the first day it is."""
+    while not is_trading_day(day):
+        day += timedelta(days=1)
+    return day
 
 
 def session_close(day: date) -> datetime:

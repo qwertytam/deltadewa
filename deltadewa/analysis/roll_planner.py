@@ -59,6 +59,7 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
+from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -138,13 +139,40 @@ def action_label(action: RollAction, window_opens: date | None = None) -> str:
     """Return the words every surface prints for an action (#461).
 
     ``ROLL BY 2026-12-22`` for a dated action, the plain upper-case name
-    otherwise. One function, so the roll plan, ``/monitor``, the roll status
-    table and the digest cannot word the same action, or its date,
-    differently.
+    otherwise. When the window opens on a day the market is closed, the
+    dated form says both days (:func:`window_dates`) rather than print a
+    day nothing can be traded on as the day to roll by (#522). One
+    function, so the roll plan, ``/monitor``, the roll status table and the
+    digest cannot word the same action, or its date, differently.
     """
     if action is RollAction.ROLL_BY and window_opens is not None:
-        return f"ROLL BY {window_opens.isoformat()}"
+        if is_trading_day(window_opens):
+            return f"ROLL BY {window_opens.isoformat()}"
+        return f"ROLL BY: {window_dates(window_opens)}"
     return action.value.replace("_", " ")
+
+
+def window_dates(window_opens: date) -> str:
+    """Return when the roll window opens, as a reader can act on it.
+
+    The date alone on a trading day. Otherwise ``window opens <date>; first
+    trading day <date>``. The time trigger's own edge does not move (#470):
+    the first date is when it reads ROLL, the second the first day the open
+    window can be traded.
+
+    Args:
+        window_opens: The date the time trigger first reads ROLL.
+
+    Returns:
+        The words, with no trailing full stop.
+
+    """
+    if is_trading_day(window_opens):
+        return f"window opens {window_opens.isoformat()}"
+    return (
+        f"window opens {window_opens.isoformat()}; first trading day "
+        f"{first_trading_day(window_opens).isoformat()}"
+    )
 
 
 ROLL_NOW_LABEL: Final[str] = action_label(RollAction.ROLL_NOW)
@@ -849,13 +877,20 @@ def _sentence(reason: str) -> str:
     return reason if reason.endswith(".") else f"{reason}."
 
 
+def _capitalised(text: str) -> str:
+    """Return *text* with its first letter upper-cased, the rest as is."""
+    return text[:1].upper() + text[1:]
+
+
 def _roll_by_rationale(record: RollStatusRecord) -> str:
     """State the rule and the date for a leg in Rule 1's review buffer."""
-    opens = roll_window_opens(record).isoformat()
-    return (
-        f"Time trigger: {_sentence(record.time_trigger.reason)}"
-        f" Roll by {opens}, when the window opens."
+    opens = roll_window_opens(record)
+    by = (
+        f"Roll by {opens.isoformat()}, when the window opens."
+        if is_trading_day(opens)
+        else f"{_capitalised(window_dates(opens))}."
     )
+    return f"Time trigger: {_sentence(record.time_trigger.reason)} {by}"
 
 
 # One resolution per trigger: the action that trigger asks for, and why.
@@ -971,10 +1006,10 @@ def _also_note(
             " is not a reason to roll sooner."
         )
     if name == "time" and action is RollAction.ROLL_BY:
-        opens = roll_window_opens(record).isoformat()
+        opens = roll_window_opens(record)
         return (
-            f"The time trigger is also in its review band; the window opens"
-            f" {opens}."
+            "The time trigger is also in its review band; the"
+            f" {window_dates(opens)}."
         )
     if name == "time" and action is RollAction.DELAY:
         return (

@@ -131,6 +131,15 @@ class TestTheSmokeBookCoversEveryAction:
         assert state.portfolio.spot_price == SPOT
 
 
+def _shown_labels() -> list[str]:
+    """The labels as a badge draws them: the two-part form on two lines."""
+    return [
+        label.replace("; ", ";\n")
+        for label in _expected_labels().values()
+        if label is not None
+    ]
+
+
 class TestRollSurfacesRenderInTheBrowser:
     """With an IPS, the roll surfaces render and print every action (#476)."""
 
@@ -150,10 +159,7 @@ class TestRollSurfacesRenderInTheBrowser:
         printed = page.locator(".decision-action").all_inner_texts()
         rows = page.locator(".decision-row").all_inner_texts()
 
-        wanted = sorted(
-            label for label in _expected_labels().values() if label is not None
-        )
-        assert sorted(printed) == wanted
+        assert sorted(printed) == sorted(_shown_labels())
         # One row per leg, and the HOLD leg prints no action beside it.
         assert len(rows) == len(LEGS)
         assert errors == []
@@ -178,15 +184,10 @@ class TestRollSurfacesRenderInTheBrowser:
 
         # The plan prints HOLD for a leg with no trigger; /monitor and the
         # status table print nothing for it, so it is added here.
-        wanted = sorted(
-            [
-                label
-                for label in _expected_labels().values()
-                if label is not None
-            ]
-            + ["HOLD"],
+        # The badge style upper-cases its text.
+        assert sorted(badges) == sorted(
+            label.upper() for label in [*_shown_labels(), "HOLD"]
         )
-        assert sorted(badges) == wanted
         assert "Traceback" not in page.content()
 
     def test_design_roll_status_table_prints_each_action(
@@ -207,10 +208,7 @@ class TestRollSurfacesRenderInTheBrowser:
             "#plan-roll-panel .roll-action"
         ).all_inner_texts()
 
-        wanted = sorted(
-            label for label in _expected_labels().values() if label is not None
-        )
-        assert sorted(printed) == wanted
+        assert sorted(printed) == sorted(_shown_labels())
         assert "Traceback" not in page.content()
 
     @pytest.mark.parametrize("route", ["/monitor", "/design"])

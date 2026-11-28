@@ -673,7 +673,12 @@ def _decision_row(
         [
             _verdict_badge(record),
             *(
-                [html.Span(action, className="decision-action")]
+                [
+                    html.Span(
+                        fmt.action_lines(action),
+                        className="decision-action",
+                    ),
+                ]
                 if action is not None
                 else []
             ),
@@ -739,7 +744,9 @@ def _decisions_section(
             html.P(
                 "Each position's roll verdict, the roll plan's action beside "
                 "it (ROLL NOW, ROLL BY the date the roll window opens, "
-                "DELAY or CHECKED), and any monetization already "
+                "with the first trading day after it when the market is "
+                "closed that day, DELAY or CHECKED), and any monetization "
+                "already "
                 "recommended by the IPS schedule at the current mark.",
                 className="plain-language",
             ),

@@ -16,7 +16,7 @@ window, DELAY, and the verdict scale the digest reduces).
 from __future__ import annotations
 
 import dataclasses
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 
@@ -51,6 +51,7 @@ from deltadewa.ips_config import (
     IpsProgram,
     IpsTriggers,
 )
+from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
@@ -120,6 +121,21 @@ def _put(
     )
 
 
+def _buffer_days(*, closed: bool = False) -> int:
+    """Return days to maturity for a review-buffer leg, from 219 up.
+
+    The window opens ``_WINDOW_DAYS`` before maturity. Whether that day is a
+    trading day depends on today's date, and the label differs (#522), so a
+    test says which case it wants and never inherits it from the calendar.
+    """
+    for days in range(219, 240):
+        opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
+        if is_trading_day(opens) is not closed:
+            return days
+    msg = "no such day within three weeks"
+    raise AssertionError(msg)
+
+
 def _book(*positions: OptionPosition) -> OptionPortfolio:
     book = OptionPortfolio(spot_price=positions[0].option.spot_price)
     book.positions.extend(positions)
@@ -171,9 +187,10 @@ class TestABufferZoneReviewIsADatedAction:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        record = _put_5600(monkeypatch)
+        days = _buffer_days()
+        (record,) = _plan(monkeypatch, _put(days=days))
 
-        opens = days_from_today(219).date() - timedelta(days=_WINDOW_DAYS)
+        opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
         assert record.action is RollAction.ROLL_BY
         assert record.window_opens == opens
         assert record.action_label == f"ROLL BY {opens.isoformat()}"
@@ -554,7 +571,7 @@ class TestTheActionScale:
         assert status.moneyness.drift_pct > 0
 
     def test_the_label_is_one_function(self) -> None:
-        opens = days_from_today(10).date()
+        opens = date(2027, 6, 22)  # a Tuesday
 
         assert action_label(RollAction.ROLL_BY, opens) == (
             f"ROLL BY {opens.isoformat()}"
@@ -563,6 +580,44 @@ class TestTheActionScale:
         assert action_label(RollAction.CHECKED) == "CHECKED"
         # No date, no invention: a ROLL_BY without one falls back to the name.
         assert action_label(RollAction.ROLL_BY) == "ROLL BY"
+
+    @pytest.mark.parametrize(
+        ("opens", "first"),
+        [
+            (date(2027, 7, 10), date(2027, 7, 12)),  # a Saturday
+            (date(2027, 1, 18), date(2027, 1, 19)),  # a Monday holiday
+            (date(2027, 1, 16), date(2027, 1, 19)),  # the weekend before it
+            (date(2026, 11, 26), date(2026, 11, 27)),  # Thanksgiving
+        ],
+        ids=["weekend", "holiday", "holiday-weekend", "thanksgiving"],
+    )
+    def test_a_window_opening_on_a_closed_day_says_both_days(
+        self,
+        opens: date,
+        first: date,
+    ) -> None:
+        """#522: no ROLL BY date the market is closed on."""
+        assert action_label(RollAction.ROLL_BY, opens) == (
+            f"ROLL BY: window opens {opens}; first trading day {first}"
+        )
+
+    def test_the_rationale_says_both_days_and_the_edge_does_not_move(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        days = _buffer_days(closed=True)
+        (record,) = _plan(monkeypatch, _put(days=days))
+        opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
+
+        # The stored date is still the trigger's own edge (#470).
+        assert record.window_opens == opens
+        first = first_trading_day(opens)
+        assert first > opens
+        assert (
+            f"Window opens {opens}; first trading day {first}."
+            in record.rationale
+        )
+        assert f"Roll by {opens}" not in record.rationale
 
 
 class TestLegActionIsTheSourceTheSurfacesShare:

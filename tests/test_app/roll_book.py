@@ -39,6 +39,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from deltadewa.constants import OptionType
+from deltadewa.marketdata.chain import is_trading_day
 from tests.clock_helpers import days_from_today
 
 if TYPE_CHECKING:
@@ -74,14 +75,24 @@ def expected_label(leg: RollLeg, *, roll_window_days: int) -> str | None:
     """The action label the plan prints for *leg*, date included.
 
     A ROLL BY label carries the date the window opens: the leg's maturity less
-    the window. Worked out here from the calendar, not asked of the code under
-    test, so the browser tests compare the app against an independent count.
+    the window, and, when the market is closed that day, the first day it is
+    open after it (#522). Which case this is depends on today's date. Worked
+    out here from the calendar, not asked of the code under test, so the
+    browser tests compare the app against an independent count.
     """
     if leg.action != "ROLL BY":
         return leg.action
     maturity = days_from_today(leg.days_to_maturity).date()
     opens = maturity - timedelta(days=roll_window_days)
-    return f"ROLL BY {opens.isoformat()}"
+    first = opens
+    while not is_trading_day(first):
+        first += timedelta(days=1)
+    if first == opens:
+        return f"ROLL BY {opens.isoformat()}"
+    return (
+        f"ROLL BY: window opens {opens.isoformat()}; first trading day "
+        f"{first.isoformat()}"
+    )
 
 
 def seed_every_roll_action(state: ProgramState) -> None:

@@ -49,6 +49,11 @@ history for that record instead.
   `fetched_at` up to now and counts the chain as refreshed, so the exit code,
   the heartbeat and every freshness grade match a successful fetch.
   `--refetch-chain` asks anyway.
+- **A roll window that opens on a closed day is no longer given as the day to
+  roll by (#522).** The action then reads `ROLL BY: window opens <date>; first
+  trading day <date>`, and the Roll plan's reasoning says the same, on
+  `/design`, `/monitor` and the digest. On a trading day it reads `ROLL BY
+  <date>` as before. The time trigger's own edge has not moved.
 
 ### Removed
 

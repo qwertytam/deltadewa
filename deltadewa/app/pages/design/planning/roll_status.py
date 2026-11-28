@@ -108,7 +108,12 @@ def _roll_record_row(
                         ),
                     ),
                     *(
-                        [html.Span(action, className="roll-action")]
+                        [
+                            html.Span(
+                                fmt.action_lines(action),
+                                className="roll-action",
+                            ),
+                        ]
                         if action is not None
                         else []
                     ),

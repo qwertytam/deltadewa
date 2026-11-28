@@ -79,6 +79,23 @@ def signed_percent(value: float, *, decimals: int = 1) -> str:
     return f"{value:+.{decimals}f}%"
 
 
+def action_lines(label: str) -> str:
+    """Return a roll action's *label* as a badge shows it.
+
+    The words are the plan's own and unchanged. The one two-part form, for a
+    roll window that opens on a closed day (#522), is put on two lines: the
+    action styles keep line breaks and add none, so a date is never split.
+
+    Args:
+        label: From ``roll_planner.action_label``.
+
+    Returns:
+        *label*, with a line break between its two parts when it has two.
+
+    """
+    return label.replace("; ", ";\n")
+
+
 def as_of_local(value: datetime) -> str:
     """Format *value* in the program's timezone, with the zone abbreviation.
 
