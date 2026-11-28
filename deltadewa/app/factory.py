@@ -31,7 +31,7 @@ from deltadewa.app.chrome import (
 from deltadewa.app.health_checks import assess_freshness, run_checks, summarize
 from deltadewa.app.pages import design, monitor
 from deltadewa.app.panel_guard import safe_chrome
-from deltadewa.clock import program_trading_date
+from deltadewa.clock import program_now, program_trading_date
 from deltadewa.ips_config import IpsPricingInputs
 from deltadewa.marketdata import MarketDataError, default_cache_dir
 from deltadewa.marketdata.releases import (
@@ -184,8 +184,11 @@ def _feed_payload(
     The option chain and the policy's FRED rate series, each with the same
     quality / as_of / fetched_at triple ``series`` carries, plus
     ``sessions_behind``: how far the cached value is behind the newest one
-    its source could have released at *graded_at*, the instant the process
-    resolved its prices (``None`` with nothing cached, or without one).
+    its source could have released at *graded_at*, the time of this request
+    (``None`` with nothing cached). Unlike the book's resolution, graded
+    once at start, this block reads the cache on every request, so it is
+    aged at the same moment: a refresh that has stopped must not read 0
+    behind beside a ``STALE`` quality because the app has not restarted.
     ``None`` when ips.yaml has no ``pricing_feed`` section (nothing is
     fetched).
 
@@ -485,7 +488,7 @@ def create_app(
             market_data_payload["feed"] = _feed_payload(
                 market_data,
                 ips_config,
-                state.resolution.resolved_at,
+                program_now(),
             )
             market_data_payload["resolution"] = _resolution_payload(
                 state,

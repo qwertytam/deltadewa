@@ -10,12 +10,13 @@ not degrade ``/health`` for an input nothing reads.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from deltadewa.app.factory import create_app
+from deltadewa.clock import program_now
 from deltadewa.marketdata import StaticProvider, write_cache_manifest
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.chain_builders import standard_chain
@@ -209,6 +210,7 @@ class TestFeedSeries:
     def test_the_timestamps_of_a_cached_chain_are_reported(
         self,
         tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Through a real read-only provider over a warm cache."""
         from unittest.mock import MagicMock
@@ -263,5 +265,18 @@ class TestFeedSeries:
         )
         # The newest session the vendor serves, so nothing newer is out.
         assert feed["chain"]["sessions_behind"] == 0
+
+        # A week on, with no refresh and no restart, the same cache is
+        # behind: the block is aged when it is read, not when the app began.
+        later = program_now() + timedelta(days=7)
+        monkeypatch.setattr(
+            "deltadewa.app.factory.program_now",
+            lambda: later,
+        )
+
+        assert (
+            _health(app)["market_data"]["feed"]["chain"]["sessions_behind"] >= 4
+        )
+        assert state.resolution.resolved_at < later
         assert feed["chain"]["fetched_at"] is not None
         assert feed["rate"]["quality"] == "UNAVAILABLE"

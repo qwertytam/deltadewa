@@ -296,8 +296,8 @@ not update them: every page renders the one reading the process took at
 start. That is why the cron line in §9 restarts the app right after the
 refresh, and why a manual `docker compose run ... refresh` during the day
 changes nothing on the pages until the next restart (the Pricing inputs panel
-says "a newer chain is cached; restart the app to price on it" when that is
-so). The header on `/monitor` and `/design` says when the prices were read
+says "A newer chain is cached", names its session and tells you to restart
+the app when that is so). The header on `/monitor` and `/design` says when the prices were read
 and which close they are from. The restart takes a few seconds; the app is
 unavailable for that long, a minute after the refresh.
 
@@ -1201,8 +1201,9 @@ Time the edit, or one week comes out wrong:
    schedule (`30 15 * * 1`, UTC; grace 1 day, §13). Left as a one-week
    period it alarms before the first Monday run. Check that its next expected
    ping is the coming Monday. Some services count from the last ping and show
-   the check late as soon as you change it; if yours does, ping its URL once
-   by hand.
+   the check late as soon as you change it. Do **not** ping its URL by hand to
+   clear that: a hand ping reads as a digest that was sent. Leave it, and on
+   the first Monday check that the email arrived and the check turned green.
 
 The first period after the move is **8 days**. Weekly and realized carry use
 the actual number of days, and the "Nth week" counts count digests, so
@@ -1445,7 +1446,7 @@ services:
       - "cdn.cboe.com:127.0.0.1"
 EOF
 docker compose -f compose.yaml -f ~/block-cboe.yaml run --rm --no-deps \
-    jobs python -m deltadewa.marketdata.refresh; echo "exit=$?"
+    jobs python -m deltadewa.marketdata.refresh --refetch-chain; echo "exit=$?"
 rm ~/block-cboe.yaml
 ```
 
@@ -1453,8 +1454,11 @@ Every Cboe reading fails (spot, the skew index, the skew percentile and the
 VIX term structure); FRED's (`vix`, `vix_history`, `rate`) do not, and
 neither does the chain, which does not come from Cboe. Expect `NOT refreshed`
 for the four Cboe series, then `Fetched 4/8 series live` (`Fetched 3/7` with
-`chain_source: none`), exit `1` and a heartbeat ping.
-The cache files are left as they were. A series reads `STALE` in `/health`
+`chain_source: none`), exit `1` and a heartbeat ping. (`--refetch-chain`
+makes the count the same every time: without it, a chain already held counts
+as refreshed with no request.) This is a real run: the series that succeed are
+written to the live cache, and the refresh heartbeat is pinged. The failed
+series' cache files are left as they were. A series reads `STALE` in `/health`
 only once its cache is older than `market_environment.data_ttl_minutes`, so
 the run's own log and the unchanged cache files are the proof, not `/health`
 straight afterwards.
