@@ -8,7 +8,7 @@ mutation; the client-side render is covered by
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -22,10 +22,11 @@ from deltadewa.app.pages.design.planning.liquidity import (
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsLiquidity
 from deltadewa.marketdata import StaticProvider
-from deltadewa.marketdata.chain import parse_cboe_chain
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from deltadewa.state import ProgramState
 from tests.chain_builders import payload, priced_contract
 from tests.clock_helpers import days_from_today, program_date
+from tests.feed_fixtures import session_of
 from tests.test_app.test_design import _collect_text
 
 _EXAMPLE_IPS_YAML = (
@@ -243,10 +244,10 @@ def _app_with_chain(
     tmp_path: Path,
     *,
     with_chain: bool = True,
-    timestamp: str | None = None,
+    session: date | None = None,
 ) -> ProgramDashApp:
     """The one-leg book, with a cached chain that lists its contract."""
-    app = _app(tmp_path, chain_source="cboe")
+    app = _app(tmp_path, chain_source="marketdata")
     option = app.program_state.portfolio.positions[0].option
     chains = {}
     if with_chain:
@@ -256,14 +257,15 @@ def _app_with_chain(
             OptionType.PUT,
             option.strike_price,
         )
-        # Stamped from the program clock (20:33 New York today), so the
-        # quote's age never drifts past the policy cadence as the calendar
-        # moves: the session is today, or the last trading day before it.
-        stamp = timestamp or (
-            program_date().replace(hour=20, minute=33).astimezone(UTC)
-        ).strftime("%Y-%m-%d %H:%M:%S")
+        # Dated from the program clock, so the quote's age never drifts
+        # past the policy limit as the calendar moves: the session is today,
+        # or the last trading day before it.
         chains = {
-            "SPX": parse_cboe_chain(payload([contract], timestamp=stamp)),
+            "SPX": parse_marketdata_chain(
+                payload(
+                    [contract], session=session or session_of(program_date())
+                ),
+            ),
         }
     app.market_data = StaticProvider(
         spot_prices={"SPX": 5000.0},
@@ -332,7 +334,7 @@ class TestFetchedLiquidity:
         tmp_path: Path,
     ) -> None:
         """A chain from 2020 is far past any max_quote_age_sessions."""
-        app = _app_with_chain(tmp_path, timestamp="2020-01-03 01:00:00")
+        app = _app_with_chain(tmp_path, session=date(2020, 1, 2))
 
         text = _panel_text(app)
 
@@ -350,7 +352,7 @@ class TestFetchedLiquidity:
             def get_option_chain(self, underlying: str):
                 raise RuntimeError("parser bug")
 
-        app = _app(tmp_path, chain_source="cboe")
+        app = _app(tmp_path, chain_source="marketdata")
         _record_liquidity_logic(
             position_id=_leg_id(app),
             bid=10.0,
@@ -399,7 +401,7 @@ class TestFetchedLiquidity:
         tmp_path: Path,
     ) -> None:
         app = _app(
-            tmp_path, chain_source="cboe"
+            tmp_path, chain_source="marketdata"
         )  # StaticProvider with no chain registered
 
         text = _panel_text(app)

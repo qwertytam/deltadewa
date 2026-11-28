@@ -77,8 +77,8 @@ more behind fetched_at" becomes the routine case rather than a rare one.
 
 **The pricing feed (9b).** When ``ips.yaml`` has a ``pricing_feed`` section,
 ``rate`` (the FRED series the policy names) joins the run, and ``chain``
-too unless ``pricing_feed.chain_source`` is ``none`` (with ``cboe``: Cboe's
-delayed SPX option chain, about 13 MB, cached raw in the cache folder).
+too unless ``pricing_feed.chain_source`` is ``none`` (the raw payload, a
+few megabytes, is cached in the cache folder).
 With no section neither is fetched and the run, its total and its exit
 code are exactly what they were. After a live chain
 fetch the job also appends a small daily record to
@@ -298,7 +298,7 @@ def verify_read_back(
     skew_lookback_days: int = DEFAULT_SKEW_LOOKBACK_DAYS,
     rate_series: str | None = None,
     fetch_chain: bool = False,
-    chain_source: ChainSource = ChainSource.CBOE,
+    chain_source: ChainSource,
 ) -> tuple[str, ...]:
     """Confirm each just-refreshed series reads back through the app's own path.
 
@@ -449,7 +449,7 @@ def record_chain_history(
     symbol: str,
     exports_dir: Path,
     *,
-    chain_source: ChainSource = ChainSource.CBOE,
+    chain_source: ChainSource,
 ) -> int:
     """Append the day's chain record; never raises and never fails the run.
 

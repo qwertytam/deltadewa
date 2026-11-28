@@ -594,15 +594,11 @@ class ChainSource(StrEnum):
     the index close, but no option is priced on a fetched IV.
     ``marketdata`` is MarketData.app's option-chain API (a licensed,
     paid-for source; ``MARKETDATA_TOKEN`` in the jobs container's ``.env``),
-    fetched for the last fully closed session. ``cboe`` is Cboe's
-    delayed-quote file, which Cboe has blocked to automated clients since
-    November 2026 (``docs/market-data.md``); it stays selectable so a
-    restored or licensed route needs no code change.
+    fetched for the last fully closed session.
     """
 
     NONE = "none"
     MARKETDATA = "marketdata"
-    CBOE = "cboe"
 
 
 @dataclass(frozen=True)

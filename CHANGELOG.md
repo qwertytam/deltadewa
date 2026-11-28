@@ -43,6 +43,18 @@ history for that record instead.
   schedule at the heartbeat service, after the Monday 15:30 UTC that follows a
   Sunday digest and before the next Sunday 03:00 UTC (RUNBOOK §9).
 
+### Removed
+
+- **Breaking, only for a policy that names it: `pricing_feed.chain_source:
+  cboe` (#523).** Cboe's delayed-quote chain is retired: Cboe prohibits
+  automated extraction, and nothing fetches it any more. `cboe` is now an
+  ordinary invalid value, and the error lists `none` and `marketdata`. The six
+  readings from Cboe's index history files are unchanged.
+  `docs/market-data.md` gains "Data sources and terms".
+  **Before deploying:** if the host's `config/ips.yaml` says `cboe`, change it.
+  Any `cache/chain_SPX.json` and `chain_SPX.prev.json` left on the host are
+  read by nothing and can be deleted.
+
 ### Fixed
 
 - **A trade or edit dated on a weekly mark's own date now falls on the side of

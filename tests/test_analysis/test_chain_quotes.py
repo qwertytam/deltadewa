@@ -13,8 +13,8 @@ from deltadewa.constants import OptionType
 from deltadewa.ips_config import IpsConfig, load_ips_config
 from deltadewa.marketdata.chain import (
     MatchFlag,
-    parse_cboe_chain,
 )
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.chain_builders import (
     BOTH_ROOTS,
     DECEMBER,
@@ -37,7 +37,7 @@ _GRADED_AT = datetime(2026, 11, 17, 12, tzinfo=_NEW_YORK)
 
 @pytest.fixture(name="snapshot")
 def _snapshot():
-    return parse_cboe_chain(standard_chain())
+    return parse_marketdata_chain(standard_chain())
 
 
 @pytest.fixture(name="ips")
@@ -103,7 +103,7 @@ class TestReadContract:
     def test_zero_bid_is_not_solved(self) -> None:
         """A mid built from no bid is not a price."""
         symbol = occ("SPX", DECEMBER, OptionType.PUT, 3000.0)
-        chain = parse_cboe_chain(
+        chain = parse_marketdata_chain(
             payload([raw_contract(symbol, bid=0.0, ask=0.4, iv=0.45)]),
         )
 
@@ -116,7 +116,7 @@ class TestReadContract:
     def test_crossed_quote_is_flagged_and_not_solved(self) -> None:
         """A bid above the ask is no market: no IV, never reads clean."""
         symbol = occ("SPX", DECEMBER, OptionType.PUT, 3000.0)
-        chain = parse_cboe_chain(
+        chain = parse_marketdata_chain(
             payload([raw_contract(symbol, bid=3.0, ask=1.0, iv=0.45)]),
         )
 
@@ -129,7 +129,7 @@ class TestReadContract:
     def test_wide_quote_is_flagged_and_unusable(self) -> None:
         """Wider than the policy spread: shown, not trusted."""
         symbol = occ("SPX", DECEMBER, OptionType.PUT, 3000.0)
-        chain = parse_cboe_chain(
+        chain = parse_marketdata_chain(
             payload([raw_contract(symbol, bid=1.0, ask=3.0, iv=0.45)]),
         )
 
@@ -141,7 +141,7 @@ class TestReadContract:
     def test_mid_outside_no_arbitrage_bounds_is_no_solve(self) -> None:
         """A put quoted above its strike cannot be any volatility."""
         symbol = occ("SPX", DECEMBER, OptionType.PUT, 3000.0)
-        chain = parse_cboe_chain(
+        chain = parse_marketdata_chain(
             payload([raw_contract(symbol, bid=4000.0, ask=4010.0, iv=0.0)]),
         )
 
@@ -218,7 +218,7 @@ class TestRungReadings:
     def test_no_standard_expiries_is_absent(self, ips) -> None:
         """A chain with only weeklies has no expiry near the rung's tenor."""
         symbol = occ("SPXW", JUNE_THURSDAY, OptionType.PUT, 4000.0)
-        chain = parse_cboe_chain(
+        chain = parse_marketdata_chain(
             payload([raw_contract(symbol, bid=10.0, ask=11.0, iv=0.3)]),
         )
 

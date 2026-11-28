@@ -25,7 +25,6 @@ from deltadewa.marketdata import (
     read_only_provider_for,
 )
 from deltadewa.marketdata import refresh as refresh_module
-from deltadewa.marketdata.chain import parse_cboe_chain
 from deltadewa.marketdata.marketdata_chain import (
     fetch_marketdata_chain,
     latest_closed_session,
@@ -126,18 +125,17 @@ class TestLatestClosedSession:
 
 
 class TestParse:
-    """A dated response becomes the same snapshot a Cboe payload would."""
+    """A dated response becomes a snapshot of the kept contracts."""
 
-    def test_the_same_contracts_as_the_cboe_parse_of_the_same_chain(
+    def test_every_kept_contract_comes_through_and_spxo_does_not(
         self,
     ) -> None:
-        cboe = standard_chain()
+        listed = standard_chain()["response"]["optionSymbol"]
 
-        snapshot = parse_marketdata_chain(md_payload(md_response(cboe)))
+        snapshot = parse_marketdata_chain(md_payload())
 
-        expected = parse_cboe_chain(cboe)
         assert {q.symbol for q in snapshot.quotes} == {
-            q.symbol for q in expected.quotes
+            symbol for symbol in listed if not symbol.startswith("SPXO")
         }
         assert all(q.root in {"SPX", "SPXW"} for q in snapshot.quotes)
 
@@ -348,7 +346,6 @@ class TestProvider:
 
         assert observation.source is Source.LIVE
         assert (tmp_path / "mdchain_SPX.json").exists()
-        assert not (tmp_path / "chain_SPX.json").exists()
         cached = json.loads((tmp_path / "mdchain_SPX.json").read_text())
         assert cached["value"]["session_date"] == (
             observation.value.session_date.isoformat()
@@ -372,20 +369,19 @@ class TestProvider:
         assert read.value.session_date == written.value.session_date
         assert read.source in {Source.CACHED, Source.STALE}
 
-    def test_another_sources_reader_never_sees_it(
+    def test_a_reader_with_no_chain_source_never_sees_it(
         self,
         tmp_path: Path,
     ) -> None:
         self._writer(tmp_path, _dated_session()).get_option_chain("SPX")
 
-        for source in (ChainSource.CBOE, ChainSource.NONE):
-            reader = CboeFredProvider(
-                cache_dir=tmp_path,
-                read_only=True,
-                chain_source=source,
-            )
-            with pytest.raises(MarketDataError):
-                reader.get_option_chain("SPX")
+        reader = CboeFredProvider(
+            cache_dir=tmp_path,
+            read_only=True,
+            chain_source=ChainSource.NONE,
+        )
+        with pytest.raises(MarketDataError):
+            reader.get_option_chain("SPX")
 
     def test_prev_keeps_the_previous_session_only(
         self,
@@ -518,14 +514,12 @@ class TestTheRefreshJob:
         assert code == 0
         assert self.pinged
         assert (tmp_path / "cache" / "mdchain_SPX.json").exists()
-        assert not (tmp_path / "cache" / "chain_SPX.json").exists()
         assert list(
             (tmp_path / "exports" / "chain-history").glob("SPX-*.jsonl")
         )
+        # Every chain request goes to MarketData: no delayed-quote file.
         requested = [str(c.args[0]) for c in self.session.get.call_args_list]
-        assert not any(
-            "cboe.com/api/global/delayed_quotes" in u for u in requested
-        )
+        assert not any("delayed_quotes" in u for u in requested)
 
     def test_without_the_token_it_is_a_partial_run_that_still_pings(
         self,

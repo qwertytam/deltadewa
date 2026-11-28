@@ -19,11 +19,6 @@ from deltadewa.ips_config import ChainSource
 from deltadewa.marketdata._errors import MarketDataError
 from deltadewa.marketdata._observation import Observation, Source
 from deltadewa.marketdata._policy import default_cache_dir, resolve_data_ttl
-from deltadewa.marketdata.chain import (
-    ChainSnapshot,
-    parse_cboe_chain,
-    payload_session_date,
-)
 from deltadewa.marketdata.marketdata_chain import (
     fetch_marketdata_chain,
     marketdata_session_date,
@@ -35,14 +30,12 @@ if TYPE_CHECKING:
     from datetime import date
 
     from deltadewa.ips_config import IpsConfig
+    from deltadewa.marketdata.chain import ChainSnapshot
 
 _logger = logging.getLogger(__name__)
 
 _CBOE_HISTORY_URL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/{symbol}_History.csv"
 _FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
-_CBOE_CHAIN_URL = (
-    "https://cdn.cboe.com/api/global/delayed_quotes/options/_{underlying}.json"
-)
 
 _VIX_TERM_STRUCTURE_SYMBOLS = {
     "VIX9D": "VIX9D",
@@ -57,9 +50,6 @@ _VIX_TERM_STRUCTURE_SYMBOLS = {
 _CBOE_OHLCV_SYMBOLS: frozenset[str] = frozenset(_VIX_TERM_STRUCTURE_SYMBOLS)
 
 _REQUEST_TIMEOUT_SECONDS = 10
-
-# The SPX chain is a ~13 MB download (about 1.8 MB gzipped), not a CSV row.
-_CHAIN_TIMEOUT_SECONDS = 60
 
 # The only chain the parser understands: its roots are SPX's (chain.py).
 _CHAIN_UNDERLYING = "SPX"
@@ -111,10 +101,7 @@ def _new_session_rule(
     return is_new_session
 
 
-#: The rotation rule for Cboe's payloads (dated by their ``timestamp``).
-_is_new_session = _new_session_rule(payload_session_date)
-
-#: The rotation rule for MarketData payloads (dated by the session asked for).
+#: The chain's rotation rule (a payload is dated by the session asked for).
 _is_new_md_session = _new_session_rule(marketdata_session_date)
 
 
@@ -307,7 +294,7 @@ class CboeFredProvider:
         *,
         read_only: bool = False,
         force_fetch: bool = False,
-        chain_source: ChainSource = ChainSource.CBOE,
+        chain_source: ChainSource = ChainSource.NONE,
         marketdata_token: str | None = None,
     ) -> None:
         """Initialize the provider.
@@ -496,16 +483,14 @@ class CboeFredProvider:
     def get_option_chain(self, underlying: str) -> Observation[ChainSnapshot]:
         """Return the option chain for *underlying*, from the chain source.
 
-        ``cboe``: Cboe's delayed-quote payload, cached as ``chain_<UND>``.
         ``marketdata``: MarketData.app's chain for the last fully closed
         session (``deltadewa.marketdata.marketdata_chain``), cached as
-        ``mdchain_<UND>``. Each source has its own entry, so a chain one
-        source left behind is never read as the other's. The raw payload is
-        cached, with the previous session's copy kept as ``.prev``, and
-        parsed on read. A payload that fails to parse never replaces a good
-        cache entry: the parse runs inside the fetch, before the write. The
-        parsed snapshot is memoised on the cache file's identity, so a
-        read-only app does not decode megabytes on every page render.
+        ``mdchain_<UND>``. The raw payload is cached, with the previous
+        session's copy kept as ``.prev``, and parsed on read.
+        A payload that fails to parse never replaces a good cache entry: the
+        parse runs inside the fetch, before the write. The parsed snapshot is
+        memoised on the cache file's identity, so a read-only app does not
+        decode megabytes on every page render.
 
         Raises:
             MarketDataError: If *underlying* is not ``SPX``, the chain source
@@ -522,26 +507,15 @@ class CboeFredProvider:
                 "no option chain source is configured "
                 "(pricing_feed.chain_source: none)",
             )
-        if self._chain_source is ChainSource.MARKETDATA:
-            key = f"mdchain_{underlying}"
-            parse = parse_marketdata_chain
-            rotate = _is_new_md_session
+        key = f"mdchain_{underlying}"
 
-            def download() -> dict[str, Any]:
-                return fetch_marketdata_chain(
-                    self._session,
-                    token=self._marketdata_token,
-                    underlying=underlying,
-                    now=datetime.now(tz=UTC),
-                )
-
-        else:
-            key = f"chain_{underlying}"
-            parse = parse_cboe_chain
-            rotate = _is_new_session
-
-            def download() -> dict[str, Any]:
-                return self._download_chain(underlying)
+        def download() -> dict[str, Any]:
+            return fetch_marketdata_chain(
+                self._session,
+                token=self._marketdata_token,
+                underlying=underlying,
+                now=datetime.now(tz=UTC),
+            )
 
         memoised = self._memoised_chain(key)
         if memoised is not None:
@@ -550,18 +524,18 @@ class CboeFredProvider:
 
         def fetch() -> dict[str, Any]:
             payload = download()
-            parsed["snapshot"] = parse(payload)
+            parsed["snapshot"] = parse_marketdata_chain(payload)
             return payload
 
         resolved = self._resolve(
             key,
             fetch,
             decode=lambda raw: raw,
-            keep_previous=rotate,
+            keep_previous=_is_new_md_session,
         )
         snapshot = parsed.get("snapshot")
         if snapshot is None:
-            snapshot = parse(resolved.value)
+            snapshot = parse_marketdata_chain(resolved.value)
         self._chain_memo[key] = (
             self._cache.signature(key),
             resolved.fetched_at,
@@ -595,20 +569,6 @@ class CboeFredProvider:
             as_of=snapshot.quoted_at,
             fetched_at=fetched_at,
         )
-
-    def _download_chain(self, underlying: str) -> dict[str, Any]:
-        url = _CBOE_CHAIN_URL.format(underlying=underlying)
-        response = self._session.get(url, timeout=_CHAIN_TIMEOUT_SECONDS)
-        response.raise_for_status()
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise MarketDataError(
-                "option-chain response is not valid JSON",
-            ) from exc
-        if not isinstance(payload, dict):
-            raise MarketDataError("option-chain response is not an object")
-        return payload
 
     def _fetch_cboe_history(self, symbol: str) -> list[tuple[str, float]]:
         url = _CBOE_HISTORY_URL.format(symbol=symbol)

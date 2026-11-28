@@ -13,20 +13,25 @@ structural-guard instinct as ``tests/test_crash_pricing_contract.py``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from datetime import date
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
 import requests
 
+from deltadewa.ips_config import ChainSource
 from deltadewa.marketdata import (
     CboeFredProvider,
     MarketDataProvider,
     Observation,
     StaticProvider,
 )
-from deltadewa.marketdata.chain import parse_cboe_chain
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.chain_builders import standard_chain
+from tests.marketdata_builders import md_response
+
+_TOKEN = "test-token-not-a-secret"  # ruff: ignore[hardcoded-password-string]
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -63,12 +68,12 @@ def _csv_for_url(url: str) -> str:
     return _VIX_FAMILY_CSV
 
 
-def _fake_get(url: str, timeout: float | None = None) -> MagicMock:
-    _ = timeout
-    if url.endswith("_SPX.json"):
+def _fake_get(url: str, **kwargs: Any) -> MagicMock:
+    if "api.marketdata.app" in url:
+        asked = date.fromisoformat(kwargs["params"]["date"])
         response = MagicMock()
-        response.raise_for_status = MagicMock()
-        response.json.return_value = standard_chain()
+        response.status_code = 200
+        response.json.return_value = md_response(session=asked)
         return response
     return _mock_response(_csv_for_url(url))
 
@@ -76,7 +81,12 @@ def _fake_get(url: str, timeout: float | None = None) -> MagicMock:
 def _cboe_fred_provider(tmp_path: Path) -> CboeFredProvider:
     session = MagicMock(spec=requests.Session)
     session.get.side_effect = _fake_get
-    return CboeFredProvider(cache_dir=tmp_path, session=session)
+    return CboeFredProvider(
+        cache_dir=tmp_path,
+        session=session,
+        chain_source=ChainSource.MARKETDATA,
+        marketdata_token=_TOKEN,
+    )
 
 
 def _static_provider() -> StaticProvider:
@@ -84,7 +94,7 @@ def _static_provider() -> StaticProvider:
         spot_prices={"SPX": 5000.0},
         vix_history=[10.0, 11.0, 12.0],
         rates={"DGS1": 4.6},
-        chains={"SPX": parse_cboe_chain(standard_chain())},
+        chains={"SPX": parse_marketdata_chain(standard_chain())},
     )
 
 

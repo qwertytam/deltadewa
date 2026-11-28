@@ -310,10 +310,8 @@ unavailable for that long, a minute after the refresh.
    loader refuses a partial section. Then set `pricing_feed.adopt: [spot,
    risk_free_rate, volatility]` (any subset; `dividend_yield` is refused)
    and `pricing_feed.chain_source`: `marketdata` (MarketData.app, the
-   licensed source; needs `MARKETDATA_TOKEN` in `.env`, §10), `none` (no
-   chain: `volatility` cannot be adopted, spot comes from the index close)
-   or `cboe` (Cboe's delayed-quote file, **blocked to automated clients
-   since November 2026**, `docs/market-data.md`).
+   licensed source; needs `MARKETDATA_TOKEN` in `.env`, §10) or `none` (no
+   chain: `volatility` cannot be adopted, spot comes from the index close).
    The policy is baked into the image (§4), so rebuild, validate the baked
    file before cutover, then bring it up:
    `docker compose build app jobs`, then
@@ -1081,7 +1079,7 @@ one problem per run; work through it rather than guessing:
   and any autosaves.
 - **`cache/`** — the market-data cache, **outside `exports/` on
   purpose** (9b): the warmed CBOE/FRED readings and the raw option-chain
-  payload (about 13 MB, tonight's and last night's), which both `app` and
+  payload (a few MB: the latest session's and the one before), which both `app` and
   `jobs` share via `DELTADEWA_CACHE_DIR=/app/cache`. It is vendor data, so
   it must never be committed or ride the offsite backup; it is gitignored,
   rebuilt by one run of the refresh job, and absent from a restore. See
@@ -1415,10 +1413,9 @@ docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
 `config/ips.yaml` the refresh run adds the FRED yield the policy names
 (`rate`), and with a chain source also the SPX option chain (`chain`):
 seven or eight series instead of six. With `marketdata` the chain is the
-last fully closed session, cached raw as `mdchain_SPX` (a few MB); with
-`cboe`, Cboe's delayed-quote file, cached as `chain_SPX` (about 13 MB);
-either keeps the previous session's copy beside it as `.prev`. With
-`chain_source: none` nothing calls a chain host. A chain download failing
+last fully closed session, cached raw as `mdchain_SPX` (a few MB), with the
+previous session's copy beside it as `.prev`. With `chain_source: none`
+nothing calls a chain host. A chain download failing
 is a partial run (exit `1`): it does not stop the other series or the
 heartbeat. After a live
 chain fetch the job appends a small daily record to
@@ -1443,12 +1440,11 @@ docker compose -f compose.yaml -f ~/block-cboe.yaml run --rm --no-deps \
 rm ~/block-cboe.yaml
 ```
 
-Every Cboe reading fails (the chain, spot, skew and the VIX term structure);
-FRED's (`vix`, `vix_history`, `rate`) do not. Expect `NOT refreshed` for the
-five Cboe series, `Fetched 3/8 series live` (with `chain_source: none`,
-four Cboe series and `Fetched 3/7`; with `chain_source: marketdata` and a
-working token the chain does not come from Cboe, so four Cboe series fail
-and the run reads `Fetched 4/8`), exit `1` and a heartbeat ping.
+Every Cboe reading fails (spot, the skew index, the skew percentile and the
+VIX term structure); FRED's (`vix`, `vix_history`, `rate`) do not, and
+neither does the chain, which does not come from Cboe. Expect `NOT refreshed`
+for the four Cboe series, then `Fetched 4/8 series live` (`Fetched 3/7` with
+`chain_source: none`), exit `1` and a heartbeat ping.
 The cache files are left as they were. A series reads `STALE` in `/health`
 only once its cache is older than `market_environment.data_ttl_minutes`, so
 the run's own log and the unchanged cache files are the proof, not `/health`
@@ -1468,7 +1464,7 @@ See `deltadewa/marketdata/refresh.py`'s module docstring for the
 authoritative version of this table.
 
 **A chain that never works does not trip the dead-man's switch.** A missing or
-rejected `MARKETDATA_TOKEN` (or Cboe's block) leaves the `chain` series failing
+rejected `MARKETDATA_TOKEN` leaves the `chain` series failing
 every night: exit `1`, and the heartbeat still pings. After any deploy, and
 weekly, look for `chain: NOT refreshed` in `logs/refresh.log` and for a
 `freshness_reason` naming the chain in `/health` (§12).

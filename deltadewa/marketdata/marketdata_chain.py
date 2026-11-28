@@ -1,8 +1,8 @@
 """MarketData.app as the option-chain source (9b, ``chain_source: marketdata``).
 
-Cboe's delayed-quote file, the first chain source, has been refused to
-automated clients since November 2026. MarketData.app sells the same
-contracts through a REST API under a licence for internal use, which is
+Cboe's delayed-quote file, the first chain source, is retired (#523): Cboe
+prohibits automated extraction. MarketData.app sells the same contracts
+through a REST API under a licence for internal use, which is
 how this program uses them (a private app and its own encrypted backup; no
 redistribution).
 

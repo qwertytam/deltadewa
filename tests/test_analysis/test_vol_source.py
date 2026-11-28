@@ -39,7 +39,7 @@ from deltadewa.analysis.vol_source import (
 )
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import ChainSource, IpsPricingFeed
-from deltadewa.marketdata.chain import parse_cboe_chain
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from deltadewa.portfolio.core import OptionPortfolio
 from tests.chain_builders import (
     DECEMBER,
@@ -60,7 +60,7 @@ from tests.test_analysis.test_convexity_agreement import _SPOT, _ips, _portfolio
 _FEED = IpsPricingFeed(
     adopt=("volatility",),
     rate_series="DGS1",
-    chain_source=ChainSource.CBOE,
+    chain_source=ChainSource.MARKETDATA,
     max_quote_age_sessions=3,
     max_spread_pct=25.0,
     override_warn_vol_points=2.0,
@@ -72,7 +72,7 @@ _TERM = {_NEAR: 0.20, JUNE_THURSDAY: 0.24, DECEMBER: 0.28}
 
 
 def _source(snapshot_payload: dict | None = None) -> ChainVolSource:
-    snapshot = parse_cboe_chain(
+    snapshot = parse_marketdata_chain(
         snapshot_payload if snapshot_payload is not None else standard_chain(),
     )
     return ChainVolSource(

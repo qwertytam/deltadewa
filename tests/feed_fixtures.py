@@ -12,10 +12,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
-from zoneinfo import ZoneInfo
 
 from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
@@ -24,11 +23,8 @@ from deltadewa.marketdata import (
     Observation,
     Source,
 )
-from deltadewa.marketdata.chain import (
-    ChainSnapshot,
-    parse_cboe_chain,
-    quote_session_date,
-)
+from deltadewa.marketdata.chain import ChainSnapshot, is_trading_day
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from deltadewa.state import ProgramState
 from tests.chain_builders import (
     DIVIDEND,
@@ -44,8 +40,6 @@ if TYPE_CHECKING:
     from deltadewa.ips_config import IpsConfig
     from deltadewa.marketdata import MarketDataProvider
 
-_NEW_YORK = ZoneInfo("America/New_York")
-
 #: The FRED percent that converts to exactly ``RATE`` continuously.
 FRED_PCT = 200.0 * (math.exp(RATE / 2.0) - 1.0)
 
@@ -57,12 +51,12 @@ def adopting_ips(
     adopt: tuple[str, ...] = ("spot", "risk_free_rate", "volatility"),
     *,
     max_quote_age_sessions: int = 3,
-    chain_source: str = "cboe",
+    chain_source: str = "marketdata",
 ) -> Path:
     """Write the example IPS with ``adopt`` set; return the file's path.
 
-    The synthetic chains are in Cboe's format, so the chain source is
-    ``cboe`` unless a test asks for ``none``.
+    The synthetic chains are in MarketData's layout, so the chain source is
+    ``marketdata`` unless a test asks for ``none``.
     """
     text = EXAMPLE_IPS.read_text()
     text = text.replace("  adopt: []", f"  adopt: [{', '.join(adopt)}]", 1)
@@ -81,10 +75,15 @@ def adopting_ips(
     return path
 
 
-def _session_close(day: datetime) -> datetime:
-    """Return 20:33 New York on *day*, as an aware UTC instant."""
-    local = datetime(day.year, day.month, day.day, 20, 33, 27, tzinfo=_NEW_YORK)
-    return local.astimezone(UTC)
+def session_of(day: datetime) -> date:
+    """Return the session a chain taken on the evening of *day* describes.
+
+    *day* itself when the market trades on it, else the last day it did.
+    """
+    session = day.date()
+    while not is_trading_day(session):
+        session -= timedelta(days=1)
+    return session
 
 
 def earlier_session_day() -> datetime:
@@ -93,20 +92,15 @@ def earlier_session_day() -> datetime:
     A fixed ``days_from_today(-n)`` is a different session only on some
     weekdays: on a Sunday, two days back and one day back are both Friday's
     session. Walking back until the session really is earlier holds on every
-    day of the week, and stays inside a few calendar days of ``max_quote_age``.
+    day of the week.
     """
-    today_session = quote_session_date(_session_close(program_date()))
+    today_session = session_of(program_date())
     for back in range(1, 8):
         day = days_from_today(-back)
-        if quote_session_date(_session_close(day)) < today_session:
+        if session_of(day) < today_session:
             return day
     msg = "no earlier session within a week"
     raise AssertionError(msg)
-
-
-def session_stamp(day: datetime) -> str:
-    """Return the payload stamp (naive UTC) of 20:33 New York on *day*."""
-    return _session_close(day).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def fed_chain(
@@ -123,8 +117,8 @@ def fed_chain(
     is Friday's), so the IV the resolver solves back at those is the smile.
     """
     day = program_day if program_day is not None else program_date()
-    session = quote_session_date(_session_close(day))
-    return parse_cboe_chain(
+    session = session_of(day)
+    return parse_marketdata_chain(
         payload(
             [
                 priced_contract(
@@ -140,7 +134,7 @@ def fed_chain(
                 for strike in strikes
             ],
             spot=spot,
-            timestamp=session_stamp(day),
+            session=session,
         ),
     )
 

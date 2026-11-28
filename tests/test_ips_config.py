@@ -1667,7 +1667,7 @@ class TestPricingFeed:
         section = {
             "adopt": ["spot", "risk_free_rate", "volatility"],
             "rate_series": "DGS2",
-            "chain_source": "cboe",
+            "chain_source": "marketdata",
             "max_quote_age_sessions": 2,
             "max_spread_pct": 15.5,
             "override_warn_vol_points": 1.25,
@@ -1679,7 +1679,7 @@ class TestPricingFeed:
         assert feed is not None
         assert feed.adopt == ("spot", "risk_free_rate", "volatility")
         assert feed.rate_series == "DGS2"
-        assert feed.chain_source is ChainSource.CBOE
+        assert feed.chain_source is ChainSource.MARKETDATA
         assert feed.max_quote_age_sessions == 2
         assert feed.max_spread_pct == pytest.approx(15.5)
         assert feed.override_warn_vol_points == pytest.approx(1.25)
@@ -1763,7 +1763,9 @@ class TestPricingFeed:
             ({"rate_series": "DGS2MO"}, "rate_series"),
             ({"rate_series": 1}, "rate_series"),
             ({"chain_source": "not-a-source"}, "chain_source"),
-            ({"chain_source": "Cboe"}, "chain_source"),
+            # Retired (#523): the ordinary invalid-value error, which
+            # lists what is accepted.
+            ({"chain_source": "cboe"}, r"\['none', 'marketdata'\]"),
             ({"chain_source": None}, "chain_source"),
             ({"max_quote_age_sessions": 0}, "max_quote_age_sessions"),
             ({"max_quote_age_sessions": 2.5}, "max_quote_age_sessions"),

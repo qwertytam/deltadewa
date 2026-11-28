@@ -1,7 +1,8 @@
 """A small daily record of the option chain: the start of our own IV history.
 
-Cboe's free delayed-quote endpoint has no history: a day's quotes that are
-not saved are gone. The refresh job therefore appends a few hundred rows
+The program asks its chain source for one session at a time and keeps only
+the latest two, so a day's quotes that are not saved are not kept. The
+refresh job therefore appends a few hundred rows
 after each live chain fetch to ``exports/chain-history/SPX-<year>.jsonl``.
 They are the raw close quotes (bid, ask, the vendor's IV, open interest), not
 a solved IV: a raw row can be re-solved at any rate and dividend yield later.

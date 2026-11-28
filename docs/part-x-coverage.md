@@ -326,7 +326,7 @@ express but nothing currently drives.
 
 **#12 Liquidity Risk** — **partial since 8c (N10), and filled from the
 chain since 9b**. The full metric would need per-strike bid/ask spreads
-and open interest. The nightly Cboe chain fetch (9b, when `ips.yaml` has a
+and open interest. The nightly chain fetch (9b, when `ips.yaml` has a
 `pricing_feed` section) supplies bid, ask and open interest for every held
 leg; what no free source gives is depth, traded volume beyond the payload's
 own, or the in-session and stress-time widening the handbook says matters

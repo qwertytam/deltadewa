@@ -1,53 +1,29 @@
 """Synthetic MarketData.app chain responses, from the engine-priced chains.
 
 Never a real response: the contracts are the ones ``tests/chain_builders``
-prices with this repo's own engine, re-laid in MarketData's column-array
-shape the way a dated request (``?date=...&expiration=all``) returns it:
-the session's close quotes, the index close as ``underlyingPrice``, every
-``updated`` at 16:00 New York on the session, and no IV (the vendor solves
-none for a dated request).
+prices with this repo's own engine. A dated request carries no vendor IV
+(the vendor solves none), so :func:`md_response` blanks the column.
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from tests.chain_builders import SESSION, SPOT, standard_chain
+from tests.chain_builders import SESSION, SPOT, close_stamp, standard_chain
 
-_NEW_YORK = ZoneInfo("America/New_York")
-
-
-def close_stamp(session: date) -> int:
-    """Return 16:00 New York on *session* as Unix seconds (the vendor's)."""
-    return int(
-        datetime.combine(session, time(16, 0), tzinfo=_NEW_YORK).timestamp()
-    )
+__all__ = ["close_stamp", "md_payload", "md_response"]
 
 
 def md_response(
-    cboe_payload: dict[str, Any] | None = None,
     *,
     session: date = SESSION,
     spot: float = SPOT,
 ) -> dict[str, Any]:
-    """Return a MarketData chain response holding *cboe_payload*'s contracts."""
-    contracts = (cboe_payload or standard_chain(spot=spot))["data"]["options"]
-    count = len(contracts)
-    stamp = close_stamp(session)
-    return {
-        "s": "ok",
-        "optionSymbol": [c["option"] for c in contracts],
-        "underlying": ["SPX"] * count,
-        "bid": [c["bid"] for c in contracts],
-        "ask": [c["ask"] for c in contracts],
-        "openInterest": [c.get("open_interest") for c in contracts],
-        "volume": [c.get("volume") for c in contracts],
-        "underlyingPrice": [spot] * count,
-        "updated": [stamp] * count,
-        "iv": [None] * count,
-    }
+    """Return *session*'s dated response, holding the standard chain."""
+    response = standard_chain(spot=spot, session=session)["response"]
+    response["iv"] = [None] * len(response["optionSymbol"])
+    return response
 
 
 def md_payload(

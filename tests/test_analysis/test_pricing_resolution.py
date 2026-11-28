@@ -39,7 +39,8 @@ from deltadewa.marketdata import (
     Source,
     StaticProvider,
 )
-from deltadewa.marketdata.chain import ChainSnapshot, parse_cboe_chain
+from deltadewa.marketdata.chain import ChainSnapshot
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.chain_builders import (
     DECEMBER,
     DIVIDEND,
@@ -81,7 +82,7 @@ def _policy(
     return IpsPricingFeed(
         adopt=adopt,
         rate_series="DGS1",
-        chain_source=ChainSource.CBOE,
+        chain_source=ChainSource.MARKETDATA,
         max_quote_age_sessions=max_quote_age_sessions,
         max_spread_pct=25.0,
         override_warn_vol_points=2.0,
@@ -104,13 +105,8 @@ def _entered(
     )
 
 
-def _snapshot(*, timestamp: str | None = None) -> ChainSnapshot:
-    payload = (
-        standard_chain()
-        if timestamp is None
-        else standard_chain(timestamp=timestamp)
-    )
-    return parse_cboe_chain(payload)
+def _snapshot() -> ChainSnapshot:
+    return parse_marketdata_chain(standard_chain())
 
 
 def _chain(

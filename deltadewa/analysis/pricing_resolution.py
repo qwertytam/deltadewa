@@ -3,7 +3,7 @@
 Every price in the program rests on four inputs: the index level (spot), the
 risk-free rate, the dividend yield and each option's implied volatility.
 Until 9b a person typed all four. With a ``pricing_feed`` policy the
-nightly refresh caches Cboe's delayed SPX option chain and a FRED rate, and
+nightly refresh caches the SPX option chain and a FRED rate, and
 this module chooses, **for each input, one value and where it came from**:
 
 ``FETCHED``

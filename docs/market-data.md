@@ -39,12 +39,12 @@ to absorb. See RUNBOOK §9 for the crontab line and §11 to run it by hand.
 | SKEW percentile | `get_skew_percentile` | CBOE | `skew_percentile_history` | `assess_market_environment` |
 | **Spot (SPX)** | `get_spot` | CBOE | `spot_SPX` | `analysis.spot_reading.observe_spot`, `/monitor` (#336) |
 | Treasury yield *(with `pricing_feed`)* | `get_rate(series)` | FRED `DGS*` | `rate_<series>` | The book's rate when `adopt` names it; `/design` Pricing inputs |
-| SPX option chain *(with `pricing_feed`)* | `get_option_chain(underlying)` | CBOE delayed quotes | `chain_SPX`, plus last night's copy as `chain_SPX.prev` (files carry a `.json` suffix) | The book's spot and per-leg IVs when `adopt` names them; candidate IVs; `/design` Pricing inputs and Liquidity check |
+| SPX option chain *(with `pricing_feed`)* | `get_option_chain(underlying)` | MarketData.app | `mdchain_SPX`, plus the previous session's copy as `mdchain_SPX.prev` (files carry a `.json` suffix) | The book's spot and per-leg IVs when `adopt` names them; candidate IVs; `/design` Pricing inputs and Liquidity check |
 
 Notes on the table:
 
 - **Six index readings and nine cache files** (the two feed rows below the
-  six add `rate_<series>` and `chain_SPX` with its `.prev`, three more files,
+  six add `rate_<series>` and `mdchain_SPX` with its `.prev`, three more files,
   only with a `pricing_feed` section). `vix`/`vix_history` deliberately
   share `vix_fred`; the term structure fans out to five.
 - **VIX arrives twice, from two sources.** The headline VIX comes from
@@ -139,16 +139,10 @@ read as another's.
 - **`none`**: no chain is fetched or read. The rate can still be adopted,
   an adopted spot comes from the index close, and `volatility` cannot be
   adopted (a validation error).
-- **`cboe`**: Cboe's delayed-quote file, the JSON behind its website's
-  quote tables. It was never an official API, Cboe's pages prohibit
-  automated extraction of the quote tables, and since about 2026-11-19
-  Cloudflare refuses it (HTTP 403, "you have been blocked") to automated
-  clients. The code stays, selectable, so a restored route needs no code
-  change.
 
 | Series | Source | Cache key |
 | --- | --- | --- |
-| `chain` | the SPX option chain from `pricing_feed.chain_source`, cached **raw**: MarketData.app's chain for the last fully closed session (a few MB), or Cboe's delayed-quote file (about 13 MB) | `mdchain_SPX` or `chain_SPX` (the previous session's copy kept as `.prev`) |
+| `chain` | MarketData.app's SPX option chain for the last fully closed session (`chain_source: marketdata`), cached **raw** (a few MB) | `mdchain_SPX` (the previous session's copy kept as `.prev`) |
 | `rate` | the FRED constant-maturity series the policy names (`pricing_feed.rate_series`) | `rate_<series>` |
 
 Both live in the **cache folder**, `./cache` on the host (`/app/cache` in
@@ -609,10 +603,27 @@ chain (9b).
 - **Depth and volume** behind a quote, beyond the traded volume the payload
   reports.
 
+## Data sources and terms
+
+| Source | What it supplies | Terms |
+| --- | --- | --- |
+| MarketData.app | The SPX option chain (`chain_source: marketdata`) | Under its own licence |
+| FRED | `VIXCLS` and the `DGS*` Treasury series | FRED |
+| CBOE index history CSVs | `VIX9D`, `VIX3M`, `VIX6M`, `VIX1Y`, `SKEW` | Used under the operator's reading of [cboe.com/terms](https://www.cboe.com/terms), decided 2026-11-23 |
+
+**Cboe's delayed-quote option chain is retired** (#523): Cboe prohibits
+automated extraction of it. Nothing fetches it and `chain_source: cboe` is no
+longer accepted. That is separate from the index history CSVs above.
+
+No vendor payload is committed, put in the offsite backup or used as a test
+fixture.
+
 ## Option-chain spike (9b.0)
 
-A one-off measurement that preceded the feed, and the reference for the
-payload's shape and quirks. It was run on 2026-11-16 against Cboe's delayed-quote chain for the
+A one-off measurement that preceded the feed. **The source it measured is
+retired (#523)**: nothing fetches it. What it found about contracts and quotes
+(roots, symbols, spreads, solving from the mid) still holds; its payload shape
+does not describe the chain the program now reads. It was run on 2026-11-16 against Cboe's delayed-quote chain for the
 SPX (terms of use are the operator's to settle and are not revisited here),
 one payload, fetched once, **after the close** (20:39
 New York). The payload was kept outside the repo and is not committed.
