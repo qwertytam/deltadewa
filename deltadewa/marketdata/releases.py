@@ -48,6 +48,7 @@ __all__ = [
     "describe_sessions_behind",
     "is_rate_day",
     "latest_released_rate_date",
+    "previous_trading_day",
     "rate_sessions_behind",
 ]
 
@@ -82,6 +83,11 @@ def _previous(day: date, matches: Callable[[date], bool]) -> date:
     while not matches(day):
         day -= timedelta(days=1)
     return day
+
+
+def previous_trading_day(day: date) -> date:
+    """Return the last NYSE session before *day*."""
+    return _previous(day, is_trading_day)
 
 
 def latest_released_rate_date(now: datetime) -> date:

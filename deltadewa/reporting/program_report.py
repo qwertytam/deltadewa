@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from html import escape
 from typing import TYPE_CHECKING, Any, Final
+from zoneinfo import ZoneInfo
 
 from deltadewa.analysis.carry import carry_vs_budget
 from deltadewa.analysis.convexity_band import (
@@ -45,6 +46,12 @@ from deltadewa.analysis.realized_carry import (
     latest_period,
     since_inception,
 )
+from deltadewa.marketdata.chain import is_trading_day
+from deltadewa.marketdata.releases import (
+    chain_sessions_behind,
+    describe_sessions_behind,
+    previous_trading_day,
+)
 
 if TYPE_CHECKING:
     from deltadewa.analysis.convexity_band import ConvexityGrading
@@ -55,6 +62,12 @@ if TYPE_CHECKING:
     from deltadewa.ips_config import IpsConfig, IpsVega
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.history import PositionHistory
+
+#: The exchange's zone: the release rule a priced close is explained by.
+_NEW_YORK: Final[ZoneInfo] = ZoneInfo("America/New_York")
+
+#: ``date.weekday()`` of a Saturday; this and Sunday's are the weekend.
+_SATURDAY: Final = 5
 
 # One unbroken literal, deliberately: the "Handbook links" workflow greps
 # the tree for handbook URLs, and a `\` line continuation inside the URL
@@ -1010,11 +1023,62 @@ def _build_market_context(
     )
 
 
+def _day_name(day: datetime.date) -> str:
+    """Return *day* with its weekday: ``"Friday 2027-01-15"``."""
+    return f"{day:%A %Y-%m-%d}"
+
+
+def _priced_close_line(
+    session: datetime.date,
+    priced_at: datetime.datetime,
+) -> str:
+    """Name the close the book was priced on, and why it is not a later one.
+
+    The digest runs on a Monday (RUNBOOK 9). On an ordinary one that is
+    Friday's close. On a Monday holiday Friday's close is not released until
+    Tuesday, so the newest there is is Thursday's: a reader expecting
+    Friday's is told so. A close the source has already moved past (a late
+    or failed refresh) is said to be behind, which is a different thing.
+
+    Args:
+        session: The session of the close priced on.
+        priced_at: When the process read the feed (aware).
+
+    Returns:
+        One or two sentences.
+
+    """
+    plain = f"Priced on the {_day_name(session)} close from the pricing feed."
+    behind = chain_sessions_behind(session, now=priced_at)
+    if behind:
+        return (
+            f"{plain} It is {describe_sessions_behind(behind)} the newest "
+            "close the source had released: check the refresh log."
+        )
+    run_day = priced_at.astimezone(_NEW_YORK).date()
+    last_session = previous_trading_day(run_day)
+    if is_trading_day(run_day) or session >= last_session:
+        return plain
+    kind = (
+        "a weekend day"
+        if run_day.weekday() >= _SATURDAY
+        else ("a market holiday")
+    )
+    return (
+        f"{_day_name(run_day)} is {kind}, so "
+        f"{_day_name(last_session)}'s close is not yet released. Priced on "
+        f"the {_day_name(session)} close from the pricing feed, the newest "
+        "released."
+    )
+
+
 def _input_lines(ledger: ProvenanceLedger) -> tuple[str, ...]:
     """Say what the book was priced on, when a feed is adopted (9b).
 
     The digest is its own fresh process, so "priced on the <close>" is
-    always the latest cached session. Overrides are listed every time
+    always the latest cached session (:func:`_priced_close_line` says when
+    that is not the last trading day's, and why). Overrides are listed
+    every time
     (they last until cleared, so each is a number that can be forgotten),
     with the feed's own figure beside it.
     """
@@ -1022,8 +1086,7 @@ def _input_lines(ledger: ProvenanceLedger) -> tuple[str, ...]:
     if ledger.priced_at is not None:
         if ledger.priced_session is not None:
             lines.append(
-                f"Priced on the {ledger.priced_session} close from the "
-                "pricing feed.",
+                _priced_close_line(ledger.priced_session, ledger.priced_at),
             )
         else:
             lines.append("The pricing feed gave no usable close to price on.")

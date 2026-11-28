@@ -260,7 +260,7 @@ curl http://<tailscale-ip>:8050/health
 needs one extra step: the new cache folder starts empty, so `/health` reads
 `market_data` `UNAVAILABLE` (and `status` degraded) until the refresh job
 has run once. Run it by hand right after `up -d` (§11; `.env` must already
-carry the SMTP block, §10) instead of waiting for the 02:30 cron, then remove
+carry the SMTP block, §10) instead of waiting for the scheduled run, then remove
 the old `exports/marketdata-cache` (§1). Later deploys need neither. If the
 policy adopts anything from the feed (§4.1), also `docker compose restart
 app` after that refresh: the app reads the cache once, when it starts.
@@ -283,10 +283,11 @@ written to it.
 **The data path, and why the app restarts nightly.**
 
 ```text
-02:30  refresh job   -> ./cache  (the chain, the rate; §9)
-02:30+ restart app   -> the app reads ./cache ONCE, decides each input's
+daily    refresh job -> ./cache  (the chain, the rate; §9: 15:00 UTC with
+                        marketdata, else 02:30)
+then     restart app -> the app reads ./cache ONCE, decides each input's
                         value, and prices every page on it
-Sun 03:00 digest job -> reads the same ./cache in its own process and
+Mon 15:30 digest job -> reads the same ./cache in its own process and
                         decides the same way
 ```
 
@@ -536,7 +537,7 @@ That writes the **opening mark**: the book as it stands, priced once. Legs
 already held enter the history at their value in it; their earlier
 premiums are deliberately not reconstructed, and every surface says "No
 position history before <date>". `init` refuses a second time (exit 1).
-If it is never run, Sunday's weekly digest starts the history itself,
+If it is never run, Monday's weekly digest starts the history itself,
 so a missed step costs a few days of history, not all of it.
 
 From then on, record trades through `/design`'s **Record a trade** block (§6
@@ -635,7 +636,7 @@ structure tag, §6):
 the **Book changes** panel (in `/design`'s Planning zone) shows a close and an
 open per leg, each marked "(roll)" with its cash. Then run §5.1's
 `history_cli status`: the latest period should not list this roll among its
-breaks. (The Sunday digest's §4 is the same check, a week later.)
+breaks. (The next weekly digest's §4 is the same check, a week later.)
 
 **A close**: **Close** → **Lot**, **Contracts to close** (the **Whole lot**
 button fills the size; a partial close is a number you type), **Price per
@@ -651,12 +652,19 @@ the lot's expiry: it decides which period the cash falls in), then **Review
 settlement** and **Confirm and record settlement**.
 
 **What a back-dated trade does.** The history takes a mark each week (the
-Sunday digest, §9). A trade dated on or before the latest mark belongs to a
+Monday digest, §9). A trade has a date and no time, and that mark is taken
+while the market is open, so a trade dated **on** the mark's own date goes by
+when you record it: recorded before the mark was taken, it is in the week the
+mark ends; recorded after, in the next. Neither needs anything from you. (One
+recorded before Monday's mark is marked in it at Friday's close, so the move
+from that close to your fill sits in the week ending that day and offsets in
+the next.) A trade dated **before** the latest mark's date belongs to a
 stretch whose marks were taken without it, so realized carry will not tie to
 your statements there, and the review warns you (Add has no review, so it
 warns in its status line once it has recorded). It may be listed as a break
 and it may not (one dated before the history's opening mark is not listed by
-any period). Enter trades the week they happen.
+any period). Enter trades the week they happen. **Remove** follows the same
+rule.
 
 **If you used Remove for a trade.** It cannot be turned into a close
 afterwards. A deletion is a book edit with no cash, and the lot is gone from
@@ -1129,10 +1137,7 @@ them are kept apart:
 ```bash
 # deploy's crontab (crontab -e, as `deploy`) — the two jobs run through the
 # `jobs` compose service (see compose.yaml); the restart after the refresh
-# is the `app` service. The digest reads whatever cache the last refresh
-# left: with the 02:30 line, Sunday's 03:00 digest follows that night's run;
-# with the morning line below, it reads Saturday's (the chain is Thursday's
-# close over a weekend either way, §4.1).
+# is the `app` service. The digest reads whatever cache the last refresh left.
 # Cron runs in the HOST's local time: check `timedatectl` says UTC, or
 # shift the hours below.
 mkdir -p ~/deltadewa/logs
@@ -1152,8 +1157,16 @@ crontab -e
 # release of the previous session's chain, §4.1). One line, not both.
 # 0 15 * * * cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh >> /home/deploy/deltadewa/logs/refresh.log 2>&1 ; docker compose restart app >> /home/deploy/deltadewa/logs/refresh.log 2>&1
 
-# Weekly digest, with delivery — Sundays 03:00 UTC, on the last refresh's cache.
-0 3 * * 0 cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --send-email >> /home/deploy/deltadewa/logs/weekly_report.log 2>&1
+# Weekly digest, with delivery — Mondays 15:30 UTC (10:30 New York in winter,
+# 11:30 in summer), 30 minutes after the 15:00 refresh and after the 09:30
+# release, so an ordinary Monday prices Friday's close. On a Monday market
+# holiday Friday's is not released yet: it prices Thursday's close and says
+# so. If the refresh is late or has failed it prices what is cached and says
+# how many sessions behind that is (and headlines STALE DATA once the cache is
+# older than data_ttl_minutes). With the 02:30 line, that run is 13 hours
+# earlier. It takes the week's boundary mark during market hours (§6.1), and
+# the nightly backup picks the mark up the next morning.
+30 15 * * 1 cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --send-email >> /home/deploy/deltadewa/logs/weekly_report.log 2>&1
 ```
 
 ```bash
@@ -1172,6 +1185,26 @@ BACKUP_REMOTE=<see private ops doc>
 BACKUP_HEARTBEAT_URL=<see private ops doc>
 30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
 ```
+
+**Moving the digest from Sunday to Monday (once, upgrading from 1.x).**
+Time the edit, or one week comes out wrong:
+
+1. Wait for a Sunday digest, then for the Monday 15:30 UTC after it. Make
+   steps 2 and 3 **after that and before the next Sunday 03:00 UTC**. An edit
+   made sooner fires a digest the very next day: a one-day period, and every
+   "Nth week" count moves up twice.
+2. In `deploy`'s crontab, replace the `0 3 * * 0` digest line with the
+   `30 15 * * 1` line above.
+3. At the heartbeat service, change the **digest** check to the same
+   schedule (`30 15 * * 1`, UTC; grace 1 day, §13). Left as a one-week
+   period it alarms before the first Monday run. Check that its next expected
+   ping is the coming Monday. Some services count from the last ping and show
+   the check late as soon as you change it; if yours does, ping its URL once
+   by hand.
+
+The first period after the move is **8 days**. Weekly and realized carry use
+the actual number of days, and the "Nth week" counts count digests, so
+neither needs adjusting.
 
 **Log rotation (#244)** — install once, as root:
 
@@ -1606,7 +1639,8 @@ docstring for the refresh/digest design rationale (`ops/backup-exports.sh`'s
 own `ping_heartbeat()` mirrors the same contract in bash, since that cron
 runs outside Python entirely). Suggested starting grace periods
 (comfortably over each job's own schedule; tune from there): refresh —
-period 1 day, grace 4 hours; digest — period 1 week, grace 1 day; backup
+period 1 day, grace 4 hours; digest — schedule `30 15 * * 1` (UTC; or a
+period of 1 week), grace 1 day; backup
 — period 1 day, grace 4 hours (same cadence reasoning as refresh — it
 also runs nightly, at 03:30).
 

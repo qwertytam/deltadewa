@@ -14,7 +14,7 @@ never run, the weekly digest's own mark step starts the history the first
 time it runs, so a forgotten step costs a few days of history, not all of
 it.
 
-``mark`` is what the weekly digest does every Sunday (see
+``mark`` is what the weekly digest does every Monday (see
 :func:`take_mark`); running it by hand is for a boundary the operator
 wants recorded, e.g. a quarter-end. At most one mark per program date:
 a second on the same day keeps the first, because a boundary mark is

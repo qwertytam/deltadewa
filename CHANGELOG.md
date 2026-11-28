@@ -33,6 +33,15 @@ history for that record instead.
   **Before deploying:** in the host's `config/ips.yaml`, replace
   `max_quote_age_days` with `max_quote_age_sessions`. The templates carry 3 as
   an example value. A file with only the old key does not load.
+- **The weekly digest moves to Monday 15:30 UTC (#520).** On an ordinary
+  Monday it prices Friday's close (the Sunday run always priced Thursday's).
+  On a Monday market holiday it prices Thursday's and says so, naming both
+  days; after a late or failed refresh it says how many sessions behind the
+  close is. The weekly mark moves with it, so **the first period after the
+  move is 8 days**.
+  **Deploy step:** change the digest's crontab line and the digest check's
+  schedule at the heartbeat service, after the Monday 15:30 UTC that follows a
+  Sunday digest and before the next Sunday 03:00 UTC (RUNBOOK §9).
 
 ### Fixed
 

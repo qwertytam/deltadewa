@@ -41,6 +41,7 @@ from deltadewa.reporting.weekly_report import (
 )
 from deltadewa.reporting.weekly_snapshot import (
     WeeklySnapshot,
+    standing_breaches,
     standing_roll_now,
 )
 
@@ -782,3 +783,35 @@ class TestEachVintageOfSnapshotFile:
         assert hidden.standing_roll.may_be_longer is True
         assert recorded.standing_roll is not None
         assert recorded.standing_roll.may_be_longer is False
+
+
+class TestTheScheduleMoveToMonday:
+    """#520: the runs count snapshots, so an 8-day first week changes none."""
+
+    def test_a_monday_after_two_sundays_counts_as_the_third_week(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        report = _make_report(within_budget=False)
+        first = _digest(monkeypatch, _roll_now_leg(), report=report)
+        # Two Sunday digests, then this week's, on the Monday 8 days later.
+        sunday = _AS_OF - timedelta(days=8)
+        history = tuple(
+            replace(first.snapshot, as_of=day)
+            for day in (sunday - timedelta(days=7), sunday)
+        )
+
+        digest = _digest(
+            monkeypatch,
+            _roll_now_leg(),
+            history=history,
+            report=report,
+        )
+
+        assert digest.elapsed_days == 8
+        assert digest.standing_roll is not None
+        assert digest.standing_roll.weeks == 3
+        assert digest.standing_roll.since == history[0].as_of
+        breaches = standing_breaches(history, digest.snapshot)
+        assert breaches
+        assert {breach.weeks for breach in breaches} == {3}
