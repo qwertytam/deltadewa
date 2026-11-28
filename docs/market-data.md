@@ -441,8 +441,10 @@ Two consequences worth knowing:
   dead cron. `/health`'s `market_data.series` (per-reading
   quality/as_of/fetched_at) and `market_data.oldest_series` are that
   breakdown; the chrome stamp shows the same `fetched_at`/laggard pair
-  inline: `Data as of 2026-08-20 20:00 EDT (CACHED · refreshed
-  2026-08-25 02:30 EDT · oldest series: vix)`.
+  inline: `Data as of 2026-08-21 (CACHED · refreshed
+  2026-08-25 02:30 EDT · oldest series: vix)`. A series' observation date is
+  shown as that date, never converted to a time (#506); `refreshed` is a
+  real instant, shown in the program's timezone with the zone.
 
 ### Hand-entered inputs
 

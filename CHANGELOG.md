@@ -63,6 +63,13 @@ history for that record instead.
   chain is solved on the held leg's own volatility, as its cost already was.
   Unchanged: other gaps in the chain (still the book's flat volatility,
   labelled), a volatility you type, and running with no fetched chain.
+- **A reading's date is no longer printed as the evening before (#506).** The
+  banner, `/monitor`'s observed-spot line and the provenance panel converted a
+  date-only observation as if it were an instant, so it showed one day early
+  with an invented 19:00 (20:00 in summer). It is now just the date. Real
+  instants, such as when the data was fetched or when you confirmed an input,
+  show in the program's timezone with the zone, in the provenance panel too.
+  `/health` is unchanged, and no freshness grade depended on this.
 
 ### Removed
 

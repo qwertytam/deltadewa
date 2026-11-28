@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from dash import html
 
 from deltadewa.analysis.provenance import Freshness, InputKind
+from deltadewa.clock import describe_stamp
 from deltadewa.marketdata.releases import describe_sessions_behind
 
 if TYPE_CHECKING:
@@ -37,9 +38,7 @@ _KIND_LABEL = {
 
 
 def _entry_row(entry: InputProvenance) -> html.Tr:
-    as_of_text = (
-        f"{entry.as_of:%Y-%m-%d %H:%M}" if entry.as_of is not None else "—"
-    )
+    as_of_text = describe_stamp(entry.as_of) if entry.as_of is not None else "—"
     age_text = f"{entry.age_days}d" if entry.age_days is not None else "—"
     max_age_text = (
         f"{entry.max_age_days}d" if entry.max_age_days is not None else "—"

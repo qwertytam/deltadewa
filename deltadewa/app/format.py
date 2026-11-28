@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
 from deltadewa.analysis.roll_status import verdict_reason
-from deltadewa.clock import program_now
+from deltadewa.clock import describe_stamp
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -115,22 +115,21 @@ def action_lines(label: str) -> str:
 
 
 def as_of_local(value: datetime) -> str:
-    """Format *value* in the program's timezone, with the zone abbreviation.
+    """Format an observation's ``as_of`` or any stored instant for a reader.
 
-    Same conversion ``chrome.py``'s provenance stamp applies: a bare
-    UTC/naive timestamp forces the reader to convert in their head to judge
-    freshness (#182), and the abbreviation tracks DST because it comes from
-    the zone itself rather than a fixed offset.
+    The same rule ``chrome.py``'s provenance stamp and the provenance panel
+    apply (:func:`~deltadewa.clock.describe_stamp`): a market reading's date
+    stays a date (#506), and a real instant is shown in the program's
+    timezone with the zone named (#182).
 
     Args:
-        value: A timezone-aware observation timestamp.
+        value: A reading's observation date, or a timezone-aware instant.
 
     Returns:
-        E.g. ``"2026-08-22 09:14 EDT"``.
+        E.g. ``"2026-08-21"`` or ``"2026-08-22 09:14 EDT"``.
 
     """
-    local = value.astimezone(program_now().tzinfo)
-    return f"{local:%Y-%m-%d %H:%M %Z}"
+    return describe_stamp(value)
 
 
 def _round_sig_figs(value: float, sig_figs: int = 3) -> float:
