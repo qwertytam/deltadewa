@@ -464,7 +464,9 @@ class TestReviewSaysWhatWillBeRecorded:
 class TestTheBackdatingWarning:
     @pytest.mark.parametrize(
         ("days_after_mark", "warned"),
-        [(-3, True), (0, True), (1, False)],
+        # Recorded now, after the mark, a trade dated on the mark's own date
+        # belongs to the next period (#520).
+        [(-3, True), (0, False), (1, False)],
         ids=["before", "on the mark date", "after"],
     )
     def test_a_trade_inside_a_closed_period_is_warned_not_blocked(
@@ -525,12 +527,14 @@ class TestTheBackdatingWarning:
         mark_day = te.last_mark_date(state)
         assert mark_day is not None
 
-        inside = te.back_dating_warnings(state, mark_day)
+        inside = te.back_dating_warnings(state, mark_day - timedelta(days=1))
+        on_the_day = te.back_dating_warnings(state, mark_day)
         blank = te.back_dating_warnings(state, None)
         after = te.back_dating_warnings(state, mark_day + timedelta(days=1))
 
         assert "taken without this trade" in inside[0]
         assert str(mark_day) in inside[0]
+        assert on_the_day == ()
         # A blank date is today's, which is on the mark's day here.
         assert blank == te.back_dating_warnings(state, te.program_today(state))
         assert after == ()
