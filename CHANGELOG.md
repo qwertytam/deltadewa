@@ -43,6 +43,13 @@ history for that record instead.
   schedule at the heartbeat service, after the Monday 15:30 UTC that follows a
   Sunday digest and before the next Sunday 03:00 UTC (RUNBOOK §9).
 
+- **The refresh job no longer re-downloads a chain it already holds (#524).**
+  When the newest released session is cached (a weekend, a holiday, a second
+  run the same day) it makes no chain request, logs that, brings the entry's
+  `fetched_at` up to now and counts the chain as refreshed, so the exit code,
+  the heartbeat and every freshness grade match a successful fetch.
+  `--refetch-chain` asks anyway.
+
 ### Removed
 
 - **Breaking, only for a policy that names it: `pricing_feed.chain_source:

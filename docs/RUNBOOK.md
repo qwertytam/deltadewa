@@ -1153,6 +1153,10 @@ crontab -e
 # With pricing_feed.chain_source: marketdata, run it at 15:00 UTC instead
 # (10:00 New York in winter, 11:00 in summer: always after the 09:30
 # release of the previous session's chain, §4.1). One line, not both.
+# MarketData releases a session at 09:30 New York on the next trading day, so
+# over a weekend or a holiday there is nothing newer to ask for: a run whose
+# newest released session is already cached makes no chain request, logs it,
+# and still counts the chain as refreshed (§11 says how to force one).
 # 0 15 * * * cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh >> /home/deploy/deltadewa/logs/refresh.log 2>&1 ; docker compose restart app >> /home/deploy/deltadewa/logs/refresh.log 2>&1
 
 # Weekly digest, with delivery — Mondays 15:30 UTC (10:30 New York in winter,
@@ -1414,7 +1418,12 @@ docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
 (`rate`), and with a chain source also the SPX option chain (`chain`):
 seven or eight series instead of six. With `marketdata` the chain is the
 last fully closed session, cached raw as `mdchain_SPX` (a few MB), with the
-previous session's copy beside it as `.prev`. With `chain_source: none`
+previous session's copy beside it as `.prev`. When the newest released
+session is already cached (a weekend, a holiday, a second run the same day)
+no chain request is made: the log says `no chain request made`, the entry's
+`fetched_at` moves to now, and the series counts as refreshed. To ask again
+anyway (the vendor corrected a session you hold), add `--refetch-chain` to
+the refresh command. With `chain_source: none`
 nothing calls a chain host. A chain download failing
 is a partial run (exit `1`): it does not stop the other series or the
 heartbeat. After a live

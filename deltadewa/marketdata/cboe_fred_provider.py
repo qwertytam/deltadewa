@@ -21,6 +21,7 @@ from deltadewa.marketdata._observation import Observation, Source
 from deltadewa.marketdata._policy import default_cache_dir, resolve_data_ttl
 from deltadewa.marketdata.marketdata_chain import (
     fetch_marketdata_chain,
+    latest_closed_session,
     marketdata_session_date,
     parse_marketdata_chain,
 )
@@ -296,6 +297,7 @@ class CboeFredProvider:
         force_fetch: bool = False,
         chain_source: ChainSource = ChainSource.NONE,
         marketdata_token: str | None = None,
+        refetch_chain: bool = False,
     ) -> None:
         """Initialize the provider.
 
@@ -336,6 +338,10 @@ class CboeFredProvider:
             marketdata_token: The MarketData.app API token, needed only to
                 *fetch* with ``chain_source: marketdata``; a read-only
                 provider never needs it.
+            refetch_chain: With *force_fetch*, request the chain even when
+                the newest releasable session is already cached (for a
+                vendor correction to a session already held). The default
+                skips that request; see :meth:`get_option_chain`.
 
         Raises:
             ValueError: If both *force_fetch* and *read_only* are
@@ -356,6 +362,7 @@ class CboeFredProvider:
         self._force_fetch = force_fetch
         self._chain_source = chain_source
         self._marketdata_token = marketdata_token
+        self._refetch_chain = refetch_chain
         self._chain_memo: dict[
             str,
             tuple[tuple[int, int] | None, datetime, ChainSnapshot],
@@ -492,6 +499,14 @@ class CboeFredProvider:
         memoised on the cache file's identity, so a read-only app does not
         decode megabytes on every page render.
 
+        **A forced fetch skips the request when there is nothing newer to
+        ask for** (#524): the cached session is already the newest one the
+        vendor releases. The entry is written again, so ``fetched_at`` means
+        "last confirmed to be the newest released", and the observation is
+        ``LIVE``: the TTL grade, the read-back and the heartbeat see what a
+        successful fetch would have given them. An older cached session,
+        including one kept because a release ran late, is requested.
+
         Raises:
             MarketDataError: If *underlying* is not ``SPX``, the chain source
                 is ``none``, or no chain can be fetched or read from cache.
@@ -517,6 +532,10 @@ class CboeFredProvider:
                 now=datetime.now(tz=UTC),
             )
 
+        if self._force_fetch and not self._refetch_chain:
+            current = self._current_chain(key)
+            if current is not None:
+                return current
         memoised = self._memoised_chain(key)
         if memoised is not None:
             return memoised
@@ -546,6 +565,39 @@ class CboeFredProvider:
             source=resolved.source,
             as_of=snapshot.quoted_at,
             fetched_at=resolved.fetched_at,
+        )
+
+    def _current_chain(self, key: str) -> Observation[ChainSnapshot] | None:
+        """Re-confirm a cached chain that nothing newer has been released after.
+
+        Returns ``None``, so the caller fetches, when nothing is cached, the
+        cached session is older than the newest the vendor releases now, or
+        the entry does not parse.
+        """
+        hit = self._cache.get_stale(key)
+        if hit is None or not isinstance(hit.value, dict):
+            return None
+        session = marketdata_session_date(hit.value)
+        if session is None or session < latest_closed_session(
+            datetime.now(tz=UTC),
+        ):
+            return None
+        try:
+            snapshot = parse_marketdata_chain(hit.value)
+        except MarketDataError:
+            return None
+        fetched_at = self._cache.set(key, hit.value)
+        _logger.info(
+            "%s: the %s session, the newest released, is already cached; "
+            "no chain request made",
+            key,
+            session,
+        )
+        return Observation(
+            value=snapshot,
+            source=Source.LIVE,
+            as_of=snapshot.quoted_at,
+            fetched_at=fetched_at,
         )
 
     def _memoised_chain(self, key: str) -> Observation[ChainSnapshot] | None:

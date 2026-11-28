@@ -9,6 +9,7 @@ and a read-only app does not decode it again on every page render.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -46,11 +47,13 @@ _NEXT_SESSION = date(2026, 11, 17)
 def _wanted(monkeypatch: pytest.MonkeyPatch) -> list[date]:
     """The session a fetch asks for; a test moves it by assigning ``[0]``."""
     asked = [SESSION]
-    monkeypatch.setattr(
-        chain_module,
-        "latest_closed_session",
-        lambda _now: asked[0],
-    )
+    for module in (chain_module, provider_module):
+        # Both the request and the skip ask which session is newest (#524).
+        monkeypatch.setattr(
+            module,
+            "latest_closed_session",
+            lambda _now: asked[0],
+        )
     return asked
 
 
@@ -281,6 +284,106 @@ class TestOptionChain:
         assert not list(tmp_path.glob("*.tmp"))
 
 
+class TestSkippingAChainAlreadyHeld:
+    """A forced fetch asks only when something newer can be released (#524)."""
+
+    def _job(
+        self,
+        tmp_path: Path,
+        vendor: _Vendor,
+        **kwargs: Any,
+    ) -> CboeFredProvider:
+        return _provider(tmp_path, vendor, force_fetch=True, **kwargs)
+
+    @pytest.mark.usefixtures("wanted")
+    def test_the_newest_session_held_means_no_request_and_a_live_result(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        vendor = _Vendor()
+        first = self._job(tmp_path, vendor).get_option_chain("SPX")
+
+        with caplog.at_level(logging.INFO):
+            second = self._job(tmp_path, vendor).get_option_chain("SPX")
+
+        assert vendor.session.get.call_count == 1
+        # What a successful fetch would give: LIVE, and a fresh stamp, so
+        # the TTL cannot grade the newest chain there is as stale.
+        assert second.source is Source.LIVE
+        assert first.fetched_at is not None
+        assert second.fetched_at is not None
+        assert second.fetched_at > first.fetched_at
+        assert second.value.session_date == SESSION
+        on_disk = json.loads((tmp_path / "mdchain_SPX.json").read_text())
+        assert on_disk["fetched_at"] == second.fetched_at.isoformat()
+        assert not (tmp_path / "mdchain_SPX.prev.json").exists()
+        assert "no chain request made" in caplog.text
+
+    def test_a_newer_releasable_session_is_requested(
+        self,
+        tmp_path: Path,
+        wanted: list[date],
+    ) -> None:
+        vendor = _Vendor()
+        self._job(tmp_path, vendor).get_option_chain("SPX")
+        wanted[0] = _NEXT_SESSION
+
+        observation = self._job(tmp_path, vendor).get_option_chain("SPX")
+
+        assert vendor.session.get.call_count == 2
+        assert observation.value.session_date == _NEXT_SESSION
+
+    def test_a_late_release_is_asked_for_again_by_the_next_run(
+        self,
+        tmp_path: Path,
+        wanted: list[date],
+    ) -> None:
+        """It compares with the session wanted, not the file's age."""
+        vendor = _Vendor()
+        self._job(tmp_path, vendor).get_option_chain("SPX")
+        wanted[0] = _NEXT_SESSION
+        vendor.session.get.side_effect = requests.ConnectionError("not yet")
+
+        late = self._job(tmp_path, vendor).get_option_chain("SPX")
+        again = self._job(tmp_path, vendor).get_option_chain("SPX")
+
+        assert (late.source, again.source) == (Source.STALE, Source.STALE)
+        assert vendor.session.get.call_count == 3
+
+    @pytest.mark.usefixtures("wanted")
+    def test_it_can_be_made_to_ask_anyway(self, tmp_path: Path) -> None:
+        vendor = _Vendor(spot=5000.0)
+        self._job(tmp_path, vendor).get_option_chain("SPX")
+        vendor.spot = 5001.0
+
+        corrected = self._job(
+            tmp_path,
+            vendor,
+            refetch_chain=True,
+        ).get_option_chain("SPX")
+
+        assert vendor.session.get.call_count == 2
+        assert corrected.value.spot == pytest.approx(5001.0)
+
+    @pytest.mark.usefixtures("wanted")
+    def test_a_held_entry_that_does_not_parse_is_fetched_again(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        vendor = _Vendor()
+        self._job(tmp_path, vendor).get_option_chain("SPX")
+        path = tmp_path / "mdchain_SPX.json"
+        entry = json.loads(path.read_text())
+        del entry["value"]["response"]["bid"]
+        path.write_text(json.dumps(entry))
+
+        observation = self._job(tmp_path, vendor).get_option_chain("SPX")
+
+        assert vendor.session.get.call_count == 2
+        assert observation.value.quotes
+
+
 @pytest.mark.usefixtures("wanted")
 class TestReadOnlyChain:
     """The app's read-only provider reads what the job wrote."""
@@ -290,6 +393,7 @@ class TestReadOnlyChain:
             tmp_path,
             _Vendor(spot=spot),
             force_fetch=True,
+            refetch_chain=True,
         ).get_option_chain("SPX")
 
     def test_reads_a_warm_cache_without_a_network(self, tmp_path: Path) -> None:

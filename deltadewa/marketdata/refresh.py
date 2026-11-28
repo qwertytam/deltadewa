@@ -14,17 +14,25 @@ schedule would instead leave a 72-hour Friday-to-Monday gap that the TTL
 would have to absorb, which is what turns a cache-warming cron into a
 policy problem.
 
-This job always attempts a live fetch for every series, regardless of the
-on-disk cache's freshness — the market-data TTL (``ips.yaml``'s
-``market_environment.data_ttl_minutes``, resolved via ``resolve_data_ttl``)
-governs when the *read-only* Dash app should treat a cached value as
-stale, not when this writer should bother re-observing. A within-TTL
-cache hit here must never stand in for the job actually running: on a
-daily cron against a multi-hour TTL, that would mean this job silently
+This job always attempts a live fetch for every series (one exception,
+below), regardless of the on-disk cache's freshness — the market-data TTL
+(``ips.yaml``'s ``market_environment.data_ttl_minutes``, resolved via
+``resolve_data_ttl``) governs when the *read-only* Dash app should treat a
+cached value as stale, not when this writer should bother re-observing. A
+within-TTL cache hit here must never stand in for the job actually running:
+on a daily cron against a multi-hour TTL, that would mean this job silently
 no-ops every other run, still logging success and still pinging the
 heartbeat, while ``fetched_at`` stops advancing behind a green exit code.
 The provider is constructed with ``force_fetch=True`` for exactly this
 reason (see ``CboeFredProvider``'s constructor docstring).
+
+**The one exception is the option chain** (#524). It is asked for by
+session, and the newest releasable session does not change over a weekend,
+a holiday or a second run the same day. When that session is already cached
+no request is made (each one spends the vendor's credits): the log says so,
+the entry's ``fetched_at`` is brought up to now ("last confirmed to be the
+newest released"), and the series counts as refreshed for the exit code and
+the heartbeat. ``--refetch-chain`` makes the request anyway.
 
 Each series is fetched independently: one failure never aborts the run,
 and a failed series' previous cache entry is left untouched — the disk
@@ -413,6 +421,15 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--refetch-chain",
+        action="store_true",
+        help=(
+            "Request the option chain even when the newest releasable "
+            "session is already cached (for a vendor correction to a "
+            "session already held). Without it that request is skipped."
+        ),
+    )
+    parser.add_argument(
         "--ips-path",
         type=Path,
         default=_DEFAULT_IPS_PATH,
@@ -563,6 +580,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             chain_source=chain_source,
             # Read here, at the one place that fetches; never logged.
             marketdata_token=os.environ.get(MARKETDATA_TOKEN_ENV) or None,
+            refetch_chain=args.refetch_chain,
         )
 
         skew_lookback_days = (

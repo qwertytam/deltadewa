@@ -1182,6 +1182,48 @@ class TestMainPricingFeed:
         )
         assert {"chain", "rate"} <= set(manifest["series"])
 
+    def test_a_second_run_asks_for_no_chain_and_ends_the_same(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#524: exit code, heartbeat and manifest as after a fetch."""
+        session = _dispatching_session()
+        argv = [
+            "--cache-dir",
+            str(tmp_path / "cache"),
+            "--ips-path",
+            str(_ips_with_chain(tmp_path)),
+            "--exports-dir",
+            str(tmp_path / "exports"),
+        ]
+
+        def chain_requests() -> int:
+            return sum(
+                _CHAIN_HOST in str(call.args[0])
+                for call in session.get.call_args_list
+            )
+
+        with (
+            patch.object(
+                refresh_module,
+                "CboeFredProvider",
+                side_effect=_factory(session),
+            ),
+            patch.object(refresh_module, "ping") as ping,
+        ):
+            codes = [main(argv), main(argv)]
+            after_two = chain_requests()
+            codes.append(main([*argv, "--refetch-chain"]))
+
+        assert codes == [0, 0, 0]
+        assert ping.call_count == 3
+        assert after_two == 1
+        assert chain_requests() == 2
+        manifest = json.loads(
+            (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).read_text(),
+        )
+        assert "chain" in manifest["series"]
+
     def test_a_second_run_does_not_duplicate_the_days_rows(
         self,
         tmp_path: Path,
