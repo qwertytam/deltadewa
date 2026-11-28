@@ -286,7 +286,7 @@ class CboeFredProvider:
     close is routinely older than the fetch.
     """
 
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments  # each is an independent, keyword-named setting of one provider
         self,
         cache_dir: Path | None = None,
         ttl: timedelta = timedelta(minutes=15),
