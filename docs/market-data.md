@@ -204,8 +204,18 @@ does not, and says so.
   (the strike grid, the sizing workbench, the ladder composer, a roll's cost)
   takes its IV from the same chain: the exact listed contract; else between the two listed
   strikes either side; else between the two listed expiries either side, in
-  total variance. Nothing is extrapolated: outside the listed range the
-  candidate uses the book's flat vol and is labelled so.
+  total variance. Nothing is extrapolated. **Past the chain's last listed
+  expiry a candidate is unmeasured** (#521): the strike candidates, the sizing
+  workbench and the ladder composer say `UNMEASURED` and print no figure or
+  verdict for it, and a ladder with such a rung shows no totals. The book's
+  flat vol is a typed figure nothing grades, so a candidate priced on it could
+  look cheapest for that reason alone. Elsewhere outside the listed range (a
+  strike beyond the listed ones, an expiry before the first, no usable
+  neighbouring quote) the candidate uses the book's flat vol and is labelled
+  so. A roll's cost and delta-based target use the held leg's own vol wherever
+  the chain cannot say. A volatility you type into the workbench is a what-if
+  and is priced. With no fetched chain, every candidate is priced on the
+  book's flat vol, by design.
 
 **Rate.** One book-level rate from one named FRED series
 (`pricing_feed.rate_series`, `DGS1` in the template), converted from a

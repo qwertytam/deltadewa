@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -34,6 +34,7 @@ from deltadewa.analysis.candidate import (
 )
 from deltadewa.analysis.convexity_band import grade_convexity
 from deltadewa.analysis.sizing import size_from_unit, sizing_basis
+from deltadewa.portfolio.vol_quote import BeyondChainError
 
 if TYPE_CHECKING:
     from deltadewa.analysis.convexity_band import ConvexityGrading
@@ -147,6 +148,26 @@ class UnsolvableRung:
 
 
 @dataclass(frozen=True)
+class UnmeasuredCell:
+    """A (target_delta, maturity) cell that cannot be priced (#521).
+
+    Its maturity is past the chain's last listed expiry, so there is no
+    volatility to solve its strike or price it on. It is not unsolvable and
+    it fails nothing: it is unmeasured.
+
+    Attributes:
+        target_delta: Requested put-delta magnitude.
+        maturity_years: Requested maturity for the cell, in years.
+        reason: Why, naming both expiries.
+
+    """
+
+    target_delta: float
+    maturity_years: float
+    reason: str
+
+
+@dataclass(frozen=True)
 class CandidateGridResult:
     """The outcome of :func:`build_candidate_grid`.
 
@@ -158,11 +179,14 @@ class CandidateGridResult:
             found, in delta-major order.
         unsolvable: Cells whose strike could not be solved, in the same
             delta-major order. Empty when every requested cell solved.
+        unmeasured: Cells past the chain's last listed expiry, in the same
+            order.
 
     """
 
     cells: CandidateGrid
     unsolvable: list[UnsolvableRung]
+    unmeasured: list[UnmeasuredCell] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +228,10 @@ def strike_for_delta(
         Strike price (float) at which ``|put_delta| ≈ target_delta``, or
         ``None`` when the target falls outside the solvable OTM range
         (e.g. *target_delta* ≥ 0.5).
+
+        With no *vol* and a fetched chain, a maturity past its last listed
+        expiry raises
+        :class:`~deltadewa.portfolio.vol_quote.BeyondChainError`.
 
     Raises:
         ValueError: Only when *target_delta* is non-positive (programmer
@@ -314,7 +342,8 @@ def build_candidate_grid(
         :class:`GridCell` in delta-major order (all maturities for the first
         delta, then all for the second, etc.) for every cell whose strike
         solved; ``unsolvable`` lists the cells whose strike could not be solved
-        (surfaced explicitly, never silently dropped).
+        and ``unmeasured`` those past the chain's last listed expiry (both
+        surfaced explicitly, never silently dropped).
 
     Raises:
         ValueError: When the book notional is 0 (no underlying position);
@@ -331,13 +360,24 @@ def build_candidate_grid(
 
     cells: CandidateGrid = []
     unsolvable: list[UnsolvableRung] = []
+    unmeasured: list[UnmeasuredCell] = []
     for delta, maturity in itertools.product(target_deltas, maturities_years):
-        strike = strike_for_delta(
-            portfolio,
-            target_delta=delta,
-            maturity_years=maturity,
-            vol=vol,
-        )
+        try:
+            strike = strike_for_delta(
+                portfolio,
+                target_delta=delta,
+                maturity_years=maturity,
+                vol=vol,
+            )
+        except BeyondChainError as exc:
+            unmeasured.append(
+                UnmeasuredCell(
+                    target_delta=delta,
+                    maturity_years=maturity,
+                    reason=str(exc),
+                ),
+            )
+            continue
         if strike is None:
             unsolvable.append(
                 UnsolvableRung(
@@ -391,4 +431,8 @@ def build_candidate_grid(
                 achieved_convexity=achieved_convexity,
             ),
         )
-    return CandidateGridResult(cells=cells, unsolvable=unsolvable)
+    return CandidateGridResult(
+        cells=cells,
+        unsolvable=unsolvable,
+        unmeasured=unmeasured,
+    )

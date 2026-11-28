@@ -54,6 +54,15 @@ history for that record instead.
   trading day <date>`, and the Roll plan's reasoning says the same, on
   `/design`, `/monitor` and the digest. On a trading day it reads `ROLL BY
   <date>` as before. The time trigger's own edge has not moved.
+- **A candidate past the chain's last listed expiry is unmeasured (#521).**
+  It was priced on the book's typed flat volatility, which nothing grades, so
+  it could look cheapest for that reason alone. The strike candidates, the
+  sizing workbench and the ladder composer now say `UNMEASURED` with the two
+  expiries and print no figure or verdict; a ladder with one such rung shows no
+  contract counts, totals or scorecard. A roll's delta-based target past the
+  chain is solved on the held leg's own volatility, as its cost already was.
+  Unchanged: other gaps in the chain (still the book's flat volatility,
+  labelled), a volatility you type, and running with no fetched chain.
 
 ### Removed
 

@@ -60,6 +60,7 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
+from deltadewa.portfolio.vol_quote import BeyondChainError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -1111,6 +1112,36 @@ def leg_action(
     )
 
 
+def _delta_target(
+    portfolio: OptionPortfolio,
+    held: OptionPosition,
+    *,
+    target_delta: float,
+    days_to_maturity: int,
+) -> float | None:
+    """Solve a roll's target strike at the held leg's remaining maturity.
+
+    Past the chain's last listed expiry the solve uses the held leg's own
+    volatility, as the roll's cost does
+    (:func:`~deltadewa.analysis.roll_status.roll_target_vol`), and never
+    the book's typed flat one (#521).
+    """
+    maturity_years = days_to_maturity / const.DAYS_PER_YEAR
+    try:
+        return strike_for_delta(
+            portfolio,
+            target_delta=target_delta,
+            maturity_years=maturity_years,
+        )
+    except BeyondChainError:
+        return strike_for_delta(
+            portfolio,
+            target_delta=target_delta,
+            maturity_years=maturity_years,
+            vol=held.option.volatility,
+        )
+
+
 def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # one structure's full roll context; every argument is a distinct input
     structure: RollStructure,
     *,
@@ -1139,12 +1170,11 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
                     anchor_record.moneyness.entry_otm_pct,
                 )
         elif target_basis == "delta" and target_delta is not None:
-            anchor_target = strike_for_delta(
+            anchor_target = _delta_target(
                 portfolio,
+                anchor,
                 target_delta=target_delta,
-                maturity_years=(
-                    anchor_record.days_to_maturity / const.DAYS_PER_YEAR
-                ),
+                days_to_maturity=anchor_record.days_to_maturity,
             )
 
     # ── Netted cost across every leg ─────────────────────────────────────

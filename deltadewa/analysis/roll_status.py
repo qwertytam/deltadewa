@@ -33,7 +33,7 @@ from deltadewa.analysis.crash_repricing import (
 )
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
-from deltadewa.portfolio.vol_quote import VolOrigin
+from deltadewa.portfolio.vol_quote import BeyondChainError, VolOrigin
 from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
@@ -252,7 +252,9 @@ def roll_target_vol(
     at the same rate and yield the held leg's IV was solved at, so the cost
     of the roll is measured on one surface. Where the chain cannot say (the
     new strike is outside the listed range, or no feed prices volatility)
-    this is the held leg's own volatility, exactly as before.
+    this is the held leg's own volatility, exactly as before. That includes
+    an expiry past the chain's last one (#521): the reference for a roll is
+    the leg it replaces, never the book's typed flat volatility.
     """
     try:
         quote = portfolio.candidate_vol(
@@ -260,6 +262,8 @@ def roll_target_vol(
             maturity=position.option.maturity_date,
             option_type=position.option.option_type,
         )
+    except BeyondChainError:
+        return position.option.volatility
     except Exception:  # pylint: disable=broad-exception-caught  # contained: this is on the digest's build path
         # Roll status feeds the weekly digest, and an unexpected fault in a
         # chain read must not take the whole build (and so the send and the

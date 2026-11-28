@@ -24,7 +24,35 @@ if TYPE_CHECKING:
 
     from deltadewa.constants import OptionType
 
-__all__ = ["VolOrigin", "VolQuote", "VolSource"]
+__all__ = ["BeyondChainError", "VolOrigin", "VolQuote", "VolSource"]
+
+
+class BeyondChainError(ValueError):
+    """A candidate expires after the chain's last listed expiry (#521).
+
+    There is nothing on the market to read its volatility from, and the
+    book's flat volatility is a typed figure nothing grades: where it is
+    below what the market would charge, the candidate prices cheapest and so
+    looks best. The candidate is **unmeasured**. A surface that shows
+    candidates says so and prints no figure for it.
+
+    An exception, not a flag on a quote, so that no caller can price such a
+    candidate by forgetting to look.
+
+    Attributes:
+        maturity: The candidate's expiry.
+        last_listed: The chain's last listed expiry.
+
+    """
+
+    def __init__(self, maturity: date, last_listed: date) -> None:
+        """Say which expiry is past which."""
+        super().__init__(
+            f"the expiry {maturity} is past the chain's last listed expiry, "
+            f"{last_listed}, so there is no market volatility to price it on",
+        )
+        self.maturity = maturity
+        self.last_listed = last_listed
 
 
 class VolOrigin(StrEnum):
@@ -37,7 +65,8 @@ class VolOrigin(StrEnum):
     BETWEEN_EXPIRIES = "BETWEEN_EXPIRIES"
     """Interpolated in total variance between two listed expiries."""
     BOOK_FLAT = "BOOK_FLAT"
-    """The book's flat volatility: outside the listed range, or no feed."""
+    """The book's flat volatility: no feed, or a gap inside the chain's
+    expiries (an expiry past its last one is :class:`BeyondChainError`)."""
     OVERRIDE = "OVERRIDE"
     """A volatility you typed into the workbench."""
 
@@ -66,5 +95,10 @@ class VolSource(Protocol):
         maturity: date,
         option_type: OptionType,
     ) -> VolQuote:
-        """Return the volatility for a candidate contract."""
+        """Return the volatility for a candidate contract.
+
+        Raises:
+            BeyondChainError: The expiry is past every one the source lists.
+
+        """
         ...

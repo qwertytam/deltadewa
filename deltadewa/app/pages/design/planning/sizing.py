@@ -28,7 +28,11 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     format_band_edge,
 )
-from deltadewa.analysis.sizing import GROSS_SIZING_NOTE, size_hedge
+from deltadewa.analysis.sizing import (
+    GROSS_SIZING_NOTE,
+    size_hedge,
+    sizing_basis,
+)
 from deltadewa.analysis.vol_source import vol_basis_note
 from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
@@ -36,6 +40,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.portfolio.vol_quote import BeyondChainError
 from deltadewa.reporting.program_report import build_vega_section
 
 from ..book import BOOK_VERSION_STORE
@@ -237,6 +242,46 @@ def _sizing_panel_view(
     )
 
 
+def _unmeasured_sizing_view(
+    portfolio: OptionPortfolio,
+    ips_config: IpsConfig,
+    *,
+    pct_otm: float,
+    maturity_years: float,
+    reason: str,
+) -> Component:
+    """Render a candidate past the chain's last expiry (#521).
+
+    The target it would be sized to does not depend on any volatility, so it
+    is shown. Nothing priced on the candidate is: no payoff, carry, contract
+    count, convexity or verdict.
+    """
+    basis = sizing_basis(portfolio, ips_config, purpose="hedge sizing")
+    return html.Div(
+        [
+            html.H4("Rationale"),
+            html.P(
+                "The hedge must recover "
+                f"{fmt.currency(basis.required_crash_offset)} beyond the "
+                "drawdown tolerance at the IPS crash.",
+                className="plain-language",
+            ),
+            html.H4("Candidate economics"),
+            html.P(
+                f"{pct_otm:.1f}% OTM, {maturity_years:.2f}y to expiry — "
+                f"{fmt.unmeasured_candidate(reason)}",
+                className="unsolvable-note",
+            ),
+            html.P(
+                "No contract count, carry, convexity or verdict is shown. To "
+                "price it on a volatility of your own, type one in the "
+                "volatility override.",
+                className="plain-language",
+            ),
+        ],
+    )
+
+
 def _vol_basis_children(result: HedgeSizingResult) -> list[Component]:
     """Say what the candidate was priced on, when it is not the flat vol (9b).
 
@@ -332,13 +377,22 @@ def _render_sizing_panel_logic(
     else:
 
         def _build() -> Component:
-            result = size_hedge(
-                portfolio,
-                ips_config,
-                candidate_pct_otm=pct_otm,
-                candidate_maturity_years=maturity_years,
-                vol=vol_override,
-            )
+            try:
+                result = size_hedge(
+                    portfolio,
+                    ips_config,
+                    candidate_pct_otm=pct_otm,
+                    candidate_maturity_years=maturity_years,
+                    vol=vol_override,
+                )
+            except BeyondChainError as exc:
+                return _unmeasured_sizing_view(
+                    portfolio,
+                    ips_config,
+                    pct_otm=pct_otm,
+                    maturity_years=maturity_years,
+                    reason=str(exc),
+                )
             return _sizing_panel_view(result, ips_config)
 
         candidate = _safe_render(_build, blocked_hint=_SIZING_BLOCKED_HINT)

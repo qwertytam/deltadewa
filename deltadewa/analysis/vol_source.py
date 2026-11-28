@@ -19,9 +19,12 @@ Rules, in order, and nothing is extrapolated:
    two listed expiries either side gives its IV at the strike (exact or
    between strikes), and the two are interpolated in **total variance**
    (``sigma^2 * T``), linear in time, the standard calendar interpolation.
-4. **The book's flat volatility**, labelled ``BOOK_FLAT``, anywhere outside
-   the listed range (a strike beyond the listed ones, an expiry before the
-   first or after the last) or where a neighbour has no usable quote.
+4. **Past the last listed expiry there is no volatility at all** (#521):
+   :class:`~deltadewa.portfolio.vol_quote.BeyondChainError`, and the
+   candidate is unmeasured.
+5. **The book's flat volatility**, labelled ``BOOK_FLAT``, anywhere else the
+   chain cannot say: a strike beyond the listed ones, an expiry before the
+   first, or where a neighbour has no usable quote.
 """
 
 from __future__ import annotations
@@ -31,7 +34,12 @@ from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.chain_quotes import read_contract
-from deltadewa.portfolio.vol_quote import VolOrigin, VolQuote, VolSource
+from deltadewa.portfolio.vol_quote import (
+    BeyondChainError,
+    VolOrigin,
+    VolQuote,
+    VolSource,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -147,7 +155,12 @@ class ChainVolSource:
             The IV and how it was decided; the book's flat volatility,
             labelled, when the chain cannot say.
 
+        Raises:
+            BeyondChainError: *maturity* is past the last listed expiry.
+
         """
+        if self._expiries and maturity > self._expiries[-1]:
+            raise BeyondChainError(maturity, self._expiries[-1])
         if maturity in self._expiries:
             at_expiry = self._at_listed_expiry(maturity, option_type, strike)
             if at_expiry is not None:

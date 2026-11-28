@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
 from deltadewa.analysis.roll_status import verdict_reason
 from deltadewa.clock import program_now
 
@@ -77,6 +78,23 @@ def signed_percent(value: float, *, decimals: int = 1) -> str:
 
     """
     return f"{value:+.{decimals}f}%"
+
+
+def unmeasured_candidate(reason: str) -> str:
+    """Return what every candidate surface says of an unmeasured one (#521).
+
+    One sentence, so the strike candidates, the sizing workbench and the
+    ladder composer cannot word it differently.
+
+    Args:
+        reason: Why it cannot be priced
+            (``str(BeyondChainError)``).
+
+    Returns:
+        ``UNMEASURED``, the reason, and that it is not a breach.
+
+    """
+    return f"UNMEASURED: {reason}. {UNMEASURED_NOT_BREACHING}"
 
 
 def action_lines(label: str) -> str:

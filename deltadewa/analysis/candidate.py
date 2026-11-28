@@ -147,6 +147,16 @@ def build_put_valuation(
 # ---------------------------------------------------------------------------
 
 
+def candidate_maturity_date(
+    portfolio: OptionPortfolio,
+    maturity_years: float,
+) -> datetime:
+    """Return the expiry of a candidate *maturity_years* out from today."""
+    return portfolio.valuation_date + timedelta(
+        days=round(maturity_years * const.DAYS_PER_YEAR),
+    )
+
+
 def evaluate_candidate(
     portfolio: OptionPortfolio,
     *,
@@ -199,9 +209,7 @@ def evaluate_candidate(
 
     pct_otm = (spot - strike) / spot * 100.0
 
-    maturity_date = portfolio.valuation_date + timedelta(
-        days=round(maturity_years * const.DAYS_PER_YEAR),
-    )
+    maturity_date = candidate_maturity_date(portfolio, maturity_years)
     vol_quote = (
         VolQuote(vol, VolOrigin.OVERRIDE)
         if vol is not None

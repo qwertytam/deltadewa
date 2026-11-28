@@ -581,7 +581,8 @@ start**: the refresh is followed by `docker compose restart app` (with
 `marketdata`, run both in the morning, `0 15 * * *` UTC, RUNBOOK §9), and
 both pages say a reload does not update prices. Candidates the book does not
 hold are priced on the same smile (`analysis/vol_source.py`: exact contract,
-between strikes, between expiries, else the book's flat vol, labelled).
+between strikes, between expiries, else the book's flat vol, labelled; past
+the chain's last expiry it is unmeasured, #521).
 Overrides (spot, one option's IV) and the dividend-yield edit are
 review-then-confirm on `/design`'s **Pricing inputs** panel, and are listed on
 `/monitor` and in the digest. A fetched value is never saved to the book,

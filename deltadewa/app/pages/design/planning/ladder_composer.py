@@ -54,6 +54,7 @@ from deltadewa.analysis.ladder import (
     materialize_ladder,
     profile_depths,
     size_ladder,
+    unmeasured_rungs,
 )
 from deltadewa.analysis.sizing import GROSS_SIZING_NOTE
 from deltadewa.analysis.vol_source import vol_basis_note
@@ -74,7 +75,7 @@ if TYPE_CHECKING:
     from dash.development.base_component import Component
 
     from deltadewa.analysis.hedge_efficiency import HedgeEfficiency
-    from deltadewa.analysis.ladder import SizedLadder
+    from deltadewa.analysis.ladder import SizedLadder, UnmeasuredRung
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
@@ -730,6 +731,61 @@ def _rung_vol_text(portfolio: OptionPortfolio, sized: SizedLadder) -> str:
     )
 
 
+def _unmeasured_ladder_view(
+    ladder: ProposedLadder,
+    gaps: Sequence[UnmeasuredRung],
+) -> Component:
+    """Render a ladder with a rung past the chain's last expiry (#521).
+
+    The ladder is sized and graded as one, so no contract count, total,
+    scorecard or crash profile is shown: summing the other rungs would
+    present part of a ladder as the ladder.
+    """
+    reasons = {gap.spec: gap.reason for gap in gaps}
+    rows = [
+        html.Tr(
+            [
+                html.Td(f"{spec.pct_otm:.1f}% OTM"),
+                html.Td(f"{spec.maturity_years:.2f}y"),
+                html.Td(
+                    fmt.unmeasured_candidate(reasons[spec])
+                    if spec in reasons
+                    else "Not sized: the ladder is unmeasured.",
+                ),
+            ],
+        )
+        for spec in ladder.rungs
+    ]
+    return html.Div(
+        [
+            html.P(
+                f"This ladder is UNMEASURED: {len(gaps)} of its "
+                f"{len(ladder.rungs)} rung(s) cannot be priced. No contract "
+                "count, total, grade or crash profile is shown, because a "
+                f"ladder is sized and graded as a whole. "
+                f"{UNMEASURED_NOT_BREACHING}",
+                className="unsolvable-note",
+            ),
+            html.H4("Rungs"),
+            html.Table(
+                [
+                    html.Thead(
+                        html.Tr(
+                            [
+                                html.Th("Rung"),
+                                html.Th("Tenor"),
+                                html.Th("Reading"),
+                            ],
+                        ),
+                    ),
+                    html.Tbody(rows),
+                ],
+                className="planning-table",
+            ),
+        ],
+    )
+
+
 def _composer_view(
     *,
     ladder: ProposedLadder,
@@ -737,6 +793,9 @@ def _composer_view(
     ips_config: IpsConfig,
 ) -> Component:
     """Size the ladder, grade it beside the live book, and lay it out."""
+    gaps = unmeasured_rungs(portfolio, ladder)
+    if gaps:
+        return _unmeasured_ladder_view(ladder, gaps)
     sized = size_ladder(portfolio, ips_config, ladder)
     shadow = materialize_ladder(portfolio, sized)
     baseline = scorecard(portfolio, ips_config)
