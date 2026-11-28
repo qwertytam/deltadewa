@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -29,7 +30,9 @@ from tests.chain_builders import (
 )
 
 _EXAMPLE_IPS = Path(__file__).parents[2] / "config" / "ips.example.yaml"
-_PROGRAM_DATE = date(2026, 11, 17)
+_NEW_YORK = ZoneInfo("America/New_York")
+#: Midday on the day after the chain's session, once it has been released.
+_GRADED_AT = datetime(2026, 11, 17, 12, tzinfo=_NEW_YORK)
 
 
 @pytest.fixture(name="snapshot")
@@ -51,8 +54,8 @@ def _read(snapshot, **overrides):
         "risk_free_rate": RATE,
         "dividend_yield": DIVIDEND,
         "max_spread_pct": 25.0,
-        "max_quote_age_days": 5,
-        "program_date": _PROGRAM_DATE,
+        "max_quote_age_sessions": 3,
+        "now": _GRADED_AT,
     }
     arguments.update(overrides)
     return read_contract(snapshot, **arguments)
@@ -148,20 +151,21 @@ class TestReadContract:
         assert reading.solved_iv is None
 
     @pytest.mark.parametrize(
-        ("program_date", "stale"),
+        ("graded_at", "stale"),
         [
-            (date(2026, 11, 21), False),
-            (date(2026, 11, 22), True),
+            # Session 11-16. Thursday's session is released Friday 09:30
+            # (3 behind, the limit); Friday's the next Monday (4 behind).
+            (datetime(2026, 11, 23, 9, 29, tzinfo=_NEW_YORK), False),
+            (datetime(2026, 11, 23, 9, 30, tzinfo=_NEW_YORK), True),
         ],
     )
-    def test_stale_quote_after_max_age(
+    def test_stale_quote_past_the_session_limit(
         self,
         snapshot,
-        program_date: date,
+        graded_at: datetime,
         stale: bool,
     ) -> None:
-        """Session 11-16 + 5 days is the last day it is fresh."""
-        reading = _read(snapshot, program_date=program_date)
+        reading = _read(snapshot, now=graded_at)
 
         assert (MatchFlag.STALE_QUOTE in reading.flags) is stale
         assert reading.usable is (not stale)
@@ -181,7 +185,7 @@ class TestRungReadings:
                 bare.pricing_feed,
                 risk_free_rate=RATE,
                 dividend_yield=DIVIDEND,
-                program_date=_PROGRAM_DATE,
+                now=_GRADED_AT,
             )
             == ()
         )
@@ -198,7 +202,7 @@ class TestRungReadings:
             ips.pricing_feed,
             risk_free_rate=RATE,
             dividend_yield=DIVIDEND,
-            program_date=_PROGRAM_DATE,
+            now=_GRADED_AT,
         )
 
         assert [r.quote.strike for r in readings if r.quote] == [
@@ -224,7 +228,7 @@ class TestRungReadings:
             ips.pricing_feed,
             risk_free_rate=RATE,
             dividend_yield=DIVIDEND,
-            program_date=_PROGRAM_DATE,
+            now=_GRADED_AT,
         )
 
         assert len(readings) == 3

@@ -292,11 +292,14 @@ pricing_feed:
                                  # close). cboe is Cboe's delayed-quote file,
                                  # blocked to automated clients since
                                  # November 2026 (docs/market-data.md).
-  max_quote_age_days: 5          # EXAMPLE VALUE — calendar days between the
-                                 # program's date and the chain's trading
-                                 # session beyond which a fetched quote is not
-                                 # used. 5 spans a long weekend plus a missed
-                                 # night.
+  max_quote_age_sessions: 3      # EXAMPLE VALUE — how many sessions behind the
+                                 # newest one its source could have released a
+                                 # fetched value may be and still price the
+                                 # book (the chain, the index close and the
+                                 # rate). Weekends, holidays and the hours
+                                 # before a release count for nothing, so a
+                                 # healthy feed reads 0 and each missed
+                                 # session adds 1 (docs/market-data.md).
   max_spread_pct: 25.0           # EXAMPLE VALUE — % of mid. A quote wider than
                                  # this yields no implied volatility. The
                                  # strikes a hedge ladder uses quoted 2-5%

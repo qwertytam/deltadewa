@@ -193,7 +193,7 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     "pricing_feed.chain_source": BandKind.NOT_A_BAND,
     # How old a fetched quote may be before it is not used: a cadence,
     # like pricing_inputs.*_max_age_days and liquidity.observation_*.
-    "pricing_feed.max_quote_age_days": BandKind.TRIGGER,
+    "pricing_feed.max_quote_age_sessions": BandKind.TRIGGER,
     # A spread above which a quote yields no IV, and the vol-point gap past
     # which an override is flagged: they label a reading, nothing is graded.
     "pricing_feed.max_spread_pct": BandKind.INTERPRETATION,

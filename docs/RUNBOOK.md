@@ -304,7 +304,7 @@ unavailable for that long, a minute after the refresh.
 
 1. Edit `config/ips.yaml` on the droplet. If it has no `pricing_feed:`
    section yet, paste the whole section from `config/ips.example.yaml`: all
-   six keys (`adopt`, `chain_source`, `rate_series`, `max_quote_age_days`,
+   six keys (`adopt`, `chain_source`, `rate_series`, `max_quote_age_sessions`,
    `max_spread_pct`, `override_warn_vol_points`) are required, and the
    loader refuses a partial section. Then set `pricing_feed.adopt: [spot,
    risk_free_rate, volatility]` (any subset; `dividend_yield` is refused)
@@ -354,13 +354,20 @@ until Monday 09:30. The header says which close the book is priced on.
 
 **What each input is priced on, and what you are told when the feed fails.**
 One effective value per input, each labelled with its origin
-(`FETCHED`, `LAST_GOOD`, `OVERRIDE`, `FALLBACK`, `ENTERED`):
+(`FETCHED`, `LAST_GOOD`, `OVERRIDE`, `FALLBACK`, `ENTERED`).
+
+A fed value's age is counted in **sessions** behind the newest one its source
+could have released (`pricing_feed.max_quote_age_sessions`), never in days:
+a weekend, a holiday and the hours before a release add nothing. A healthy
+feed reads 0 and each missed session adds 1; `/health` shows
+`market_data.feed.<series>.sessions_behind`. The rule for each series is in
+`docs/market-data.md`, "Age in sessions".
 
 |Situation|The book is priced on|What you are told|
 |---|---|---|
 |Normal|Last night's fetched value|The close it is from, in the header and the panel|
 |A night's download failed|The last good value, labelled with its date|`STALE` once the cache is older than `market_environment.data_ttl_minutes`: the banner, `/health`, and the digest's `STALE DATA` headline|
-|The last good value is older than `pricing_feed.max_quote_age_days`|Your typed value, graded by when you last confirmed it|The banner: "PRICING FEED DOWN — feed down since <date>; pricing on your value from <date>"; `/health` `status` degraded|
+|The last good value is more than `pricing_feed.max_quote_age_sessions` behind|Your typed value, graded by when you last confirmed it|The banner: "PRICING FEED DOWN — feed down since <date>; pricing on your value from <date>"; `/health` `status` degraded|
 |One option's quote has no bid or ask, is wider than `max_spread_pct`, or cannot be solved|That option alone falls back to your typed IV|The panel names the reason; a never-confirmed typed IV alarms through the existing hand-entered rule|
 |The resolving code itself raises|Your typed values, for everything|`/health` `resolution_error` and `status: "degraded"`; the Pricing inputs panel says so; **the app still boots and the weekly email still sends and pings**|
 
@@ -1522,8 +1529,8 @@ to read):
   heartbeat (§13), which would normally have alarmed first.
   `"market_data STALE (oldest series: chain (pricing feed))"` (or `rate`)
   is the pricing feed (9b, §4.1): an input in `pricing_feed.adopt` is
-  priced on that series and it is stale, or past `max_quote_age_days` and
-  so `UNAVAILABLE` (the book is then priced on your typed values, and the
+  priced on that series and it is stale, or more than
+  `max_quote_age_sessions` behind and so `UNAVAILABLE` (the book is then priced on your typed values, and the
   banner says so). A chain no input adopts is only listed under
   `market_data.feed`, never counted.
   `"pricing_inputs UNKNOWN (...)"` is the *book* half — a hand-entered

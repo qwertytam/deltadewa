@@ -17,7 +17,22 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **Breaking: a fetched value's age is counted in sessions, not calendar days
+  (#519).** `pricing_feed.max_quote_age_days` is replaced by the required
+  `pricing_feed.max_quote_age_sessions`. A value's age is now the number of
+  sessions after its own date that its source could already have released:
+  NYSE sessions from 09:30 New York the next trading day for the option chain
+  and the index close, and bond-market days from 17:00 New York the next
+  Federal Reserve business day for the FRED yield. A weekend, a holiday and
+  the hours before a release add nothing. The banner, the provenance panel,
+  the `/design` liquidity and Pricing inputs panels and the resolver's reasons
+  say "N sessions behind", and `/health` adds `sessions_behind` to each feed
+  series.
+  **Before deploying:** in the host's `config/ips.yaml`, replace
+  `max_quote_age_days` with `max_quote_age_sessions`. The templates carry 3 as
+  an example value. A file with only the old key does not load.
 
 ## [1.0.0] - 2026-11-22
 

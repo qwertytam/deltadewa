@@ -626,9 +626,11 @@ class IpsPricingFeed:
         ``chain_source`` is where the option chain comes from, or ``none``
         for no chain at all (then ``volatility`` cannot be adopted, and an
         adopted spot is the index close).
-        ``max_quote_age_days`` is calendar days between the program's date
-        and the chain's trading session, beyond which a fetched quote is
-        not used.
+        ``max_quote_age_sessions`` is how many sessions behind the newest
+        one its source could have released a fetched value may be and still
+        price the book: the option chain, the index close and the rate
+        alike (``deltadewa.marketdata.releases``). A weekend, a holiday and
+        the hours before a release add nothing.
         ``max_spread_pct`` is a percent of mid; a quote wider than this
         yields no IV.
         ``override_warn_vol_points`` is the gap, in vol points, between an
@@ -638,7 +640,7 @@ class IpsPricingFeed:
     adopt: tuple[str, ...]
     rate_series: str
     chain_source: ChainSource
-    max_quote_age_days: int
+    max_quote_age_sessions: int
     max_spread_pct: float
     override_warn_vol_points: float
 
@@ -1566,17 +1568,17 @@ def _parse_pricing_feed(config: dict[str, Any]) -> IpsPricingFeed | None:
             "chain there is nothing to adopt. Set a chain_source or take "
             "volatility out of adopt.",
         )
-    max_age = _require_field(section, "pricing_feed", "max_quote_age_days")
+    max_age = _require_field(section, "pricing_feed", "max_quote_age_sessions")
     if not _is_int(max_age) or max_age <= 0:
         raise IpsConfigError(
-            "pricing_feed.max_quote_age_days must be an integer > 0, "
+            "pricing_feed.max_quote_age_sessions must be an integer > 0, "
             f"got {max_age!r}",
         )
     return IpsPricingFeed(
         adopt=tuple(raw_adopt),
         rate_series=series,
         chain_source=source,
-        max_quote_age_days=max_age,
+        max_quote_age_sessions=max_age,
         max_spread_pct=_positive_number(section, "max_spread_pct"),
         override_warn_vol_points=_positive_number(
             section,

@@ -71,6 +71,7 @@ def _panel_text(app: ProgramDashApp, ips_config: object = None) -> str:
         _render_liquidity_panel_logic(
             portfolio=app.program_state.portfolio,
             ips_config=config,  # type: ignore[arg-type]
+            graded_at=app.program_state.resolution.resolved_at,
             market_data=app.market_data,
         ),
     )
@@ -330,7 +331,7 @@ class TestFetchedLiquidity:
         self,
         tmp_path: Path,
     ) -> None:
-        """A chain from 2020 is far past any max_quote_age_days."""
+        """A chain from 2020 is far past any max_quote_age_sessions."""
         app = _app_with_chain(tmp_path, timestamp="2020-01-03 01:00:00")
 
         text = _panel_text(app)

@@ -34,8 +34,14 @@ from deltadewa.app.panel_guard import safe_chrome
 from deltadewa.clock import program_trading_date
 from deltadewa.ips_config import IpsPricingInputs
 from deltadewa.marketdata import MarketDataError, default_cache_dir
+from deltadewa.marketdata.releases import (
+    chain_sessions_behind,
+    rate_sessions_behind,
+)
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from dash.development.base_component import Component
     from flask import Flask, Response
 
@@ -152,15 +158,36 @@ def _resolution_payload(
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
+def _sessions_behind(
+    name: str,
+    observation: Observation[Any],
+    graded_at: datetime,
+) -> int | None:
+    """Return how far a cached feed series is behind, in its own sessions."""
+    if name == "chain":
+        return chain_sessions_behind(
+            observation.value.session_date,
+            now=graded_at,
+        )
+    if observation.as_of is None:
+        return None
+    return rate_sessions_behind(observation.as_of.date(), now=graded_at)
+
+
 def _feed_payload(
     provider: MarketDataProvider,
     ips_config: IpsConfig | None,
+    graded_at: datetime,
 ) -> dict[str, Any] | None:
     """Build ``/health``'s ``market_data.feed``: the 9b pricing-feed series.
 
     The option chain and the policy's FRED rate series, each with the same
-    quality / as_of / fetched_at triple ``series`` carries. ``None`` when
-    ips.yaml has no ``pricing_feed`` section (nothing is fetched).
+    quality / as_of / fetched_at triple ``series`` carries, plus
+    ``sessions_behind``: how far the cached value is behind the newest one
+    its source could have released at *graded_at*, the instant the process
+    resolved its prices (``None`` with nothing cached, or without one).
+    ``None`` when ips.yaml has no ``pricing_feed`` section (nothing is
+    fetched).
 
     Deliberately **outside** ``market_data.series`` and outside
     ``assess_market_environment`` (the four VIX-family readings). Each
@@ -196,6 +223,7 @@ def _feed_payload(
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
+                "sessions_behind": None,
             }
             continue
         except Exception:  # pylint: disable=broad-exception-caught
@@ -207,6 +235,7 @@ def _feed_payload(
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
+                "sessions_behind": None,
             }
             continue
         payload[name] = {
@@ -226,6 +255,7 @@ def _feed_payload(
                 if observation.fetched_at is not None
                 else None
             ),
+            "sessions_behind": _sessions_behind(name, observation, graded_at),
         }
     adopt = frozenset(feed.adopt)
     adopted = {
@@ -455,6 +485,7 @@ def create_app(
             market_data_payload["feed"] = _feed_payload(
                 market_data,
                 ips_config,
+                state.resolution.resolved_at,
             )
             market_data_payload["resolution"] = _resolution_payload(
                 state,

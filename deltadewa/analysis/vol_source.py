@@ -35,7 +35,7 @@ from deltadewa.portfolio.vol_quote import VolOrigin, VolQuote, VolSource
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from datetime import date
+    from datetime import date, datetime
 
     from deltadewa.constants import OptionType
     from deltadewa.ips_config import IpsPricingFeed
@@ -95,7 +95,7 @@ class ChainVolSource:
         risk_free_rate: float,
         dividend_yield: float,
         feed: IpsPricingFeed,
-        program_date: date,
+        now: datetime,
         book_vol: float,
     ) -> None:
         """Hold the chain and the inputs every IV is solved at.
@@ -105,7 +105,8 @@ class ChainVolSource:
             risk_free_rate: The effective rate the book is priced at.
             dividend_yield: The effective yield the book is priced at.
             feed: The ``pricing_feed`` policy (spread and age limits).
-            program_date: The book's valuation date, for the quote-age test.
+            now: The instant quote age is graded at (aware): the one the
+                process resolved its prices at.
             book_vol: The flat fallback volatility.
 
         """
@@ -113,7 +114,7 @@ class ChainVolSource:
         self._risk_free_rate = risk_free_rate
         self._dividend_yield = dividend_yield
         self._feed = feed
-        self._program_date = program_date
+        self._now = now
         self._book_vol = book_vol
         # Both roots: a contract listed only on the weekly root is still a
         # listed contract (``match`` prefers ``SPX`` where both list a date),
@@ -190,8 +191,8 @@ class ChainVolSource:
                 risk_free_rate=self._risk_free_rate,
                 dividend_yield=self._dividend_yield,
                 max_spread_pct=self._feed.max_spread_pct,
-                max_quote_age_days=self._feed.max_quote_age_days,
-                program_date=self._program_date,
+                max_quote_age_sessions=self._feed.max_quote_age_sessions,
+                now=self._now,
             )
             self._solved_memo[key] = (
                 reading.solved_iv if reading.usable else None

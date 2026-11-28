@@ -48,7 +48,6 @@ from deltadewa.app.chrome import priced_notice
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_guard import status_message as _status
 from deltadewa.app.section_nav import SectionSpec
-from deltadewa.clock import program_trading_date
 from deltadewa.marketdata import MarketDataError
 
 from ..book import BOOK_VERSION_STORE, MUTATION_STATUS, _guarded_mutation
@@ -444,8 +443,9 @@ def _panel_view(
             html.P(
                 f"Chain generated {snapshot.quoted_at:%Y-%m-%d %H:%M} UTC; "
                 f"quotes are the {snapshot.session_date:%Y-%m-%d} close "
-                f"({source}); a quote older than {feed.max_quote_age_days} "
-                f"days is flagged STALE-QUOTE, one wider than "
+                f"({source}); a quote more than "
+                f"{feed.max_quote_age_sessions} sessions behind is flagged "
+                f"STALE-QUOTE, one wider than "
                 f"{feed.max_spread_pct:g}% of mid WIDE.",
                 className="env-verdict",
             ),
@@ -456,8 +456,8 @@ def _panel_view(
     if snapshot is None:
         return html.Div(body)
     portfolio = state.portfolio
-    program_date = program_trading_date(ips_config.program.timezone).date()
-    held = read_positions(snapshot, portfolio, feed, program_date=program_date)
+    graded_at = state.resolution.resolved_at
+    held = read_positions(snapshot, portfolio, feed, now=graded_at)
     entered = state.entered
     if held:
         body.append(html.H4("Held options"))
@@ -487,7 +487,7 @@ def _panel_view(
         feed,
         risk_free_rate=portfolio.risk_free_rate,
         dividend_yield=portfolio.dividend_yield,
-        program_date=program_date,
+        now=graded_at,
     )
     if rungs:
         body.append(html.H4("strike_ladder rungs (candidates, not held)"))

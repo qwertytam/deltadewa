@@ -203,10 +203,8 @@ does not, and says so.
   listed. The vendor's `iv: 0` is irrelevant (the IV is solved), and a bid
   and an IV are tested separately.
 - *Stale quotes.* The payload carries no per-contract quote time, so a
-  quote's age is the program date minus the chain's trading session
-  (NYSE calendar; a payload overnight, at a weekend or on a holiday belongs
-  to the last close). Beyond `pricing_feed.max_quote_age_days` it is not
-  used.
+  quote's age is its chain's session's age ("Age in sessions", below). More
+  than `pricing_feed.max_quote_age_sessions` behind, it is not used.
 - *Candidates.* When `adopt` names `volatility` (otherwise they are priced at
   the book's flat vol, as before the feed), a strike the book does not hold
   (the strike grid, the sizing workbench, the ladder composer, a roll's cost)
@@ -235,6 +233,33 @@ On a weekend or holiday the book prices at the last trading day's close.
 `/monitor`'s book-versus-observed cross-check warns only when both figures
 are from the same session.
 
+**Age in sessions** (#519). A fed value's age is the number of observation
+days after its own date, up to the newest one its source could have released
+when the process read the feed. A weekend, a holiday and the hours before a
+release add nothing, so a healthy feed reads 0 and each missed session adds
+1. It is not a count of calendar days: those ran to four on a healthy
+Monday, so a limit loose enough for them was loose for real missed sessions.
+
+| Series | Observation days | Counts as released |
+| --- | --- | --- |
+| Option chain | NYSE sessions | 09:30 New York on the next trading day |
+| Index close (backup spot) | NYSE sessions | as the chain; a source that publishes sooner reads 0 |
+| FRED Treasury yield | Bond-market days | 17:00 New York on the first Federal Reserve business day after the observation |
+
+FRED appears to post a day's yield the following afternoon. The 17:00 rule
+is later on purpose: data already published reads 0, while an early rule
+would show a healthy feed as 1 behind every morning. The two calendars
+differ: the NYSE trades on Columbus Day and Veterans Day, when there is no
+Treasury yield.
+
+One limit, `pricing_feed.max_quote_age_sessions`, covers all three. A value
+up to that many sessions behind still prices the book, and every surface
+that shows the series says how far behind it is. The age is graded at the
+instant the process read the feed (the app: at start), so the banner and the
+`/design` panels cannot age one quote two ways; the nightly restart moves
+it. An app restarted after a release but before the refresh reads 1 behind,
+which is true: a newer value exists.
+
 **Provenance.** A fetched input is graded as a fetched one (`DataQuality`,
 by `fetched_at` against the data TTL, with the quote's age gating whether
 it is used). An override or a fallback is a hand-entered input, graded by
@@ -261,7 +286,7 @@ the panel says they stay solved at the chain's own index level.
 | --- | --- | --- | --- |
 | 1 | Normal | today's fetched value | the session of the quotes |
 | 2 | A night's download failed | the last good value, labelled with its date | `STALE` once `fetched_at` passes the TTL: banner, `/health`, and the digest headline by the unchanged #398 rule |
-| 3 | Last good value older than `max_quote_age_days` | the typed value, graded by its stamp | the banner: "feed down since <date>; pricing on your value from <date>" |
+| 3 | Last good value more than `max_quote_age_sessions` behind | the typed value, graded by its stamp | the banner: "feed down since <date>; pricing on your value from <date>" |
 | - | The resolving code itself raises | typed values for everything | `/health` and the banner say so; the weekly email still sends and pings |
 
 **Realized carry.** An option whose IV source changed between two weekly
@@ -457,8 +482,9 @@ not price (an override, a fallback, anything not adopted) is graded as
 hand-entered, by its stamp, exactly as before, with its origin named on the
 entry. The adopted series' quality is folded into `market_data_quality`, so
 the one `assess_freshness` rule alarms on a dead feed with no change to it:
-a chain served stale degrades the fetched cut, and a chain older than
-`max_quote_age_days` (not used, so the book is priced on typed values) reads
+a chain served stale degrades the fetched cut, and a chain more than
+`max_quote_age_sessions` behind (not used, so the book is priced on typed
+values) reads
 `UNAVAILABLE` and says "feed down since <date>; pricing on your value from
 <date>". One option whose quote cannot be priced from falls back alone and
 is graded by its typed stamp, so a never-confirmed typed IV alarms through
@@ -523,9 +549,9 @@ chain (9b).
   is matched on the cached chain; the result is a `FETCHED` observation
   dated to the close of its trading session (never later than the payload
   itself). It puts no nightly write on the book and cannot overwrite an
-  operator quote. A chain older than `pricing_feed.max_quote_age_days` is
-  not used at all (that key, not the operator-quote cadence, owns how old a
-  fetched close may be), so a dead feed leaves the checklist as it was
+  operator quote. A chain more than `pricing_feed.max_quote_age_sessions`
+  behind is not used at all (that key, not the operator-quote cadence, owns
+  how old a fetched close may be), so a dead feed leaves the checklist as it was
   rather than passing as a recent read.
 - **Which is graded.** The later of the two is graded and the other is shown
   beside it; on a tie the operator's wins. A broker quote taken at roll time

@@ -1628,7 +1628,7 @@ _VALID_FEED: dict[str, object] = {
     "adopt": [],
     "rate_series": "DGS1",
     "chain_source": "none",
-    "max_quote_age_days": 5,
+    "max_quote_age_sessions": 3,
     "max_spread_pct": 25.0,
     "override_warn_vol_points": 2.0,
 }
@@ -1659,7 +1659,7 @@ class TestPricingFeed:
             assert feed.adopt == ()
             assert feed.rate_series == "DGS1"
             assert feed.chain_source is ChainSource.NONE
-            assert feed.max_quote_age_days == 5
+            assert feed.max_quote_age_sessions == 3
             assert feed.max_spread_pct == pytest.approx(25.0)
             assert feed.override_warn_vol_points == pytest.approx(2.0)
 
@@ -1668,7 +1668,7 @@ class TestPricingFeed:
             "adopt": ["spot", "risk_free_rate", "volatility"],
             "rate_series": "DGS2",
             "chain_source": "cboe",
-            "max_quote_age_days": 3,
+            "max_quote_age_sessions": 2,
             "max_spread_pct": 15.5,
             "override_warn_vol_points": 1.25,
         }
@@ -1680,7 +1680,7 @@ class TestPricingFeed:
         assert feed.adopt == ("spot", "risk_free_rate", "volatility")
         assert feed.rate_series == "DGS2"
         assert feed.chain_source is ChainSource.CBOE
-        assert feed.max_quote_age_days == 3
+        assert feed.max_quote_age_sessions == 2
         assert feed.max_spread_pct == pytest.approx(15.5)
         assert feed.override_warn_vol_points == pytest.approx(1.25)
 
@@ -1690,7 +1690,7 @@ class TestPricingFeed:
             "adopt",
             "rate_series",
             "chain_source",
-            "max_quote_age_days",
+            "max_quote_age_sessions",
             "max_spread_pct",
             "override_warn_vol_points",
         ],
@@ -1765,9 +1765,9 @@ class TestPricingFeed:
             ({"chain_source": "not-a-source"}, "chain_source"),
             ({"chain_source": "Cboe"}, "chain_source"),
             ({"chain_source": None}, "chain_source"),
-            ({"max_quote_age_days": 0}, "max_quote_age_days"),
-            ({"max_quote_age_days": 2.5}, "max_quote_age_days"),
-            ({"max_quote_age_days": True}, "max_quote_age_days"),
+            ({"max_quote_age_sessions": 0}, "max_quote_age_sessions"),
+            ({"max_quote_age_sessions": 2.5}, "max_quote_age_sessions"),
+            ({"max_quote_age_sessions": True}, "max_quote_age_sessions"),
             ({"max_spread_pct": 0}, "max_spread_pct"),
             ({"max_spread_pct": -1.0}, "max_spread_pct"),
             ({"max_spread_pct": True}, "max_spread_pct"),
@@ -1786,6 +1786,19 @@ class TestPricingFeed:
         }
 
         with pytest.raises(IpsConfigError, match=match):
+            load_ips_config(_write_yaml(tmp_path, config))
+
+    def test_the_old_calendar_day_key_fails_naming_the_new_one(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#519: no alias, so a day count is never read as a session count."""
+        section = dict(_VALID_FEED)
+        del section["max_quote_age_sessions"]
+        section["max_quote_age_days"] = 5
+        config = {**_VALID_CONFIG, "pricing_feed": section}
+
+        with pytest.raises(IpsConfigError, match="max_quote_age_sessions"):
             load_ips_config(_write_yaml(tmp_path, config))
 
     def test_section_must_be_a_mapping(self, tmp_path: Path) -> None:

@@ -8,7 +8,8 @@ interpolation rule has an exact expected answer.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -60,7 +61,7 @@ _FEED = IpsPricingFeed(
     adopt=("volatility",),
     rate_series="DGS1",
     chain_source=ChainSource.CBOE,
-    max_quote_age_days=5,
+    max_quote_age_sessions=3,
     max_spread_pct=25.0,
     override_warn_vol_points=2.0,
 )
@@ -79,7 +80,11 @@ def _source(snapshot_payload: dict | None = None) -> ChainVolSource:
         risk_free_rate=RATE,
         dividend_yield=DIVIDEND,
         feed=_FEED,
-        program_date=SESSION,
+        now=datetime.combine(
+            SESSION,
+            time(21),
+            tzinfo=ZoneInfo("America/New_York"),
+        ),
         book_vol=_BOOK_VOL,
     )
 

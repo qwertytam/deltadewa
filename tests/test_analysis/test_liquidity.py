@@ -355,7 +355,7 @@ class TestFetchedObservation:
         assert observation.observed_at == intraday.quoted_at
 
     def test_a_chain_past_max_quote_age_is_not_used(self) -> None:
-        """pricing_feed.max_quote_age_days owns how old a fetched close may be.
+        """pricing_feed.max_quote_age_sessions owns how old a close may be.
 
         A dead feed must stop filling the checklist, not pass as a recent
         read under the (longer) operator-quote cadence.

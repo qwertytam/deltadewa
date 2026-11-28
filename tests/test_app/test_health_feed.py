@@ -132,6 +132,7 @@ class TestFeedSeries:
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
+                "sessions_behind": None,
                 "adopted": False,
             },
             "rate": {
@@ -139,6 +140,7 @@ class TestFeedSeries:
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
+                "sessions_behind": None,
                 "adopted": False,
             },
         }

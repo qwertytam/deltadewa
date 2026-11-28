@@ -53,6 +53,8 @@ class UnitedStates(Calendar):
     """United States calendar."""
 
     NYSE: int
+    GovernmentBond: int
+    FederalReserve: int
 
     def __init__(self, market: int | None = ...) -> None: ...
 

@@ -56,7 +56,7 @@ def adopting_ips(
     tmp_path: Path,
     adopt: tuple[str, ...] = ("spot", "risk_free_rate", "volatility"),
     *,
-    max_quote_age_days: int = 5,
+    max_quote_age_sessions: int = 3,
     chain_source: str = "cboe",
 ) -> Path:
     """Write the example IPS with ``adopt`` set; return the file's path.
@@ -72,8 +72,8 @@ def adopting_ips(
         1,
     )
     text = text.replace(
-        "  max_quote_age_days: 5",
-        f"  max_quote_age_days: {max_quote_age_days}",
+        "  max_quote_age_sessions: 3",
+        f"  max_quote_age_sessions: {max_quote_age_sessions}",
         1,
     )
     path = tmp_path / "ips.yaml"
