@@ -366,6 +366,29 @@ class TestSkippingAChainAlreadyHeld:
         assert vendor.session.get.call_count == 2
         assert corrected.value.spot == pytest.approx(5001.0)
 
+    def test_asking_again_for_a_session_does_not_overwrite_prev(
+        self,
+        tmp_path: Path,
+        wanted: list[date],
+    ) -> None:
+        """``.prev`` stays the previous *session*, not the last fetch."""
+        vendor = _Vendor(spot=4900.0)
+        wanted[0] = _PREVIOUS_SESSION
+        self._job(tmp_path, vendor).get_option_chain("SPX")
+        wanted[0] = SESSION
+        for spot in (5000.0, 5001.0):
+            vendor.spot = spot
+            self._job(
+                tmp_path,
+                vendor,
+                refetch_chain=True,
+            ).get_option_chain("SPX")
+
+        current = _cached(tmp_path / "mdchain_SPX.json")
+        previous = _cached(tmp_path / "mdchain_SPX.prev.json")
+        assert _spot(current) == pytest.approx(5001.0)
+        assert _spot(previous) == pytest.approx(4900.0)
+
     @pytest.mark.usefixtures("wanted")
     def test_a_held_entry_that_does_not_parse_is_fetched_again(
         self,
