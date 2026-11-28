@@ -29,9 +29,11 @@ Dates
     is handed ``today`` and reads the clock only through
     :func:`program_day`, which is :func:`~deltadewa.clock.
     program_trading_date`; it never calls the stdlib. A trade dated in the
-    future is refused. One dated on or before the latest boundary mark is
+    future is refused. One dated before the latest boundary mark's date is
     allowed but warned about: that mark was taken without it, so realized
-    carry will not tie around that date. It is listed as a break when the
+    carry will not tie around that date. (One dated on the mark's own date
+    and recorded after it belongs to the next period, so it needs no
+    warning.) It is listed as a break when the
     mark falls after the opening mark (``realized_carry._late_fill_breaks``)
     and by no period when it falls before it, so the warning promises only
     that the figures will not tie, never that a break will say so.
@@ -530,12 +532,16 @@ def _warnings(
     today: date,
     last_mark: date | None,
 ) -> tuple[str, ...]:
-    """Warn about a trade dated inside a period the history already closed."""
+    """Warn about a trade dated inside a period the history already closed.
+
+    A trade dated on the latest mark's own date is not one: recorded now,
+    after that mark, it belongs to the period that follows it.
+    """
     when = trade_date or today
-    if last_mark is not None and when <= last_mark:
+    if last_mark is not None and when < last_mark:
         return (
             (
-                f"Dated {when}, on or before the {last_mark} boundary mark, "
+                f"Dated {when}, before the {last_mark} boundary mark, "
                 "which was taken without this trade: realized carry will "
                 "not tie to your statements for that stretch. Record trades "
                 "the week they happen."

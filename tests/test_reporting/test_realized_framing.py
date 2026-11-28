@@ -170,8 +170,8 @@ class TestRows:
     def test_a_break_only_the_latest_period_has_is_named(self) -> None:
         """Found auditing the trade forms (#446): the digest read clean.
 
-        A trade dated on a period's last day but recorded after that period's
-        mark breaks the *next* period's lot rule only. The span since
+        A trade dated in a period but recorded after the mark that ended it
+        breaks the *next* period's lot rule only. The span since
         inception is exact, so §4 printed no reason beside a latest-period
         figure that ``history_cli status`` called not reconcilable.
         """
@@ -180,7 +180,7 @@ class TestRows:
             "b",
             5,
             4.0,
-            day=D1,
+            day=date(2026, 11, 13),
             fees=0.0,
             recorded_at=at(D2, 6),
         )

@@ -9,12 +9,13 @@ Contracts are 100 shares, so a lot of ``q`` at ``p`` is worth ``100 q p``.
 from __future__ import annotations
 
 import dataclasses
-from datetime import date
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
 import pytest
 
 from deltadewa.analysis.realized_carry import (
+    RealizedCarry,
     hedged_return,
     latest_period,
     realized_carry,
@@ -22,9 +23,11 @@ from deltadewa.analysis.realized_carry import (
     since_inception,
 )
 from deltadewa.portfolio.history import (
+    BookMark,
     CloseReason,
     EditKind,
     FillKind,
+    LegMark,
     PositionHistory,
 )
 from tests.history_builders import at, edit, fill, leg, mark, terms
@@ -331,7 +334,7 @@ class TestBreaks:
             "a",
             1,
             1.0,
-            day=D1,
+            day=date(2026, 11, 13),
             recorded_at=at(date(2026, 11, 16)),
         )
         result = realized_carry(
@@ -341,7 +344,7 @@ class TestBreaks:
         )
         assert result.breaks == (
             (
-                "OPEN PUT 4200 2027-06-18 dated 2026-11-14 was recorded "
+                "OPEN PUT 4200 2027-06-18 dated 2026-11-13 was recorded "
                 "after the 2026-11-14 mark was taken, so that mark does not "
                 "include it"
             ),
@@ -354,7 +357,7 @@ class TestBreaks:
             "a",
             1,
             1.0,
-            day=D0,
+            day=date(2026, 11, 6),
             recorded_at=at(date(2026, 11, 10)),
         )
         history = PositionHistory(recorded_fills=(backdated,))
@@ -369,7 +372,7 @@ class TestBreaks:
             "a",
             1,
             1.0,
-            day=D0,
+            day=date(2026, 11, 6),
             recorded_at=at(date(2026, 11, 30)),
         )
         result = realized_carry(
@@ -378,6 +381,132 @@ class TestBreaks:
             end=mark(D1),
         )
         assert result.reconcilable
+
+
+class TestTradesOnAMarksOwnDate:
+    """The weekly mark is taken on a Monday, while the market is open (#520).
+
+    A trade has a date and no time. One recorded after that day's mark
+    belongs to the next period, whose opening mark was taken without it.
+    """
+
+    M0 = date(2027, 2, 1)
+    M1 = date(2027, 2, 8)
+    M2 = date(2027, 2, 15)
+
+    @staticmethod
+    def _utc(day: date, hour: int, minute: int = 0) -> datetime:
+        return datetime(day.year, day.month, day.day, hour, minute, tzinfo=UTC)
+
+    def _monday_mark(self, day: date, legs: tuple[LegMark, ...]) -> BookMark:
+        return mark(day, legs, marked_at=self._utc(day, 15, 30))
+
+    def _periods(
+        self,
+        history: PositionHistory,
+    ) -> tuple[RealizedCarry, RealizedCarry]:
+        m0, m1, m2 = history.marks
+        return (
+            realized_carry(history, start=m0, end=m1),
+            realized_carry(history, start=m1, end=m2),
+        )
+
+    def test_a_roll_after_the_mark_breaks_neither_period(self) -> None:
+        afternoon = self._utc(self.M1, 18)
+        history = PositionHistory(
+            recorded_fills=(
+                fill(
+                    FillKind.CLOSE,
+                    "a",
+                    -10,
+                    44.0,
+                    day=self.M1,
+                    recorded_at=afternoon,
+                    reason=CloseReason.ROUTINE,
+                ),
+                fill(
+                    FillKind.OPEN,
+                    "b",
+                    10,
+                    62.0,
+                    day=self.M1,
+                    recorded_at=afternoon,
+                ),
+            ),
+            marks=(
+                self._monday_mark(self.M0, (leg("a", 10, 50.0),)),
+                self._monday_mark(self.M1, (leg("a", 10, 45.0),)),
+                self._monday_mark(self.M2, (leg("b", 10, 60.0),)),
+            ),
+        )
+
+        before, after = self._periods(history)
+
+        assert before.reconcilable
+        assert before.paid == pytest.approx(0.0)
+        assert after.reconcilable
+        assert after.paid == pytest.approx(62_000.0)
+        assert after.received_routine == pytest.approx(44_000.0)
+
+    def test_a_removal_after_the_mark_breaks_the_period_that_loses_it(
+        self,
+    ) -> None:
+        """It used to flag the period already reported, and pass this one."""
+        history = PositionHistory(
+            edits=(
+                edit(
+                    EditKind.DELETE,
+                    "a",
+                    day=self.M1,
+                    quantity_before=10,
+                    quantity_after=0,
+                    recorded_at=self._utc(self.M1, 18),
+                ),
+            ),
+            marks=(
+                self._monday_mark(self.M0, (leg("a", 10, 50.0),)),
+                self._monday_mark(self.M1, (leg("a", 10, 45.0),)),
+                self._monday_mark(self.M2, ()),
+            ),
+        )
+
+        before, after = self._periods(history)
+
+        assert before.reconcilable
+        assert not after.reconcilable
+        assert any("DELETE" in reason for reason in after.breaks)
+
+    def test_a_trade_recorded_before_the_mark_is_in_the_period_it_ends(
+        self,
+    ) -> None:
+        morning = self._utc(self.M1, 14)
+        history = PositionHistory(
+            recorded_fills=(
+                fill(
+                    FillKind.OPEN,
+                    "b",
+                    10,
+                    62.0,
+                    day=self.M1,
+                    recorded_at=morning,
+                ),
+            ),
+            marks=(
+                self._monday_mark(self.M0, ()),
+                self._monday_mark(self.M1, (leg("b", 10, 61.0),)),
+                self._monday_mark(self.M2, (leg("b", 10, 60.0),)),
+            ),
+        )
+
+        before, after = self._periods(history)
+
+        assert before.reconcilable
+        assert before.paid == pytest.approx(62_000.0)
+        assert after.paid == pytest.approx(0.0)
+        # The two periods still add to the whole.
+        whole = since_inception(history)
+        assert whole is not None
+        assert before.gross + after.gross == pytest.approx(whole.gross)
 
 
 class TestHedgedReturn:

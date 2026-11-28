@@ -727,6 +727,31 @@ def record_from_json(data: object) -> HistoryRecord:
         raise HistorySchemaError(f"malformed history record: {exc}") from exc
 
 
+def is_after_mark(day: date, recorded_at: datetime, mark: BookMark) -> bool:
+    """Whether a record dated *day* falls after *mark*.
+
+    A later date does and an earlier one does not. A trade has a date and no
+    time, so on the mark's own date it is **when it was recorded** that
+    decides: recorded after the mark was taken, the mark was taken without
+    it, and it belongs to the next period. That keeps a lot on the same side
+    of a mark as its cash. It matters because the weekly mark is taken on a
+    trading day, while the market is open (RUNBOOK 9).
+
+    Args:
+        day: The record's date (a fill's ``trade_date``, an edit's
+            ``effective_date``).
+        recorded_at: When it was recorded (aware).
+        mark: The boundary mark.
+
+    Returns:
+        ``True`` when the record is on the later side of the mark.
+
+    """
+    if day != mark.mark_date:
+        return day > mark.mark_date
+    return recorded_at > mark.marked_at
+
+
 @dataclass(frozen=True)
 class PositionHistory:
     """Everything recorded, with corrections resolved.
@@ -787,18 +812,46 @@ class PositionHistory:
             return self.marks[0]
         return None
 
-    def fills_between(self, start: date, end: date) -> tuple[Fill, ...]:
-        """Return the fills with ``start < trade_date <= end``.
+    def booked_at(self, fill: Fill) -> datetime:
+        """Return when *fill*'s trade was first recorded.
 
-        A mark on date ``D`` reflects every trade dated ``D`` or earlier,
-        so a period ``[m0, m1]`` owns the fills after ``m0`` up to and
-        including ``m1``.
+        For a correction that is the original's time: a correction changes
+        what is written about a trade, not when the book changed.
         """
-        return tuple(f for f in self.fills if start < f.trade_date <= end)
+        by_id = {f.event_id: f for f in self.recorded_fills}
+        while fill.supersedes is not None:
+            fill = by_id[fill.supersedes]
+        return fill.recorded_at
 
-    def edits_between(self, start: date, end: date) -> tuple[BookEdit, ...]:
-        """Return the book edits with ``start < effective_date <= end``."""
-        return tuple(e for e in self.edits if start < e.effective_date <= end)
+    def fills_between(
+        self,
+        start: BookMark,
+        end: BookMark,
+    ) -> tuple[Fill, ...]:
+        """Return the fills of the period between two marks.
+
+        A fill is in the period when it falls after *start* and not after
+        *end* (:func:`is_after_mark`).
+        """
+        return tuple(
+            f
+            for f in self.fills
+            if is_after_mark(f.trade_date, self.booked_at(f), start)
+            and not is_after_mark(f.trade_date, self.booked_at(f), end)
+        )
+
+    def edits_between(
+        self,
+        start: BookMark,
+        end: BookMark,
+    ) -> tuple[BookEdit, ...]:
+        """Return the book edits of the period between two marks."""
+        return tuple(
+            e
+            for e in self.edits
+            if is_after_mark(e.effective_date, e.recorded_at, start)
+            and not is_after_mark(e.effective_date, e.recorded_at, end)
+        )
 
     def records(self) -> Iterable[HistoryRecord]:
         """Every stored record, fills and edits first, then marks."""

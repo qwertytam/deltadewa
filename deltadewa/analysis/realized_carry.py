@@ -12,7 +12,9 @@ A period is the span between two **marks**, never between two arbitrary
 dates. The mark that ends one period starts the next and is reused rather
 than recomputed, so two adjacent periods sum exactly to the period that
 spans them. A fill belongs to the period whose marks bracket its
-``trade_date`` as ``start < trade_date <= end``.
+``trade_date``; one dated on a mark's own date falls on the side of that
+mark it was recorded on
+(:func:`~deltadewa.portfolio.history.is_after_mark`).
 
 This is not theta carry
     ``WeeklySnapshot.cumulative_carry_cost`` integrates the current
@@ -50,6 +52,7 @@ from deltadewa.portfolio.history import (
     FillKind,
     MarkBasis,
     PositionHistory,
+    is_after_mark,
 )
 
 if TYPE_CHECKING:
@@ -166,7 +169,7 @@ def _fill_cash_parts(fill: Fill) -> tuple[float, list[str]]:
 
 
 def _late_fill_breaks(
-    fills: Iterable[Fill],
+    history: PositionHistory,
     start: BookMark,
     end: BookMark,
 ) -> list[str]:
@@ -174,24 +177,28 @@ def _late_fill_breaks(
 
     Two cases distort this period, and only these two:
 
-    * the fill's cash is in this period (``start < trade_date <= end``) but
-      it was recorded after the end mark, so V1 lacks the lot;
-    * the fill's cash is in an earlier period (``trade_date <= start``) but
-      it was recorded between the two marks, so the lot is in V1 and not
-      in V0, with no cash here to explain it.
+    * the fill's cash is in this period but it was recorded after the end
+      mark, so V1 lacks the lot;
+    * the fill's cash is in an earlier period but it was recorded between
+      the two marks, so the lot is in V1 and not in V0, with no cash here
+      to explain it.
+
+    A fill dated on a mark's own date and recorded after it is neither: it
+    belongs to the period that follows that mark.
 
     A fill recorded after *both* marks with its cash in an earlier period
     is that period's break, not this one's.
     """
     breaks: list[str] = []
-    for fill in fills:
+    in_period = {f.event_id for f in history.fills_between(start, end)}
+    for fill in history.fills:
+        booked = history.booked_at(fill)
         cash_here_lot_missing = (
-            start.mark_date < fill.trade_date <= end.mark_date
-            and fill.recorded_at > end.marked_at
+            fill.event_id in in_period and booked > end.marked_at
         )
         lot_here_cash_earlier = (
-            fill.trade_date <= start.mark_date
-            and start.marked_at < fill.recorded_at <= end.marked_at
+            not is_after_mark(fill.trade_date, booked, start)
+            and start.marked_at < booked <= end.marked_at
         )
         if cash_here_lot_missing or lot_here_cash_earlier:
             missed = end if cash_here_lot_missing else start
@@ -305,7 +312,7 @@ def realized_carry(
             "needs one basis at both ends",
         )
 
-    fills = history.fills_between(start.mark_date, end.mark_date)
+    fills = history.fills_between(start, end)
     paid = 0.0
     received_routine = 0.0
     received_monetization = 0.0
@@ -321,10 +328,10 @@ def realized_carry(
             received_routine += cash
 
     breaks.extend(
-        _edit_breaks(history.edits_between(start.mark_date, end.mark_date)),
+        _edit_breaks(history.edits_between(start, end)),
     )
     breaks.extend(_expired_breaks((start, end)))
-    breaks.extend(_late_fill_breaks(history.fills, start, end))
+    breaks.extend(_late_fill_breaks(history, start, end))
     breaks.extend(_origin_breaks(start, end))
 
     v0 = start.hedge_value

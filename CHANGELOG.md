@@ -34,6 +34,17 @@ history for that record instead.
   `max_quote_age_days` with `max_quote_age_sessions`. The templates carry 3 as
   an example value. A file with only the old key does not load.
 
+### Fixed
+
+- **A trade or edit dated on a weekly mark's own date now falls on the side of
+  the mark it was recorded on (#520).** Periods were assigned by date alone,
+  which assumed no trade could share a mark's date. With the digest moving to a
+  Monday, a roll recorded after it would have made two periods not
+  reconcilable, and a Remove would have flagged the period already reported
+  while the period that lost the lot read reconcilable. `/design` no longer
+  warns about back-dating for a trade dated on the latest mark's date. No saved
+  record changes.
+
 ## [1.0.0] - 2026-11-22
 
 ### Added
