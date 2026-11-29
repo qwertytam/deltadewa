@@ -9,7 +9,7 @@ the fix's shape, not a general config auditor: a small, explicit set of
 runtime assertions on the objects the *real* boot path already built,
 composed once per request.
 
-**Seven checks, not 49.** ``boot-wiring-checker`` inventoried the full IPS —
+**Six checks, not 49.** ``boot-wiring-checker`` inventoried the full IPS —
 1 UNWIRED (``pricing.exercise_style``, fixed by #295/#361), 1 ORPHAN
 (``triggers.rally_rebalance_pct``, since built and replaced by 5a's four
 rally bands, #297), the rest READ-ONLY-CONSUMER. Reporting all of them
@@ -23,13 +23,6 @@ the operator did not configure?*
   section at once; there is nothing to gain from checking
   budget/convexity/drawdown/triggers/monetization individually — they
   cannot be individually absent.
-- ``ips_sections_configured`` — the three *optional* sections
-  (``market_environment``/``sizing``/``vega``) each carry a dataclass
-  default, so their absence is silent: the panel renders using
-  ``DEFAULT_*`` constants standing in for the operator's own policy.
-  **Reported only, never degrades status** — a program content with the
-  defaults is a legitimate state, not an outage, and training an operator
-  to treat this as red just gets it ignored.
 - ``exercise_style_wired`` — #295 itself: ``state.portfolio.
   default_exercise_style`` is object-*materialized*, not merely present.
   ``state.portfolio`` was never ``None`` throughout #295; the gap was one
@@ -202,15 +195,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
-from deltadewa.analysis.provenance import assess_freshness
 from deltadewa.marketdata import read_cache_manifest
-
-# Re-exported (not consumed in this module — factory.py and this
-# module's own tests import assess_freshness from here) since #398
-# moved its implementation to analysis/provenance.py. Named in __all__
-# rather than `import ... as assess_freshness` so ruff's and pylint's
-# unused-import checks agree it's intentional.
-__all__ = ["assess_freshness"]
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -225,7 +210,6 @@ _PROBE_FILENAME = ".health-probe"
 # inferred from whatever run_checks() happens to call.
 BOOT_WIRING_CHECKS: Final[tuple[str, ...]] = (
     "ips_loaded",
-    "ips_sections_configured",
     "exercise_style_wired",
     "state_persisted",
     "state_file_undisturbed",
@@ -240,12 +224,10 @@ class CheckResult:
 
     Attributes:
         name: One of ``BOOT_WIRING_CHECKS``.
-        ok: Whether the check passed. ``ips_sections_configured`` is
-            always ``True`` here by design — see the module docstring —
-            so it can never turn ``/health``'s overall status degraded.
+        ok: Whether the check passed.
         detail: Human-readable explanation, safe to render as-is.
-        value: Optional structured payload (e.g. the list of defaulted
-            section names, or the resolved cache directory path).
+        value: Optional structured payload (e.g. the resolved cache
+            directory path).
 
     """
 
@@ -267,35 +249,6 @@ def check_ips_loaded(state: ProgramState) -> CheckResult:
         )
     )
     return CheckResult(name="ips_loaded", ok=loaded, detail=detail)
-
-
-def check_ips_sections_configured(state: ProgramState) -> CheckResult:
-    """Which optional IPS sections are running on code defaults.
-
-    Reported only — see the module docstring for why this must never
-    degrade ``/health``'s status.
-    """
-    if state.ips_config is None:
-        return CheckResult(
-            name="ips_sections_configured",
-            ok=True,
-            detail="ips.yaml did not load; see ips_loaded",
-        )
-    defaulted = sorted(state.ips_config.defaulted_sections)
-    detail = (
-        "all optional sections present in ips.yaml"
-        if not defaulted
-        else (
-            "running on code defaults, not ips.yaml, for: "
-            + ", ".join(defaulted)
-        )
-    )
-    return CheckResult(
-        name="ips_sections_configured",
-        ok=True,
-        detail=detail,
-        value=defaulted,
-    )
 
 
 def check_exercise_style_wired(state: ProgramState) -> CheckResult:
@@ -520,7 +473,6 @@ def run_checks(
     """
     return (
         check_ips_loaded(state),
-        check_ips_sections_configured(state),
         check_exercise_style_wired(state),
         check_state_persisted(state),
         check_state_file_undisturbed(state),
@@ -536,8 +488,8 @@ def summarize(
 
     ``status`` is ``"degraded"`` if any check failed, ``"ok"`` otherwise —
     HTTP still returns 200 either way (``/health`` stays a liveness probe;
-    a policy nit like a defaulted IPS section must never look like a
-    reason to restart-loop a working container).
+    a degraded check must never look like a reason to restart-loop a
+    working container).
 
     Returns:
         ``(status, boot_wiring)`` — ``boot_wiring`` is keyed by check
@@ -556,11 +508,3 @@ def summarize(
         for result in results
     }
     return status, boot_wiring
-
-
-# assess_freshness itself now lives in analysis/provenance.py (#398) — the
-# weekly digest needed the identical two-channel rule and duplicating it
-# would have been the same "two definitions" defect #393 already argued
-# against for combined_quality. Imported above (aliased to its original
-# private names, alongside the two threshold sets) so every existing
-# caller and test in this module keeps working unchanged.

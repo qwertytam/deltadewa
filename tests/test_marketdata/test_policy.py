@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from deltadewa.ips_config import DEFAULT_DATA_TTL_MINUTES, load_ips_config
+from deltadewa.ips_config import NO_POLICY_MARKET_ENVIRONMENT, load_ips_config
 from deltadewa.marketdata import default_cache_dir, resolve_data_ttl
 from deltadewa.marketdata._policy import _CACHE_DIR_ENV_VAR
 
@@ -45,9 +45,9 @@ class TestResolveDataTtl:
     """resolve_data_ttl() — the CACHED/STALE boundary comes from policy."""
 
     def test_none_ips_config_uses_default_minutes(self) -> None:
-        """A missing ips.yaml falls back to DEFAULT_DATA_TTL_MINUTES."""
+        """A missing ips.yaml falls back to the no-policy TTL."""
         assert resolve_data_ttl(None) == timedelta(
-            minutes=DEFAULT_DATA_TTL_MINUTES,
+            minutes=NO_POLICY_MARKET_ENVIRONMENT.data_ttl_minutes,
         )
 
     def test_reads_market_environment_data_ttl_minutes(self) -> None:

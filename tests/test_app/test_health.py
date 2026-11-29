@@ -334,7 +334,6 @@ class TestBootWiring:
         boot_wiring = payload["boot_wiring"]
         assert set(boot_wiring) == {
             "ips_loaded",
-            "ips_sections_configured",
             "exercise_style_wired",
             "state_persisted",
             "state_file_undisturbed",
@@ -342,8 +341,6 @@ class TestBootWiring:
             "cache_manifest_matches",
         }
         assert all(check["ok"] for check in boot_wiring.values())
-        # config/ips.example.yaml carries all three optional sections.
-        assert boot_wiring["ips_sections_configured"]["value"] == []
 
     def test_missing_ips_degrades_status_and_flags_ips_loaded(
         self,
@@ -387,48 +384,6 @@ class TestBootWiring:
         check = payload["boot_wiring"]["exercise_style_wired"]
         assert check["ok"] is True
         assert "EUROPEAN" in check["detail"]
-
-    def test_defaulted_ips_sections_are_reported_but_never_degrade(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """Report-only per B3a.2's direction: defaults are not a failure."""
-        # A minimal ips.yaml with every required section but none of the
-        # three optional ones — market_environment/sizing/vega all fall
-        # back to their DEFAULT_* constants.
-        example = _EXAMPLE_IPS.read_text(encoding="utf-8")
-        lines = example.splitlines()
-        optional_headers = {"sizing:", "vega:", "market_environment:"}
-        trimmed: list[str] = []
-        skipping = False
-        for line in lines:
-            if line.rstrip() in optional_headers:
-                skipping = True
-                continue
-            if skipping and line.startswith((" ", "\t")):
-                continue
-            skipping = False
-            trimmed.append(line)
-        ips_path = tmp_path / "ips.yaml"
-        ips_path.write_text("\n".join(trimmed), encoding="utf-8")
-
-        _write_matching_manifest(tmp_path)
-        state = ProgramState.load(tmp_path, ips_path=ips_path)
-        stamp_inputs(state.portfolio)
-        app = create_app(state=state, market_data=_fresh_provider())
-
-        payload = app.server.test_client().get("/health").get_json()
-
-        check = payload["boot_wiring"]["ips_sections_configured"]
-        assert check["ok"] is True
-        assert set(check["value"]) == {
-            "sizing",
-            "vega",
-            "market_environment",
-        }
-        # The only failing thing here would be an unrelated check; this
-        # one must not be why status is anything but ok.
-        assert payload["status"] == "ok"
 
     def test_dirty_state_degrades_status_and_flags_state_persisted(
         self,

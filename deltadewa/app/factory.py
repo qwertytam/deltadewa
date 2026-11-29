@@ -20,7 +20,11 @@ from flask import jsonify
 from deltadewa.analysis.cache import ScenarioGridCache
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import newer_cached_session
-from deltadewa.analysis.provenance import InputKind, build_provenance_ledger
+from deltadewa.analysis.provenance import (
+    InputKind,
+    assess_freshness,
+    build_provenance_ledger,
+)
 from deltadewa.app.chrome import (
     NAV_ID,
     NavItem,
@@ -28,11 +32,11 @@ from deltadewa.app.chrome import (
     build_page_nav,
     nav_items,
 )
-from deltadewa.app.health_checks import assess_freshness, run_checks, summarize
+from deltadewa.app.health_checks import run_checks, summarize
 from deltadewa.app.pages import design, monitor
 from deltadewa.app.panel_guard import safe_chrome
 from deltadewa.clock import program_now, program_trading_date
-from deltadewa.ips_config import IpsPricingInputs
+from deltadewa.ips_config import NO_POLICY_PRICING_INPUTS
 from deltadewa.marketdata import MarketDataError, default_cache_dir
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -382,7 +386,7 @@ def create_app(
     pricing_inputs_policy = (
         ips_config.pricing_inputs
         if ips_config is not None
-        else IpsPricingInputs()
+        else NO_POLICY_PRICING_INPUTS
     )
     program_tz = ips_config.program.timezone if ips_config is not None else None
 

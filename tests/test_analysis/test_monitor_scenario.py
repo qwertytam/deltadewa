@@ -38,6 +38,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.ips_sections import policy_sections
 
 _SPOT = 6600.0
 _BOOK = 20_000_000.0
@@ -110,6 +111,7 @@ def _make_ips_config() -> IpsConfig:
             rally_urgent_pct=20.0,
         ),
         monetization=IpsMonetization(schedule=()),
+        **policy_sections(),
     )
 
 

@@ -8,18 +8,13 @@ from typing import TYPE_CHECKING, Any, Final
 from deltadewa import constants as const
 from deltadewa.analysis.crash_repricing import CrashShock, crash_convexity_pct
 from deltadewa.clock import days_between
-from deltadewa.ips_config import (
-    DEFAULT_VOL_REGIME_HIGH,
-    DEFAULT_VOL_REGIME_LOW,
-)
 
 if TYPE_CHECKING:
     from deltadewa.portfolio.core import OptionPortfolio
 
 # Vol-regime rank window. The normalization band (decimal implied vol) is
-# single-sourced from the IPS — ``ips_config.DEFAULT_VOL_REGIME_LOW`` /
-# ``DEFAULT_VOL_REGIME_HIGH`` (surfaced on ``IpsMarketEnvironment``). No band
-# literal lives here; callers pass the policy value in.
+# the IPS ``market_environment.vol_regime_low``/``_high``: no band literal
+# lives here, and callers pass the policy value in.
 VOL_REGIME_LOOKBACK_DAYS: Final[int] = 252
 
 # Returned by ``calculate_convexity_cliff_days`` when the book holds no long
@@ -85,8 +80,8 @@ def compute_vol_regime(
     current_vol: float,
     *,
     vix_history: Sequence[float] | None,
-    normalized_low: float = DEFAULT_VOL_REGIME_LOW,
-    normalized_high: float = DEFAULT_VOL_REGIME_HIGH,
+    normalized_low: float,
+    normalized_high: float,
     lookback_days: int = VOL_REGIME_LOOKBACK_DAYS,
 ) -> VolRegime:
     """Rank *current_vol* against VIX history, or normalize honestly.
@@ -366,8 +361,9 @@ class HealthMixin:
 
     def calculate_vol_regime_percentile(
         self,
-        historical_vol_low: float = DEFAULT_VOL_REGIME_LOW,
-        historical_vol_high: float = DEFAULT_VOL_REGIME_HIGH,
+        historical_vol_low: float,
+        historical_vol_high: float,
+        *,
         vix_history: Sequence[float] | None = None,
         lookback_days: int = VOL_REGIME_LOOKBACK_DAYS,
     ) -> float:
@@ -387,10 +383,10 @@ class HealthMixin:
         a normalized figure is never mislabelled a percentile.
 
         Args:
-            historical_vol_low: Historical low volatility for the normalized
-                fallback (default: :data:`DEFAULT_VOL_REGIME_LOW`).
-            historical_vol_high: Historical high volatility for the normalized
-                fallback (default: :data:`DEFAULT_VOL_REGIME_HIGH`).
+            historical_vol_low: The IPS ``vol_regime_low``, for the
+                normalized fallback.
+            historical_vol_high: The IPS ``vol_regime_high``, for the
+                normalized fallback.
             vix_history: Trailing VIX closes in vol points; when non-empty a
                 true percentile is computed. ``None``/empty -> normalized.
             lookback_days: Rank window in trading days (default:

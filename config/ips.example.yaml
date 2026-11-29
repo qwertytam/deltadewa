@@ -6,16 +6,19 @@
 #
 #   cp config/ips.example.yaml config/ips.yaml
 #
-# Every value below is one of two things:
+# Every value below is one of three things:
 #   - EXAMPLE VALUE — a placeholder standing in for a number that is a real
 #     policy choice with no code fallback (deltadewa/ips_config.py has no
 #     default for it). Change these; the numbers here are illustrative, not
 #     a recommendation.
-#   - unmarked — identical to the built-in default deltadewa/ips_config.py
-#     falls back to if the field is omitted entirely (see that module's
-#     ``_DEFAULT_*`` / ``DEFAULT_*`` constants). Shown explicitly here so the
-#     template is a complete, working file; omitting the field would load
-#     the exact same number. Still yours to override.
+#   - unmarked, in market_environment, sizing, vega, pricing_inputs,
+#     maturity_buckets or maturity_selection — required, with no code
+#     fallback either (2.0.0, #527): every key in these six sections must be
+#     written. The value shown is a reasoned starting point, not your policy.
+#   - unmarked elsewhere — identical to the built-in default
+#     deltadewa/ips_config.py falls back to if the field is omitted. Shown
+#     explicitly so the template is a complete, working file. Still yours to
+#     override.
 #
 # This is the only config the app loads, and the source of truth for hedge
 # program thresholds AND the pricing-engine default exercise style. Changing
@@ -103,7 +106,7 @@ vega:
   # *plus* underlying), so on a tail hedge — where the equity leg dominates —
   # real readings are low single digits, not tens. The handbook gives no
   # numeric band, so set these deliberately for your program; the values
-  # below are the built-in default, calibrated against the shipped example
+  # below are calibrated against the shipped example
   # portfolios (examples/portfolios/spx_tail_20m.yaml reads +2.70%,
   # spx_protective_put.yaml +2.29% — both public sample data, not real
   # positions) rather than derived from anything private (#241).
@@ -211,8 +214,7 @@ monetization:
 # and the carry panel's theta-by-bucket (#305). POLICY, not presentation:
 # these edges decide what "long-dated" means for this program, and a fund
 # running 3-month rolls wants genuinely different cuts from one running an
-# 18-month ladder. Optional — omit the section for the tail-hedge defaults
-# below.
+# 18-month ladder.
 maturity_buckets:
   # Inclusive upper bounds in days, strictly increasing. n edges give n+1
   # buckets: an open-ended final bucket above the last edge is always added.
@@ -230,7 +232,6 @@ maturity_buckets:
 # maturity_buckets above (which only cuts the term structure for
 # REPORTING) and from triggers.roll_at_months_remaining (which says when
 # to roll OUT of a tenor, not what to buy) — see #338's note there.
-# Optional — omit the section for the defaults below.
 maturity_selection:
   entry_tenor_years: 1.5    # the tenor a new tranche is bought at
   maintain_min_years: 1.0   # shortest tenor this program holds before a

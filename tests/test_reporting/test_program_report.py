@@ -41,7 +41,6 @@ from deltadewa.ips_config import (
     IpsMonetization,
     IpsMonetizationStep,
     IpsPricing,
-    IpsPricingInputs,
     IpsProgram,
     IpsTriggers,
 )
@@ -59,6 +58,7 @@ from deltadewa.reporting.program_report import (
     render_html_body,
     render_markdown,
 )
+from tests.ips_sections import PRICING_INPUTS, policy_sections
 
 # ── Fixtures / helpers ────────────────────────────────────────────────────
 
@@ -95,6 +95,7 @@ def _make_ips_config(
             rally_urgent_pct=20.0,
         ),
         monetization=IpsMonetization(schedule=steps),
+        **policy_sections(),
     )
 
 
@@ -226,7 +227,7 @@ def _make_provenance_ledger(
     return build_provenance_ledger(
         market_env,
         portfolio,
-        IpsPricingInputs(),
+        PRICING_INPUTS,
         as_of=_AS_OF,
     )
 
@@ -547,7 +548,7 @@ class TestBuildProgramReport:
         ledger = build_provenance_ledger(
             market_env,
             portfolio,
-            IpsPricingInputs(),  # spot_max_age_days defaults to 1
+            PRICING_INPUTS,  # spot_max_age_days defaults to 1
             as_of=_AS_OF,
         )
 

@@ -18,7 +18,6 @@ from deltadewa.app.health_checks import (
     check_cache_manifest_matches,
     check_exercise_style_wired,
     check_ips_loaded,
-    check_ips_sections_configured,
     check_state_file_undisturbed,
     check_state_persisted,
     run_checks,
@@ -68,26 +67,6 @@ class TestCheckIpsLoaded:
 
         assert result.ok is False
         assert "No IPS policy is loaded" in result.detail
-
-
-class TestCheckIpsSectionsConfigured:
-    def test_never_fails_even_when_ips_missing(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """Report-only: no ips_config at all must still be ok=True."""
-        result = check_ips_sections_configured(_state_no_ips(tmp_path))
-
-        assert result.ok is True
-
-    def test_reports_no_defaulted_sections_for_the_example_ips(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        result = check_ips_sections_configured(_state_with_ips(tmp_path))
-
-        assert result.ok is True
-        assert result.value == []
 
 
 class TestCheckExerciseStyleWired:
@@ -320,23 +299,6 @@ class TestRunChecksAndSummarize:
         status, _boot_wiring = summarize(results)
 
         assert status == "degraded"
-
-    def test_a_defaulted_ips_section_alone_never_degrades_status(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """The one check design deliberately excludes from degrading."""
-        # _state_no_ips has no ips.yaml at all, so ips_loaded already
-        # fails; isolate ips_sections_configured's own contribution
-        # instead by checking it directly against a fully-wired state
-        # whose only "gap" is the informational one.
-        state = _state_with_ips(tmp_path)
-        results = run_checks(state, cache_dir=tmp_path / "cache")
-        sections_check = next(
-            r for r in results if r.name == "ips_sections_configured"
-        )
-
-        assert sections_check.ok is True
 
     def test_summarize_includes_value_only_when_present(
         self,

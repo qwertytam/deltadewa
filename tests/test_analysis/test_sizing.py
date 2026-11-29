@@ -31,6 +31,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.ips_sections import policy_sections
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -73,7 +74,7 @@ def _make_ips(
         monetization=IpsMonetization(
             schedule=(IpsMonetizationStep(gain_pct=50.0, sell_pct=25.0),),
         ),
-        sizing=IpsSizing(portfolio_beta=portfolio_beta),
+        **policy_sections(sizing=IpsSizing(portfolio_beta=portfolio_beta)),
     )
 
 

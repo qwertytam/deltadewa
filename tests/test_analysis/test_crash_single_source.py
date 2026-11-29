@@ -36,6 +36,7 @@ from deltadewa.ips_config import (
 )
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.reporting.program_report import build_protection_section
+from tests.ips_sections import policy_sections
 
 # Two clearly-distinct crash moves used throughout: a shallow -10% and a deep
 # -30%. For a 90-strike put on a spot-100 book these bracket the strike, so
@@ -94,6 +95,7 @@ def _make_ips(
             rally_urgent_pct=20.0,
         ),
         monetization=IpsMonetization(schedule=()),
+        **policy_sections(),
     )
 
 

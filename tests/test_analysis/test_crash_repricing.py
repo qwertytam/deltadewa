@@ -70,6 +70,7 @@ from deltadewa.persistence import PortfolioSerializer
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.ips_sections import policy_sections
 
 # §4 worked-example crash state.
 _APPENDIX_SPOT = 6600.0
@@ -295,6 +296,7 @@ def _make_appendix_ips(
             rally_urgent_pct=20.0,
         ),
         monetization=IpsMonetization(schedule=()),
+        **policy_sections(),
     )
 
 

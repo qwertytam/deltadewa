@@ -1,22 +1,17 @@
 """Guard: the vol/skew bands have exactly one source (Mo2).
 
-Changing a band in one place (the IPS ``market_environment`` policy, backed by
-the ``ips_config`` ``DEFAULT_*`` constants) moves every consumer, and no
-consumer module re-hardcodes a band literal.
+Changing a band in one place (the IPS ``market_environment`` policy) moves
+every consumer, and no consumer module re-hardcodes a band literal. Since
+2.0.0 (#527) the policy has no code defaults at all.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import inspect
 
-from deltadewa.ips_config import (
-    DEFAULT_SKEW_HIGH_PCTILE,
-    DEFAULT_SKEW_LOW_PCTILE,
-    DEFAULT_VOL_REGIME_HIGH,
-    DEFAULT_VOL_REGIME_LOW,
-    IpsMarketEnvironment,
-)
+from deltadewa.ips_config import IpsMarketEnvironment
 
 # Load the modules via importlib: ``deltadewa.analysis.decision_matrix`` is
 # shadowed by the re-exported ``decision_matrix`` function in the package
@@ -62,11 +57,11 @@ def test_health_module_no_longer_defines_band_constants() -> None:
     assert not hasattr(health, "VOL_REGIME_HIGH")
 
 
-def test_classify_vix_regime_defaults_from_ips_source() -> None:
-    """classify_vix_regime's band defaults resolve from the IPS source."""
+def test_classify_vix_regime_takes_the_band_from_the_caller() -> None:
+    """classify_vix_regime has no band default: the caller passes the IPS's."""
     sig = inspect.signature(market_environment.classify_vix_regime)
-    assert sig.parameters["low"].default == DEFAULT_VOL_REGIME_LOW
-    assert sig.parameters["high"].default == DEFAULT_VOL_REGIME_HIGH
+    assert sig.parameters["low"].default is inspect.Parameter.empty
+    assert sig.parameters["high"].default is inspect.Parameter.empty
 
 
 def test_entry_timing_skew_bands_are_required() -> None:
@@ -82,10 +77,9 @@ def test_entry_timing_skew_bands_are_required() -> None:
     assert sig.parameters["skew_high"].default is inspect.Parameter.empty
 
 
-def test_ips_market_environment_defaults_match_source() -> None:
-    """IpsMarketEnvironment surfaces the DEFAULT_* single source unchanged."""
-    env = IpsMarketEnvironment()
-    assert env.vol_regime_low == DEFAULT_VOL_REGIME_LOW
-    assert env.vol_regime_high == DEFAULT_VOL_REGIME_HIGH
-    assert env.skew_low_pctile == DEFAULT_SKEW_LOW_PCTILE
-    assert env.skew_high_pctile == DEFAULT_SKEW_HIGH_PCTILE
+def test_ips_market_environment_has_no_defaults() -> None:
+    """Every band is the operator's: a missing key fails to load (#527)."""
+    assert all(
+        field.default is dataclasses.MISSING
+        for field in dataclasses.fields(IpsMarketEnvironment)
+    )

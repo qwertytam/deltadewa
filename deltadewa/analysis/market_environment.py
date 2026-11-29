@@ -18,8 +18,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.formatters.values import format_ordinal_percentile
 from deltadewa.ips_config import (
-    DEFAULT_VOL_REGIME_HIGH,
-    DEFAULT_VOL_REGIME_LOW,
+    NO_POLICY_MARKET_ENVIRONMENT,
     IpsMarketEnvironment,
 )
 from deltadewa.marketdata._errors import MarketDataError
@@ -301,8 +300,8 @@ def _classify_band(value: float, low: float, high: float) -> RegimeLabel:
 
 def classify_vix_regime(
     vix: float,
-    low: float = DEFAULT_VOL_REGIME_LOW,
-    high: float = DEFAULT_VOL_REGIME_HIGH,
+    low: float,
+    high: float,
 ) -> tuple[float, RegimeLabel]:
     """Classify a VIX level by its position inside the IPS band, plus a label.
 
@@ -320,10 +319,8 @@ def classify_vix_regime(
 
     Args:
         vix: Current VIX level, in vol points.
-        low: Historical low VIX, decimal. Defaults to the IPS single source
-            :data:`~deltadewa.ips_config.DEFAULT_VOL_REGIME_LOW`.
-        high: Historical high VIX, decimal. Defaults to
-            :data:`~deltadewa.ips_config.DEFAULT_VOL_REGIME_HIGH`.
+        low: The IPS ``market_environment.vol_regime_low``, decimal.
+        high: The IPS ``market_environment.vol_regime_high``, decimal.
 
     Returns:
         Tuple of (regime_band_position_pct, regime_label).
@@ -468,7 +465,11 @@ def assess_market_environment(
         ``data_quality=UNAVAILABLE`` on any provider failure.
 
     """
-    policy = env_policy if env_policy is not None else IpsMarketEnvironment()
+    # No ips.yaml loaded: grade on the no-policy values, never a default
+    # filling a key in a loaded file (#527).
+    policy = (
+        env_policy if env_policy is not None else NO_POLICY_MARKET_ENVIRONMENT
+    )
     regime_bands = (policy.vol_regime_low, policy.vol_regime_high)
     # Skew band is policy in percentiles (0-100); convert to the 0-1 fraction
     # ``get_skew_percentile`` returns, once, here at the edge.

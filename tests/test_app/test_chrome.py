@@ -21,13 +21,13 @@ from deltadewa.app.chrome import (
     nav_items,
 )
 from deltadewa.constants import ExerciseStyle
-from deltadewa.ips_config import IpsPricingInputs
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.stamps import MarketParameterStamps
+from tests.ips_sections import PRICING_INPUTS
 
 _AS_OF = datetime(2026, 7, 29, 21, 0, tzinfo=UTC)
 _TODAY = date(2026, 7, 29)
-_POLICY = IpsPricingInputs()
+_POLICY = PRICING_INPUTS
 
 
 def _environment(

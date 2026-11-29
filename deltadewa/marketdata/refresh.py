@@ -106,7 +106,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.heartbeat import ping
 from deltadewa.ips_config import (
-    DEFAULT_SKEW_LOOKBACK_DAYS,
+    NO_POLICY_MARKET_ENVIRONMENT,
     ChainSource,
     IpsConfigError,
     load_ips_config,
@@ -224,7 +224,7 @@ def refresh_all(
     provider: MarketDataProvider,
     symbol: str,
     *,
-    skew_lookback_days: int = DEFAULT_SKEW_LOOKBACK_DAYS,
+    skew_lookback_days: int,
     rate_series: str | None = None,
     fetch_chain: bool = False,
 ) -> tuple[dict[str, datetime], int]:
@@ -303,7 +303,7 @@ def verify_read_back(
     symbol: str,
     live: Mapping[str, datetime],
     *,
-    skew_lookback_days: int = DEFAULT_SKEW_LOOKBACK_DAYS,
+    skew_lookback_days: int,
     rate_series: str | None = None,
     fetch_chain: bool = False,
     chain_source: ChainSource,
@@ -586,7 +586,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         skew_lookback_days = (
             ips_config.market_environment.skew_lookback_days
             if ips_config is not None
-            else DEFAULT_SKEW_LOOKBACK_DAYS
+            else NO_POLICY_MARKET_ENVIRONMENT.skew_lookback_days
         )
         live, total = refresh_all(
             provider,
