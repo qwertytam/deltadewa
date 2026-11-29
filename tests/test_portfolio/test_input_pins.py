@@ -11,7 +11,6 @@ whose contract changes must lose its pin.
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -151,32 +150,6 @@ class TestPins:
 
         assert restored.spot_override is True
         assert restored.positions[0].volatility_override is True
-
-    def test_a_book_without_the_keys_loads_unpinned(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """Every file saved before the pins existed has neither key."""
-        book = _book()
-        serializer = PortfolioSerializer(export_dir=tmp_path)
-        path = serializer.export_to_json(
-            book,
-            PortfolioLogger(name="t"),
-            filename="book.json",
-        )
-        data = json.loads(path.read_text())
-        del data["market_parameters"]["spot_override"]
-        for position in data["positions"]:
-            del position["volatility_override"]
-        path.write_text(json.dumps(data))
-
-        restored = serializer.import_from_json(
-            path,
-            default_exercise_style=ExerciseStyle.EUROPEAN,
-        )["portfolio"]
-
-        assert restored.spot_override is False
-        assert restored.positions[0].volatility_override is False
 
     def test_a_contract_change_clears_the_leg_pin(self) -> None:
         book = _book()

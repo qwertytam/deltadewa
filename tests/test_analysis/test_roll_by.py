@@ -56,6 +56,7 @@ from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
 from tests.clock_helpers import days_from_today
+from tests.ips_sections import policy_sections
 
 _WINDOW_DAYS = 180
 _BUFFER = 1.5
@@ -90,6 +91,7 @@ def _ips() -> IpsConfig:
             roll_review_buffer=_BUFFER,
         ),
         monetization=IpsMonetization(schedule=()),
+        **policy_sections(),
     )
 
 

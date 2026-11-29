@@ -5,29 +5,6 @@ from typing import Any
 from deltadewa.portfolio.core import OptionPortfolio
 
 
-def classify_maturity_bucket(days_to_expiry: int) -> str:
-    """Classify maturities - convenience function.
-
-    Args:
-        days_to_expiry: Days until expiration
-
-    Returns:
-        Bucket label string
-
-    """
-    # Lazy import to prevent circular dependency:
-    # analysis.functions -> analysis.base -> analysis.risk_reward ->
-    # analysis.functions
-    # pylint: disable=import-outside-toplevel
-    from deltadewa.analysis.base import PortfolioAnalyzer
-    from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
-
-    return PortfolioAnalyzer.classify_maturity_bucket(
-        days_to_expiry,
-        DEFAULT_MATURITY_BUCKETS,
-    )
-
-
 def quick_carry_analysis(portfolio: OptionPortfolio) -> dict[str, Any]:
     """Quick carry analysis for a portfolio.
 

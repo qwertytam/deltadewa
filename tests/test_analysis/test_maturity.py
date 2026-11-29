@@ -80,11 +80,6 @@ class TestMaturityBuckets:
 class TestMaturityMixin:
     """Test cases for MaturityMixin."""
 
-    def test_classify_delegates_to_the_scheme(self) -> None:
-        assert PortfolioAnalyzer.classify_maturity_bucket(
-            45, DEFAULT
-        ) == DEFAULT.classify(45)
-
     def test_add_maturity_buckets_adds_both_columns(self) -> None:
         portfolio = OptionPortfolio(
             spot_price=100.0,

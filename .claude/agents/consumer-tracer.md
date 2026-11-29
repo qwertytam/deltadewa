@@ -67,13 +67,14 @@ inventory. You never edit.
   `examples/ips/ips_default.yaml`; a key change must touch both, plus
   `ips_config.py`.
 - `python -m deltadewa.ips_config --check <file>` is **not** a per-key list of
-  what lacks a code default. It reports four things: (1) **sections absent**
-  from the file that the loader fills with built-in defaults; (2) **template
-  keys missing** from the file, under "these have code defaults", so the keys
-  listed there are ones that *do* have a default; (3) **optional sections with
-  no code defaults** absent from the file, named by **section** only
-  (`_SECTIONS_WITHOUT_CODE_DEFAULTS`: `liquidity`, `strike_ladder`,
-  `pricing_feed`), never key by key; (4) **keys the loader does not
+  what lacks a code default. It reports: a **load failure**, naming a missing
+  required section or key (since 2.0.0, #527, that includes every key of
+  `market_environment`, `sizing`, `vega`, `pricing_inputs`, `maturity_buckets`
+  and `maturity_selection`); **template keys missing** from the file, under
+  "these have code defaults", so the keys listed there are ones that *do*
+  have a default; **optional sections with no code defaults** absent from the
+  file, named by **section** only (`liquidity`, `strike_ladder`,
+  `pricing_feed`), never key by key; and **keys the loader does not
   recognise**, which are silently ignored. A key that appears nowhere in the
   output is evidence of neither. To say whether one key has a default, read
   its parser in `deltadewa/ips_config.py`.

@@ -96,6 +96,7 @@ from deltadewa.reporting.program_report import (
 )
 from deltadewa.valuation import OptionValuation
 from tests.clock_helpers import days_from_today, program_date
+from tests.ips_sections import policy_sections
 
 _SPOT = 100.0
 _BAND_MIN = 15.0
@@ -139,7 +140,9 @@ def _ips() -> IpsConfig:
             roll_review_buffer=1.5,
         ),
         monetization=IpsMonetization(schedule=()),
-        vega=IpsVega(sufficiency_min_pct=1.5, sufficiency_max_pct=4.0),
+        **policy_sections(
+            vega=IpsVega(sufficiency_min_pct=1.5, sufficiency_max_pct=4.0)
+        ),
     )
 
 

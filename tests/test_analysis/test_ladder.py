@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -27,10 +28,10 @@ from deltadewa.analysis.sizing import size_hedge
 from deltadewa.constants import OptionType
 from deltadewa.ips_config import (
     IpsLadderRung,
-    IpsMaturitySelection,
     IpsStrikeLadder,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.ips_sections import MATURITY_SELECTION
 
 from .test_convexity_agreement import _SPOT, _ips, _portfolio
 
@@ -159,7 +160,7 @@ class TestFromIps:
 
         ladder = ProposedLadder.from_ips(
             ips_ladder,
-            IpsMaturitySelection(entry_tenor_years=1.25),
+            replace(MATURITY_SELECTION, entry_tenor_years=1.25),
         )
 
         assert ladder.source is LadderSource.IPS

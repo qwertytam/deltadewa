@@ -79,7 +79,7 @@ Notes on the table:
 
 The SKEW percentile is the inclusive rank of the latest SKEW close over a
 trailing window of `market_environment.skew_lookback_days` sessions —
-**1260 (≈ five years)** by default, the handbook's own window
+**1260 (≈ five years)** in the shipped template, the handbook's own window
 ([The Lookback Window](https://qwertytam.github.io/deltadewa-handbook/part-3/volatility-skew/#the-lookback-window)).
 Before 8c it was an unsourced 252 that no caller overrode. The handbook
 lets a program choose another window "provided it states the window every
@@ -101,10 +101,10 @@ time it quotes a percentile", so every surface does: `/design` reads
   on one year). The five-year window read LOW — "accumulate
   aggressively" — on 5 of those sessions, where the one-year window read
   LOW on 70.
-- **Week over week.** `WeeklySnapshot` persists the window; a snapshot
-  written before 8c reads back as 252 (the window every earlier
-  percentile was in fact ranked over), and the digest reports a window
-  change instead of a percentile move.
+- **Week over week.** `WeeklySnapshot` persists the window, and the digest
+  reports a window change instead of a percentile move. A snapshot written
+  before 8c holds 252 once converted for 2.0.0 (the window every earlier
+  percentile was in fact ranked over, #527).
 - `get_vix_history`'s 252-session window is a **different metric** (the
   vol-regime true percentile in `analysis/health.py`) and is unchanged.
 

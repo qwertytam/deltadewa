@@ -79,6 +79,7 @@ from deltadewa.reporting.program_report import (
     build_ips_compliance,
     build_vega_section,
 )
+from tests.ips_sections import VEGA
 
 
 class BandKind(StrEnum):
@@ -301,7 +302,7 @@ def test_compliance_rows_are_exactly_the_compliance_bands() -> None:
     rows = build_ips_compliance(
         _passing_cost(),
         _passing_protection(),
-        build_vega_section(sufficiency_pct=2.5, ips_vega=IpsVega()),
+        build_vega_section(sufficiency_pct=2.5, ips_vega=VEGA),
     ).rows
 
     assert len(rows) == len(_EXPECTED_COMPLIANCE_METRICS)

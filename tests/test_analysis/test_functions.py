@@ -13,7 +13,6 @@ from deltadewa.analysis.cache import (
     get_portfolio_state_hash,
 )
 from deltadewa.analysis.functions import (
-    classify_maturity_bucket,
     quick_carry_analysis,
     quick_risk_concentration,
 )
@@ -214,14 +213,6 @@ class TestGenerateSpotRange:
 
 class TestModuleLevelFunctions:
     """Test cases for module-level convenience functions."""
-
-    def test_classify_maturity_bucket_function(self) -> None:
-        """Test standalone classify_maturity_bucket function."""
-        assert classify_maturity_bucket(5) == "0-30 days"
-        assert classify_maturity_bucket(15) == "0-30 days"
-        assert classify_maturity_bucket(45) == "31-90 days"
-        assert classify_maturity_bucket(75) == "31-90 days"
-        assert classify_maturity_bucket(120) == "91-180 days"
 
     def test_quick_carry_analysis(self) -> None:
         """Test quick_carry_analysis function."""

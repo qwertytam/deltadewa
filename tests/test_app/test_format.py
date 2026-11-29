@@ -9,12 +9,12 @@ from deltadewa.analysis.roll_status import (
     RollStatusRecord,
     RollVerdict,
     TriggerReason,
+    verdict_reason,
 )
 from deltadewa.app.format import (
     compact_currency,
     currency,
     percent,
-    roll_verdict_reason,
     signed_compact_currency,
     signed_currency,
     signed_percent,
@@ -159,7 +159,7 @@ def _make_record(
 
 
 class TestRollVerdictReason:
-    """Tests for roll_verdict_reason."""
+    """Tests for roll_status.verdict_reason, the one source of the sentence."""
 
     def test_matches_time_trigger(self) -> None:
         record = _make_record(
@@ -168,7 +168,7 @@ class TestRollVerdictReason:
             convexity_verdict=RollVerdict.HOLD,
         )
 
-        assert roll_verdict_reason(record) == "time reason"
+        assert verdict_reason(record) == "time reason"
 
     def test_matches_convexity_trigger(self) -> None:
         record = _make_record(
@@ -177,7 +177,7 @@ class TestRollVerdictReason:
             convexity_verdict=RollVerdict.MONITOR,
         )
 
-        assert roll_verdict_reason(record) == "convexity reason"
+        assert verdict_reason(record) == "convexity reason"
 
     def test_matches_rally_trigger(self) -> None:
         record = _make_record(
@@ -187,4 +187,4 @@ class TestRollVerdictReason:
             rally_verdict=RollVerdict.ROLL,
         )
 
-        assert roll_verdict_reason(record) == "rally reason"
+        assert verdict_reason(record) == "rally reason"

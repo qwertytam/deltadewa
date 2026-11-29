@@ -11,19 +11,12 @@ import yaml
 from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE
 from deltadewa.constants import ExerciseStyle
 from deltadewa.ips_config import (
-    DEFAULT_DATA_TTL_MINUTES,
-    DEFAULT_SKEW_HIGH_PCTILE,
-    DEFAULT_SKEW_LOOKBACK_DAYS,
-    DEFAULT_SKEW_LOW_PCTILE,
-    DEFAULT_SPOT_DIVERGENCE_WARN_PCT,
-    DEFAULT_TERM_CONTANGO_TOLERANCE,
-    DEFAULT_VOL_REGIME_HIGH,
-    DEFAULT_VOL_REGIME_LOW,
     ChainSource,
     IpsConfigError,
     load_ips_config,
     main,
 )
+from tests.ips_sections import SECTIONS_YAML
 
 EXAMPLE_IPS_YAML = Path(__file__).parent.parent / "config" / "ips.example.yaml"
 # #245: the real config/ips.yaml is gitignored (it holds this program's real
@@ -56,6 +49,8 @@ _VALID_CONFIG: dict[str, Any] = {
             {"gain_pct": 200, "sell_pct": 25},
         ],
     },
+    # The six sections with no code defaults since 2.0.0 (#527).
+    **deepcopy(SECTIONS_YAML),
 }
 
 
@@ -607,25 +602,6 @@ class TestLoadIpsConfig:
 class TestMarketEnvironment:
     """Tests for the ``market_environment`` policy section (Mo2)."""
 
-    def test_defaults_when_section_absent(self, tmp_path: Path) -> None:
-        """A config without the section uses the DEFAULT_* single source."""
-        path = _write_yaml(tmp_path, _VALID_CONFIG)  # no market_environment
-        env = load_ips_config(path).market_environment
-
-        assert env.vol_regime_low == DEFAULT_VOL_REGIME_LOW
-        assert env.vol_regime_high == DEFAULT_VOL_REGIME_HIGH
-        assert env.skew_low_pctile == DEFAULT_SKEW_LOW_PCTILE
-        assert env.skew_high_pctile == DEFAULT_SKEW_HIGH_PCTILE
-        assert env.term_contango_tolerance == DEFAULT_TERM_CONTANGO_TOLERANCE
-        assert env.data_ttl_minutes == DEFAULT_DATA_TTL_MINUTES
-        # vix_* defaults are seeded from the Python literals
-        # entry_timing_tree used to hardcode, before M2.8 moved them here.
-        assert env.vix_very_high == pytest.approx(40.0)
-        assert env.vix_caution == pytest.approx(25.0)
-        assert env.vix_low == pytest.approx(15.0)
-        assert env.spot_divergence_warn_pct == DEFAULT_SPOT_DIVERGENCE_WARN_PCT
-        assert env.skew_lookback_days == DEFAULT_SKEW_LOOKBACK_DAYS
-
     def test_example_ips_yaml_market_environment(self) -> None:
         """The tracked config/ips.example.yaml carries the policy bands."""
         env = load_ips_config(EXAMPLE_IPS_YAML).market_environment
@@ -640,23 +616,16 @@ class TestMarketEnvironment:
         assert env.vix_caution == pytest.approx(25.0)
         assert env.vix_low == pytest.approx(15.0)
         assert env.spot_divergence_warn_pct == pytest.approx(2.0)
-        # The handbook's trailing five years (#317), stated explicitly in
-        # the template rather than inherited from the code default.
+        # The handbook's trailing five years (#317): the window every
+        # reported skew percentile is ranked over, pinned here.
         assert env.skew_lookback_days == 1260
-
-    def test_default_skew_window_is_the_handbook_five_years(self) -> None:
-        """Pins the window every reported skew percentile is ranked over.
-
-        #317's acceptance criterion: "a test pins the window". 1260
-        sessions is the handbook's trailing five years.
-        """
-        assert DEFAULT_SKEW_LOOKBACK_DAYS == 1260
 
     def test_round_trips_custom_values(self, tmp_path: Path) -> None:
         """Section values round-trip through the loader unchanged."""
         config = {
             **_VALID_CONFIG,
             "market_environment": {
+                **SECTIONS_YAML["market_environment"],
                 "vol_regime_low": 0.12,
                 "vol_regime_high": 0.40,
                 "skew_low_pctile": 20,
@@ -689,6 +658,7 @@ class TestMarketEnvironment:
         config = {
             **_VALID_CONFIG,
             "market_environment": {
+                **SECTIONS_YAML["market_environment"],
                 "vol_regime_low": 0.40,
                 "vol_regime_high": 0.35,
             },
@@ -701,6 +671,7 @@ class TestMarketEnvironment:
         config = {
             **_VALID_CONFIG,
             "market_environment": {
+                **SECTIONS_YAML["market_environment"],
                 "skew_low_pctile": 75,
                 "skew_high_pctile": 25,
             },
@@ -716,6 +687,7 @@ class TestMarketEnvironment:
         config = {
             **_VALID_CONFIG,
             "market_environment": {
+                **SECTIONS_YAML["market_environment"],
                 "skew_low_pctile": 25,
                 "skew_high_pctile": 120,
             },
@@ -727,7 +699,10 @@ class TestMarketEnvironment:
         """A negative term_contango_tolerance raises IpsConfigError."""
         config = {
             **_VALID_CONFIG,
-            "market_environment": {"term_contango_tolerance": -0.5},
+            "market_environment": {
+                **SECTIONS_YAML["market_environment"],
+                "term_contango_tolerance": -0.5,
+            },
         }
         with pytest.raises(IpsConfigError, match="term_contango_tolerance"):
             load_ips_config(_write_yaml(tmp_path, config))
@@ -736,7 +711,10 @@ class TestMarketEnvironment:
         """A zero TTL would mark every cache hit STALE — refuse it."""
         config = {
             **_VALID_CONFIG,
-            "market_environment": {"data_ttl_minutes": 0},
+            "market_environment": {
+                **SECTIONS_YAML["market_environment"],
+                "data_ttl_minutes": 0,
+            },
         }
         with pytest.raises(IpsConfigError, match="data_ttl_minutes"):
             load_ips_config(_write_yaml(tmp_path, config))
@@ -745,7 +723,10 @@ class TestMarketEnvironment:
         """A negative freshness window is meaningless."""
         config = {
             **_VALID_CONFIG,
-            "market_environment": {"data_ttl_minutes": -5},
+            "market_environment": {
+                **SECTIONS_YAML["market_environment"],
+                "data_ttl_minutes": -5,
+            },
         }
         with pytest.raises(IpsConfigError, match="data_ttl_minutes"):
             load_ips_config(_write_yaml(tmp_path, config))
@@ -755,6 +736,7 @@ class TestMarketEnvironment:
         config = {
             **_VALID_CONFIG,
             "market_environment": {
+                **SECTIONS_YAML["market_environment"],
                 "vix_low": 25.0,
                 "vix_caution": 15.0,
                 "vix_very_high": 40.0,
@@ -771,6 +753,7 @@ class TestMarketEnvironment:
         config = {
             **_VALID_CONFIG,
             "market_environment": {
+                **SECTIONS_YAML["market_environment"],
                 "vix_low": 15.0,
                 "vix_caution": 40.0,
                 "vix_very_high": 40.0,
@@ -786,7 +769,10 @@ class TestMarketEnvironment:
         """A negative divergence threshold is meaningless — refuse it."""
         config = {
             **_VALID_CONFIG,
-            "market_environment": {"spot_divergence_warn_pct": -1.0},
+            "market_environment": {
+                **SECTIONS_YAML["market_environment"],
+                "spot_divergence_warn_pct": -1.0,
+            },
         }
         with pytest.raises(
             IpsConfigError,
@@ -808,7 +794,10 @@ class TestMarketEnvironment:
         """
         config = {
             **_VALID_CONFIG,
-            "market_environment": {"skew_lookback_days": window},
+            "market_environment": {
+                **SECTIONS_YAML["market_environment"],
+                "skew_lookback_days": window,
+            },
         }
         with pytest.raises(IpsConfigError, match="skew_lookback_days"):
             load_ips_config(_write_yaml(tmp_path, config))
@@ -968,6 +957,7 @@ class TestVegaSufficiency:
         config = {
             **_VALID_CONFIG,
             "vega": {
+                **SECTIONS_YAML["vega"],
                 "sufficiency_min_pct": 12.5,
                 "sufficiency_max_pct": 40.0,
             },
@@ -993,6 +983,7 @@ class TestVegaSufficiency:
         config = {
             **_VALID_CONFIG,
             "vega": {
+                **SECTIONS_YAML["vega"],
                 "sufficiency_min_pct": min_pct,
                 "sufficiency_max_pct": max_pct,
             },
@@ -1032,19 +1023,28 @@ class TestSizing:
 
     def test_round_trips_custom_value(self, tmp_path: Path) -> None:
         """A supplied portfolio_beta round-trips through the loader."""
-        config = {**_VALID_CONFIG, "sizing": {"portfolio_beta": 0.85}}
+        config = {
+            **_VALID_CONFIG,
+            "sizing": {**SECTIONS_YAML["sizing"], "portfolio_beta": 0.85},
+        }
         sizing = load_ips_config(_write_yaml(tmp_path, config)).sizing
         assert sizing.portfolio_beta == pytest.approx(0.85, rel=1e-4)
 
     def test_zero_beta_raises(self, tmp_path: Path) -> None:
         """A non-positive portfolio_beta raises IpsConfigError."""
-        config = {**_VALID_CONFIG, "sizing": {"portfolio_beta": 0.0}}
+        config = {
+            **_VALID_CONFIG,
+            "sizing": {**SECTIONS_YAML["sizing"], "portfolio_beta": 0.0},
+        }
         with pytest.raises(IpsConfigError, match="portfolio_beta"):
             load_ips_config(_write_yaml(tmp_path, config))
 
     def test_negative_beta_raises(self, tmp_path: Path) -> None:
         """A negative portfolio_beta raises IpsConfigError."""
-        config = {**_VALID_CONFIG, "sizing": {"portfolio_beta": -1.0}}
+        config = {
+            **_VALID_CONFIG,
+            "sizing": {**SECTIONS_YAML["sizing"], "portfolio_beta": -1.0},
+        }
         with pytest.raises(IpsConfigError, match="portfolio_beta"):
             load_ips_config(_write_yaml(tmp_path, config))
 
@@ -1080,6 +1080,7 @@ class TestMaturitySelection:
         config = {
             **_VALID_CONFIG,
             "maturity_selection": {
+                **SECTIONS_YAML["maturity_selection"],
                 "entry_tenor_years": 1.0,
                 "maintain_min_years": 0.5,
                 "maintain_max_years": 1.5,
@@ -1101,6 +1102,7 @@ class TestMaturitySelection:
         config = {
             **_VALID_CONFIG,
             "maturity_selection": {
+                **SECTIONS_YAML["maturity_selection"],
                 "entry_tenor_years": 0.5,
                 "maintain_min_years": 1.0,
                 "maintain_max_years": 2.0,
@@ -1117,6 +1119,7 @@ class TestMaturitySelection:
         config = {
             **_VALID_CONFIG,
             "maturity_selection": {
+                **SECTIONS_YAML["maturity_selection"],
                 "entry_tenor_years": 3.0,
                 "maintain_min_years": 1.0,
                 "maintain_max_years": 2.0,
@@ -1130,6 +1133,7 @@ class TestMaturitySelection:
         config = {
             **_VALID_CONFIG,
             "maturity_selection": {
+                **SECTIONS_YAML["maturity_selection"],
                 "entry_tenor_years": 1.5,
                 "maintain_min_years": 0.0,
                 "maintain_max_years": 2.0,
@@ -1148,6 +1152,7 @@ class TestMaturitySelection:
         config = {
             **_VALID_CONFIG,
             "maturity_selection": {
+                **SECTIONS_YAML["maturity_selection"],
                 "entry_tenor_years": 1.25,
                 "maintain_min_years": 0.75,
                 "maintain_max_years": 1.75,
@@ -1190,6 +1195,7 @@ class TestPricingInputs:
         config = {
             **_VALID_CONFIG,
             "pricing_inputs": {
+                **SECTIONS_YAML["pricing_inputs"],
                 "spot_max_age_days": 2,
                 "volatility_max_age_days": 14,
                 "risk_free_rate_max_age_days": 60,
@@ -1220,7 +1226,10 @@ class TestPricingInputs:
         field: str,
     ) -> None:
         """A zero or negative max age has no honest reading — reject it."""
-        config = {**_VALID_CONFIG, "pricing_inputs": {field: 0}}
+        config = {
+            **_VALID_CONFIG,
+            "pricing_inputs": {**SECTIONS_YAML["pricing_inputs"], field: 0},
+        }
         with pytest.raises(IpsConfigError, match=field):
             load_ips_config(_write_yaml(tmp_path, config))
 
@@ -1232,76 +1241,66 @@ class TestPricingInputs:
             load_ips_config(path)
 
 
-class TestDefaultedSections:
-    """#309: which optional sections silently fell back to code defaults.
+_SIX = (
+    "market_environment",
+    "sizing",
+    "vega",
+    "pricing_inputs",
+    "maturity_buckets",
+    "maturity_selection",
+)
 
-    ``defaulted_sections`` is what ``/health``'s ``ips_sections_configured``
-    check reports (deltadewa/app/health_checks.py) — computed from the raw
-    YAML's own top-level keys, not from comparing parsed values back to the
-    ``DEFAULT_*`` constants, so an operator who deliberately typed the
-    default number back in is not mistaken for a missing section.
+
+class TestRequiredPolicySections:
+    """#527: the six sections that had code defaults are required, every key.
+
+    A file missing one fails to load and names what is missing, rather than
+    grading the book on numbers the operator never wrote.
     """
 
-    def test_all_optional_sections_absent(
+    @pytest.mark.parametrize("section", _SIX)
+    def test_a_missing_section_does_not_load(
         self,
         tmp_path: Path,
+        section: str,
     ) -> None:
-        """_VALID_CONFIG carries none of the five optional sections."""
-        path = _write_yaml(tmp_path, _VALID_CONFIG)
+        config = deepcopy(_VALID_CONFIG)
+        del config[section]
 
-        config = load_ips_config(path)
+        with pytest.raises(IpsConfigError, match=f"'{section}' section"):
+            load_ips_config(_write_yaml(tmp_path, config))
 
-        assert config.defaulted_sections == frozenset(
-            {
-                "market_environment",
-                "sizing",
-                "vega",
-                "pricing_inputs",
-                "maturity_buckets",
-                "maturity_selection",
-            },
-        )
-
-    def test_example_ips_yaml_has_no_defaulted_sections(self) -> None:
-        """The tracked template writes out all three sections explicitly."""
-        config = load_ips_config(EXAMPLE_IPS_YAML)
-
-        assert config.defaulted_sections == frozenset()
-
-    def test_one_section_present_is_not_reported_as_defaulted(
+    @pytest.mark.parametrize(
+        ("section", "key"),
+        [(section, key) for section in _SIX for key in SECTIONS_YAML[section]],
+    )
+    def test_a_missing_key_does_not_load(
         self,
         tmp_path: Path,
+        section: str,
+        key: str,
     ) -> None:
-        """Only the sections actually missing from the YAML are flagged."""
-        config_dict = {**_VALID_CONFIG, "sizing": {"portfolio_beta": 0.85}}
-        path = _write_yaml(tmp_path, config_dict)
+        config = deepcopy(_VALID_CONFIG)
+        del config[section][key]
 
-        config = load_ips_config(path)
+        with pytest.raises(IpsConfigError, match=f"'{key}'"):
+            load_ips_config(_write_yaml(tmp_path, config))
 
-        assert config.defaulted_sections == frozenset(
-            {
-                "market_environment",
-                "vega",
-                "pricing_inputs",
-                "maturity_buckets",
-                "maturity_selection",
-            },
-        )
+    def test_every_missing_key_is_named_at_once(self, tmp_path: Path) -> None:
+        config = deepcopy(_VALID_CONFIG)
+        config["vega"] = {}
 
-    def test_a_value_matching_the_default_is_still_not_defaulted(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """Typing the default back in is not the same as omitting it."""
-        config_dict = {
-            **_VALID_CONFIG,
-            "sizing": {"portfolio_beta": 1.0},  # equals _DEFAULT_PORTFOLIO_BETA
-        }
-        path = _write_yaml(tmp_path, config_dict)
+        with pytest.raises(
+            IpsConfigError,
+            match="'sufficiency_min_pct', 'sufficiency_max_pct'",
+        ):
+            load_ips_config(_write_yaml(tmp_path, config))
 
-        config = load_ips_config(path)
+    def test_the_example_sets_every_key_of_the_six(self) -> None:
+        raw = yaml.safe_load(EXAMPLE_IPS_YAML.read_text(encoding="utf-8"))
 
-        assert "sizing" not in config.defaulted_sections
+        for section in _SIX:
+            assert set(raw[section]) == set(SECTIONS_YAML[section])
 
 
 class TestRallyBands:
@@ -1423,27 +1422,20 @@ class TestCheckCli:
         assert exit_code == 1
         assert "rally_monitor_pct" in captured.err
 
-    def test_a_defaulted_section_warns_but_exits_zero_without_strict(
+    def test_a_missing_required_section_fails_the_check(
         self,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """The class-B failure — #305's maturity_buckets (or any other
-        optional section) absent and silently running on code defaults.
-        Not loud without --strict, matching a routine deploy pre-flight
-        where an operator legitimately omitting an optional section is
-        not a failed deploy.
-        """
+        """#527: a section that once had code defaults is now a load error."""
         config = deepcopy(_VALID_CONFIG)
-        assert "maturity_buckets" not in config
+        del config["maturity_buckets"]
         path = _write_yaml(tmp_path, config)
 
         exit_code = main(["--check", str(path)])
 
-        captured = capsys.readouterr()
-        assert exit_code == 0
-        assert "maturity_buckets" in captured.out
-        assert "built-in defaults" in captured.out
+        assert exit_code == 1
+        assert "maturity_buckets" in capsys.readouterr().err
 
     def test_absent_liquidity_is_reported_as_ungraded_not_defaulted(
         self,
@@ -1468,17 +1460,6 @@ class TestCheckCli:
         assert "liquidity" not in defaults_line
         assert "NO code defaults" in out
         assert "ungraded" in out
-
-    def test_a_defaulted_section_fails_under_strict(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        config = deepcopy(_VALID_CONFIG)
-        path = _write_yaml(tmp_path, config)
-
-        exit_code = main(["--check", "--strict", str(path)])
-
-        assert exit_code == 2
 
     def test_a_retired_key_warns_but_exits_zero_without_strict(
         self,
@@ -1551,7 +1532,6 @@ class TestLiquidity:
 
         assert ips.liquidity is None
         # "Running on code defaults" would be false — there are none.
-        assert "liquidity" not in ips.defaulted_sections
 
     def test_example_template_carries_the_section(self) -> None:
         liquidity = load_ips_config(EXAMPLE_IPS_YAML).liquidity
@@ -1647,7 +1627,6 @@ class TestPricingFeed:
         ips = load_ips_config(_write_yaml(tmp_path, _VALID_CONFIG))
 
         assert ips.pricing_feed is None
-        assert "pricing_feed" not in ips.defaulted_sections
 
     def test_both_shipped_templates_carry_the_section_adopting_nothing(
         self,
@@ -1847,7 +1826,6 @@ class TestStrikeLadder:
         ips = load_ips_config(_write_yaml(tmp_path, _VALID_CONFIG))
 
         assert ips.strike_ladder is None
-        assert "strike_ladder" not in ips.defaulted_sections
 
     @pytest.mark.parametrize(
         "template",
@@ -2011,6 +1989,7 @@ class TestStrikeLadder:
         config = {
             **_VALID_CONFIG,
             "maturity_selection": {
+                **SECTIONS_YAML["maturity_selection"],
                 "entry_tenor_years": 1.5,
                 "maintain_min_years": 1.0,
                 "maintain_max_years": 2.0,

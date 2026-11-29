@@ -27,10 +27,7 @@ from deltadewa.analysis.health import (
     compute_vol_regime,
 )
 from deltadewa.constants import OptionType
-from deltadewa.ips_config import (
-    DEFAULT_VOL_REGIME_HIGH,
-    DEFAULT_VOL_REGIME_LOW,
-)
+from tests.ips_sections import MARKET_ENVIRONMENT
 
 
 def _analyzer(**stats_overrides: float) -> PortfolioAnalyzer:
@@ -595,23 +592,23 @@ class TestComputeVolRegimeBoundaries:
     """Vol regime clamp/window edges not covered by test_vol_regime.py."""
 
     def test_normalized_clamp_at_low_boundary(self) -> None:
-        """current_vol <= DEFAULT_VOL_REGIME_LOW → exactly 0.0."""
+        """current_vol <= MARKET_ENVIRONMENT.vol_regime_low → exactly 0.0."""
         result = compute_vol_regime(
             0.15,
             vix_history=None,
-            normalized_low=DEFAULT_VOL_REGIME_LOW,
-            normalized_high=DEFAULT_VOL_REGIME_HIGH,
+            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
+            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
         )
         assert result.value == pytest.approx(0.0, rel=1e-8)
         assert result.basis == VolRegimeBasis.NORMALIZED
 
     def test_normalized_clamp_at_high_boundary(self) -> None:
-        """current_vol >= DEFAULT_VOL_REGIME_HIGH → exactly 100.0."""
+        """current_vol >= MARKET_ENVIRONMENT.vol_regime_high → exactly 100.0."""
         result = compute_vol_regime(
             0.35,
             vix_history=None,
-            normalized_low=DEFAULT_VOL_REGIME_LOW,
-            normalized_high=DEFAULT_VOL_REGIME_HIGH,
+            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
+            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
         )
         assert result.value == pytest.approx(100.0, rel=1e-5)
         assert result.basis == VolRegimeBasis.NORMALIZED
@@ -621,8 +618,8 @@ class TestComputeVolRegimeBoundaries:
         result = compute_vol_regime(
             0.10,
             vix_history=None,
-            normalized_low=DEFAULT_VOL_REGIME_LOW,
-            normalized_high=DEFAULT_VOL_REGIME_HIGH,
+            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
+            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
         )
         assert result.value == pytest.approx(0.0, rel=1e-8)
         assert result.basis == VolRegimeBasis.NORMALIZED
@@ -632,8 +629,8 @@ class TestComputeVolRegimeBoundaries:
         result = compute_vol_regime(
             0.50,
             vix_history=None,
-            normalized_low=DEFAULT_VOL_REGIME_LOW,
-            normalized_high=DEFAULT_VOL_REGIME_HIGH,
+            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
+            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
         )
         assert result.value == pytest.approx(100.0, rel=1e-5)
         assert result.basis == VolRegimeBasis.NORMALIZED
@@ -643,8 +640,8 @@ class TestComputeVolRegimeBoundaries:
         result = compute_vol_regime(
             0.25,
             vix_history=None,
-            normalized_low=DEFAULT_VOL_REGIME_LOW,
-            normalized_high=DEFAULT_VOL_REGIME_HIGH,
+            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
+            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
         )
         assert result.basis == VolRegimeBasis.NORMALIZED
         assert result.lookback_days is None
@@ -655,8 +652,8 @@ class TestComputeVolRegimeBoundaries:
         result = compute_vol_regime(
             0.25,
             vix_history=[],
-            normalized_low=DEFAULT_VOL_REGIME_LOW,
-            normalized_high=DEFAULT_VOL_REGIME_HIGH,
+            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
+            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
         )
         assert result.basis == VolRegimeBasis.NORMALIZED
 
@@ -670,6 +667,8 @@ class TestComputeVolRegimeBoundaries:
             current_vol / 100.0,
             vix_history=long_history,
             lookback_days=252,
+            normalized_low=0.15,
+            normalized_high=0.35,
         )
 
         assert result.basis == VolRegimeBasis.PERCENTILE

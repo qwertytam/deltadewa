@@ -3,6 +3,7 @@
 # pylint: disable=redefined-outer-name
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,6 +15,8 @@ from deltadewa import OptionPortfolio
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.persistence import (
+    JSON_MARKET_KEYS,
+    JSON_POSITION_KEYS,
     YAML_AVAILABLE,
     PortfolioSerializer,
 )
@@ -329,47 +332,6 @@ class TestJsonRoundtrip:
             assert imported_pos.entry_spot == pytest.approx(orig_pos.entry_spot)
             assert imported_pos.entry_date == orig_pos.entry_date
 
-    def test_json_import_legacy_file_defaults_entry_to_none(
-        self,
-        tmp_path,
-    ) -> None:
-        """Position dicts without entry_spot/entry_date import as None."""
-        legacy_data = {
-            "metadata": {"exported_at": "2020-01-01T00:00:00+00:00"},
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.2,
-                "risk_free_rate": 0.05,
-                "dividend_yield": 0.0,
-                "underlying_quantity": 0.0,
-                "symbol": "TEST",
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": "CALL",
-                    "strike_price": 100.0,
-                    "maturity_date": "2030-01-01T00:00:00+00:00",
-                    "quantity": 1,
-                    "contract_size": 100,
-                    "volatility": 0.2,
-                    "custom_volatility": False,
-                    "exercise_style": "european",
-                },
-            ],
-            "risk_metrics": {},
-        }
-        legacy_path = tmp_path / "legacy.json"
-        legacy_path.write_text(json.dumps(legacy_data))
-
-        serializer = PortfolioSerializer(tmp_path)
-        result = serializer.import_from_json(legacy_path, create_portfolio=True)
-        imported_portfolio = result["portfolio"]
-
-        assert len(imported_portfolio.positions) == 1
-        assert imported_portfolio.positions[0].entry_spot is None
-        assert imported_portfolio.positions[0].entry_date is None
-
     def test_json_roundtrip_preserves_exercise_style(self, tmp_path) -> None:
         """Regression (C2): a European book must reload European via JSON.
 
@@ -405,39 +367,26 @@ class TestJsonRoundtrip:
     def test_json_import_defaults_missing_exercise_style_from_arg(
         self,
         tmp_path,
+        sample_portfolio,
     ) -> None:
-        """Regression (C2): legacy legs honor the import default exercise style.
+        """Regression (C2): a leg with no style takes the import default.
 
-        A file lacking per-position exercise_style must adopt the caller's
-        default (the program's IPS style) instead of the hardcoded American.
+        ``exercise_style`` is the one position key a book may omit: such a
+        leg adopts the caller's default (the program's IPS style) instead of
+        the hardcoded American.
         """
-        legacy_data = {
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.2,
-                "risk_free_rate": 0.05,
-                "dividend_yield": 0.0,
-                "underlying_quantity": 0.0,
-                "symbol": "SPX",
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": "PUT",
-                    "strike_price": 90.0,
-                    "maturity_date": "2030-01-01T00:00:00+00:00",
-                    "quantity": 1,
-                    "contract_size": 100,
-                    "volatility": 0.2,
-                    "custom_volatility": False,
-                },
-            ],
-            "risk_metrics": {},
-        }
+        serializer = PortfolioSerializer(tmp_path)
+        saved = serializer.export_to_json(
+            sample_portfolio,
+            PortfolioLogger(name="t"),
+            filename="saved.json",
+        )
+        legacy_data = json.loads(saved.read_text())
+        for position in legacy_data["positions"]:
+            del position["exercise_style"]
         legacy_path = tmp_path / "legacy_spx.json"
         legacy_path.write_text(json.dumps(legacy_data))
 
-        serializer = PortfolioSerializer(tmp_path)
         result = serializer.import_from_json(
             legacy_path,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -479,76 +428,6 @@ class TestJsonRoundtrip:
         assert isinstance(result, dict)
         assert "symbol" in result["market_parameters"]
 
-    def test_import_from_json_missing_maturity_raises(self, tmp_path) -> None:
-        """Test importing JSON.
-
-        Test that importing JSON with missing maturity_date raises
-        ValueError.
-        """
-        serializer = PortfolioSerializer(tmp_path)
-
-        # Create invalid JSON file
-        invalid_data = {
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.3,
-                "risk_free_rate": 0.05,
-                "dividend_yield": 0.02,
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": OptionType.CALL.value,
-                    "strike_price": 100.0,
-                    # Missing maturity_date
-                    "quantity": 1,
-                },
-            ],
-        }
-
-        json_path = tmp_path / "invalid.json"
-        with Path.open(json_path, "w", encoding="utf-8") as f:
-            json.dump(invalid_data, f)
-
-        with pytest.raises(ValueError, match="missing maturity date"):
-            serializer.import_from_json(json_path, create_portfolio=True)
-
-    def test_import_from_json_missing_strike_raises(self, tmp_path) -> None:
-        """Test that importing JSON with missing strike_price raises ValueError.
-
-        Importing the JSON should raise ValueError with message about missing
-        strike price.
-        """
-        serializer = PortfolioSerializer(tmp_path)
-
-        # Create invalid JSON file
-        invalid_data = {
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.3,
-                "risk_free_rate": 0.05,
-                "dividend_yield": 0.02,
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": OptionType.CALL,
-                    # Missing strike_price
-                    "maturity_date": (
-                        datetime.now(tz=UTC) + timedelta(days=30)
-                    ).isoformat(),
-                    "quantity": 1,
-                },
-            ],
-        }
-
-        json_path = tmp_path / "invalid.json"
-        with Path.open(json_path, "w", encoding="utf-8") as f:
-            json.dump(invalid_data, f)
-
-        with pytest.raises(ValueError, match="missing strike price"):
-            serializer.import_from_json(json_path, create_portfolio=True)
-
     def test_json_roundtrip_preserves_position_id(
         self,
         tmp_path,
@@ -576,6 +455,62 @@ class TestJsonRoundtrip:
 
 
 @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
+class TestOnlyTheCurrentJsonFormatLoads:
+    """A JSON book needs every key this version writes (#527)."""
+
+    @staticmethod
+    def _saved(tmp_path: Path, portfolio: OptionPortfolio) -> dict:
+        path = PortfolioSerializer(tmp_path).export_to_json(
+            portfolio,
+            PortfolioLogger(name="t"),
+            filename="saved.json",
+        )
+        return json.loads(path.read_text())
+
+    @pytest.mark.parametrize(
+        "where",
+        [
+            "metadata",
+            *(f"market_parameters.{key}" for key in JSON_MARKET_KEYS),
+            *(f"positions.{key}" for key in JSON_POSITION_KEYS),
+        ],
+    )
+    def test_a_missing_key_is_named(
+        self,
+        tmp_path: Path,
+        sample_portfolio: OptionPortfolio,
+        where: str,
+    ) -> None:
+        data = self._saved(tmp_path, sample_portfolio)
+        section, _, key = where.partition(".")
+        if section == "metadata":
+            del data["metadata"]
+            named = "metadata"
+        elif section == "market_parameters":
+            del data["market_parameters"][key]
+            named = where
+        else:
+            del data["positions"][1][key]
+            named = f"positions[1].{key}"
+        path = tmp_path / "old.json"
+        path.write_text(json.dumps(data))
+
+        with pytest.raises(ValueError, match=re.escape(named)) as raised:
+            PortfolioSerializer(tmp_path).import_from_json(path)
+        assert "upgrade_to_2" in str(raised.value)
+
+    def test_the_writer_writes_every_required_key(
+        self,
+        tmp_path: Path,
+        sample_portfolio: OptionPortfolio,
+    ) -> None:
+        data = self._saved(tmp_path, sample_portfolio)
+
+        assert set(JSON_MARKET_KEYS) <= set(data["market_parameters"])
+        for position in data["positions"]:
+            assert set(JSON_POSITION_KEYS) <= set(position)
+
+
 class TestYamlRoundtrip:
     """Test YAML export/import roundtrip."""
 
@@ -1236,42 +1171,6 @@ class TestEntryPremiumPersistence:
             3.75,
         )
 
-    def test_json_import_missing_key_is_none(self, tmp_path: Path) -> None:
-        """Files without entry_premium key import with entry_premium=None."""
-        from datetime import UTC, datetime, timedelta
-
-        path = tmp_path / "legacy.json"
-        maturity = (datetime.now(tz=UTC) + timedelta(days=60)).isoformat()
-        legacy = {
-            "metadata": {"version": "1.0"},
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.2,
-                "risk_free_rate": 0.04,
-                "dividend_yield": 0.0,
-                "underlying_quantity": 0.0,
-                "symbol": "SPX",
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": "put",
-                    "strike_price": 100.0,
-                    "maturity_date": maturity,
-                    "quantity": 5,
-                    "contract_size": 100,
-                    "volatility": 0.2,
-                    "custom_volatility": False,
-                    "exercise_style": "european",
-                },
-            ],
-            "session_changelog": [],
-        }
-        path.write_text(json.dumps(legacy))
-        serializer = PortfolioSerializer(tmp_path)
-        result = serializer.import_from_json(path)
-        assert result["portfolio"].positions[0].entry_premium is None
-
     @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
     def test_yaml_round_trip_entry_premium(self, tmp_path: Path) -> None:
         """entry_premium survives a YAML export/import round-trip."""
@@ -1403,58 +1302,6 @@ class TestProvenanceStampsPersistence:
             restored.positions[0].volatility_as_of
             == portfolio.positions[0].volatility_as_of
         )
-
-    def test_json_import_of_pre_change_file_reports_unknown(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """A file predating #367 imports with every stamp None (UNKNOWN).
-
-        This is the exact scenario the batch's design names as the hard
-        case: an existing book must not read as freshly confirmed just
-        because it happens to be re-imported after this feature ships.
-        """
-        from datetime import UTC, datetime, timedelta
-
-        path = tmp_path / "pre_367.json"
-        maturity = (datetime.now(tz=UTC) + timedelta(days=60)).isoformat()
-        legacy = {
-            "metadata": {"version": "1.0"},
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.2,
-                "risk_free_rate": 0.04,
-                "dividend_yield": 0.0,
-                "underlying_quantity": 0.0,
-                "symbol": "SPX",
-                "contract_size": 100,
-                # deliberately no spot_as_of / risk_free_rate_as_of /
-                # dividend_yield_as_of keys — a file from before #367
-            },
-            "positions": [
-                {
-                    "option_type": "put",
-                    "strike_price": 100.0,
-                    "maturity_date": maturity,
-                    "quantity": 5,
-                    "contract_size": 100,
-                    "volatility": 0.2,
-                    "custom_volatility": False,
-                    "exercise_style": "european",
-                    # deliberately no volatility_as_of key
-                },
-            ],
-            "session_changelog": [],
-        }
-        path.write_text(json.dumps(legacy))
-        serializer = PortfolioSerializer(tmp_path)
-        result = serializer.import_from_json(path)
-        portfolio = result["portfolio"]
-
-        assert portfolio.stamps.spot_as_of is None
-        assert portfolio.stamps.risk_free_rate_as_of is None
-        assert portfolio.stamps.dividend_yield_as_of is None
-        assert portfolio.positions[0].volatility_as_of is None
 
 
 # ========== contract_size round-trip ==========

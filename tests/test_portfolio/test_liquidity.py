@@ -229,20 +229,6 @@ class TestLiquidityPersistence:
         assert data["positions"][0]["liquidity"] is None
         assert restored.positions[0].liquidity is None
 
-    def test_pre_8c_file_has_no_key_and_reads_never_checked(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(_book(), PortfolioLogger(), "o.json")
-        data = json.loads(path.read_text())
-        del data["positions"][0]["liquidity"]
-        path.write_text(json.dumps(data))
-
-        restored = serializer.import_from_json(path)["portfolio"]
-
-        assert restored.positions[0].liquidity is None
-
     def test_malformed_stored_quote_is_refused(self, tmp_path: Path) -> None:
         serializer = PortfolioSerializer(tmp_path)
         path = serializer.export_to_json(

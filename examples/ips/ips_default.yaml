@@ -17,7 +17,9 @@
 #
 # Fields marked EXAMPLE VALUE are real policy choices with no code fallback
 # (deltadewa/ips_config.py has no default for them) — change every one of them
-# before running against a real book. Unmarked fields equal the built-in
+# before running against a real book. Unmarked fields in market_environment,
+# sizing, vega, pricing_inputs, maturity_buckets and maturity_selection are
+# required too (2.0.0, #527); unmarked fields elsewhere equal the built-in
 # default that module falls back to when the field is omitted.
 #
 # This is the only config the app loads, and the source of truth for hedge
@@ -205,8 +207,7 @@ monetization:
 # and the carry panel's theta-by-bucket (#305). POLICY, not presentation:
 # these edges decide what "long-dated" means for this program, and a fund
 # running 3-month rolls wants genuinely different cuts from one running an
-# 18-month ladder. Optional — omit the section for the tail-hedge defaults
-# below.
+# 18-month ladder.
 maturity_buckets:
   # Inclusive upper bounds in days, strictly increasing. n edges give n+1
   # buckets: an open-ended final bucket above the last edge is always added.

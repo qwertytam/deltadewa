@@ -8,14 +8,14 @@ from deltadewa.analysis.market_environment import DataQuality, MarketEnvironment
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.app.provenance_panel import build_provenance_panel
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.ips_config import IpsPricingInputs
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.stamps import MarketParameterStamps
 from tests.clock_helpers import days_from_today
+from tests.ips_sections import PRICING_INPUTS
 
 _AS_OF = datetime(2026, 8, 26, tzinfo=UTC)
 _TODAY = date(2026, 8, 26)
-_POLICY = IpsPricingInputs()
+_POLICY = PRICING_INPUTS
 
 
 def _environment(

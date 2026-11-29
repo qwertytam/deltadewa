@@ -52,6 +52,7 @@ from deltadewa.analysis.crash_payoff import (
 from deltadewa.analysis.crash_repricing import CrashShock
 from deltadewa.analysis.health import HealthMixin
 from deltadewa.analysis.ladder import size_ladder
+from deltadewa.analysis.repricing import MarketShock, MarketState, reprice_leg
 from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.analysis.sizing import size_hedge, sizing_basis
 from deltadewa.analysis.strike_ladder import build_candidate_grid
@@ -70,6 +71,7 @@ from deltadewa.persistence import PortfolioSerializer
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.ips_sections import policy_sections
 
 # §4 worked-example crash state.
 _APPENDIX_SPOT = 6600.0
@@ -229,6 +231,50 @@ def _load_golden_20m_example() -> OptionPortfolio:
     return result["portfolio"]
 
 
+def _leg_crash_vol(
+    position: OptionPosition,
+    *,
+    spot: float,
+    risk_free_rate: float,
+    dividend_yield: float,
+    valuation_date: datetime,
+    shock: CrashShock,
+) -> float:
+    """One leg's shocked crash vol, through the production skew mapping."""
+    state = MarketState(
+        spot_price=spot,
+        risk_free_rate=risk_free_rate,
+        dividend_yield=dividend_yield,
+        valuation_date=valuation_date,
+        avg_volatility=0.0,  # crash_skew_vol never reads avg_volatility
+    )
+    mapping = cr.crash_skew_vol(
+        skew_steepening=shock.skew_steepening,
+        skew_reference_delta=shock.skew_reference_delta,
+    )
+    return mapping(
+        position,
+        state,
+        MarketShock(spot_shock=0.0, vol_shock=shock.crash_vol_shock),
+    )
+
+
+def _reprice_leg(
+    position: OptionPosition,
+    portfolio: OptionPortfolio,
+    spot: float,
+    volatility: float,
+) -> float:
+    """One leg's total value at *spot* and *volatility*, shared primitive."""
+    return reprice_leg(
+        position,
+        MarketState.from_portfolio(portfolio),
+        spot=spot,
+        volatility=volatility,
+        valuation_date=portfolio.valuation_date,
+    )
+
+
 def _leg_extra_crash_vol(
     portfolio: OptionPortfolio,
     position: OptionPosition,
@@ -241,7 +287,7 @@ def _leg_extra_crash_vol(
     Drives the production per-leg helper with the portfolio's market snapshot
     and returns the add-on the wing steepening applies to this leg alone.
     """
-    crash_vol = cr._leg_crash_vol(
+    crash_vol = _leg_crash_vol(
         position,
         spot=portfolio.spot_price,
         risk_free_rate=portfolio.risk_free_rate,
@@ -295,6 +341,7 @@ def _make_appendix_ips(
             rally_urgent_pct=20.0,
         ),
         monetization=IpsMonetization(schedule=()),
+        **policy_sections(),
     )
 
 
@@ -513,7 +560,7 @@ class TestSkewSteepeningNoOp:
 
         for position in portfolio.positions:
             flat = position.option.volatility + _APPENDIX_VOL_SHOCK
-            got = cr._leg_crash_vol(
+            got = _leg_crash_vol(
                 position,
                 spot=portfolio.spot_price,
                 risk_free_rate=portfolio.risk_free_rate,
@@ -1149,7 +1196,7 @@ class TestRepricedInvariant:
                 for pos in portfolio.positions
                 if pos.option.strike_price == strike
             )
-            value = cr._reprice_leg(
+            value = _reprice_leg(
                 leg,
                 portfolio,
                 crash_spot,
@@ -1172,7 +1219,7 @@ class TestRepricedInvariant:
             crash_move=_APPENDIX_MOVE,
             positions=[leg],
         )
-        repriced = cr._reprice_leg(
+        repriced = _reprice_leg(
             leg,
             portfolio,
             crash_spot,
@@ -1732,7 +1779,7 @@ class TestCanonicalExampleInvariants:
         crash_spot = portfolio.spot_price * 0.75
 
         for pos in portfolio.positions:
-            value = cr._reprice_leg(
+            value = _reprice_leg(
                 pos,
                 portfolio,
                 crash_spot,
@@ -1781,7 +1828,7 @@ class TestCanonicalExampleInvariants:
 class TestPerLegExerciseStyleRespected:
     """Crash repricing respects per-leg European exercise style.
 
-    _reprice_leg() threads position.exercise_style per leg, allowing a
+    reprice_leg() threads position.exercise_style per leg, allowing a
     mixed-style portfolio (most EUROPEAN, one AMERICAN) to reprice
     correctly. This test verifies that behavior is respected end-to-end.
     """
@@ -1804,13 +1851,13 @@ class TestPerLegExerciseStyleRespected:
         crashed_vol = 0.20 + _APPENDIX_VOL_SHOCK
 
         # Reprice the two same-strike legs
-        first_european = cr._reprice_leg(
+        first_european = _reprice_leg(
             portfolio.positions[0],  # Original European leg
             portfolio,
             crash_spot,
             crashed_vol,
         )
-        newly_added_american = cr._reprice_leg(
+        newly_added_american = _reprice_leg(
             portfolio.positions[-1],  # New American leg
             portfolio,
             crash_spot,
@@ -1829,9 +1876,9 @@ class TestPerLegExerciseStyleRespected:
         crash_spot = _APPENDIX_SPOT * (1.0 + _APPENDIX_MOVE)  # -25% move
         crashed_vol = 0.20 + _APPENDIX_VOL_SHOCK
 
-        # Reprice via crash_repricing._reprice_leg
+        # Reprice one leg through the shared primitive
         first_position = portfolio.positions[0]
-        repriced_value = cr._reprice_leg(
+        repriced_value = _reprice_leg(
             first_position,
             portfolio,
             crash_spot,

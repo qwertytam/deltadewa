@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.ips_config import DEFAULT_DATA_TTL_MINUTES
+from deltadewa.ips_config import NO_POLICY_MARKET_ENVIRONMENT
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -121,11 +121,12 @@ def resolve_data_ttl(ips_config: IpsConfig | None) -> timedelta:
 
     The CACHED/STALE boundary is policy, so it comes from ``ips.yaml``
     rather than the provider's constructor default. A missing or
-    unreadable ``ips.yaml`` falls back to the same
-    ``DEFAULT_DATA_TTL_MINUTES`` single source the dataclass default uses.
+    unreadable ``ips.yaml`` falls back to
+    ``NO_POLICY_MARKET_ENVIRONMENT``'s, the no-policy value: a loaded file
+    always states its own.
     """
     minutes = (
-        DEFAULT_DATA_TTL_MINUTES
+        NO_POLICY_MARKET_ENVIRONMENT.data_ttl_minutes
         if ips_config is None
         else ips_config.market_environment.data_ttl_minutes
     )

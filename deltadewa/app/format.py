@@ -12,13 +12,10 @@ import math
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
-from deltadewa.analysis.roll_status import verdict_reason
 from deltadewa.clock import describe_stamp
 
 if TYPE_CHECKING:
     from datetime import datetime
-
-    from deltadewa.analysis.roll_status import RollStatusRecord
 
 
 def currency(value: float, *, decimals: int = 0) -> str:
@@ -197,22 +194,3 @@ def signed_compact_currency(value: float) -> str:
     scaled, suffix, decimals = _compact_parts(abs(value))
     sign = "+" if value >= 0 else "-"
     return f"{sign}${scaled:,.{decimals}f}{suffix}"
-
-
-def roll_verdict_reason(record: RollStatusRecord) -> str:
-    """Return the plain-language reason driving ``record.verdict``.
-
-    A thin alias for
-    :func:`~deltadewa.analysis.roll_status.verdict_reason`, which is where
-    this logic now lives: the weekly digest needs the same sentence (#374)
-    and ``reporting/`` must not import from ``app/``. Kept so the pages and
-    their tests keep one formatting entry point.
-
-    Args:
-        record: One position's roll status record.
-
-    Returns:
-        A one-sentence, human-readable explanation of the verdict.
-
-    """
-    return verdict_reason(record)

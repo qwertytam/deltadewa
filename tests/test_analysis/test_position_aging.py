@@ -28,6 +28,7 @@ from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
 from tests.clock_helpers import days_from_today, program_date
+from tests.ips_sections import policy_sections
 
 
 def _make_ips_config(
@@ -61,6 +62,7 @@ def _make_ips_config(
             expiry_soon_days=expiry_soon_days,
         ),
         monetization=IpsMonetization(schedule=()),
+        **policy_sections(),
     )
 
 

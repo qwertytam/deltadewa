@@ -1,0 +1,106 @@
+"""The six required policy sections, for tests that build an IPS by hand.
+
+Since 2.0.0 (#527) ``market_environment``, ``sizing``, ``vega``,
+``pricing_inputs``, ``maturity_buckets`` and ``maturity_selection`` have no code
+defaults: an ``IpsConfig`` needs all six. These are the values the sections
+defaulted to before, so a test written against those numbers keeps them. Vary
+one with ``dataclasses.replace``. A test that reads a file uses
+``config/ips.example.yaml``, whose values are the same except for its
+``data_ttl_minutes``.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from deltadewa.ips_config import (
+    IpsMarketEnvironment,
+    IpsMaturityBuckets,
+    IpsMaturitySelection,
+    IpsPricingInputs,
+    IpsSizing,
+    IpsVega,
+)
+
+MARKET_ENVIRONMENT = IpsMarketEnvironment(
+    vol_regime_low=0.15,
+    vol_regime_high=0.35,
+    skew_low_pctile=30.0,
+    skew_high_pctile=70.0,
+    term_contango_tolerance=0.5,
+    data_ttl_minutes=15.0,
+    vix_very_high=40.0,
+    vix_caution=25.0,
+    vix_low=15.0,
+    spot_divergence_warn_pct=2.0,
+    skew_lookback_days=1260,
+)
+SIZING = IpsSizing(portfolio_beta=1.0)
+VEGA = IpsVega(sufficiency_min_pct=1.5, sufficiency_max_pct=4.0)
+PRICING_INPUTS = IpsPricingInputs(
+    spot_max_age_days=1,
+    volatility_max_age_days=7,
+    risk_free_rate_max_age_days=30,
+    dividend_yield_max_age_days=90,
+)
+MATURITY_BUCKETS = IpsMaturityBuckets(edges_days=(30, 90, 180, 365, 730))
+MATURITY_SELECTION = IpsMaturitySelection(
+    entry_tenor_years=1.5,
+    maintain_min_years=1.0,
+    maintain_max_years=2.0,
+)
+
+#: The same sections as ``ips.yaml`` mappings, for a test that writes a file.
+SECTIONS_YAML: dict[str, dict[str, Any]] = {
+    "market_environment": {
+        "vol_regime_low": 0.15,
+        "vol_regime_high": 0.35,
+        "skew_low_pctile": 30.0,
+        "skew_high_pctile": 70.0,
+        "term_contango_tolerance": 0.5,
+        "data_ttl_minutes": 15.0,
+        "vix_very_high": 40.0,
+        "vix_caution": 25.0,
+        "vix_low": 15.0,
+        "spot_divergence_warn_pct": 2.0,
+        "skew_lookback_days": 1260,
+    },
+    "sizing": {"portfolio_beta": 1.0},
+    "vega": {"sufficiency_min_pct": 1.5, "sufficiency_max_pct": 4.0},
+    "pricing_inputs": {
+        "spot_max_age_days": 1,
+        "volatility_max_age_days": 7,
+        "risk_free_rate_max_age_days": 30,
+        "dividend_yield_max_age_days": 90,
+    },
+    "maturity_buckets": {"edges_days": [30, 90, 180, 365, 730]},
+    "maturity_selection": {
+        "entry_tenor_years": 1.5,
+        "maintain_min_years": 1.0,
+        "maintain_max_years": 2.0,
+    },
+}
+
+
+def policy_sections(**overrides: object) -> dict[str, Any]:
+    """Return the six sections as ``IpsConfig`` keyword arguments.
+
+    Args:
+        **overrides: A section to use in place of its default here, by its
+            ``IpsConfig`` field name.
+
+    """
+    sections: dict[str, Any] = {
+        "market_environment": MARKET_ENVIRONMENT,
+        "sizing": SIZING,
+        "vega": VEGA,
+        "pricing_inputs": PRICING_INPUTS,
+        "maturity_buckets": MATURITY_BUCKETS,
+        "maturity_selection": MATURITY_SELECTION,
+    }
+    unknown = set(overrides) - set(sections)
+    if unknown:
+        msg = f"not a policy section: {sorted(unknown)}"
+        raise TypeError(msg)
+    sections.update(overrides)
+    return sections

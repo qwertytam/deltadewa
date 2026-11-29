@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TypeVar
 
@@ -20,11 +21,11 @@ from deltadewa.analysis.market_environment import (
     term_structure_shape,
 )
 from deltadewa.ips_config import (
-    DEFAULT_SKEW_LOOKBACK_DAYS,
-    IpsMarketEnvironment,
+    NO_POLICY_MARKET_ENVIRONMENT,
 )
 from deltadewa.marketdata import Observation, Source
 from deltadewa.marketdata._errors import MarketDataError
+from tests.ips_sections import MARKET_ENVIRONMENT
 
 _AS_OF = datetime(2026, 7, 24, tzinfo=UTC)
 _FETCHED = datetime(2026, 7, 30, 14, 5, tzinfo=UTC)
@@ -169,7 +170,11 @@ class TestClassifyVixRegime:
 
     def test_units_conversion_vix_18_against_default_bands(self) -> None:
         """get_vix()=18.0 (18%) is compared as 0.18 against (0.15, 0.35)."""
-        percentile, label = classify_vix_regime(18.0)
+        percentile, label = classify_vix_regime(
+            18.0,
+            low=0.15,
+            high=0.35,
+        )
         assert percentile == pytest.approx(15.0)
         assert label == RegimeLabel.LOW
 
@@ -179,15 +184,17 @@ class TestTermStructureShape:
 
     def test_calm_upward_sloping_curve_is_contango(self) -> None:
         """Front below 3M below 6M, beyond tolerance, is CONTANGO."""
-        assert term_structure_shape(_CALM_TERM) == TermShape.CONTANGO
+        assert term_structure_shape(_CALM_TERM, 0.5) == TermShape.CONTANGO
 
     def test_inverted_crisis_curve_is_backwardation(self) -> None:
         """Front far above 3M is BACKWARDATION, regardless of 6M."""
-        assert term_structure_shape(_INVERTED_TERM) == TermShape.BACKWARDATION
+        assert (
+            term_structure_shape(_INVERTED_TERM, 0.5) == TermShape.BACKWARDATION
+        )
 
     def test_near_identical_levels_are_flat(self) -> None:
         """Differences within tolerance read as FLAT, not a real slope."""
-        assert term_structure_shape(_NEAR_FLAT_TERM) == TermShape.FLAT
+        assert term_structure_shape(_NEAR_FLAT_TERM, 0.5) == TermShape.FLAT
 
 
 class TestForwardVol:
@@ -286,7 +293,9 @@ class TestAssessMarketEnvironment:
         default_env = assess_market_environment(provider)
         narrowed_env = assess_market_environment(
             provider,
-            IpsMarketEnvironment(skew_low_pctile=45.0, skew_high_pctile=70.0),
+            replace(
+                MARKET_ENVIRONMENT, skew_low_pctile=45.0, skew_high_pctile=70.0
+            ),
         )
 
         assert default_env.hedge_cost_verdict == HedgeCostVerdict.FAIR
@@ -303,7 +312,9 @@ class TestAssessMarketEnvironment:
         default_env = assess_market_environment(provider)
         narrowed_env = assess_market_environment(
             provider,
-            IpsMarketEnvironment(vol_regime_low=0.10, vol_regime_high=0.12),
+            replace(
+                MARKET_ENVIRONMENT, vol_regime_low=0.10, vol_regime_high=0.12
+            ),
         )
 
         assert default_env.hedge_cost_verdict == HedgeCostVerdict.CHEAP
@@ -325,7 +336,7 @@ class TestAssessMarketEnvironment:
         # Default tolerance 0.5 > 0.3 slope -> FLAT.
         assert assess_market_environment(provider).term_shape == TermShape.FLAT
         # Tolerance 0.1 < 0.3 slope -> now reads as CONTANGO.
-        tight = IpsMarketEnvironment(term_contango_tolerance=0.1)
+        tight = replace(MARKET_ENVIRONMENT, term_contango_tolerance=0.1)
         assert (
             assess_market_environment(provider, tight).term_shape
             == TermShape.CONTANGO
@@ -337,20 +348,26 @@ class TestAssessMarketEnvironment:
 
         env = assess_market_environment(
             provider,
-            IpsMarketEnvironment(skew_lookback_days=504),
+            replace(MARKET_ENVIRONMENT, skew_lookback_days=504),
         )
 
         assert provider.received_lookback_days == 504
         assert env.skew_lookback_days == 504
 
-    def test_default_policy_window_is_the_ips_default(self) -> None:
-        """No policy passed ranks over the IPS single-source default."""
+    def test_no_policy_ranks_over_the_no_policy_window(self) -> None:
+        """With no ips.yaml loaded, the no-policy window is used (#527)."""
         provider = _StubProvider()
 
         env = assess_market_environment(provider)
 
-        assert provider.received_lookback_days == DEFAULT_SKEW_LOOKBACK_DAYS
-        assert env.skew_lookback_days == DEFAULT_SKEW_LOOKBACK_DAYS
+        assert (
+            provider.received_lookback_days
+            == NO_POLICY_MARKET_ENVIRONMENT.skew_lookback_days
+        )
+        assert (
+            env.skew_lookback_days
+            == NO_POLICY_MARKET_ENVIRONMENT.skew_lookback_days
+        )
 
     def test_unavailable_snapshot_carries_no_window(self) -> None:
         """A failed provider reports no window rather than a fabricated one."""

@@ -14,10 +14,10 @@ The IPS is the sole config the shipping Dash app loads.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from dataclasses import field as dataclass_field
 from enum import StrEnum
 from itertools import pairwise
 from pathlib import Path
@@ -40,12 +40,23 @@ _EXAMPLE_IPS_PATH: Final[Path] = (
     Path(__file__).resolve().parent.parent / "config" / "ips.example.yaml"
 )
 
-# Optional sections whose absence means "this grading is off", not "this
-# runs on built-in defaults" — the handbook gives no number to default to
-# (8c / N10). --check reports them on their own line rather than under the
-# "these have code defaults" message, which would be false for them.
+# Sections with no code defaults: an optional one whose absence means "this
+# grading is off" (8c / N10), or a required one whose every key must be
+# written (#527). --check reports their keys on their own line rather than
+# under the "these have code defaults" message, which would be false for
+# them.
 _SECTIONS_WITHOUT_CODE_DEFAULTS: Final[frozenset[str]] = frozenset(
-    {"liquidity", "strike_ladder", "pricing_feed"},
+    {
+        "liquidity",
+        "strike_ladder",
+        "pricing_feed",
+        "market_environment",
+        "sizing",
+        "vega",
+        "pricing_inputs",
+        "maturity_buckets",
+        "maturity_selection",
+    },
 )
 
 # CLI-only default (see main() below) — matches the cwd-relative default
@@ -104,35 +115,6 @@ _DEFAULT_THETA_COST_EXCELLENT_PCT: Final[float] = 1.0
 _DEFAULT_GAMMA_DRIFT_MODERATE_PCT: Final[float] = 2.0
 _DEFAULT_GAMMA_DRIFT_HIGH_PCT: Final[float] = 5.0
 
-# Default portfolio beta vs SPX for hedge sizing (see ``IpsSizing``). 1.0 means
-# the protected book is assumed to move 1:1 with the index — the same implicit
-# assumption the sizing framework carried before beta-adjustment, so a config
-# without a ``sizing`` section reproduces the pre-beta sizing exactly.
-_DEFAULT_PORTFOLIO_BETA: Final[float] = 1.0
-
-# Vega sufficiency band, in % portfolio value change per +10 vol points (see
-# ``IpsVega``). The handbook gives this metric no numeric band — only a
-# Low<->High gauge — so it has to be calibrated to the scale the metric
-# actually produces.
-#
-# M2.7 seeded it from ``config/dashboard.yaml``'s ``vega_sufficiency`` gauge
-# (``max_val: 20`` and ``end: 50``) on the assumption that the gauge's numbers
-# were a band. They were not: that gauge is a *signed, symmetric* display axis
-# (-50..+50, green above +20, nothing bad above it), so ``end: 50`` was an axis
-# bound rather than a ceiling. The resulting 20-50 band was unreachable — the
-# shipped example books price at +1.8% to +2.7%, and no denominator brings them
-# near 20 (option-book-relative they are ~1200-1800%), so ``/design`` read
-# "outside band" on every book in the repo (#241).
-#
-# These values are calibrated instead to the metric as implemented, normalizing
-# by total portfolio value (options **plus** underlying): ``spx_tail_20m``, the
-# canonical SPX book, reads +2.70%, and ``spx_protective_put`` +2.29%. The band
-# brackets that with room either side. Still a starting point to be set
-# deliberately per program, not a derived constant — but one a real book can sit
-# inside.
-_DEFAULT_VEGA_SUFFICIENCY_MIN_PCT: Final[float] = 1.5
-_DEFAULT_VEGA_SUFFICIENCY_MAX_PCT: Final[float] = 4.0
-
 # Convexity-cliff thresholds, in days (see ``IpsConvexity``). Seeded verbatim
 # from what ``config/dashboard.yaml`` carried for the Jupyter-only gauge before
 # #241 removed it — ``parameters.convexity_cliff_days: 180`` became the region
@@ -159,82 +141,9 @@ _DEFAULT_CLIFF_THRESHOLD_DAYS: Final[int] = 180
 _DEFAULT_CLIFF_REVIEW_DAYS: Final[int] = 90
 _DEFAULT_CLIFF_URGENT_DAYS: Final[int] = 30
 
-# Single source for the market-environment policy bands (see
-# ``IpsMarketEnvironment``). Public because they are consumed across
-# ``analysis.market_environment``, ``analysis.health``,
-# and ``analysis.decision_matrix`` — no consumer
-# redefines a band literal. The vol-regime band is decimal implied vol; the skew
-# band is a percentile on 0-100 (converted to a 0-1 fraction at the consumer
-# edge); the term tolerance is in VIX points.
-DEFAULT_VOL_REGIME_LOW: Final[float] = 0.15
-DEFAULT_VOL_REGIME_HIGH: Final[float] = 0.35
-# 30/70, not the pre-4.2 25/75: the handbook settled its skew-percentile
-# band at accumulate-below-30 / neutral / avoid-above-70
-# (part-3/volatility-skew), and entry_timing_tree's Step 2 is a near-verbatim
-# port of the handbook's decision-matrix table, which uses 30/70 — so this
-# now matches the table the logic came from (#344).
-DEFAULT_SKEW_LOW_PCTILE: Final[float] = 30.0
-DEFAULT_SKEW_HIGH_PCTILE: Final[float] = 70.0
-DEFAULT_TERM_CONTANGO_TOLERANCE: Final[float] = 0.5
-# The trailing window, in trading sessions, the SKEW index is ranked over
-# to produce the skew percentile (#317). The handbook ranks over a
-# trailing five years "by editorial convention" and permits any other
-# window "provided it states the window every time it quotes a percentile"
-# (part-3/volatility-skew/#the-lookback-window) — which is why every
-# surface quoting a skew percentile renders this window beside it.
-# 1260 sessions ~= five years — the handbook's own window. Before #317 this
-# was an unsourced 252 (~one year) spread across four call sites; the
-# 2026-11-06 reading was 90.5 on 252 sessions and 87.6 on 1260 (both above
-# the 70 cut, so that day's verdict did not move — but over the prior year
-# the two windows labelled a third of sessions differently, the five-year
-# window always the more expensive; see docs/market-data.md).
-DEFAULT_SKEW_LOOKBACK_DAYS: Final[int] = 1260
 # A percentile needs a distribution: fewer than two observations ranks the
 # current reading only against itself (always the 100th percentile).
 _MIN_SKEW_LOOKBACK_DAYS: Final[int] = 2
-
-# Defaults for the entry-timing VIX thresholds (M2.8). Seeded from the
-# values ``decision_matrix.entry_timing_tree`` used to hardcode as Python
-# defaults, so moving them onto this policy surface does not silently
-# change what a given VIX reading means. Private (unlike the bands above):
-# entry_timing_tree's vix_* parameters are no longer defaulted at all — a
-# caller must pass them explicitly (the M1.4/M1.5 fail-loud pattern) — so
-# these are consulted only when loading ips.yaml, never as a function
-# default elsewhere.
-_DEFAULT_VIX_VERY_HIGH: Final[float] = 40.0
-_DEFAULT_VIX_CAUTION: Final[float] = 25.0
-_DEFAULT_VIX_LOW: Final[float] = 15.0
-
-# How long a fetched market data value stays trustworthy. This is the boundary
-# between a CACHED reading (good enough for a verdict) and a STALE one (not),
-# so it is policy, not a provider implementation detail.
-#
-# This is also what a config that omits `data_ttl_minutes` silently gets
-# (see IpsMarketEnvironment's dataclass default and resolve_data_ttl's
-# ips_config=None fallback, both of which resolve here) — 15 minutes suits
-# fetch-on-demand local use, but a deployment refreshed by cron needs a TTL
-# exceeding its refresh interval (roughly 1.5x it — a daily refresh wants
-# something past 24h), or every read will be STALE. A missing/unreadable
-# ips.yaml on a cron-refreshed deployment hits this fallback, not a loud
-# error, so it fails as silent permanent-STALE rather than a config error.
-DEFAULT_DATA_TTL_MINUTES: Final[float] = 15.0
-
-# How far the observed market spot may diverge from the book's hand-entered
-# spot before /monitor's cross-check (analysis.spot_reading, #336) flags it.
-# A display threshold, not a pricing one — nothing here feeds a calculation.
-DEFAULT_SPOT_DIVERGENCE_WARN_PCT: Final[float] = 2.0
-
-# How long a hand-entered pricing input may go unconfirmed before Batch 3d's
-# provenance ledger (analysis.provenance) grades it AGING rather than FRESH.
-# A review cadence, not a market fact: there is no feed to compare a
-# hand-entered rate or IV against, so "stale" here means "nobody has
-# re-confirmed this number in a while," and how long is acceptable
-# genuinely differs by input — spot moves every session, a dividend
-# assumption does not. See #367 and docs/market-data.md.
-_DEFAULT_SPOT_MAX_AGE_DAYS: Final[int] = 1
-_DEFAULT_VOLATILITY_MAX_AGE_DAYS: Final[int] = 7
-_DEFAULT_RISK_FREE_RATE_MAX_AGE_DAYS: Final[int] = 30
-_DEFAULT_DIVIDEND_YIELD_MAX_AGE_DAYS: Final[int] = 90
 
 try:
     import yaml
@@ -287,14 +196,18 @@ class IpsMarketEnvironment:
         ``term_contango_tolerance`` is in VIX points; slopes below it read FLAT.
         ``data_ttl_minutes`` is how long a fetched value stays trustworthy —
         the CACHED/STALE boundary, and so a policy decision about how old data
-        may be before it stops supporting a verdict.
+        may be before it stops supporting a verdict. A deployment refreshed
+        by cron needs one longer than its refresh interval, or every read is
+        STALE.
         ``vix_very_high``/``vix_caution``/``vix_low`` are VIX levels (vol
         points, e.g. ``40.0``), the entry-timing tree's three stops (M2.8) —
         see :func:`~deltadewa.analysis.decision_matrix.entry_timing_tree`.
         ``skew_lookback_days`` is the SKEW-percentile rank window in trading
         sessions (``252`` ≈ one year, ``1260`` ≈ five) — the denominator of
-        the skew percentile the 30/70 band above is applied to, so it is
-        policy, not a provider detail (#317).
+        the skew percentile the band above is applied to, so it is policy,
+        not a provider detail (#317). The handbook ranks over a trailing five
+        years and allows any window the surfaces state beside the
+        percentile, which they do.
         ``spot_divergence_warn_pct`` is a percent (e.g. ``2.0`` for 2%): how
         far the observed market spot may diverge from the book's
         hand-entered spot before ``/monitor``'s cross-check flags it — see
@@ -302,17 +215,17 @@ class IpsMarketEnvironment:
         policy only; the observed reading never feeds a calculation.
     """
 
-    vol_regime_low: float = DEFAULT_VOL_REGIME_LOW
-    vol_regime_high: float = DEFAULT_VOL_REGIME_HIGH
-    skew_low_pctile: float = DEFAULT_SKEW_LOW_PCTILE
-    skew_high_pctile: float = DEFAULT_SKEW_HIGH_PCTILE
-    term_contango_tolerance: float = DEFAULT_TERM_CONTANGO_TOLERANCE
-    data_ttl_minutes: float = DEFAULT_DATA_TTL_MINUTES
-    vix_very_high: float = _DEFAULT_VIX_VERY_HIGH
-    vix_caution: float = _DEFAULT_VIX_CAUTION
-    vix_low: float = _DEFAULT_VIX_LOW
-    spot_divergence_warn_pct: float = DEFAULT_SPOT_DIVERGENCE_WARN_PCT
-    skew_lookback_days: int = DEFAULT_SKEW_LOOKBACK_DAYS
+    vol_regime_low: float
+    vol_regime_high: float
+    skew_low_pctile: float
+    skew_high_pctile: float
+    term_contango_tolerance: float
+    data_ttl_minutes: float
+    vix_very_high: float
+    vix_caution: float
+    vix_low: float
+    spot_divergence_warn_pct: float
+    skew_lookback_days: int
 
 
 @dataclass(frozen=True)
@@ -414,22 +327,7 @@ class IpsSizing:
     not capture (see ``docs/implementation-plan.md``, Phase 3).
     """
 
-    portfolio_beta: float = _DEFAULT_PORTFOLIO_BETA
-
-
-_DEFAULT_MATURITY_BUCKET_EDGES_DAYS: Final[tuple[int, ...]] = (
-    30,
-    90,
-    180,
-    365,
-    730,
-)
-"""Tail-hedge term-structure edges: 1M / 3M / 6M / 1Y / 2Y / 2Y+.
-
-The shipped default is sized for the program this package exists for. The
-previous scheme (0-7 / 8-30 / 31-60 / 61-90 / 90+) was sized for weekly
-options and put an entire 18-month ladder in one terminal bucket (#305).
-"""
+    portfolio_beta: float
 
 
 @dataclass(frozen=True)
@@ -454,23 +352,7 @@ class IpsMaturityBuckets:
 
     """
 
-    edges_days: tuple[int, ...] = _DEFAULT_MATURITY_BUCKET_EDGES_DAYS
-
-
-# Handbook `Maturity Selection
-# <https://qwertytam.github.io/deltadewa-handbook/part-7/maturity-selection/>`_:
-# buy around 18 months, maintain a 12-24 month ladder. #316: the sizing
-# workbench and strike ladder used to default to 0.5y with no IPS section
-# backing that number, teaching an operator the wrong tenor. Distinct from
-# both IpsMaturityBuckets above (which only cuts the term structure for
-# REPORTING, not what to buy) and triggers.roll_at_months_remaining (which
-# says when to roll OUT of a tenor, not what tenor to enter) -- the #338
-# sweep already separated "reporting cut" from "roll trigger" by number;
-# this is a third, distinct question ("what to buy") that had no home at
-# all until now.
-_DEFAULT_ENTRY_TENOR_YEARS: Final[float] = 1.5
-_DEFAULT_MAINTAIN_MIN_YEARS: Final[float] = 1.0
-_DEFAULT_MAINTAIN_MAX_YEARS: Final[float] = 2.0
+    edges_days: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -491,9 +373,9 @@ class IpsMaturitySelection:
 
     """
 
-    entry_tenor_years: float = _DEFAULT_ENTRY_TENOR_YEARS
-    maintain_min_years: float = _DEFAULT_MAINTAIN_MIN_YEARS
-    maintain_max_years: float = _DEFAULT_MAINTAIN_MAX_YEARS
+    entry_tenor_years: float
+    maintain_min_years: float
+    maintain_max_years: float
 
     @property
     def ladder_maturities_years(self) -> tuple[float, float, float]:
@@ -520,20 +402,19 @@ class IpsVega:
     respond to a volatility spike, and ``sufficiency_max_pct`` the ceiling
     above which it is vega-dominated rather than convexity-driven.
 
-    Read the band's scale off ``_DEFAULT_VEGA_SUFFICIENCY_MIN_PCT`` before
-    setting it: the metric divides by total portfolio value (options *plus*
-    underlying), which on a tail hedge is dominated by the equity leg, so real
-    readings are low single-digit percentages. A band in the tens cannot be hit.
+    Know the metric's scale before setting the band: it divides by total
+    portfolio value (options *plus* underlying), which on a tail hedge is
+    dominated by the equity leg, so real readings are low single-digit
+    percentages (the canonical SPX books read about +2.3% and +2.7%). A band
+    in the tens cannot be hit (#241). The handbook gives this metric no
+    numeric band, so it is set per program.
 
-    This is policy, not presentation, and since #241 it lives here **only**.
-    "Is the hedge big enough" is a mandate question of the same class as the
-    convexity band. ``dashboard_config_*.yaml``'s ``vega_sufficiency`` block is
-    display geometry for the Jupyter gauge and never was this band — see the
-    constants above for why conflating the two produced an unreachable one.
+    This is policy, not presentation. "Is the hedge big enough" is a mandate
+    question of the same class as the convexity band.
     """
 
-    sufficiency_min_pct: float = _DEFAULT_VEGA_SUFFICIENCY_MIN_PCT
-    sufficiency_max_pct: float = _DEFAULT_VEGA_SUFFICIENCY_MAX_PCT
+    sufficiency_min_pct: float
+    sufficiency_max_pct: float
 
 
 @dataclass(frozen=True)
@@ -553,10 +434,35 @@ class IpsPricingInputs:
     ``analysis.provenance.build_provenance_ledger`` is the only consumer.
     """
 
-    spot_max_age_days: int = _DEFAULT_SPOT_MAX_AGE_DAYS
-    volatility_max_age_days: int = _DEFAULT_VOLATILITY_MAX_AGE_DAYS
-    risk_free_rate_max_age_days: int = _DEFAULT_RISK_FREE_RATE_MAX_AGE_DAYS
-    dividend_yield_max_age_days: int = _DEFAULT_DIVIDEND_YIELD_MAX_AGE_DAYS
+    spot_max_age_days: int
+    volatility_max_age_days: int
+    risk_free_rate_max_age_days: int
+    dividend_yield_max_age_days: int
+
+
+#: What the program grades fetched market data and hand-entered inputs on when
+#: **no** ips.yaml loads: a broken deploy still shows its banner, and the
+#: refresh job still fetches. Never used to fill a key in a loaded file: the
+#: sections are required (#527).
+NO_POLICY_MARKET_ENVIRONMENT: Final = IpsMarketEnvironment(
+    vol_regime_low=0.15,
+    vol_regime_high=0.35,
+    skew_low_pctile=30.0,
+    skew_high_pctile=70.0,
+    term_contango_tolerance=0.5,
+    data_ttl_minutes=15.0,
+    vix_very_high=40.0,
+    vix_caution=25.0,
+    vix_low=15.0,
+    spot_divergence_warn_pct=2.0,
+    skew_lookback_days=1260,
+)
+NO_POLICY_PRICING_INPUTS: Final = IpsPricingInputs(
+    spot_max_age_days=1,
+    volatility_max_age_days=7,
+    risk_free_rate_max_age_days=30,
+    dividend_yield_max_age_days=90,
+)
 
 
 @dataclass(frozen=True)
@@ -806,42 +712,21 @@ class IpsConfig:
     drawdown: IpsDrawdown
     triggers: IpsTriggers
     monetization: IpsMonetization
-    market_environment: IpsMarketEnvironment = dataclass_field(
-        default_factory=IpsMarketEnvironment,
-    )
-    sizing: IpsSizing = dataclass_field(default_factory=IpsSizing)
-    vega: IpsVega = dataclass_field(default_factory=IpsVega)
-    maturity_buckets: IpsMaturityBuckets = dataclass_field(
-        default_factory=IpsMaturityBuckets,
-    )
-    pricing_inputs: IpsPricingInputs = dataclass_field(
-        default_factory=IpsPricingInputs,
-    )
-    maturity_selection: IpsMaturitySelection = dataclass_field(
-        default_factory=IpsMaturitySelection,
-    )
+    market_environment: IpsMarketEnvironment
+    sizing: IpsSizing
+    vega: IpsVega
+    maturity_buckets: IpsMaturityBuckets
+    pricing_inputs: IpsPricingInputs
+    maturity_selection: IpsMaturitySelection
     # 8c / N10: None when ips.yaml has no `liquidity:` section — recorded
-    # quotes then render ungraded. Not in defaulted_sections below: that
-    # set means "running on code defaults", and this section has none.
+    # quotes then render ungraded. No code default.
     liquidity: IpsLiquidity | None = None
     # 8d / #410: None when ips.yaml has no `strike_ladder:` section -- the
-    # ladder composer then seeds from the live book. Like `liquidity`, not
-    # in defaulted_sections: there is no code default to be running on.
+    # ladder composer then seeds from the live book. No code default.
     strike_ladder: IpsStrikeLadder | None = None
     # 9b: None when ips.yaml has no `pricing_feed:` section -- nothing is
     # fetched and every pricing input stays hand-entered. No code default.
     pricing_feed: IpsPricingFeed | None = None
-    # #309: which of the optional sections above (market_environment,
-    # sizing, vega, pricing_inputs, maturity_selection) were absent from
-    # the loaded ips.yaml and are running on their DEFAULT_* module
-    # constants instead of the operator's own numbers. Populated once, in
-    # load_ips_config, from the raw parsed YAML — never recomputed from
-    # this object's own field values, since a field that happens to equal
-    # its default (an operator who typed the same number back in) is not
-    # the same condition as a section that was never written at all.
-    defaulted_sections: frozenset[str] = dataclass_field(
-        default_factory=frozenset,
-    )
 
 
 def _require_section(config: dict[str, Any], name: str) -> dict[str, Any]:
@@ -861,6 +746,27 @@ def _require_field(
             f"'{field}'",
         )
     return section[field]
+
+
+def _required_policy_section(
+    config: dict[str, Any],
+    name: str,
+    keys: tuple[str, ...],
+) -> dict[str, Any]:
+    """Return a required section, refusing one that lacks any key (#527).
+
+    Every missing key is named at once, so one edit fixes the file.
+    """
+    section = _require_section(config, name)
+    missing = [key for key in keys if key not in section]
+    if missing:
+        raise IpsConfigError(
+            f"ips.yaml '{name}' section is missing required "
+            f"{'field' if len(missing) == 1 else 'fields'} "
+            f"{', '.join(repr(key) for key in missing)} (no code defaults "
+            "since 2.0.0; see config/ips.example.yaml)",
+        )
+    return section
 
 
 def _require_non_negative(value: float, label: str) -> None:
@@ -1132,38 +1038,24 @@ def _parse_triggers(config: dict[str, Any]) -> IpsTriggers:
 
 
 def _parse_market_environment(config: dict[str, Any]) -> IpsMarketEnvironment:
-    """Parse the optional ``market_environment`` policy section.
+    """Parse the required ``market_environment`` section (every key)."""
+    section = _required_policy_section(
+        config,
+        "market_environment",
+        tuple(f.name for f in dataclasses.fields(IpsMarketEnvironment)),
+    )
 
-    The section is optional: a missing section (or any missing field) falls back
-    to the ``DEFAULT_*`` module constants — the same single source the dataclass
-    defaults use — so an older ips.yaml keeps working.
-    """
-    section = config.get("market_environment", {})
-    if not isinstance(section, dict):
-        raise IpsConfigError(
-            "ips.yaml 'market_environment' section must be a mapping",
-        )
-
-    vol_low = section.get("vol_regime_low", DEFAULT_VOL_REGIME_LOW)
-    vol_high = section.get("vol_regime_high", DEFAULT_VOL_REGIME_HIGH)
-    skew_low = section.get("skew_low_pctile", DEFAULT_SKEW_LOW_PCTILE)
-    skew_high = section.get("skew_high_pctile", DEFAULT_SKEW_HIGH_PCTILE)
-    term_tol = section.get(
-        "term_contango_tolerance",
-        DEFAULT_TERM_CONTANGO_TOLERANCE,
-    )
-    data_ttl = section.get("data_ttl_minutes", DEFAULT_DATA_TTL_MINUTES)
-    vix_very_high = section.get("vix_very_high", _DEFAULT_VIX_VERY_HIGH)
-    vix_caution = section.get("vix_caution", _DEFAULT_VIX_CAUTION)
-    vix_low = section.get("vix_low", _DEFAULT_VIX_LOW)
-    spot_divergence_warn_pct = section.get(
-        "spot_divergence_warn_pct",
-        DEFAULT_SPOT_DIVERGENCE_WARN_PCT,
-    )
-    skew_lookback_days = section.get(
-        "skew_lookback_days",
-        DEFAULT_SKEW_LOOKBACK_DAYS,
-    )
+    vol_low = section["vol_regime_low"]
+    vol_high = section["vol_regime_high"]
+    skew_low = section["skew_low_pctile"]
+    skew_high = section["skew_high_pctile"]
+    term_tol = section["term_contango_tolerance"]
+    data_ttl = section["data_ttl_minutes"]
+    vix_very_high = section["vix_very_high"]
+    vix_caution = section["vix_caution"]
+    vix_low = section["vix_low"]
+    spot_divergence_warn_pct = section["spot_divergence_warn_pct"]
+    skew_lookback_days = section["skew_lookback_days"]
 
     if vol_low >= vol_high:
         raise IpsConfigError(
@@ -1223,18 +1115,10 @@ def _parse_market_environment(config: dict[str, Any]) -> IpsMarketEnvironment:
 
 
 def _parse_sizing(config: dict[str, Any]) -> IpsSizing:
-    """Parse the optional ``sizing`` policy section.
+    """Parse the required ``sizing`` section (``portfolio_beta``)."""
+    section = _required_policy_section(config, "sizing", ("portfolio_beta",))
 
-    The section is optional: a missing section (or a missing
-    ``portfolio_beta``) falls back to ``_DEFAULT_PORTFOLIO_BETA`` (1.0) — the
-    same value the dataclass default uses — so an older ips.yaml keeps the
-    pre-beta sizing behaviour.
-    """
-    section = config.get("sizing", {})
-    if not isinstance(section, dict):
-        raise IpsConfigError("ips.yaml 'sizing' section must be a mapping")
-
-    portfolio_beta = section.get("portfolio_beta", _DEFAULT_PORTFOLIO_BETA)
+    portfolio_beta = section["portfolio_beta"]
     if portfolio_beta <= 0:
         raise IpsConfigError(
             f"sizing.portfolio_beta must be > 0, got {portfolio_beta}",
@@ -1272,20 +1156,14 @@ def _validate_rally_bands(fields: dict[str, Any]) -> None:
 
 
 def _parse_maturity_buckets(config: dict[str, Any]) -> IpsMaturityBuckets:
-    """Parse the optional ``maturity_buckets`` policy section (#305).
+    """Parse the required ``maturity_buckets`` section (#305)."""
+    section = _required_policy_section(
+        config,
+        "maturity_buckets",
+        ("edges_days",),
+    )
 
-    Optional, like ``vega`` and ``sizing``: a missing section falls back to
-    ``_DEFAULT_MATURITY_BUCKET_EDGES_DAYS``, so every ips.yaml written before
-    this section existed keeps loading. Absence is reported through
-    ``IpsConfig.defaulted_sections`` rather than passing silently.
-    """
-    section = config.get("maturity_buckets", {})
-    if not isinstance(section, dict):
-        raise IpsConfigError(
-            "ips.yaml 'maturity_buckets' section must be a mapping",
-        )
-
-    raw = section.get("edges_days", _DEFAULT_MATURITY_BUCKET_EDGES_DAYS)
+    raw = section["edges_days"]
     if not isinstance(raw, (list, tuple)) or not raw:
         raise IpsConfigError(
             "maturity_buckets.edges_days must be a non-empty list of days, "
@@ -1312,32 +1190,23 @@ def _parse_maturity_buckets(config: dict[str, Any]) -> IpsMaturityBuckets:
 
 
 def _parse_maturity_selection(config: dict[str, Any]) -> IpsMaturitySelection:
-    """Parse the optional ``maturity_selection`` policy section (#316).
+    """Parse the required ``maturity_selection`` section (#316).
 
-    Optional, like ``sizing`` and ``vega``: a missing section (or a
-    missing field) falls back to the ``_DEFAULT_ENTRY_TENOR_YEARS`` /
-    ``_DEFAULT_MAINTAIN_MIN_YEARS`` / ``_DEFAULT_MAINTAIN_MAX_YEARS``
-    constants, so every ips.yaml written before this section existed
-    keeps loading.
+    Handbook `Maturity Selection
+    <https://qwertytam.github.io/deltadewa-handbook/part-7/maturity-selection/>`_:
+    buy around 18 months, maintain a 12-24 month ladder. Distinct from
+    ``maturity_buckets`` (a reporting cut) and
+    ``triggers.roll_at_months_remaining`` (when to roll out of a tenor).
     """
-    section = config.get("maturity_selection", {})
-    if not isinstance(section, dict):
-        raise IpsConfigError(
-            "ips.yaml 'maturity_selection' section must be a mapping",
-        )
+    section = _required_policy_section(
+        config,
+        "maturity_selection",
+        tuple(f.name for f in dataclasses.fields(IpsMaturitySelection)),
+    )
 
-    entry_tenor_years = section.get(
-        "entry_tenor_years",
-        _DEFAULT_ENTRY_TENOR_YEARS,
-    )
-    maintain_min_years = section.get(
-        "maintain_min_years",
-        _DEFAULT_MAINTAIN_MIN_YEARS,
-    )
-    maintain_max_years = section.get(
-        "maintain_max_years",
-        _DEFAULT_MAINTAIN_MAX_YEARS,
-    )
+    entry_tenor_years = section["entry_tenor_years"]
+    maintain_min_years = section["maintain_min_years"]
+    maintain_max_years = section["maintain_max_years"]
     if not (
         0.0 < maintain_min_years <= entry_tenor_years <= maintain_max_years
     ):
@@ -1357,24 +1226,15 @@ def _parse_maturity_selection(config: dict[str, Any]) -> IpsMaturitySelection:
 
 
 def _parse_vega(config: dict[str, Any]) -> IpsVega:
-    """Parse the optional ``vega`` policy section.
-
-    Optional, like ``sizing`` and ``market_environment``: a missing section
-    (or a missing field) falls back to the ``_DEFAULT_VEGA_*`` constants, so
-    every ips.yaml written before this section existed keeps loading.
-    """
-    section = config.get("vega", {})
-    if not isinstance(section, dict):
-        raise IpsConfigError("ips.yaml 'vega' section must be a mapping")
-
-    min_pct = section.get(
-        "sufficiency_min_pct",
-        _DEFAULT_VEGA_SUFFICIENCY_MIN_PCT,
+    """Parse the required ``vega`` section (both band edges)."""
+    section = _required_policy_section(
+        config,
+        "vega",
+        ("sufficiency_min_pct", "sufficiency_max_pct"),
     )
-    max_pct = section.get(
-        "sufficiency_max_pct",
-        _DEFAULT_VEGA_SUFFICIENCY_MAX_PCT,
-    )
+
+    min_pct = section["sufficiency_min_pct"]
+    max_pct = section["sufficiency_max_pct"]
     if min_pct >= max_pct:
         raise IpsConfigError(
             "vega.sufficiency_min_pct must be < sufficiency_max_pct, got "
@@ -1388,29 +1248,13 @@ def _parse_vega(config: dict[str, Any]) -> IpsVega:
 
 
 def _parse_pricing_inputs(config: dict[str, Any]) -> IpsPricingInputs:
-    """Parse the optional ``pricing_inputs`` policy section.
+    """Parse the required ``pricing_inputs`` section (#367, every key)."""
+    names = tuple(f.name for f in dataclasses.fields(IpsPricingInputs))
+    section = _required_policy_section(config, "pricing_inputs", names)
 
-    Optional, like ``sizing`` and ``vega``: a missing section (or a
-    missing field) falls back to the ``_DEFAULT_*_MAX_AGE_DAYS``
-    constants, so an ips.yaml written before #367 keeps loading — with
-    every hand-entered input graded against the same review cadence a
-    freshly written one gets.
-    """
-    section = config.get("pricing_inputs", {})
-    if not isinstance(section, dict):
-        raise IpsConfigError(
-            "ips.yaml 'pricing_inputs' section must be a mapping",
-        )
-
-    fields = {
-        "spot_max_age_days": _DEFAULT_SPOT_MAX_AGE_DAYS,
-        "volatility_max_age_days": _DEFAULT_VOLATILITY_MAX_AGE_DAYS,
-        "risk_free_rate_max_age_days": (_DEFAULT_RISK_FREE_RATE_MAX_AGE_DAYS),
-        "dividend_yield_max_age_days": (_DEFAULT_DIVIDEND_YIELD_MAX_AGE_DAYS),
-    }
     resolved: dict[str, int] = {}
-    for name, default in fields.items():
-        value = section.get(name, default)
+    for name in names:
+        value = section[name]
         if value <= 0:
             raise IpsConfigError(
                 f"pricing_inputs.{name} must be > 0, got {value}",
@@ -1770,20 +1614,6 @@ def load_ips_config(path: str | Path) -> IpsConfig:
     if not isinstance(config, dict):
         raise IpsConfigError("ips.yaml root must be a mapping/object")
 
-    # #309: computed from the raw YAML's own top-level keys, not from
-    # comparing parsed values to defaults — see IpsConfig.defaulted_sections.
-    defaulted_sections = frozenset(
-        name
-        for name in (
-            "market_environment",
-            "sizing",
-            "vega",
-            "pricing_inputs",
-            "maturity_buckets",
-            "maturity_selection",
-        )
-        if name not in config
-    )
     # Parsed ahead of the IpsConfig(...) call: the strike ladder resolves an
     # omitted rung tenor against it.
     maturity_selection = _parse_maturity_selection(config)
@@ -1808,7 +1638,6 @@ def load_ips_config(path: str | Path) -> IpsConfig:
             maturity_selection.entry_tenor_years,
         ),
         pricing_feed=_parse_pricing_feed(config),
-        defaulted_sections=defaulted_sections,
     )
 
 
@@ -1872,12 +1701,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help=(
             "Exit 2 (not just 0) when the file loads but with a "
-            "warning: a defaulted section or an unrecognised key. Use "
-            "this in a restore drill, where a silently-defaulted or "
-            "silently-ignored policy value is exactly what must not "
-            "pass unnoticed; leave it off for a routine deploy "
-            "pre-flight, where an operator legitimately omitting an "
-            "optional section is not a failed deploy."
+            "warning: an unrecognised key. Use this in a restore drill, "
+            "where a silently-ignored policy value is exactly what must "
+            "not pass unnoticed."
         ),
     )
     parser.add_argument(
@@ -1893,22 +1719,20 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point: validate an ips.yaml file (#301, ``--check``).
 
-    Reports three distinct outcomes a restore or a deploy can hit, only
-    the first of which is loud on its own:
+    Reports two distinct outcomes a restore or a deploy can hit, only the
+    first of which is loud on its own:
 
-    - The file fails to load at all (a required field is missing or a
-      constraint fails) — ``load_ips_config``'s own message already
-      names the one field; exit 1.
-    - The file loads, but an entire optional section is absent and the
-      program is silently running on this code's built-in defaults
-      rather than the operator's own numbers (``IpsConfig.defaulted_sections``).
+    - The file fails to load at all (a required section or field is
+      missing, or a constraint fails) — ``load_ips_config``'s own message
+      names it; exit 1.
     - The file loads, and carries a key this loader does not recognise
       at all — e.g. a key retired from the schema (#384's
       ``strike_drift_max_otm_pct``) that reads as policy in the file but
       does nothing.
 
-    The latter two are warnings, not load failures: pass ``--strict`` to
-    turn either into a non-zero exit (2).
+    The second is a warning, not a load failure: pass ``--strict`` to turn
+    it into a non-zero exit (2). Keys the example has and the file omits are
+    listed too, as information.
 
     Returns:
         0 -- loaded cleanly, or loaded with a warning and ``--strict``
@@ -1921,7 +1745,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     path: Path = args.path
 
     try:
-        config = load_ips_config(path)
+        load_ips_config(path)
     except IpsConfigError as exc:
         print(
             f"ips_config --check: {path} did not load: {exc}", file=sys.stderr
@@ -1930,11 +1754,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(f"ips_config --check: {path} loaded successfully")
 
-    warnings: list[str] = [
-        f"section '{name}' is absent from the file — running on this "
-        "code's built-in defaults, not your own policy"
-        for name in sorted(config.defaulted_sections)
-    ]
+    warnings: list[str] = []
 
     if _EXAMPLE_IPS_PATH.exists():
         file_keys = _flatten_keys(_load_raw_mapping(path))
@@ -1976,7 +1796,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print(
             f"ips_config --check: could not find {_EXAMPLE_IPS_PATH} to "
-            "diff keys against — skipping the defaulted/unrecognised-key "
+            "diff keys against — skipping the unrecognised-key "
             "comparison",
             file=sys.stderr,
         )

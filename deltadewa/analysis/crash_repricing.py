@@ -76,7 +76,6 @@ from deltadewa.analysis.repricing import (
     MarketState,
     VolMapping,
     flat_bump_vol,
-    reprice_leg,
     reprice_legs_at,
     reprice_portfolio,
 )
@@ -309,43 +308,6 @@ def describe_expired_legs(
     )
 
 
-def _reprice_leg(
-    position: OptionPosition,
-    portfolio: OptionPortfolio,
-    spot: float,
-    volatility: float,
-) -> float:
-    """Total value of one option leg repriced at *spot* and *volatility*.
-
-    Original-signature shim over
-    :func:`~deltadewa.analysis.repricing.reprice_leg` (M2.1). The general,
-    mapping-agnostic primitive now lives in
-    :mod:`deltadewa.analysis.repricing`; :func:`hedge_value` and
-    :func:`crash_hedge_value` call it directly. This wrapper exists only so
-    ``tests/test_analysis/test_crash_repricing.py``, which calls this
-    private helper directly, is unaffected by the extraction. Does not
-    mutate portfolio state.
-
-    Args:
-        position: Option leg to reprice.
-        portfolio: Portfolio supplying rate, dividend, and valuation date.
-        spot: Crash spot to price at.
-        volatility: Shocked volatility to price at.
-
-    Returns:
-        ``price * quantity * contract_size`` in dollars (signed by quantity).
-
-    """
-    state = MarketState.from_portfolio(portfolio)
-    return reprice_leg(
-        position,
-        state,
-        spot=spot,
-        volatility=volatility,
-        valuation_date=portfolio.valuation_date,
-    )
-
-
 # Bounded: with a fetched smile each candidate has its own float volatility,
 # so the key space is no longer a handful of book volatilities and an
 # unbounded cache would grow with every distinct strike the app ever priced.
@@ -532,53 +494,6 @@ def crash_skew_vol(
     return _CrashSkewVolMapping(
         skew_steepening=skew_steepening,
         skew_reference_delta=skew_reference_delta,
-    )
-
-
-def _leg_crash_vol(
-    position: OptionPosition,
-    *,
-    spot: float,
-    risk_free_rate: float,
-    dividend_yield: float,
-    valuation_date: datetime,
-    shock: CrashShock,
-) -> float:
-    """Shocked crash vol for one leg: flat bump plus a capped wing steepening.
-
-    Original-signature shim over the extracted :func:`crash_skew_vol` mapping
-    (M2.1); kept so ``tests/test_analysis/test_crash_repricing.py``, which
-    calls this private helper directly, is unaffected by the extraction. The
-    real implementation is :class:`_CrashSkewVolMapping`.
-
-    Args:
-        position: Option leg to shock.
-        spot: Today's underlying spot the moneyness is measured against.
-        risk_free_rate: Portfolio risk-free rate (for the wing solve).
-        dividend_yield: Portfolio dividend yield (for the wing solve).
-        valuation_date: Portfolio valuation date (for the wing solve).
-        shock: The crash basis. Only its vol fields are read here — the depth
-            (``crash_scenario_pct``) moves the spot, not the vol.
-
-    Returns:
-        The leg's shocked volatility as a decimal.
-
-    """
-    state = MarketState(
-        spot_price=spot,
-        risk_free_rate=risk_free_rate,
-        dividend_yield=dividend_yield,
-        valuation_date=valuation_date,
-        avg_volatility=0.0,  # crash_skew_vol never reads avg_volatility
-    )
-    mapping = crash_skew_vol(
-        skew_steepening=shock.skew_steepening,
-        skew_reference_delta=shock.skew_reference_delta,
-    )
-    return mapping(
-        position,
-        state,
-        MarketShock(spot_shock=0.0, vol_shock=shock.crash_vol_shock),
     )
 
 

@@ -30,6 +30,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.ips_sections import policy_sections
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -68,6 +69,7 @@ _THREE_STEP_IPS = IpsConfig(
             IpsMonetizationStep(gain_pct=400.0, sell_pct=25.0),
         ),
     ),
+    **policy_sections(),
 )
 
 

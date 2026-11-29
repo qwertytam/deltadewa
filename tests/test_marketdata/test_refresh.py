@@ -168,7 +168,11 @@ class TestRefreshAll:
             session=_dispatching_session(),
         )
 
-        live, total = refresh_all(writer, "SPX")
+        live, total = refresh_all(
+            writer,
+            "SPX",
+            skew_lookback_days=1260,
+        )
 
         assert (len(live), total) == (6, 6)
         # A second, independent read-only-style provider sharing the same
@@ -217,7 +221,11 @@ class TestRefreshAll:
         session.get.side_effect = requests.ConnectionError("offline")
         provider = CboeFredProvider(cache_dir=tmp_path, session=session)
 
-        live, total = refresh_all(provider, "SPX")
+        live, total = refresh_all(
+            provider,
+            "SPX",
+            skew_lookback_days=1260,
+        )
 
         assert (len(live), total) == (0, 6)
         assert list(tmp_path.iterdir()) == []
@@ -240,7 +248,11 @@ class TestRefreshAll:
         )
 
         with caplog.at_level(logging.WARNING):
-            live, total = refresh_all(provider, "SPX")
+            live, total = refresh_all(
+                provider,
+                "SPX",
+                skew_lookback_days=1260,
+            )
 
         assert (len(live), total) == (4, 6)
         assert "vix: FAILED" in caplog.text
@@ -266,7 +278,11 @@ class TestRefreshAll:
             force_fetch=True,
             session=_dispatching_session(),
         )
-        refresh_all(warm_provider, "SPX")
+        refresh_all(
+            warm_provider,
+            "SPX",
+            skew_lookback_days=1260,
+        )
         before = json.loads(
             (tmp_path / "spot_SPX.json").read_text(),
         )["fetched_at"]
@@ -278,7 +294,11 @@ class TestRefreshAll:
             session=forced_session,
         )
 
-        live, total = refresh_all(forced_provider, "SPX")
+        live, total = refresh_all(
+            forced_provider,
+            "SPX",
+            skew_lookback_days=1260,
+        )
 
         assert (len(live), total) == (6, 6)
         # Not a fixed count: vix_term_structure fans out over five legs, so
@@ -305,7 +325,11 @@ class TestRefreshAll:
             cache_dir=tmp_path,
             session=_dispatching_session(),
         )
-        refresh_all(warm_provider, "SPX")
+        refresh_all(
+            warm_provider,
+            "SPX",
+            skew_lookback_days=1260,
+        )
 
         cached_session = _dispatching_session()
         cached_provider = CboeFredProvider(
@@ -314,7 +338,11 @@ class TestRefreshAll:
         )
 
         with caplog.at_level(logging.WARNING):
-            live, total = refresh_all(cached_provider, "SPX")
+            live, total = refresh_all(
+                cached_provider,
+                "SPX",
+                skew_lookback_days=1260,
+            )
 
         assert (len(live), total) == (0, 6)
         assert cached_session.get.call_count == 0
@@ -338,7 +366,11 @@ class TestRefreshAll:
             ttl=timedelta(seconds=0),
             session=_dispatching_session(),
         )
-        refresh_all(warm, "SPX")
+        refresh_all(
+            warm,
+            "SPX",
+            skew_lookback_days=1260,
+        )
         before = (tmp_path / "vix_fred.json").read_text()
 
         cold = CboeFredProvider(
@@ -348,7 +380,11 @@ class TestRefreshAll:
                 fail_url_substrings=frozenset({"VIXCLS"})
             ),
         )
-        refresh_all(cold, "SPX")
+        refresh_all(
+            cold,
+            "SPX",
+            skew_lookback_days=1260,
+        )
 
         after = (tmp_path / "vix_fred.json").read_text()
         assert after == before
@@ -380,6 +416,7 @@ class TestVerifyReadBack:
                 "SPX",
                 {},
                 chain_source=ChainSource.NONE,
+                skew_lookback_days=1260,
             )
 
         assert verified == ()
@@ -391,13 +428,18 @@ class TestVerifyReadBack:
             force_fetch=True,
             session=_dispatching_session(),
         )
-        live, _total = refresh_all(writer, "SPX")
+        live, _total = refresh_all(
+            writer,
+            "SPX",
+            skew_lookback_days=1260,
+        )
 
         verified = verify_read_back(
             tmp_path,
             "SPX",
             live,
             chain_source=ChainSource.NONE,
+            skew_lookback_days=1260,
         )
 
         assert set(verified) == set(live)
@@ -421,7 +463,11 @@ class TestVerifyReadBack:
             force_fetch=True,
             session=_dispatching_session(),
         )
-        live, _total = refresh_all(writer, "SPX")
+        live, _total = refresh_all(
+            writer,
+            "SPX",
+            skew_lookback_days=1260,
+        )
         overclaimed = {
             name: fetched_at + timedelta(hours=1)
             for name, fetched_at in live.items()
@@ -433,6 +479,7 @@ class TestVerifyReadBack:
                 "SPX",
                 overclaimed,
                 chain_source=ChainSource.NONE,
+                skew_lookback_days=1260,
             )
 
         assert verified == ()
@@ -467,7 +514,11 @@ class TestVerifyReadBack:
             force_fetch=True,
             session=_dispatching_session(),
         )
-        live, _total = refresh_all(writer, "SPX")
+        live, _total = refresh_all(
+            writer,
+            "SPX",
+            skew_lookback_days=1260,
+        )
 
         on_disk = json.loads((tmp_path / "vix_fred.json").read_text())
         on_disk_fetched_at = datetime.fromisoformat(on_disk["fetched_at"])
@@ -481,6 +532,7 @@ class TestVerifyReadBack:
             "SPX",
             live,
             chain_source=ChainSource.NONE,
+            skew_lookback_days=1260,
         )
 
         assert "vix" in verified
@@ -603,7 +655,11 @@ class TestMain:
             cache_dir=tmp_path,
             session=_dispatching_session(),
         )
-        refresh_all(warm_provider, "SPX")
+        refresh_all(
+            warm_provider,
+            "SPX",
+            skew_lookback_days=1260,
+        )
         before = {
             path.name: path.read_text() for path in tmp_path.glob("*.json")
         }
@@ -887,7 +943,11 @@ class TestPricingFeedSeries:
             _dispatching_session(),
         )
 
-        live, total = refresh_all(writer, "SPX")
+        live, total = refresh_all(
+            writer,
+            "SPX",
+            skew_lookback_days=1260,
+        )
 
         assert total == 6
         assert {"chain", "rate"}.isdisjoint(live)
@@ -904,7 +964,12 @@ class TestPricingFeedSeries:
             session,
         )
 
-        live, total = refresh_all(writer, "SPX", rate_series="DGS1")
+        live, total = refresh_all(
+            writer,
+            "SPX",
+            rate_series="DGS1",
+            skew_lookback_days=1260,
+        )
 
         assert (len(live), total) == (7, 7)
         assert "rate" in live
@@ -927,6 +992,7 @@ class TestPricingFeedSeries:
             "SPX",
             rate_series="DGS1",
             fetch_chain=True,
+            skew_lookback_days=1260,
         )
 
         assert (len(live), total) == (8, 8)
@@ -952,6 +1018,7 @@ class TestPricingFeedSeries:
                 "SPX",
                 rate_series="DGS1",
                 fetch_chain=True,
+                skew_lookback_days=1260,
             )
 
         assert total == 8
@@ -974,6 +1041,7 @@ class TestPricingFeedSeries:
             "SPX",
             rate_series="DGS1",
             fetch_chain=True,
+            skew_lookback_days=1260,
         )
 
         assert total == 8
@@ -1006,6 +1074,7 @@ class TestPricingFeedSeries:
             "SPX",
             rate_series="DGS1",
             fetch_chain=True,
+            skew_lookback_days=1260,
         )
 
         assert total == 8
@@ -1025,6 +1094,7 @@ class TestPricingFeedSeries:
             "SPX",
             rate_series="DGS1",
             fetch_chain=True,
+            skew_lookback_days=1260,
         )
 
         verified = verify_read_back(
@@ -1034,6 +1104,7 @@ class TestPricingFeedSeries:
             rate_series="DGS1",
             fetch_chain=True,
             chain_source=ChainSource.MARKETDATA,
+            skew_lookback_days=1260,
         )
 
         assert {"chain", "rate"} <= set(verified)
@@ -1071,6 +1142,7 @@ class TestUnexpectedFaultInOneSeries:
                 "SPX",
                 rate_series="DGS1",
                 fetch_chain=True,
+                skew_lookback_days=1260,
             )
 
         assert total == 8

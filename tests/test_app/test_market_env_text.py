@@ -28,7 +28,7 @@ from deltadewa.app.pages.design.planning.market_env import (
     _vol_regime_row,
     format_timing_step,
 )
-from deltadewa.ips_config import IpsMarketEnvironment
+from tests.ips_sections import MARKET_ENVIRONMENT
 
 _VIX_THRESHOLDS = {
     "vix_very_high": 40.0,
@@ -143,12 +143,16 @@ class TestVolRegimeBandPosition:
 
     @staticmethod
     def _detail(vix: float) -> str:
-        position, label = classify_vix_regime(vix)
+        position, label = classify_vix_regime(
+            vix,
+            low=0.15,
+            high=0.35,
+        )
         row = _vol_regime_row(
             _env(
                 vix=vix, regime_band_position_pct=position, regime_label=label
             ),
-            IpsMarketEnvironment(),
+            MARKET_ENVIRONMENT,
         )
         return " ".join(
             str(child.children)

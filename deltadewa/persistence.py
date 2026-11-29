@@ -28,6 +28,75 @@ except ImportError:
     YAML_AVAILABLE = False
 
 
+#: The keys :meth:`PortfolioSerializer.export_to_json` always writes under
+#: ``market_parameters``, and on each position, that its reader needs. A JSON
+#: book is read only in this format (#527); a 1.x file is converted once by
+#: ``deltadewa.upgrade_to_2``. ``exercise_style`` is not here: a position
+#: without one takes the program's style (the YAML format documents it as
+#: optional).
+JSON_MARKET_KEYS: tuple[str, ...] = (
+    "spot_price",
+    "volatility",
+    "risk_free_rate",
+    "dividend_yield",
+    "underlying_quantity",
+    "symbol",
+    "contract_size",
+    "spot_as_of",
+    "risk_free_rate_as_of",
+    "dividend_yield_as_of",
+    "spot_override",
+)
+JSON_POSITION_KEYS: tuple[str, ...] = (
+    "position_id",
+    "option_type",
+    "strike_price",
+    "maturity_date",
+    "quantity",
+    "volatility",
+    "custom_volatility",
+    "volatility_override",
+    "volatility_as_of",
+    "liquidity",
+    "entry_spot",
+    "entry_date",
+    "entry_premium",
+    "structure_id",
+)
+
+
+def _require_written_keys(data: dict[str, Any], filepath: str | Path) -> None:
+    """Refuse a JSON book that lacks a key this version's writer writes.
+
+    A missing key is named, as a ``ValueError``, so ``/design``'s import says
+    what is wrong rather than "Unexpected error".
+
+    Raises:
+        ValueError: If ``metadata`` or any of :data:`JSON_MARKET_KEYS` or
+            :data:`JSON_POSITION_KEYS` is missing.
+
+    """
+    missing = [] if "metadata" in data else ["metadata"]
+    market = data["market_parameters"]
+    missing.extend(
+        f"market_parameters.{key}"
+        for key in JSON_MARKET_KEYS
+        if not isinstance(market, dict) or key not in market
+    )
+    for index, position in enumerate(data["positions"]):
+        missing.extend(
+            f"positions[{index}].{key}"
+            for key in JSON_POSITION_KEYS
+            if not isinstance(position, dict) or key not in position
+        )
+    if missing:
+        raise ValueError(
+            f"{filepath} is not a book this version saved: it has no "
+            f"{', '.join(missing)}. A book saved by 1.x is converted once "
+            "with `python -m deltadewa.upgrade_to_2`.",
+        )
+
+
 def _require_portfolio_shape(
     data: object,
     filepath: str | Path,
@@ -513,14 +582,17 @@ class PortfolioSerializer:
         default_exercise_style: ExerciseStyle | None = None,
         valuation_date: dt | None = None,
     ) -> dict[str, Any]:
-        """Import portfolio from JSON file.
+        """Import a portfolio from a JSON file this version saved.
+
+        Every key :meth:`export_to_json` writes must be present
+        (:data:`JSON_MARKET_KEYS`, :data:`JSON_POSITION_KEYS`); a value may
+        be null where the writer writes null.
 
         Args:
             filepath: path to JSON file
             create_portfolio: if True, creates and returns portfolio object
             default_exercise_style: exercise style applied to positions whose
-            entry has no explicit ``exercise_style`` (e.g. files predating
-            exercise-style serialization).  Callers should pass the program's
+            entry has no ``exercise_style``.  Callers should pass the program's
             IPS style (``ips_config.pricing.exercise_style``). When None,
             the portfolio will have default_exercise_style=None and
             add_position() will raise ValueError for positions without an
@@ -535,10 +607,15 @@ class PortfolioSerializer:
             dict with portfolio data (and 'portfolio' key if
             create_portfolio=True)
 
+        Raises:
+            ValueError: If the file is not a portfolio, or lacks a key this
+                version writes.
+
         """
         with Path.open(Path(filepath), encoding="utf-8") as f:
             data = json.load(f)
         data = _require_portfolio_shape(data, filepath)
+        _require_written_keys(data, filepath)
 
         if not create_portfolio:
             return dict(data)
@@ -547,56 +624,26 @@ class PortfolioSerializer:
         market_params = data["market_parameters"]
 
         # Create new portfolio
-        underlying = data.get("risk_metrics", {}).get(
-            "underlying_quantity",
-            market_params.get("underlying_quantity", 0.0),
-        )
         imported_portfolio = OptionPortfolio(
-            underlying_quantity=underlying,
+            underlying_quantity=market_params["underlying_quantity"],
             spot_price=market_params["spot_price"],
             volatility=market_params["volatility"],
             risk_free_rate=market_params["risk_free_rate"],
             dividend_yield=market_params["dividend_yield"],
             valuation_date=valuation_date or program_trading_date(),
-            symbol=market_params.get("symbol", "UNKNOWN"),
+            symbol=market_params["symbol"],
             default_exercise_style=default_exercise_style,
             contract_size=market_params["contract_size"],
             stamps=_stamps_from_market_params(market_params),
         )
-        imported_portfolio.spot_override = bool(
-            market_params.get("spot_override", False),
-        )
+        imported_portfolio.spot_override = bool(market_params["spot_override"])
 
-        # Add positions (robust to variations in exported field names)
         for pos_data in data["positions"]:
-            maturity_str = pos_data.get("maturity_date") or pos_data.get(
-                "maturity",
-            )
-            if maturity_str is None:
-                raise ValueError("Position entry missing maturity date")
-            maturity = dt.fromisoformat(maturity_str)
-
-            strike = pos_data.get("strike_price") or pos_data.get("strike")
-            if strike is None:
-                raise ValueError("Position entry missing strike price")
-
+            maturity = dt.fromisoformat(pos_data["maturity_date"])
             # Coerce to the enum — a round-tripped file stores option_type as
             # its plain string .value, and a bare str compares equal to the
             # StrEnum member but lacks .value, which breaks a later re-export.
-            raw_option_type = pos_data.get("option_type") or OptionType.CALL
-            option_type = OptionType(str(raw_option_type).upper())
-            quantity = pos_data.get("quantity", pos_data.get("qty", 1))
-
-            # Handle volatility - check for both explicit flag and presence of
-            # volatility data
-            custom_volatility = pos_data.get("custom_volatility", False)
-            # Use custom volatility if explicitly marked OR if volatility data
-            # exists without flag
-            position_volatility = (
-                pos_data.get("volatility")
-                if (custom_volatility or "volatility" in pos_data)
-                else None
-            )
+            option_type = OptionType(pos_data["option_type"])
 
             # Honor a serialized exercise_style; when absent (legacy files),
             # add_position falls back to the portfolio's default style.
@@ -609,11 +656,13 @@ class PortfolioSerializer:
                     exercise_style = None
 
             imported_portfolio.add_position(
-                strike_price=strike,
+                strike_price=pos_data["strike_price"],
                 maturity_date=maturity,
                 option_type=option_type,
-                quantity=quantity,
-                volatility=position_volatility,
+                quantity=pos_data["quantity"],
+                # Every saved leg carries its volatility, and is restored at
+                # it (``custom_volatility`` is written but not read here).
+                volatility=pos_data["volatility"],
                 exercise_style=exercise_style,
                 # #365: a real historical or autosaved book can
                 # legitimately hold a leg that expired after being
@@ -623,36 +672,35 @@ class PortfolioSerializer:
                 reject_expired=False,
             )
 
-            # Set entry tracking directly (not via add_position's kwargs)
-            # so files predating this feature correctly default to None
-            # instead of being back-filled with the import-time spot/date.
+            # Set entry tracking directly (not via add_position's kwargs), so
+            # a null is restored as null rather than back-filled with the
+            # import-time spot/date.
             new_position = imported_portfolio.positions[-1]
-            new_position.entry_spot = pos_data.get("entry_spot")
-            raw_entry_date = pos_data.get("entry_date")
+            new_position.entry_spot = pos_data["entry_spot"]
+            raw_entry_date = pos_data["entry_date"]
             new_position.entry_date = (
                 dt.fromisoformat(raw_entry_date) if raw_entry_date else None
             )
-            new_position.entry_premium = pos_data.get("entry_premium")
-            new_position.structure_id = pos_data.get("structure_id")
-            if pid := pos_data.get("position_id"):
-                new_position.position_id = pid
-            raw_volatility_as_of = pos_data.get("volatility_as_of")
+            new_position.entry_premium = pos_data["entry_premium"]
+            new_position.structure_id = pos_data["structure_id"]
+            new_position.position_id = pos_data["position_id"]
+            raw_volatility_as_of = pos_data["volatility_as_of"]
             new_position.volatility_as_of = (
                 dt.fromisoformat(raw_volatility_as_of)
                 if raw_volatility_as_of
                 else None
             )
             new_position.liquidity = _liquidity_from_dict(
-                pos_data.get("liquidity"),
+                pos_data["liquidity"],
             )
             new_position.volatility_override = bool(
-                pos_data.get("volatility_override", False),
+                pos_data["volatility_override"],
             )
 
         return {
             "portfolio": imported_portfolio,
             "market_params": market_params,
-            "metadata": data.get("metadata", {}),
+            "metadata": data["metadata"],
         }
 
     def import_from_yaml(

@@ -16,29 +16,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.market_environment import describe_lookback
-from deltadewa.analysis.roll_planner import ROLL_NOW_LABEL
 from deltadewa.analysis.roll_status import RollVerdict
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from deltadewa.reporting.program_report import ProgramReport
-
-# Only for reconstructing a WeeklySnapshot JSON file persisted before
-# #398 added data_quality_alarm, in from_json_dict below — never a live
-# rule. A pre-#398 file has no field to read the real two-channel #393
-# alarm decision back from, so this approximates the file's own old
-# (and, per #398, slightly over-eager) combined_quality-membership check
-# rather than leaving such a snapshot's alarm state undefined.
-_LEGACY_STALE_OR_WORSE: Final[frozenset[str]] = frozenset(
-    {"STALE", "STATIC", "UNAVAILABLE"},
-)
-
-# Only for reconstructing a WeeklySnapshot JSON file persisted before 8c
-# added skew_lookback_days (#317). Not a default and not policy: it is the
-# historical fact that every skew percentile before 8c was ranked over 252
-# sessions — four unsourced 252 literals no caller ever overrode.
-_LEGACY_SKEW_LOOKBACK_DAYS: Final[int] = 252
 
 # Noise floors: a move smaller than these is real but not worth a line in
 # a digest an operator is meant to actually read every week.
@@ -77,12 +60,8 @@ class WeeklySnapshot:
         carry_pct_of_notional: ``CostSection.carry_pct_of_notional``.
         within_budget: ``CostSection.within_budget``.
         convexity_pct: ``ProtectionSection.convexity_pct``.
-        payoff_vs_premium: ``ProtectionSection.payoff_vs_premium``. Renamed
-            from ``payoff_ratio`` (4.2, #303) — see
-            ``analysis.crash_payoff``'s module docstring for why. The
-            on-disk JSON key stays ``"payoff_ratio"`` (see
-            :meth:`to_json_dict`) so already-persisted snapshot history
-            keeps loading.
+        payoff_vs_premium: ``ProtectionSection.payoff_vs_premium`` (see
+            ``analysis.crash_payoff``'s module docstring for the name).
         meets_target: ``ProtectionSection.meets_target``.
         vix: ``MarketContextSection.vix``.
         skew_percentile: ``MarketContextSection.skew_percentile`` (0-1
@@ -90,10 +69,8 @@ class WeeklySnapshot:
         skew_lookback_days: The session window ``skew_percentile`` was
             ranked over (#317). Two weeks ranked over different windows
             are not comparable, so the week-over-week diff reports the
-            window change instead of a move. A snapshot persisted before
-            8c has no key and reads back as ``252`` — not a guess: every
-            skew percentile before 8c was ranked over 252 sessions, the
-            unsourced default no caller ever overrode.
+            window change instead of a move. ``None`` when the market feed
+            gave no percentile.
         regime_label: ``MarketContextSection.regime_label``.
         hedge_cost_verdict: ``MarketContextSection.hedge_cost_verdict``.
         decision_verdict: ``DecisionResult.verdict`` — not part of
@@ -110,9 +87,7 @@ class WeeklySnapshot:
         worst_roll_action: The roll plan's action for that leg, in the
             plan's own words (``"ROLL BY 2026-12-22"``, ``"ROLL NOW"``), or
             ``None`` when there is no worst leg or the plan makes no
-            recommendation for it (#461). Added after snapshots were being
-            persisted, so it is defaulted and a file without it loads as
-            ``None``.
+            recommendation for it (#461).
 
             These three are carried for *rendering* and deliberately **not**
             diffed. ``worst_roll_reason`` embeds a live day count, so
@@ -121,14 +96,14 @@ class WeeklySnapshot:
             moved. The verdict word is the thing that genuinely crosses;
             these two explain it.
         roll_now_legs: Every leg whose roll plan action is ROLL NOW, by label
-            (``("PUT 5,600",)``); ``()`` when none is; ``None`` when it was not
-            recorded (a snapshot from before 0.10.0, or a digest assembled
-            without the IPS, which decides no action). The worst leg alone
-            cannot say this: it is chosen by verdict first, so a short or
-            non-put leg graded ROLL (which has no action) can outrank a long
-            put at ROLL NOW, and the standing run (#472) would miss the leg
-            the roll table shows. A 0.10.0 snapshot carries only the worst
-            leg's action, so it loads as that one leg (see ``from_json_dict``).
+            (``("PUT 5,600",)``); ``()`` when none is; ``None`` when no
+            action was recorded (a digest assembled without the IPS, which
+            decides none, or a snapshot from before 0.10.0, converted by
+            ``deltadewa.upgrade_to_2``). The worst leg alone cannot say
+            this: it is chosen by verdict first, so a short or non-put leg
+            graded ROLL (which has no action) can outrank a long put at ROLL
+            NOW, and the standing run (#472) would miss the leg the roll
+            table shows.
         rally_status: The book-level handbook Rule 2 reading
             (``OK``/``MONITOR``/``ACTION``/``UNAVAILABLE``) — diffed as a
             crossing (#297).
@@ -181,23 +156,14 @@ class WeeklySnapshot:
     ips_compliance_rows: tuple[tuple[str, bool | None], ...]
     premium_paid_point_in_time: float
     cumulative_carry_cost: float
-    # 8c / #317: defaulted and last so every existing constructor call
-    # stays valid. See the class docstring.
-    skew_lookback_days: int | None = None
-    # #461: defaulted and last, like the field above, for the same reason.
-    worst_roll_action: str | None = None
-    # #472: the same.
-    roll_now_legs: tuple[str, ...] | None = None
+    skew_lookback_days: int | None
+    worst_roll_action: str | None
+    roll_now_legs: tuple[str, ...] | None
 
     def to_json_dict(self) -> dict[str, Any]:
         """Serialize to a JSON-safe dict (dates as ISO strings).
 
-        The ``"payoff_ratio"`` key is a deliberate exception to
-        field-name-equals-json-key: the Python field was renamed to
-        ``payoff_vs_premium`` in 4.2 (#303), but the on-disk key stays
-        ``"payoff_ratio"`` so a snapshot history file persisted before
-        this rename keeps loading via :meth:`from_json_dict` without a
-        migration step.
+        Every key is the field's own name, and every field is written.
         """
         return {
             "as_of": self.as_of.isoformat(),
@@ -207,7 +173,7 @@ class WeeklySnapshot:
             "carry_pct_of_notional": self.carry_pct_of_notional,
             "within_budget": self.within_budget,
             "convexity_pct": self.convexity_pct,
-            "payoff_ratio": self.payoff_vs_premium,
+            "payoff_vs_premium": self.payoff_vs_premium,
             "meets_target": self.meets_target,
             "vix": self.vix,
             "skew_percentile": self.skew_percentile,
@@ -235,25 +201,21 @@ class WeeklySnapshot:
 
     @classmethod
     def from_json_dict(cls, data: dict[str, Any]) -> WeeklySnapshot:
-        """Deserialize from ``to_json_dict``'s output."""
+        """Deserialize from ``to_json_dict``'s output.
+
+        Every key is required: a file missing one raises ``KeyError``. A file
+        saved by 1.x is converted once by ``deltadewa.upgrade_to_2``.
+        """
+        roll_now_legs = data["roll_now_legs"]
         return cls(
             as_of=date.fromisoformat(data["as_of"]),
             first_as_of=date.fromisoformat(data["first_as_of"]),
             data_quality=data["data_quality"],
-            # .get() with a reconstructed default: #398 added this field
-            # after snapshots were already being persisted. A pre-#398
-            # file has no real two-channel verdict to read back, so this
-            # falls back to the file's own old (over-eager)
-            # combined_quality-membership check — see
-            # _LEGACY_STALE_OR_WORSE's own comment.
-            data_quality_alarm=data.get(
-                "data_quality_alarm",
-                data["data_quality"] in _LEGACY_STALE_OR_WORSE,
-            ),
+            data_quality_alarm=data["data_quality_alarm"],
             carry_pct_of_notional=data["carry_pct_of_notional"],
             within_budget=data["within_budget"],
             convexity_pct=data["convexity_pct"],
-            payoff_vs_premium=data["payoff_ratio"],
+            payoff_vs_premium=data["payoff_vs_premium"],
             meets_target=data["meets_target"],
             vix=data["vix"],
             skew_percentile=data["skew_percentile"],
@@ -261,57 +223,23 @@ class WeeklySnapshot:
             hedge_cost_verdict=data["hedge_cost_verdict"],
             decision_verdict=data["decision_verdict"],
             worst_roll_verdict=data["worst_roll_verdict"],
-            # .get(): #374/#373 added these three after snapshots were
-            # already being persisted, and a history file is read back for
-            # standing-breach detection weeks later. Same discipline as the
-            # "payoff_ratio" key above — an older file must keep loading.
-            worst_roll_leg=data.get("worst_roll_leg"),
-            worst_roll_reason=data.get("worst_roll_reason"),
-            expired_leg_count=data.get("expired_leg_count", 0),
-            rally_status=data.get("rally_status", "UNAVAILABLE"),
-            worst_rally_pct=data.get("worst_rally_pct"),
+            worst_roll_leg=data["worst_roll_leg"],
+            worst_roll_reason=data["worst_roll_reason"],
+            expired_leg_count=data["expired_leg_count"],
+            rally_status=data["rally_status"],
+            worst_rally_pct=data["worst_rally_pct"],
             ips_compliance_all_pass=data["ips_compliance_all_pass"],
             ips_compliance_rows=tuple(
                 (row[0], row[1]) for row in data["ips_compliance_rows"]
             ),
             premium_paid_point_in_time=data["premium_paid_point_in_time"],
             cumulative_carry_cost=data["cumulative_carry_cost"],
-            # .get() with the pre-8c window: see the class docstring and
-            # _LEGACY_SKEW_LOOKBACK_DAYS's comment.
-            skew_lookback_days=data.get(
-                "skew_lookback_days",
-                _LEGACY_SKEW_LOOKBACK_DAYS,
+            skew_lookback_days=data["skew_lookback_days"],
+            worst_roll_action=data["worst_roll_action"],
+            roll_now_legs=(
+                None if roll_now_legs is None else tuple(roll_now_legs)
             ),
-            # .get(): #461 added this after snapshots were persisted.
-            worst_roll_action=data.get("worst_roll_action"),
-            roll_now_legs=_load_roll_now_legs(data),
         )
-
-
-def _load_roll_now_legs(data: dict[str, Any]) -> tuple[str, ...] | None:
-    """Read ``roll_now_legs``, reconstructing it for an older file (#472).
-
-    Three vintages of file, told apart by which keys they carry:
-
-    - **Current**: has ``roll_now_legs``. Read as written.
-    - **0.10.0**: has ``worst_roll_action`` but no ``roll_now_legs``. The
-      action was recorded for the worst leg only, so the legs at ROLL NOW are
-      that leg if its action is ROLL NOW and none if it is anything else
-      (including no action). The best that file can say, and not guessed
-      beyond it: a ROLL NOW leg behind a worse-verdict short leg is not in it.
-    - **Before 0.10.0**: neither key. No action was recorded, so ``None``:
-      the standing run falls back to the verdict ROLL for those weeks and says
-      when it may be short.
-    """
-    if "roll_now_legs" in data:
-        recorded = data["roll_now_legs"]
-        return None if recorded is None else tuple(recorded)
-    if "worst_roll_action" in data:
-        leg = data.get("worst_roll_leg")
-        if data["worst_roll_action"] == ROLL_NOW_LABEL and leg is not None:
-            return (leg,)
-        return ()
-    return None
 
 
 def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argument is a distinct snapshot field the caller computes

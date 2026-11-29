@@ -43,7 +43,6 @@ class TestPortfolioAnalyzerBase:
         assert analyzer.portfolio is portfolio
 
         # Check mixin methods are available
-        assert hasattr(analyzer, "classify_maturity_bucket")
         assert hasattr(analyzer, "add_maturity_buckets")
         assert hasattr(analyzer, "calculate_carry_metrics")
         assert hasattr(analyzer, "analyze_risk_concentration")

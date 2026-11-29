@@ -224,8 +224,8 @@ git checkout <tag>
 
 # config/ips.yaml is baked in at build time, not live (§5) — a host-side
 # edit needs a rebuild before it takes effect. If this tag changed the
-# IPS schema (a new required field, a renamed key — check the release's
-# PR body/notes; that fact currently lives only there), edit
+# IPS schema (a new required field, a renamed key — the release's
+# CHANGELOG entry says so, under "Before deploying"), edit
 # config/ips.yaml on the droplet now, before building, or the pre-flight
 # check below will fail against a stale-but-otherwise-valid file.
 docker compose build app jobs   # name both, or `jobs` drifts — §1, #293
@@ -235,10 +235,10 @@ docker compose build app jobs   # name both, or `jobs` drifts — §1, #293
 # policy is loaded" page. `run --rm`, not `exec`: at this point the OLD
 # container is still what `exec` would reach, so only running against
 # the image just built actually validates what's about to go live.
-# No --strict here: an operator legitimately omitting an optional
-# section is not a failed deploy — that's what §7's restore drill uses
-# --strict for, where a silently-defaulted or silently-ignored value is
-# exactly what must not pass unnoticed.
+# No --strict here: a missing required section or key already fails the
+# load (exit 1). --strict also fails on an unrecognised key, which §7's
+# restore drill uses it for: a silently-ignored value is exactly what must
+# not pass unnoticed there.
 docker compose run --rm app python -m deltadewa.ips_config \
     --check config/ips.yaml
 
@@ -824,6 +824,10 @@ backup." Recreate it from the private ops doc's own copy (kept current
 there per §14's quarterly review) before the jobs service can send email
 or the backup cron can run on this new droplet.
 
+A backup taken under 1.x and restored onto 2.0.0 needs the same
+conversion: run step 4 of "Upgrading 1.x to 2.0.0" (§9) before starting
+the app.
+
 ### 7.1. Recovery drill — run this before you need it
 
 Run this **from the live droplet**, in a scratch directory outside
@@ -922,8 +926,7 @@ routine. See §14 for how often.
    ```
 
    `--strict` here, unlike §4's pre-flight: a drill exists to catch a
-   silently-defaulted section or a silently-ignored retired key, not just
-   a load failure. Expect exit 0 — this proves today's snapshot loads
+   silently-ignored retired key, not just a load failure. Expect exit 0 — this proves today's snapshot loads
    clean on what's actually running.
 
 5. **Exercise a version-skewed restore.** This is the step that changed
@@ -1037,10 +1040,6 @@ one problem per run; work through it rather than guessing:
 
 4. **Once it loads, resolve every warning `--strict` reported** — not
    just the load failure:
-   - A **defaulted section** (silently running on this code's built-in
-     defaults) is a decision to make explicitly, not leave implicit —
-     write in your own numbers, or knowingly accept the code defaults
-     and remove the ambiguity by saying so in a comment.
    - An **unrecognised key** most often means one of two things, and
      only a human can tell which: it's genuinely retired (delete it —
      e.g. #384's `strike_drift_max_otm_pct`/`strike_drift_review_fraction`,
@@ -1054,8 +1053,8 @@ one problem per run; work through it rather than guessing:
      rename, carry the OLD value across under the NEW name — never
      substitute the example's placeholder for a value you actually have.
 5. **Rebuild and re-run §4's pre-flight**, then confirm `/health` shows
-   both `boot_wiring.ips_loaded` and no defaulted/unrecognised warnings
-   you didn't knowingly accept.
+   both `boot_wiring.ips_loaded` and no unrecognised-key warning you
+   didn't knowingly accept.
 6. **Every value tagged PROVISIONAL is an open policy decision, not a
    closed recovery step.** File it (an issue, or however this program
    normally tracks open decisions) so it doesn't quietly stay a guess.
@@ -1225,6 +1224,68 @@ Option A, an empty `sudo crontab -l | grep BACKUP_` is expected. A manual
 run differs between the two options (§11). The offsite backup does not
 carry `backup.env`, so a new droplet needs the values set again, from the
 private ops doc.
+
+**Upgrading 1.x to 2.0.0 (once).** 2.0.0 keeps no reader for a 1.x file
+format and no default for a policy key 1.x filled in, so the steps go in
+this order, in one sitting:
+
+1. **When:** after a Sunday digest has run and the Monday 15:30 UTC after it
+   has passed, and before the next Sunday 03:00 UTC (the digest move below
+   needs this window, and the files must be converted before 2.0.0's first
+   digest).
+2. Copy `config/ips.yaml` to a backup outside the checkout (for example
+   `cp config/ips.yaml ~/ips.yaml.pre-2.0.0`). Then edit
+   `config/ips.yaml` itself, which is what the build bakes in:
+   - Add every key of `market_environment`, `sizing`, `vega`,
+     `pricing_inputs`, `maturity_buckets` and `maturity_selection` that it
+     lacks (#527). Keep any value you already set. For a key you lack, the
+     number it ran on before 2.0.0 is the template's
+     (`config/ips.example.yaml`), except
+     `market_environment.data_ttl_minutes`, which ran on 15 minutes. A key
+     the template marks EXAMPLE VALUE is yours to choose (§7.2);
+     `data_ttl_minutes` must be longer than the time between refreshes.
+   - Replace `pricing_feed.max_quote_age_days` with
+     `max_quote_age_sessions` (#519).
+   - If `pricing_feed.chain_source` is `cboe`, set `marketdata` or `none`
+     (#523).
+3. `git fetch --tags && git checkout v2.0.0`, then `docker compose build app
+   jobs`, then `docker compose run --rm app python -m deltadewa.ips_config
+   --check config/ips.yaml`. A missing key fails here and is named, one
+   section at a time: fix it, rebuild and rerun until it loads. Do not
+   start the app yet.
+4. Stop the 1.x app, so it cannot save a book in the old format after it is
+   converted: `docker compose stop app`. Then convert the saved files with
+   the new image (the `jobs` container needs `.env`'s SMTP block, §10).
+   First a dry run, then `--write`:
+
+   ```bash
+   docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_2
+   docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_2 --write
+   ```
+
+   The dry run counts the weekly snapshots by kind and the books not yet in
+   the 2.0.0 format, and writes nothing. `--write` copies those files into
+   `exports/upgrade-backup-2.0.0/`, converts them so each reads as 1.x read
+   it, then loads every one with 2.0.0's readers. Expect exit 0 and the same
+   number of snapshots as before. A file it cannot read stops it before any
+   write, and is named. A second run changes nothing. Skipping this step
+   matters: 2.0.0's app does not start on a book missing a key, and its
+   digest skips every 1.x snapshot with only a warning in its log, which
+   shortens its week counts without saying so.
+
+   If `--write` exits 1 with "Converted, but some files do not load", do
+   not start 2.0.0: copy the files in `exports/upgrade-backup-2.0.0/` back
+   over the converted ones, go back to the 1.x tag (§4, and the
+   `ips.yaml` backup), and report the files it named. Otherwise, `docker
+   compose up -d`.
+5. Move the digest's crontab line and heartbeat schedule (below), and
+   delete `cache/chain_SPX.json` and `cache/chain_SPX.prev.json` if they
+   exist (#523).
+6. Check `/health` (if the app does not come up, `docker compose logs
+   app`). Rerun the dry run: it should say `would convert: 0 file(s)` and
+   name no problem. After the first Monday digest, which covers 8 days,
+   `grep "Skipping unreadable snapshot" logs/weekly_report.log` should find
+   nothing. Then `exports/upgrade-backup-2.0.0/` can be deleted.
 
 **Moving the digest from Sunday to Monday (once, upgrading from 1.x).**
 Time the edit, or one week comes out wrong:
@@ -1570,9 +1631,9 @@ curl http://<tailscale-ip>:8050/health
 asserting `state_loaded`/`market_data` presence alone missed #295 for
 weeks: `ips_config` and the portfolio object both existed, so a presence
 check passed while `default_exercise_style` was never actually wired and
-two panels rendered dead. `boot_wiring` is the fix — seven explicit,
+two panels rendered dead. `boot_wiring` is the fix — six explicit,
 post-boot assertions on the objects the app actually built (see
-`deltadewa/app/health_checks.py` for the full list and why these seven):
+`deltadewa/app/health_checks.py` for the full list and why these six):
 
 `status` now covers two things, not one (#393): the boot wiring below,
 **and** data freshness. It is still only ever `"ok"` or `"degraded"` —
@@ -1594,7 +1655,6 @@ to read):
 "boot_wiring_error": null,
 "boot_wiring": {
   "ips_loaded": {"ok": true, "detail": "ips.yaml loaded"},
-  "ips_sections_configured": {"ok": true, "detail": "...", "value": []},
   "exercise_style_wired": {"ok": true, "detail": "default_exercise_style=EUROPEAN"},
   "state_persisted": {"ok": true, "detail": "no unsaved changes"},
   "state_file_undisturbed": {"ok": true, "detail": "..."},
@@ -1645,13 +1705,6 @@ to read):
   `FALLBACK`, `ENTERED`), when it read the prices (`resolved_at`, once, at
   start), and `newer_cached_session` when the cache holds a later close
   than the one the app priced on: restart the app to price on it (§4.1).
-- **`ips_sections_configured`'s `value` lists which of
-  `market_environment`/`sizing`/`vega` fell back to code defaults.** This
-  one never turns `status` to `degraded` on its own — a program
-  deliberately content with the defaults is legitimate — but a non-empty
-  list here after you edited `config/ips.yaml` almost always means a typo
-  in that section's key name (the section silently reads as absent
-  rather than raising).
 - **`exercise_style_wired: false`** means `add_position()` will raise for
   any leg with no explicit `exercise_style` — check `pricing.
   exercise_style` is actually present in `config/ips.yaml` (§5).

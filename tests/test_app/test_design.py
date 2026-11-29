@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import json
 import re
 import threading
 import time
@@ -779,6 +780,37 @@ class TestImportSourcesAndExportFormat:
         assert "something went wrong" not in status.children.lower()
         assert pending is no_update
         assert hidden is True
+
+    def test_a_book_missing_a_key_names_it_and_changes_nothing(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#527: a JSON book from 1.x is refused with the key and the fix."""
+        app = _app_with_ips(tmp_path)
+        state = app.program_state
+        symbol = state.portfolio.symbol
+        source = _write_other_export(tmp_path)
+        data = json.loads(source.read_text())
+        del data["positions"][0]["volatility_override"]
+        source.write_text(json.dumps(data))
+
+        version, status, pending, hidden = design._import_logic(
+            confirm=False,
+            source_path=None,
+            upload_contents=_as_upload_data_uri(source),
+            upload_filename="old_book.json",
+            pending_source=None,
+            version=3,
+            state=state,
+        )
+
+        assert version is no_update
+        assert "positions[0].volatility_override" in status.children
+        assert "upgrade_to_2" in status.children
+        assert "something went wrong" not in status.children.lower()
+        assert pending is no_update
+        assert hidden is True
+        assert state.portfolio.symbol == symbol
 
     def test_unsupported_upload_extension_gets_a_legible_message(
         self,

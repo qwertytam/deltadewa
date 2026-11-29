@@ -367,31 +367,23 @@ class TestTheWeekCount:
         assert run.weeks == 1
 
 
-class TestSnapshotsWrittenBeforeActionsWereRecorded:
-    """Snapshots from before 0.10.0 have no action and must still load."""
+class TestWeeksWithNoActionRecorded:
+    """A week that recorded no action at all (#472).
 
-    def _old(
-        self,
-        *,
-        weeks_ago: int,
-        verdict: str,
-    ) -> WeeklySnapshot:
-        """A snapshot as 0.9.x wrote it: no action, no legs at ROLL NOW."""
-        data = replace(
+    A snapshot from before 0.10.0 recorded none, and converts to this
+    (``deltadewa.upgrade_to_2``): the standing run reads the verdict instead.
+    """
+
+    @staticmethod
+    def _old(*, weeks_ago: int, verdict: str) -> WeeklySnapshot:
+        """A week with no action and no legs at ROLL NOW recorded."""
+        return replace(
             _prior_snapshot(),
             as_of=_AS_OF - timedelta(days=7 * weeks_ago),
             worst_roll_verdict=verdict,
             worst_roll_action=None,
             roll_now_legs=None,
-        ).to_json_dict()
-        data.pop("worst_roll_action")
-        data.pop("roll_now_legs")
-        return WeeklySnapshot.from_json_dict(json.loads(json.dumps(data)))
-
-    def test_a_file_without_the_field_loads_with_no_action(self) -> None:
-        old = self._old(weeks_ago=1, verdict="ROLL")
-
-        assert old.worst_roll_action is None
+        )
 
     def test_a_roll_verdict_counts_across_the_boundary(
         self,
@@ -656,27 +648,25 @@ class TestTheCountBelongsToWhatTheHeadlineNames:
         assert digest.headline == "ACTION: 2 legs at ROLL NOW (4th week)"
 
 
-class TestEachVintageOfSnapshotFile:
-    """Current, 0.10.0 and 0.9.x files, told apart by the keys they carry."""
+class TestWhatASnapshotRecords:
+    """The legs at ROLL NOW, none, or nothing recorded (#472)."""
 
     @staticmethod
-    def _as_written_by_0_10_0(
+    def _recorded(
         *,
         weeks_ago: int,
         verdict: str,
-        action: str | None,
-        leg: str | None = "PUT 5,600",
+        legs: tuple[str, ...],
     ) -> WeeklySnapshot:
-        """0.10.0 stored the worst leg's action but not the legs at ROLL NOW."""
-        data = replace(
+        """A week that recorded which legs, if any, were at ROLL NOW."""
+        return replace(
             _prior_snapshot(),
             as_of=_AS_OF - timedelta(days=7 * weeks_ago),
             worst_roll_verdict=verdict,
-            worst_roll_leg=leg,
-            worst_roll_action=action,
-        ).to_json_dict()
-        data.pop("roll_now_legs")
-        return WeeklySnapshot.from_json_dict(json.loads(json.dumps(data)))
+            worst_roll_leg="PUT 5,600",
+            worst_roll_action=ROLL_NOW_LABEL if legs else None,
+            roll_now_legs=legs,
+        )
 
     def test_a_current_file_round_trips_its_legs(self) -> None:
         snapshot = replace(
@@ -707,46 +697,13 @@ class TestEachVintageOfSnapshotFile:
 
         assert digest.snapshot.roll_now_legs is None
 
-    def test_a_0_10_0_roll_now_week_loads_as_its_one_leg(self) -> None:
-        old = self._as_written_by_0_10_0(
-            weeks_ago=1,
-            verdict="ROLL",
-            action=ROLL_NOW_LABEL,
-        )
-
-        assert old.roll_now_legs == ("PUT 5,600",)
-
-    def test_a_0_10_0_week_with_no_action_is_not_a_roll_now_week(self) -> None:
-        """A short leg graded ROLL has verdict ROLL and no action, in 0.10.0.
-
-        It must not be counted as ROLL NOW by the pre-0.10.0 fallback, and a
-        0.10.0 file is not one that "may hide" a REVIEW-driven ROLL NOW: it
-        recorded what it saw.
-        """
-        old = self._as_written_by_0_10_0(
-            weeks_ago=1,
-            verdict="ROLL",
-            action=None,
-        )
-
-        assert old.roll_now_legs == ()
-
-    def test_a_0_10_0_run_is_counted_for_its_leg_and_ends_cleanly(
+    def test_a_recorded_run_is_counted_for_its_leg_and_ends_cleanly(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         history = (
-            self._as_written_by_0_10_0(
-                weeks_ago=2,
-                verdict="REVIEW",
-                action=None,
-                leg="PUT 5,600",
-            ),
-            self._as_written_by_0_10_0(
-                weeks_ago=1,
-                verdict="ROLL",
-                action=ROLL_NOW_LABEL,
-            ),
+            self._recorded(weeks_ago=2, verdict="REVIEW", legs=()),
+            self._recorded(weeks_ago=1, verdict="ROLL", legs=("PUT 5,600",)),
         )
 
         digest = _digest(monkeypatch, _roll_now_leg(), history=history)
@@ -758,25 +715,23 @@ class TestEachVintageOfSnapshotFile:
             render_weekly_digest_markdown(digest)
         )
 
-    def test_only_a_pre_0_10_0_review_week_can_hide_a_roll_now(
+    def test_only_an_unrecorded_review_week_can_hide_a_roll_now(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        pre = TestSnapshotsWrittenBeforeActionsWereRecorded()._old(
+        unrecorded = TestWeeksWithNoActionRecorded._old(
             weeks_ago=1,
             verdict="REVIEW",
         )
-        written_by_0_10_0 = self._as_written_by_0_10_0(
-            weeks_ago=1,
-            verdict="REVIEW",
-            action=None,
+        none_at_roll_now = self._recorded(
+            weeks_ago=1, verdict="REVIEW", legs=()
         )
 
-        hidden = _digest(monkeypatch, _roll_now_leg(), history=(pre,))
+        hidden = _digest(monkeypatch, _roll_now_leg(), history=(unrecorded,))
         recorded = _digest(
             monkeypatch,
             _roll_now_leg(),
-            history=(written_by_0_10_0,),
+            history=(none_at_roll_now,),
         )
 
         assert hidden.standing_roll is not None
