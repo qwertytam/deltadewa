@@ -185,6 +185,31 @@ class TestParse:
                 "not finite",
             ),
             (
+                lambda p: p["response"]["underlyingPrice"].__setitem__(
+                    0,
+                    float("nan"),
+                ),
+                "not finite",
+            ),
+            (
+                lambda p: p["response"]["underlyingPrice"].__setitem__(
+                    0,
+                    float("-inf"),
+                ),
+                "not finite",
+            ),
+            (
+                lambda p: p["response"]["openInterest"].__setitem__(
+                    0,
+                    float("inf"),
+                ),
+                "not finite",
+            ),
+            (
+                lambda p: p["response"]["volume"].__setitem__(0, float("nan")),
+                "not finite",
+            ),
+            (
                 lambda p: p["response"].update(
                     underlyingPrice=[0.0] * len(p["response"]["bid"]),
                 ),
