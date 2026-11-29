@@ -20,6 +20,7 @@ from deltadewa.reporting.weekly_snapshot import WeeklySnapshot
 from deltadewa.upgrade_to_2 import (
     BACKUP_DIR_NAME,
     SnapshotKind,
+    convert_book,
     convert_snapshot,
     main,
     snapshot_kind,
@@ -328,3 +329,148 @@ class TestTheCommand:
         out = capsys.readouterr().out
         for value in ("4,100", "250000", "12000", "21.0", "STALE"):
             assert value not in out
+
+
+def _book_1x(**position: Any) -> dict[str, Any]:
+    """An invented book in the oldest shape a 1.x reader accepted."""
+    return {
+        "market_parameters": {
+            "spot_price": 100.0,
+            "volatility": 0.25,
+            "risk_free_rate": 0.04,
+            "dividend_yield": 0.01,
+            "underlying_quantity": 50.0,
+            "contract_size": 100,
+        },
+        "positions": [
+            {
+                "option_type": "put",
+                "strike": 90.0,
+                "maturity": "2030-06-21T00:00:00+00:00",
+                "qty": 3,
+                "exercise_style": "european",
+                **position,
+            },
+        ],
+        "risk_metrics": {"underlying_quantity": 60.0},
+    }
+
+
+#: What 1.x's reader read from :func:`_book_1x`, field by field.
+_BOOK_READ_BY_1X: dict[str, Any] = {
+    "underlying_quantity": 60.0,
+    "symbol": "UNKNOWN",
+    "spot_override": False,
+    "stamps": (None, None, None),
+    "strike": 90.0,
+    "maturity": "2030-06-21",
+    "quantity": 3,
+    "option_type": "PUT",
+    "volatility": 0.25,
+    "volatility_override": False,
+    "entry": (None, None, None),
+    "structure_id": None,
+    "volatility_as_of": None,
+    "liquidity": None,
+}
+
+
+def _read(path: Path) -> dict[str, Any]:
+    from deltadewa.constants import ExerciseStyle
+    from deltadewa.persistence import PortfolioSerializer
+
+    book = PortfolioSerializer(path.parent).import_from_json(
+        path,
+        default_exercise_style=ExerciseStyle.EUROPEAN,
+    )["portfolio"]
+    (leg,) = book.positions
+    return {
+        "underlying_quantity": book.underlying_quantity,
+        "symbol": book.get_symbol(),
+        "spot_override": book.spot_override,
+        "stamps": (
+            book.stamps.spot_as_of,
+            book.stamps.risk_free_rate_as_of,
+            book.stamps.dividend_yield_as_of,
+        ),
+        "strike": leg.option.strike_price,
+        "maturity": leg.option.maturity_date.date().isoformat(),
+        "quantity": leg.quantity,
+        "option_type": leg.option.option_type.value,
+        "volatility": leg.option.volatility,
+        "volatility_override": leg.volatility_override,
+        "entry": (leg.entry_spot, leg.entry_date, leg.entry_premium),
+        "structure_id": leg.structure_id,
+        "volatility_as_of": leg.volatility_as_of,
+        "liquidity": leg.liquidity,
+    }
+
+
+class TestBooks:
+    """A book a 1.x reader accepted converts and reads as it did."""
+
+    def test_the_oldest_shape_reads_back_as_1x_read_it(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        path = tmp_path / "program_state.json"
+        path.write_text(json.dumps(convert_book(_book_1x())))
+
+        assert _read(path) == _BOOK_READ_BY_1X
+
+    def test_a_converted_book_is_left_as_it_is(self) -> None:
+        converted = convert_book(_book_1x())
+
+        assert convert_book(converted) == converted
+
+    def test_the_current_name_wins_over_the_old_one(self) -> None:
+        converted = convert_book(_book_1x(strike_price=95.0))
+
+        (position,) = converted["positions"]
+        assert position["strike_price"] == pytest.approx(95.0)
+        assert "strike" not in position
+
+    def test_a_book_this_version_saved_is_unchanged(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        path = tmp_path / "program_state.json"
+        path.write_text(json.dumps(convert_book(_book_1x())))
+        from deltadewa.constants import ExerciseStyle
+        from deltadewa.persistence import PortfolioSerializer
+        from deltadewa.reporting.audit import PortfolioLogger
+
+        serializer = PortfolioSerializer(tmp_path)
+        book = serializer.import_from_json(
+            path,
+            default_exercise_style=ExerciseStyle.EUROPEAN,
+        )["portfolio"]
+        saved = serializer.export_to_json(
+            book,
+            PortfolioLogger(name="t"),
+            filename="saved.json",
+        )
+        data = json.loads(saved.read_text())
+
+        assert convert_book(data) == data
+
+    def test_the_command_converts_books_and_leaves_other_json(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        export_dir = _export_dir(tmp_path, {})
+        (export_dir / "program_state.json").write_text(json.dumps(_book_1x()))
+        other = export_dir / ".backup-heartbeat-status.json"
+        other.write_text(json.dumps({"failed": False}))
+
+        code = main(["--export-dir", str(export_dir), "--write"])
+
+        assert code == 0
+        assert _read(export_dir / "program_state.json") == _BOOK_READ_BY_1X
+        assert json.loads(other.read_text()) == {"failed": False}
+        backup = export_dir / BACKUP_DIR_NAME / "program_state.json"
+        assert json.loads(backup.read_text()) == _book_1x()
+        assert "books: 1 file(s), 1 not yet in the 2.0.0 format" in (
+            capsys.readouterr().out
+        )

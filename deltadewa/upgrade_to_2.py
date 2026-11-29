@@ -33,6 +33,25 @@ did:
   than it shows.
 - ``payoff_ratio`` is renamed ``payoff_vs_premium``, the field's own name.
 
+**Books** (``program_state.json`` and every other book in the exports
+directory, such as a ``/design`` export). Each missing key gets what 1.x's
+reader read, under the name 2.0.0's writer uses:
+
+- ``maturity``, ``strike`` and ``qty`` become ``maturity_date``,
+  ``strike_price`` and ``quantity``. A missing quantity is ``1``, a missing
+  option type ``CALL``, and an option type is upper-cased.
+- ``market_parameters.underlying_quantity`` takes ``risk_metrics``' value
+  where it has one, as 1.x did, else ``0``. A missing symbol is ``UNKNOWN``.
+- A position with no id gets one now (1.x gave it a new one on every load).
+- A leg with no volatility gets the book's. 1.x priced it there too; 2.0.0
+  then reads it as the leg's own volatility.
+- Missing pins (``spot_override``, ``volatility_override``) and
+  ``custom_volatility`` are ``false``. Missing review stamps, entry fields,
+  ``structure_id`` and ``liquidity`` are ``null``. Missing ``metadata`` is
+  empty.
+- ``exercise_style`` is left as it is: a leg without one still takes the
+  program's style.
+
 Delete this module once the host is converted: nothing else imports it.
 """
 
@@ -42,17 +61,24 @@ import argparse
 import json
 import shutil
 import sys
+import uuid
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
+
+from deltadewa.constants import ExerciseStyle
+from deltadewa.persistence import PortfolioSerializer
+from deltadewa.reporting.weekly_snapshot import WeeklySnapshot
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 __all__ = [
     "SnapshotKind",
+    "convert_book",
     "convert_snapshot",
+    "is_book",
     "main",
     "snapshot_kind",
 ]
@@ -82,6 +108,30 @@ _ADDED_KEYS: Final[dict[str, Any]] = {
     "skew_lookback_days": _PRE_8C_SKEW_WINDOW,
     "worst_roll_action": None,
 }
+
+#: Book keys added after books were first saved, and what 1.x read for each.
+_MARKET_ADDED: Final[dict[str, Any]] = {
+    "symbol": "UNKNOWN",
+    "spot_as_of": None,
+    "risk_free_rate_as_of": None,
+    "dividend_yield_as_of": None,
+    "spot_override": False,
+}
+_POSITION_ADDED: Final[dict[str, Any]] = {
+    "custom_volatility": False,
+    "volatility_override": False,
+    "volatility_as_of": None,
+    "liquidity": None,
+    "entry_spot": None,
+    "entry_date": None,
+    "entry_premium": None,
+    "structure_id": None,
+}
+_RENAMED: Final = (
+    ("maturity", "maturity_date"),
+    ("strike", "strike_price"),
+    ("qty", "quantity"),
+)
 
 _EXIT_OK: Final = 0
 _EXIT_FAILED: Final = 1
@@ -147,11 +197,78 @@ def convert_snapshot(data: dict[str, Any]) -> dict[str, Any]:
     return converted
 
 
+def is_book(data: object) -> bool:
+    """Whether a JSON file's contents are a saved book."""
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("market_parameters"), dict)
+        and isinstance(data.get("positions"), list)
+    )
+
+
+def _convert_position(
+    position: dict[str, Any],
+    book_volatility: float,
+) -> dict[str, Any]:
+    converted = dict(position)
+    for old, new in _RENAMED:
+        if old in converted:
+            value = converted.pop(old)
+            # 1.x read the current name first, then the old one.
+            if converted.get(new) is None:
+                converted[new] = value
+    converted.setdefault("quantity", 1)
+    converted["option_type"] = str(
+        converted.get("option_type") or "CALL",
+    ).upper()
+    if not converted.get("position_id"):
+        converted["position_id"] = str(uuid.uuid4())
+    if converted.get("volatility") is None:
+        converted["volatility"] = book_volatility
+    for key, value in _POSITION_ADDED.items():
+        converted.setdefault(key, value)
+    return converted
+
+
+def convert_book(data: dict[str, Any]) -> dict[str, Any]:
+    """Return a saved book's contents in the 2.0.0 format.
+
+    Pure: *data* is not changed. A book already in the 2.0.0 format comes
+    back equal to itself.
+
+    Raises:
+        KeyError: A key every writer has always written is missing.
+
+    """
+    converted = dict(data)
+    market = dict(data["market_parameters"])
+    risk = data.get("risk_metrics")
+    risk_underlying = (
+        risk.get("underlying_quantity") if isinstance(risk, dict) else None
+    )
+    market["underlying_quantity"] = (
+        risk_underlying
+        if risk_underlying is not None
+        else market.get("underlying_quantity", 0.0)
+    )
+    for key, value in _MARKET_ADDED.items():
+        market.setdefault(key, value)
+    converted["market_parameters"] = market
+    converted["positions"] = [
+        _convert_position(position, market["volatility"])
+        for position in data["positions"]
+    ]
+    converted.setdefault("metadata", {})
+    return converted
+
+
 @dataclass
 class _Report:
     """What a run found and did: counts and file names, never values."""
 
     kinds: dict[SnapshotKind, int] = field(default_factory=dict)
+    books: int = 0
+    books_to_convert: int = 0
     changed: list[Path] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
@@ -162,6 +279,10 @@ class _Report:
                 f"  {count} {kind.value}"
                 for kind, count in self.kinds.items()
                 if count
+            ),
+            (
+                f"books: {self.books} file(s), {self.books_to_convert} not "
+                "yet in the 2.0.0 format"
             ),
             (
                 f"{'converted' if wrote else 'would convert'}: "
@@ -176,10 +297,35 @@ def _snapshot_paths(export_dir: Path) -> list[Path]:
     return sorted((export_dir / _WEEKLY_DIR).glob(_SNAPSHOT_GLOB))
 
 
+def _book_paths(export_dir: Path) -> list[Path]:
+    """Every saved book directly in the exports directory."""
+    paths = []
+    for path in sorted(export_dir.glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if is_book(data):
+            paths.append(path)
+    return paths
+
+
 def _plan(export_dir: Path) -> tuple[_Report, dict[Path, dict[str, Any]]]:
     """Read every file and work out its converted contents."""
     report = _Report(kinds=dict.fromkeys(SnapshotKind, 0))
     rewrites: dict[Path, dict[str, Any]] = {}
+    for path in _book_paths(export_dir):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            converted = convert_book(data)
+        except (KeyError, TypeError, ValueError) as exc:
+            report.problems.append(f"{path.name}: cannot convert ({exc!r})")
+            continue
+        report.books += 1
+        if converted != data:
+            report.books_to_convert += 1
+            report.changed.append(path)
+            rewrites[path] = converted
     for path in _snapshot_paths(export_dir):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -208,12 +354,18 @@ def _back_up(export_dir: Path, paths: Sequence[Path]) -> Path:
 
 def _verify(export_dir: Path) -> list[str]:
     """Load every file with 2.0.0's own readers; return what failed."""
-    # Imported here: the dry run must work on files these readers reject.
-    from deltadewa.reporting.weekly_snapshot import (
-        WeeklySnapshot,
-    )
-
     problems: list[str] = []
+    serializer = PortfolioSerializer(export_dir)
+    for path in _book_paths(export_dir):
+        try:
+            # The style only fills a leg saved without one; this checks
+            # that the book loads, not how it is priced.
+            serializer.import_from_json(
+                path,
+                default_exercise_style=ExerciseStyle.EUROPEAN,
+            )
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            problems.append(f"{path.name}: does not load ({exc!r})")
     for path in _snapshot_paths(export_dir):
         try:
             WeeklySnapshot.from_json_dict(
