@@ -548,7 +548,7 @@ class TestBuildProgramReport:
         ledger = build_provenance_ledger(
             market_env,
             portfolio,
-            PRICING_INPUTS,  # spot_max_age_days defaults to 1
+            PRICING_INPUTS,  # spot_max_age_days is 1
             as_of=_AS_OF,
         )
 
