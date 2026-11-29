@@ -226,6 +226,9 @@ def _prior_snapshot() -> WeeklySnapshot:
         ),
         premium_paid_point_in_time=290_000.0,
         cumulative_carry_cost=1_400.0,
+        skew_lookback_days=None,
+        worst_roll_action=None,
+        roll_now_legs=None,
     )
 
 

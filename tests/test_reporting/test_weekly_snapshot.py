@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import replace
 from datetime import date
 
@@ -196,26 +197,19 @@ class TestSnapshotJsonRoundTrip:
 
         assert restored == snap
 
-    def test_missing_data_quality_alarm_key_reconstructs_from_the_string(
-        self,
-    ) -> None:
-        """#398: a pre-#398 snapshot file has no real field to read back.
+    @pytest.mark.parametrize("key", sorted(_snapshot().to_json_dict()))
+    def test_a_file_missing_any_key_does_not_load(self, key: str) -> None:
+        """No key has a fallback: a 1.x file is converted once (#527)."""
+        on_disk = _snapshot().to_json_dict()
+        del on_disk[key]
 
-        ``from_json_dict`` falls back to the file's own old
-        combined_quality-membership check rather than raising or
-        silently defaulting to a fixed value.
-        """
-        stale_before_398 = _snapshot(data_quality="STALE").to_json_dict()
-        del stale_before_398["data_quality_alarm"]
-        healthy_before_398 = _snapshot(data_quality="LIVE").to_json_dict()
-        del healthy_before_398["data_quality_alarm"]
+        with pytest.raises(KeyError, match=key):
+            WeeklySnapshot.from_json_dict(on_disk)
 
-        assert WeeklySnapshot.from_json_dict(
-            stale_before_398,
-        ).data_quality_alarm
-        assert not WeeklySnapshot.from_json_dict(
-            healthy_before_398,
-        ).data_quality_alarm
+    def test_every_key_is_its_fields_name(self) -> None:
+        assert set(_snapshot().to_json_dict()) == {
+            f.name for f in dataclasses.fields(WeeklySnapshot)
+        }
 
 
 class TestTheWorstLegsActionIsCarriedNotDiffed:
@@ -227,17 +221,6 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
     action that carries a date would otherwise fire every time the date text
     changed.
     """
-
-    def test_a_file_written_before_the_field_existed_still_loads(self) -> None:
-        import json
-
-        on_disk = json.loads(json.dumps(_snapshot().to_json_dict()))
-        del on_disk["worst_roll_action"]
-
-        restored = WeeklySnapshot.from_json_dict(on_disk)
-
-        assert restored.worst_roll_action is None
-        assert restored.worst_roll_verdict == "HOLD"
 
     def test_the_action_survives_the_json_file(self) -> None:
         import json
@@ -512,19 +495,6 @@ class TestTheDataQualityCrossingNamesTheAlarm:
 
 class TestSkewWindow:
     """The skew percentile's window travels with it (8c, #317)."""
-
-    def test_pre_8c_file_reads_back_as_252_sessions(self) -> None:
-        """A snapshot with no window key was ranked over 252 — a fact.
-
-        Every skew percentile before 8c was ranked over the unsourced 252
-        default no caller ever overrode, so this is not a guess.
-        """
-        before_8c = _snapshot().to_json_dict()
-        del before_8c["skew_lookback_days"]
-
-        restored = WeeklySnapshot.from_json_dict(before_8c)
-
-        assert restored.skew_lookback_days == 252
 
     def test_window_round_trips(self) -> None:
         snap = replace(_snapshot(), skew_lookback_days=1260)
@@ -866,7 +836,7 @@ class TestUnmeasuredRowsSurviveTheJsonFile:
         assert restored.ips_compliance_rows == snap.ips_compliance_rows
         assert restored.ips_compliance_rows[1][1] is None
 
-    def test_a_pre_433_file_with_boolean_rows_still_loads(self) -> None:
+    def test_boolean_rows_load(self) -> None:
         import json
 
         snap = _snap_at(
