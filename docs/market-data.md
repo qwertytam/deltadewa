@@ -621,7 +621,7 @@ chain (9b).
 | --- | --- | --- |
 | MarketData.app | The SPX option chain (`chain_source: marketdata`) | Under its own licence |
 | FRED | `VIXCLS` and the `DGS*` Treasury series | FRED |
-| CBOE index history CSVs | `VIX9D`, `VIX3M`, `VIX6M`, `VIX1Y`, `SKEW` | Used under the operator's reading of [cboe.com/terms](https://www.cboe.com/terms), decided 2026-11-23 |
+| CBOE index history CSVs | `SPX`, `VIX`, `VIX9D`, `VIX3M`, `VIX6M`, `VIX1Y`, `SKEW` | Used under the operator's reading of [cboe.com/terms](https://www.cboe.com/terms), decided 2026-11-23 |
 
 **Cboe's delayed-quote option chain is retired** (#523): Cboe prohibits
 automated extraction of it. Nothing fetches it and `chain_source: cboe` is no
