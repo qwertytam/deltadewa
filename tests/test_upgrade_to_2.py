@@ -46,18 +46,18 @@ CURRENT = WeeklySnapshot(
     hedge_cost_verdict="FAIR",
     decision_verdict="HOLD",
     worst_roll_verdict="REVIEW",
-    worst_roll_leg="PUT 4,100",
+    worst_roll_leg="PUT 90",
     worst_roll_reason="inside the review window",
     expired_leg_count=1,
     rally_status="MONITOR",
     worst_rally_pct=6.0,
     ips_compliance_all_pass=False,
     ips_compliance_rows=(("Annual carry cost", True), ("Vega", None)),
-    premium_paid_point_in_time=250_000.0,
-    cumulative_carry_cost=12_000.0,
+    premium_paid_point_in_time=1_000.0,
+    cumulative_carry_cost=50.0,
     skew_lookback_days=1260,
     worst_roll_action="ROLL NOW",
-    roll_now_legs=("PUT 4,100", "PUT 3,900"),
+    roll_now_legs=("PUT 90", "PUT 80"),
 )
 
 #: The keys each older writer had not yet written.
@@ -89,7 +89,7 @@ _KINDS: dict[str, tuple[dict[str, Any], SnapshotKind, WeeklySnapshot]] = {
     "0.10.0, worst leg at ROLL NOW": (
         _without(_as_1x(), _ADDED_IN_0_10),
         SnapshotKind.V0_10,
-        dataclasses.replace(CURRENT, roll_now_legs=("PUT 4,100",)),
+        dataclasses.replace(CURRENT, roll_now_legs=("PUT 90",)),
     ),
     "0.10.0, another action": (
         _without(
@@ -327,7 +327,7 @@ class TestTheCommand:
         main(["--export-dir", str(export_dir), "--write"])
 
         out = capsys.readouterr().out
-        for value in ("4,100", "250000", "12000", "21.0", "STALE"):
+        for value in ("PUT 90", "1000", "21.0", "STALE"):
             assert value not in out
 
 

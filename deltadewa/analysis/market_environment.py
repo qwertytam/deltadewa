@@ -337,7 +337,7 @@ def classify_vix_regime(
 
 def term_structure_shape(
     term: dict[str, float],
-    tolerance: float = 0.5,
+    tolerance: float,
 ) -> TermShape:
     """Classify the VIX term structure's shape.
 
@@ -351,7 +351,8 @@ def term_structure_shape(
         term: VIX9D/VIX/VIX3M/VIX6M/VIX1Y levels keyed by name, as
             returned by ``MarketDataProvider.get_vix_term_structure``.
         tolerance: Vol-point tolerance below which a difference reads
-            as noise rather than a real slope (default 0.5).
+            as noise rather than a real slope: the IPS
+            ``market_environment.term_contango_tolerance``.
 
     Returns:
         The term structure's classified shape.
@@ -451,8 +452,8 @@ def assess_market_environment(
     Args:
         provider: Source of VIX/SKEW market data.
         env_policy: The IPS market-environment policy bands
-            (``ips_config.market_environment``). ``None`` uses the
-            ``IpsMarketEnvironment`` defaults (the ``DEFAULT_*`` single source).
+            (``ips_config.market_environment``). ``None`` (no ips.yaml
+            loaded) uses ``NO_POLICY_MARKET_ENVIRONMENT``.
             The skew percentile band is converted to the 0-1 fraction
             ``get_skew_percentile`` returns once, here at the edge. The
             skew percentile is ranked over its ``skew_lookback_days``

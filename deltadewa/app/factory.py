@@ -351,8 +351,8 @@ def create_app(
             to STALE rather than taking the app down. Enforced at
             construction via ``market_data.is_read_only``.
         ips_config: Hedge program policy, used to classify market
-            conditions for the chrome banner. ``None`` uses policy
-            defaults.
+            conditions for the chrome banner. ``None`` (no ips.yaml loaded)
+            uses the ``NO_POLICY_*`` values.
 
     Returns:
         A ready-to-run ``Dash`` app.

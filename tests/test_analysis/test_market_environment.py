@@ -184,15 +184,17 @@ class TestTermStructureShape:
 
     def test_calm_upward_sloping_curve_is_contango(self) -> None:
         """Front below 3M below 6M, beyond tolerance, is CONTANGO."""
-        assert term_structure_shape(_CALM_TERM) == TermShape.CONTANGO
+        assert term_structure_shape(_CALM_TERM, 0.5) == TermShape.CONTANGO
 
     def test_inverted_crisis_curve_is_backwardation(self) -> None:
         """Front far above 3M is BACKWARDATION, regardless of 6M."""
-        assert term_structure_shape(_INVERTED_TERM) == TermShape.BACKWARDATION
+        assert (
+            term_structure_shape(_INVERTED_TERM, 0.5) == TermShape.BACKWARDATION
+        )
 
     def test_near_identical_levels_are_flat(self) -> None:
         """Differences within tolerance read as FLAT, not a real slope."""
-        assert term_structure_shape(_NEAR_FLAT_TERM) == TermShape.FLAT
+        assert term_structure_shape(_NEAR_FLAT_TERM, 0.5) == TermShape.FLAT
 
 
 class TestForwardVol:
