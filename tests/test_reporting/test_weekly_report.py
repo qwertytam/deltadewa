@@ -210,7 +210,7 @@ def _prior_snapshot() -> WeeklySnapshot:
         hedge_cost_verdict="FAIR",
         decision_verdict="MAINTAIN",
         worst_roll_verdict="MONITOR",
-        worst_roll_leg="PUT 4200",
+        worst_roll_leg="PUT 4150",
         worst_roll_reason="30d to maturity — inside the 180d roll window",
         expired_leg_count=0,
         # A digest assembled without a rally reading reports
@@ -232,7 +232,7 @@ def _prior_snapshot() -> WeeklySnapshot:
 def _roll_record(
     verdict: RollVerdict,
     *,
-    strike: float = 4200.0,
+    strike: float = 4150.0,
     reason: str = "30d to maturity — inside the 180d roll window",
     days_to_maturity: int = 30,
     maturity: datetime | None = None,
@@ -324,14 +324,14 @@ class TestWorstRollRecordExcludesExpired:
     def test_expired_never_outranks_a_real_roll(self) -> None:
         records = [
             _roll_record(RollVerdict.EXPIRED, strike=234.0),
-            _roll_record(RollVerdict.ROLL, strike=4200.0),
+            _roll_record(RollVerdict.ROLL, strike=4150.0),
         ]
 
         worst = _worst_roll_record(records)
 
         assert worst is not None
         assert worst.verdict is RollVerdict.ROLL
-        assert worst.position.option.strike_price == pytest.approx(4200.0)
+        assert worst.position.option.strike_price == pytest.approx(4150.0)
 
     def test_expired_never_outranks_even_a_hold(self) -> None:
         records = [
@@ -367,14 +367,14 @@ class TestWorstRollRecordExcludesExpired:
     def test_ties_break_on_portfolio_order(self) -> None:
         """Stability matters: a flapping winner is a phantom crossing."""
         records = [
-            _roll_record(RollVerdict.ROLL, strike=4200.0),
+            _roll_record(RollVerdict.ROLL, strike=4150.0),
             _roll_record(RollVerdict.ROLL, strike=3900.0),
         ]
 
         worst = _worst_roll_record(records)
 
         assert worst is not None
-        assert worst.position.option.strike_price == pytest.approx(4200.0)
+        assert worst.position.option.strike_price == pytest.approx(4150.0)
 
 
 class TestTheDigestCarriesTheRollPlansAction:
@@ -545,7 +545,7 @@ class TestTheDigestCarriesTheRollPlansAction:
 
     def test_a_hold_leg_and_an_expired_leg_carry_no_action(self) -> None:
         records = [
-            _roll_record(RollVerdict.HOLD, strike=4200.0),
+            _roll_record(RollVerdict.HOLD, strike=4150.0),
             _roll_record(RollVerdict.EXPIRED, strike=234.0),
         ]
 
@@ -638,7 +638,7 @@ class TestDigestNamesTheLegAndReason:
         records = [
             _roll_record(
                 RollVerdict.ROLL,
-                strike=4200.0,
+                strike=4150.0,
                 reason="28d to maturity — inside the 180d roll window",
             ),
         ]
@@ -655,14 +655,14 @@ class TestDigestNamesTheLegAndReason:
         crossing = next(
             c for c in digest.diff.crossings if c.label == "Worst roll verdict"
         )
-        assert "PUT 4,200" in crossing.detail
+        assert "PUT 4,150" in crossing.detail
         assert "28d to maturity" in crossing.detail
-        assert "PUT 4,200" in rendered
+        assert "PUT 4,150" in rendered
 
     def test_per_leg_table_lists_every_leg(self) -> None:
         report = _make_report()
         records = [
-            _roll_record(RollVerdict.HOLD, strike=4200.0),
+            _roll_record(RollVerdict.HOLD, strike=4150.0),
             _roll_record(RollVerdict.EXPIRED, strike=234.0),
         ]
 
@@ -675,7 +675,7 @@ class TestDigestNamesTheLegAndReason:
         html = render_weekly_digest_html(digest)
 
         assert "Roll status by leg" in markdown
-        assert "PUT 4,200" in markdown
+        assert "PUT 4,150" in markdown
         assert "PUT 234" in markdown
         assert "EXPIRED" in markdown
         assert "Roll status by leg" in html
@@ -1262,7 +1262,7 @@ class TestGoldenMarkdown:
             roll_records=(
                 _roll_record(
                     RollVerdict.ROLL,
-                    strike=4200.0,
+                    strike=4150.0,
                     reason="28d to maturity — inside the 180d roll window",
                 ),
                 _roll_record(

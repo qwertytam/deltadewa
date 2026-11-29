@@ -72,7 +72,7 @@ def trade_app(tmp_path: Path) -> Iterator[TradeApp]:
         option_type=OptionType.PUT,
     )
     long_leg = add(
-        strike_price=4200.0,
+        strike_price=4150.0,
         maturity_date=days_from_today(200),
         quantity=10,
         option_type=OptionType.PUT,

@@ -49,7 +49,7 @@ def _app(tmp_path: Path) -> ProgramDashApp:
 
 def _order(quantity: int = 10, **overrides: object) -> OpenOrder:
     fields: dict[str, object] = {
-        "strike_price": 4200.0,
+        "strike_price": 4150.0,
         "maturity_date": days_from_today(365),
         "option_type": OptionType.PUT,
         "quantity": quantity,
@@ -104,7 +104,7 @@ class TestPopulated:
         app.program_state.open_position(_order(10))
         text = _text(app)
         assert "1 change recorded" in text
-        assert "Bought 10 x PUT 4200" in text
+        assert "Bought 10 x PUT 4150" in text
         assert "at 50.00, fees 6.50" in text
         # 10 x 50.00 x 100 + 6.50 fees, paid. The sign sits after the "$",
         # the app-wide convention (fmt.currency, test_formatters).
@@ -114,7 +114,7 @@ class TestPopulated:
     def test_add_position_shows_fees_not_captured(self, tmp_path: Path) -> None:
         app = _app(tmp_path)
         app.program_state.add_position(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=days_from_today(365),
             quantity=10,
             option_type=OptionType.PUT,
@@ -133,7 +133,7 @@ class TestPopulated:
         text = _text(app)
         assert "2 changes recorded" in text
         assert "AMEND" in text
-        assert "edited to +12 x PUT 4200" in text
+        assert "edited to +12 x PUT 4150" in text
 
     def test_newest_change_is_listed_first(self, tmp_path: Path) -> None:
         app = _app(tmp_path)
@@ -160,7 +160,7 @@ class TestPopulated:
         )
         text = _text(app)
         assert "2 changes recorded" in text
-        assert "Sold 4 x PUT 4200" in text
+        assert "Sold 4 x PUT 4150" in text
         assert "(monetization)" in text
 
     def test_window_states_the_total(
@@ -172,11 +172,11 @@ class TestPopulated:
 
         monkeypatch.setattr(book_changes, "_RECENT_LIMIT", 2)
         app = _app(tmp_path)
-        for strike in (4000.0, 4100.0, 4200.0):
+        for strike in (4000.0, 4100.0, 4150.0):
             app.program_state.open_position(_order(1, strike_price=strike))
         text = _text(app)
         assert "3 changes recorded; showing the latest 2." in text
-        assert "PUT 4200" in text
+        assert "PUT 4150" in text
         assert "PUT 4000" not in text
 
 
@@ -186,7 +186,7 @@ class TestCorrections:
     def test_superseded_row_is_marked_and_dimmed(self, tmp_path: Path) -> None:
         app = _app(tmp_path)
         app.program_state.add_position(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=days_from_today(365),
             quantity=1,
             option_type=OptionType.PUT,

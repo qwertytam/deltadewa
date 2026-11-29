@@ -342,8 +342,8 @@ unavailable for that long, a minute after the refresh.
 token in the host's `.env` as `MARKETDATA_TOKEN=...` (§10; the `jobs`
 container reads it, the app never needs it), then run the refresh by hand
 (§11) and look for `chain: refreshed live` and `mdchain_SPX` in `./cache`.
-The account allows **one IP address at a time**: a request from another
-address blocks the token for five minutes, so use it from the droplet only.
+Use the token from **one machine only**: using it from a second one can
+block it for a while.
 A missing or rejected token is a failed `chain` series (exit `1`, the
 heartbeat still pings) whose log line names the cause; the book then
 prices on the last good chain, and then on your values (the table below).

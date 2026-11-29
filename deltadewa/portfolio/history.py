@@ -192,7 +192,7 @@ class ContractTerms:
         )
 
     def describe(self) -> str:
-        """Return a short label, e.g. ``PUT 4200 2027-06-18``."""
+        """Return a short label, e.g. ``PUT 4150 2027-08-13``."""
         return f"{self.option_type.value} {self.strike:g} {self.expiry}"
 
     def to_json(self) -> dict[str, Any]:

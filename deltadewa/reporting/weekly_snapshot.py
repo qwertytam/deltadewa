@@ -104,7 +104,7 @@ class WeeklySnapshot:
             no positions at all, or every one already expired (#373).
             The **only** roll field that is diffed week over week.
         worst_roll_leg: Which leg earned ``worst_roll_verdict``, e.g.
-            ``"PUT 4200"`` — ``None`` when there is none (#374).
+            ``"PUT 4150"`` — ``None`` when there is none (#374).
         worst_roll_reason: That leg's plain-language trigger reason.
             ``None`` when there is no worst leg (#374).
         worst_roll_action: The roll plan's action for that leg, in the
@@ -861,7 +861,7 @@ class StandingRollNow:
 
     What is counted depends on what the headline names. With **one** leg at
     ROLL NOW it is that leg: the run is the snapshots in which that label was
-    at ROLL NOW, so "PUT 4,200 ROLL NOW (4th week)" is never PUT 4,200 taking
+    at ROLL NOW, so "PUT 4,150 ROLL NOW (4th week)" is never PUT 4,150 taking
     over a run another leg began. With **several** it is the book: the
     snapshots with any leg at ROLL NOW, which is what "2 legs at ROLL NOW
     (4th week)" says. A label is a type and a strike, so two expiries at one

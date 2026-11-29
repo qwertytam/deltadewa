@@ -131,8 +131,8 @@ history for that record instead.
   session's close; with this source, move the refresh-and-restart cron line
   to the morning (`0 15 * * *`, RUNBOOK §9). Put the token in the host's
   `.env` as `MARKETDATA_TOKEN` (the refresh job alone reads it; it is never
-  logged, and the account allows one IP address at a time). A missing or
-  rejected token fails the chain series alone. The refresh log now names
+  logged). A missing or rejected token fails the chain series alone. The
+  refresh log now names
   the cause whenever a series cannot be fetched (it said only "could not
   fetch"). The Pricing inputs panel's "Cboe IV" column is now "Vendor IV".
 - **The app reads new prices only when it restarts.** It resolves the feed
