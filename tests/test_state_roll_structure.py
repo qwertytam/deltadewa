@@ -49,7 +49,7 @@ def state(tmp_path: Path) -> ProgramState:
 
 
 def _spread(state: ProgramState) -> tuple[OptionPosition, OptionPosition]:
-    """A long 4200 put and a short 3800 put, tagged as one structure."""
+    """A long 4150 put and a short 3800 put, tagged as one structure."""
     long_leg = state.open_position(_order(10, structure_id=_TAG))
     short_leg = state.open_position(
         _order(

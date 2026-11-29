@@ -245,7 +245,7 @@ class RollLegRow:
 
     Attributes:
         verdict: The leg's ``RollVerdict`` value, ``EXPIRED`` included.
-        leg: ``"PUT 4200"`` — the same label ``/monitor`` uses.
+        leg: ``"PUT 4150"`` — the same label ``/monitor`` uses.
         reason: The plain-language reason from
             ``roll_status.verdict_reason``.
         action: The roll plan's action for the leg in the plan's own words
@@ -313,7 +313,7 @@ def _leg_action(
 
 
 def _leg_label(record: RollStatusRecord) -> str:
-    """Name one leg the way both dashboards do: ``"PUT 4200"``."""
+    """Name one leg the way both dashboards do: ``"PUT 4150"``."""
     option = record.position.option
     return f"{option.option_type.value} {option.strike_price:,.0f}"
 

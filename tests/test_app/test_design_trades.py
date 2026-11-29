@@ -843,7 +843,7 @@ class TestTheUnsettledExpiryPrompt:
         assert "no settlement recorded" in text
         assert "#section-settle" in text
         assert expired.position_id in text
-        assert "PUT 4200" not in text
+        assert "PUT 4150" not in text
 
     def test_lists_what_the_next_mark_would_flag(
         self,
@@ -975,13 +975,13 @@ class TestDigestSectionFourReconciles:
         add = state.portfolio.add_position
         book: dict[str, OptionPosition] = {}
         book["held"] = add(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=days_from_today(365),
             quantity=10,
             option_type=OptionType.PUT,
         )
         book["long"] = add(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=days_from_today(200),
             quantity=10,
             option_type=OptionType.PUT,

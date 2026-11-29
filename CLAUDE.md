@@ -766,8 +766,8 @@ don't fix):
   when a sizing, pricing or policy change is expected to move golden values
   (#436's accepted 0.1pp flip at the band floor is the standing example).
 - **chain-match-reporter** — given a cached vendor option-chain payload (it
-  never fetches: the vendor allows one IP address at a time and the deploy host
-  holds it) and a book copy, one row per leg: the matched symbol and root, bid/ask/mid, the
+  never fetches) and a book copy, one row per leg: the matched symbol and root,
+  bid/ask/mid, the
   vendor's iv beside the iv solved from the mid with this repo's own European
   engine at the book's rate and dividend yield, open interest, quote time, and
   flags (ZERO-BID, IV-ZERO, ABSENT, AMBIGUOUS). Never prints the payload.

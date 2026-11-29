@@ -370,7 +370,7 @@ class TestReviewSaysWhatWillBeRecorded:
         assert "Close 4 of 10 contracts" in review.summary
         assert "6 remain" in review.summary
         assert "(today)" in review.summary
-        assert review.lines[0].startswith("Sell 4 x PUT 4200")
+        assert review.lines[0].startswith("Sell 4 x PUT 4150")
 
     def test_closing_a_short_lot_buys_it_back(
         self,
@@ -767,7 +767,7 @@ class TestStructureChoices:
             f"tag:{_TAG}",
             f"lot:{alone.position_id}",
         ]
-        assert "PUT 4200" in options[0]["label"]
+        assert "PUT 4150" in options[0]["label"]
         assert "PUT 3800" in options[0]["label"]
         legs = te.structure_legs(
             state.positions_snapshot(), options[0]["value"]

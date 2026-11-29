@@ -114,7 +114,7 @@ class TestIdentity:
 
     def test_roll_is_two_fills(self) -> None:
         """Close the old lot, open the new: the net debit is recoverable."""
-        old, new = terms(4200.0), terms(4400.0, date(2027, 12, 17))
+        old, new = terms(4150.0), terms(4400.0, date(2027, 12, 17))
         start = mark(D0, (leg("old", 10, 3.0, contract=old),))
         closed = fill(
             FillKind.CLOSE,
@@ -299,7 +299,7 @@ class TestBreaks:
         )
         assert result.paid == pytest.approx(10_000.0)
         assert result.breaks == (
-            "OPEN PUT 4200 2027-06-18 on 2026-11-14: fees not captured",
+            "OPEN PUT 4150 2027-08-13 on 2026-11-14: fees not captured",
         )
 
     def test_uncaptured_price(self) -> None:
@@ -312,7 +312,7 @@ class TestBreaks:
         )
         assert result.breaks == (
             (
-                "OPEN PUT 4200 2027-06-18 on 2026-11-14: price and fees not "
+                "OPEN PUT 4150 2027-08-13 on 2026-11-14: price and fees not "
                 "captured"
             ),
         )
@@ -344,7 +344,7 @@ class TestBreaks:
         )
         assert result.breaks == (
             (
-                "OPEN PUT 4200 2027-06-18 dated 2026-11-13 was recorded "
+                "OPEN PUT 4150 2027-08-13 dated 2026-11-13 was recorded "
                 "after the 2026-11-14 mark was taken, so that mark does not "
                 "include it"
             ),

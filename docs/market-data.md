@@ -133,9 +133,9 @@ read as another's.
   every IV here is solved by this program's engine anyway. If the vendor
   says a session is not yet released and names the latest it serves, that
   one is fetched instead, once. The token is `MARKETDATA_TOKEN` in the
-  jobs container's `.env`, sent only in a header, never logged; the account
-  allows one IP address at a time. A missing or rejected token fails the
-  `chain` series alone, with the cause in the refresh log.
+  jobs container's `.env`, sent only in a header, never logged. A missing or
+  rejected token fails the `chain` series alone, with the cause in the
+  refresh log.
 - **`none`**: no chain is fetched or read. The rate can still be adopted,
   an adopted spot comes from the index close, and `volatility` cannot be
   adopted (a validation error).
@@ -747,10 +747,9 @@ on listed contracts.
   can only be `SPX`. The book has no field that says which root a leg is; a
   matcher must check both roots and flag a date on which both list.
 - A standard monthly moves off the third Friday when that Friday is an exchange
-  holiday: the chain lists June 2027's `SPX` expiry on Thursday 2027-06-17
-  (Friday 2027-06-18 is the observed Juneteenth holiday), and no `SPX` symbol
-  for the 18th. A matcher must take the date from the symbol, not recompute a
-  third Friday.
+  holiday: the chain then lists the `SPX` expiry on the Thursday, with no
+  `SPX` symbol for the Friday. A matcher must take the date from the symbol,
+  not recompute a third Friday.
 - A third root, `SPXO`, lists two Wednesdays (2026-11-18, 2026-12-16), 674
   contracts. It was not identified; it must not be matched as `SPX`.
 

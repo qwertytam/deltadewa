@@ -100,7 +100,7 @@ class LegLiquidity:
 
     Attributes:
         position_id: The leg's stable id.
-        label: Human-readable leg name, e.g. ``"put 4200 exp 2027-06-18"``.
+        label: Human-readable leg name, e.g. ``"put 4150 exp 2027-08-13"``.
         quantity: Signed contracts held — for the held-vs-OI share.
         observation: The last recorded quote, or ``None`` if never checked.
         freshness: The quote's age graded by #367's rule, or ``None`` when

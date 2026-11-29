@@ -60,7 +60,7 @@ class BookChange:  # pylint: disable=too-many-instance-attributes  # one field p
             ``DELETE`` or ``REPLACE`` for an edit.
         is_fill: Whether cash moved. A fill has a cash figure (possibly not
             captured); an edit never does.
-        lot: The contract it concerned, e.g. ``PUT 4200 2027-06-18``, or
+        lot: The contract it concerned, e.g. ``PUT 4150 2027-08-13``, or
             ``None`` for a whole-book replace.
         detail: A sentence saying what happened.
         cash: Signed cash into the account (``+`` received, ``-`` paid),

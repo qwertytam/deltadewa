@@ -41,15 +41,12 @@ payload.
 
 ## Cached payload only
 
-**Never fetch from the vendor, by any route.** The vendor account allows one IP
-address at a time and the deploy host holds it: a request from a development
-machine blocks the token and can cost the host its next chain. So never run the
-refresh job (`deltadewa.marketdata.refresh`), never call
-`fetch_marketdata_chain` or the vendor's URL, never construct a
-`CboeFredProvider` with `read_only=False`, and never read, set or ask for
-`MARKETDATA_TOKEN`. If no cached payload was handed to you, or the one you have
-is too old for the question, say so and stop. Getting a newer one is the
-caller's job, from the host's cache folder.
+**Never fetch from the vendor, by any route.** So never run the refresh job
+(`deltadewa.marketdata.refresh`), never call `fetch_marketdata_chain` or the
+vendor's URL, never construct a `CboeFredProvider` with `read_only=False`, and
+never read, set or ask for `MARKETDATA_TOKEN`. If no cached payload was handed
+to you, or the one you have is too old for the question, say so and stop.
+Getting a newer one is the caller's job.
 
 ## Why this exists
 

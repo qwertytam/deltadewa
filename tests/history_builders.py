@@ -24,10 +24,10 @@ from deltadewa.portfolio.history import (
 )
 
 SIZE = 100
-EXPIRY = date(2027, 6, 18)
+EXPIRY = date(2027, 8, 13)
 
 
-def terms(strike: float = 4200.0, expiry: date = EXPIRY) -> ContractTerms:
+def terms(strike: float = 4150.0, expiry: date = EXPIRY) -> ContractTerms:
     """Return a European SPX put contract."""
     return ContractTerms(
         option_type=OptionType.PUT,

@@ -37,7 +37,7 @@ def state(tmp_path: Path) -> ProgramState:
     """A state holding one long put."""
     loaded = _load(tmp_path)
     loaded.add_position(
-        strike_price=4200.0,
+        strike_price=4150.0,
         maturity_date=days_from_today(365),
         quantity=10,
         option_type=OptionType.PUT,

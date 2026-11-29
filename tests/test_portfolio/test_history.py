@@ -455,8 +455,8 @@ class TestMarkBook:
             ),
         )
         portfolio.add_position(
-            strike_price=4200.0,
-            maturity_date=datetime(2027, 6, 18, tzinfo=UTC),
+            strike_price=4150.0,
+            maturity_date=datetime(2027, 8, 13, tzinfo=UTC),
             quantity=10,
             option_type=OptionType.PUT,
         )

@@ -2097,7 +2097,7 @@ class TestPositionAgingPanel:
             option_type=OptionType.PUT,
         )
         app.program_state.add_position(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=maturity,
             quantity=-4,
             option_type=OptionType.PUT,

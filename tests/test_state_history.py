@@ -46,7 +46,7 @@ def _load(tmp_path: Path) -> ProgramState:
 
 def _order(quantity: int = 10, **overrides: object) -> OpenOrder:
     fields: dict[str, object] = {
-        "strike_price": 4200.0,
+        "strike_price": 4150.0,
         "maturity_date": _MATURITY,
         "option_type": OptionType.PUT,
         "quantity": quantity,
@@ -85,7 +85,7 @@ class TestExistingMutators:
     ) -> None:
         """The entry form has no fee field, so the fee is unknown, not 0."""
         position = state.add_position(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=_MATURITY,
             quantity=10,
             option_type=OptionType.PUT,
@@ -107,7 +107,7 @@ class TestExistingMutators:
         """A lot entered late is dated when it traded, not when typed."""
         traded = program_date() - timedelta(days=30)
         state.add_position(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=_MATURITY,
             quantity=1,
             option_type=OptionType.PUT,
@@ -122,7 +122,7 @@ class TestExistingMutators:
     ) -> None:
         """A new volatility moves the marks, not the book."""
         state.add_position(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=_MATURITY,
             quantity=10,
             option_type=OptionType.PUT,
@@ -133,7 +133,7 @@ class TestExistingMutators:
     def test_quantity_edit_is_an_amend(self, state: ProgramState) -> None:
         """Changing a lot in place is a book edit with before and after."""
         state.add_position(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=_MATURITY,
             quantity=10,
             option_type=OptionType.PUT,
@@ -144,12 +144,12 @@ class TestExistingMutators:
         assert (amend.quantity_before, amend.quantity_after) == (10, 12)
         assert amend.before is not None
         assert amend.after is not None
-        assert (amend.before.strike, amend.after.strike) == (4200.0, 4300.0)
+        assert (amend.before.strike, amend.after.strike) == (4150.0, 4300.0)
         assert "edited to +12 x PUT 4300" in amend.detail
 
     def test_remove_and_clear_are_deletes(self, state: ProgramState) -> None:
         """Lots leaving with no proceeds are recorded as such."""
-        for strike in (4000.0, 4100.0, 4200.0):
+        for strike in (4000.0, 4100.0, 4150.0):
             state.add_position(
                 strike_price=strike,
                 maturity_date=_MATURITY,
@@ -169,7 +169,7 @@ class TestExistingMutators:
     ) -> None:
         """A whole-book import is one edit naming the file."""
         state.add_position(
-            strike_price=4200.0,
+            strike_price=4150.0,
             maturity_date=_MATURITY,
             quantity=1,
             option_type=OptionType.PUT,
@@ -196,7 +196,7 @@ class TestExistingMutators:
         """An expired maturity is refused before anything is journaled."""
         with pytest.raises(ValueError, match="already-expired"):
             state.add_position(
-                strike_price=4200.0,
+                strike_price=4150.0,
                 maturity_date=days_from_today(-1),
                 quantity=1,
                 option_type=OptionType.PUT,

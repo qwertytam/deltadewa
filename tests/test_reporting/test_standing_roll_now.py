@@ -145,9 +145,9 @@ class TestAStandingRollNowSetsTheHeadline:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        digest = _digest(monkeypatch, _roll_now_leg(strike=4_200.0))
+        digest = _digest(monkeypatch, _roll_now_leg(strike=4_150.0))
 
-        assert digest.headline == "ACTION: PUT 4,200 ROLL NOW (1st week)"
+        assert digest.headline == "ACTION: PUT 4,150 ROLL NOW (1st week)"
 
     def test_it_names_the_count_when_there_are_several(
         self,
@@ -611,32 +611,32 @@ class TestTheCountBelongsToWhatTheHeadlineNames:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """PUT 4,100 stood three weeks and was rolled; PUT 4,200 is new."""
+        """PUT 4,100 stood three weeks and was rolled; PUT 4,150 is new."""
         old_leg = _digest(monkeypatch, _roll_now_leg(strike=4_100.0))
         history = tuple(_last_week(old_leg, weeks_ago=n) for n in (3, 2, 1))
 
         digest = _digest(
             monkeypatch,
-            _roll_now_leg(strike=4_200.0),
+            _roll_now_leg(strike=4_150.0),
             history=history,
         )
 
-        assert digest.headline == "ACTION: PUT 4,200 ROLL NOW (1st week)"
+        assert digest.headline == "ACTION: PUT 4,150 ROLL NOW (1st week)"
 
     def test_the_same_leg_keeps_its_run(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        leg = _digest(monkeypatch, _roll_now_leg(strike=4_200.0))
+        leg = _digest(monkeypatch, _roll_now_leg(strike=4_150.0))
         history = tuple(_last_week(leg, weeks_ago=n) for n in (3, 2, 1))
 
         digest = _digest(
             monkeypatch,
-            _roll_now_leg(strike=4_200.0),
+            _roll_now_leg(strike=4_150.0),
             history=history,
         )
 
-        assert digest.headline == "ACTION: PUT 4,200 ROLL NOW (4th week)"
+        assert digest.headline == "ACTION: PUT 4,150 ROLL NOW (4th week)"
 
     def test_several_legs_count_the_book(
         self,
@@ -648,7 +648,7 @@ class TestTheCountBelongsToWhatTheHeadlineNames:
 
         digest = _digest(
             monkeypatch,
-            _roll_now_leg(strike=4_200.0),
+            _roll_now_leg(strike=4_150.0),
             _roll_now_leg(strike=4_300.0),
             history=history,
         )
