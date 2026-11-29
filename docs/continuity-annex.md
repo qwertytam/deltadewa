@@ -48,9 +48,9 @@ than taken on faith.
   time, or notice that the underlying position itself no longer matches
   what the broker actually holds.
 - **A missing or broken policy file says so, by name.** `/health`
-  reports whether `config/ips.yaml` loaded at all, which of its optional
-  sections are silently running on code defaults, and the pricing-style
-  wiring behind it (#309) — a config problem shows up as a named,
+  reports whether `config/ips.yaml` loaded at all (every section the
+  program grades on is required, so a missing one is a load failure rather
+  than a silent default) and the pricing-style wiring behind it (#309) — a config problem shows up as a named,
   specific fact, not a blank dashboard.
 - **The dashboard and the email endpoint cannot go dark from an
   ordinary fault.** Both `/health` and the chrome banner that wraps

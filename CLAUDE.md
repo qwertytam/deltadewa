@@ -114,7 +114,9 @@ with a test — not in a page callback.
   retained option, or default that exists only so an older file loads. A key whose meaning changes gets a new,
   **required** name. A saved record is never just discarded: back it up and
   convert it once. What counts as breaking, and the version number it takes,
-  is in `docs/RELEASING.md`. Existing compatibility code is #527.
+  is in `docs/RELEASING.md`. #527 removed the compatibility code there was;
+  `deltadewa/upgrade_to_2.py` converts a 1.x host's files once and is
+  deleted after the host is converted.
 - **Line length 80**, target `py311`.
 - **Docstrings required** (`pydocstyle`/`D`) on modules, classes, and public functions.
 - **Type annotations required** (`ANN`) on all new code; keep `mypy` clean.
@@ -355,8 +357,9 @@ counterparts of this same provenance question, not acted on here.
 **4.2 (`chore/one-canon`) has shipped**, closing the handbook staleness
 sweep's two live-code items (#294): the handbook settled crash-convexity
 canon at **+10%…+20% at −25% SPX** (was +15%…+25%) and skew-percentile
-canon at **30/70** (was 25/75). `ips_config.DEFAULT_SKEW_LOW_PCTILE`/
-`_HIGH_PCTILE` now read 30.0/70.0 to match; the shipped
+canon at **30/70** (was 25/75). The code's skew defaults moved to 30/70 to
+match (2.0.0 removed those defaults: the band is set in `ips.yaml` only,
+#527); the shipped
 `config/ips.example.yaml`/`examples/ips/ips_default.yaml` convexity band
 was already 10–20 since #248, so that side needed no code change — only the
 live, gitignored `config/ips.yaml` is an operator's own edit. The §4 golden
@@ -388,9 +391,10 @@ handbook's Ratio Disambiguation page names this the "Payoff-vs-Premium
 Multiple" and reserves "Crash Payoff Ratio" for a different figure — this
 repo's `offset_ratio`, whose name stays since the handbook blesses "offset
 ratio" as a synonym for it). The first two are breaking changes for a live
-`config/ips.yaml`; the third is a pure code/API rename — `weekly_snapshot`'s
-on-disk JSON key deliberately stays `"payoff_ratio"` so persisted snapshot
-history keeps loading. `config/ips.example.yaml`'s `cliff_threshold_days`
+`config/ips.yaml`; the third is a pure code/API rename. (The weekly
+snapshot's on-disk key kept the old name until 2.0.0, which renamed it to
+`payoff_vs_premium` and converts saved files once, #527.)
+`config/ips.example.yaml`'s `cliff_threshold_days`
 also moved 180 → 150 (#338), decoupling it from
 `roll_at_months_remaining`'s numeric coincidence (6.0 × 30 ≈ 180).
 

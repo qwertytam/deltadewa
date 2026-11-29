@@ -240,8 +240,10 @@ hand-entered (per-leg IV, spot, the risk-free rate, the dividend yield —
 `risk_free_rate_max_age_days`, and `dividend_yield_max_age_days`, each the
 maximum number of days a stamped input may go unconfirmed before the
 provenance banner and `/health`'s `pricing_inputs` object grade it
-`AGING`. Optional — a missing section, like `market_environment`/`sizing`/
-`vega`, falls back to the module defaults (1/7/30/90 days). See
+`AGING`. Required since 2.0.0, every key, like `market_environment`,
+`sizing`, `vega`, `maturity_buckets` and `maturity_selection` (#527): a
+file missing one fails to load. The template's 1/7/30/90 days are a
+starting point. See
 [market-data.md](market-data.md#hand-entered-inputs)
 for what a confirmation stamp means and when it is set, and
 `deltadewa/ips_config.py` for the authoritative field list.

@@ -17,8 +17,30 @@ history for that record instead.
 
 ## [Unreleased]
 
+Upgrading from 1.x? RUNBOOK §9, "Upgrading 1.x to 2.0.0", puts every host step
+below in order.
+
 ### Changed
 
+- **Breaking: six `ips.yaml` sections are required, with every key (#527).**
+  `market_environment`, `sizing`, `vega`, `pricing_inputs`, `maturity_buckets`
+  and `maturity_selection` no longer run on code defaults when a section or a
+  key is missing: the file fails to load, naming every missing key. With no
+  `ips.yaml` loaded at all, the app and the refresh job still grade on built-in
+  values, as before.
+  **Before deploying:** add every missing key to the host's `config/ips.yaml`
+  (`ips_config --check` names them). The templates' values are the numbers a
+  missing key ran on, except `data_ttl_minutes`, which ran on 15 minutes.
+- **Breaking: weekly snapshots and saved books load only in the 2.0.0 format
+  (#527).** No reader is kept for an older file. A snapshot's `payoff_ratio`
+  key is now `payoff_vs_premium`, and every snapshot key is required. A book
+  (`program_state.json`, or a book imported on `/design`) must carry every key
+  this version writes, and a missing one is named; `exercise_style` stays
+  optional.
+  **After building and before starting 2.0.0:** run `python -m
+  deltadewa.upgrade_to_2` in the `jobs` container, then again with `--write`.
+  It backs up the files it changes, converts each so it reads as 1.x read it,
+  and checks that every one loads.
 - **Breaking: a fetched value's age is counted in sessions, not calendar days
   (#519).** `pricing_feed.max_quote_age_days` is replaced by the required
   `pricing_feed.max_quote_age_sessions`. A value's age is now the number of
@@ -73,6 +95,9 @@ history for that record instead.
 
 ### Removed
 
+- **`/health`'s `ips_sections_configured` check and `ips_config --check`'s
+  defaulted-section warning (#527).** No section can run on code defaults any
+  more, so there is nothing for them to report.
 - **Breaking, only for a policy that names it: `pricing_feed.chain_source:
   cboe` (#523).** Cboe's delayed-quote chain is retired: Cboe prohibits
   automated extraction, and nothing fetches it any more. `cboe` is now an
