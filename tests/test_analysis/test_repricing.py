@@ -76,7 +76,7 @@ def _load_golden_book() -> OptionPortfolio:
 
 class TestCrashSkewVolNoOpProof:
     """crash_skew_vol, called directly through its public factory (not the
-    legacy _leg_crash_vol shim), reproduces the pinned §4 golden crash vols
+    per-leg crash-vol helper), reproduces the pinned §4 golden crash vols
     to the cent — proof the M2.1 extraction preserved the skew calibration
     every generic entry point now shares with the crash gauge.
     """

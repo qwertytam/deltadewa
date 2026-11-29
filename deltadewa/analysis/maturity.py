@@ -156,29 +156,6 @@ class MaturityMixin:
     if TYPE_CHECKING:
         portfolio: OptionPortfolio
 
-    @staticmethod
-    def classify_maturity_bucket(
-        days_to_expiry: int,
-        buckets: MaturityBuckets,
-    ) -> str:
-        """Classify an option by time to expiration bucket.
-
-        A thin delegate to :meth:`MaturityBuckets.classify`, kept so the
-        analyzer's surface is unchanged for existing callers.
-
-        Args:
-            days_to_expiry: Days until option expiration.
-            buckets: The bucketing scheme. **Required, with no default** —
-                the edges are policy (#305), and a rendering surface that
-                fell back to a built-in scheme would show a term structure
-                the operator never configured while looking correct.
-
-        Returns:
-            Bucket label string.
-
-        """
-        return buckets.classify(days_to_expiry)
-
     def add_maturity_buckets(
         self,
         df: pd.DataFrame,
@@ -189,7 +166,7 @@ class MaturityMixin:
         Args:
             df: DataFrame with 'maturity' column
             buckets: The bucketing scheme (see
-                :meth:`classify_maturity_bucket`).
+                :meth:`MaturityBuckets.classify`).
 
         Returns:
             DataFrame with added 'maturity_bucket' and 'days_to_expiry' columns
@@ -224,7 +201,7 @@ class MaturityMixin:
 
         Args:
             buckets: The bucketing scheme (see
-                :meth:`classify_maturity_bucket`).
+                :meth:`MaturityBuckets.classify`).
 
         Returns:
             Vega totals per maturity bucket (every canonical bucket

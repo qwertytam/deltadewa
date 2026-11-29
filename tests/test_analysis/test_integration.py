@@ -125,7 +125,6 @@ class TestPortfolioAnalyzerIntegration:
         analyzer = PortfolioAnalyzer(portfolio)
 
         # Maturity methods
-        assert callable(analyzer.classify_maturity_bucket)
         assert callable(analyzer.add_maturity_buckets)
 
         # Carry methods
