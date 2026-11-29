@@ -909,7 +909,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                     risk_free_rate=view.risk_free_rate,
                     dividend_yield=view.dividend_yield,
                     feed=policy,
-                    program_date=self._portfolio.valuation_date.date(),
+                    now=self._resolved_at,
                     book_vol=view.volatility,
                 ),
                 None,

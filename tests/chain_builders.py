@@ -1,4 +1,4 @@
-"""Synthetic Cboe option chains for tests (9b).
+"""Synthetic option chains for tests, in MarketData.app's layout (9b).
 
 Every contract is priced by this repo's own European engine from a known
 volatility smile, so a test can ask "does the solver recover the smile?"
@@ -10,8 +10,9 @@ Dates are pinned absolute dates, never the wall clock.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.valuation import OptionValuation
@@ -19,8 +20,7 @@ from deltadewa.valuation import OptionValuation
 #: The trading session the default chain describes (a Monday).
 SESSION = date(2026, 11, 16)
 
-#: When the payload was generated: naive UTC, 20:33 New York on SESSION.
-TIMESTAMP = "2026-11-17 01:33:27"
+_NEW_YORK = ZoneInfo("America/New_York")
 
 SPOT = 5000.0
 RATE = 0.045
@@ -61,17 +61,14 @@ def raw_contract(
     open_interest: int | None = 1000,
     volume: int | None = 10,
 ) -> dict[str, Any]:
-    """Return one contract as the vendor writes it."""
+    """Return one contract's fields; :func:`payload` lays them in columns."""
     return {
         "option": symbol,
         "bid": bid,
-        "bid_size": 10.0,
         "ask": ask,
-        "ask_size": 10.0,
         "iv": iv,
         "open_interest": open_interest,
         "volume": volume,
-        "last_trade_time": None,
     }
 
 
@@ -143,24 +140,48 @@ def priced_contract(  # pylint: disable=too-many-arguments
     )
 
 
+def close_stamp(session: date) -> int:
+    """Return 16:00 New York on *session* as Unix seconds (the vendor's)."""
+    return int(
+        datetime.combine(session, time(16, 0), tzinfo=_NEW_YORK).timestamp(),
+    )
+
+
 def payload(
     contracts: list[dict[str, Any]],
     *,
     spot: float = SPOT,
-    timestamp: str = TIMESTAMP,
+    session: date = SESSION,
 ) -> dict[str, Any]:
-    """Wrap *contracts* in the vendor's top-level shape."""
+    """Return the cache payload for *contracts*: the vendor's column arrays.
+
+    The shape a dated request (``?date=...&expiration=all``) returns, wrapped
+    with the session it was asked for: the close quotes, the index close as
+    ``underlyingPrice`` and every ``updated`` at 16:00 New York.
+    """
+    count = len(contracts)
     return {
-        "timestamp": timestamp,
-        "symbol": "_SPX",
-        "data": {"current_price": spot, "options": contracts},
+        "source": "marketdata",
+        "session_date": session.isoformat(),
+        "response": {
+            "s": "ok",
+            "optionSymbol": [c["option"] for c in contracts],
+            "underlying": ["SPX"] * count,
+            "bid": [c["bid"] for c in contracts],
+            "ask": [c["ask"] for c in contracts],
+            "openInterest": [c.get("open_interest") for c in contracts],
+            "volume": [c.get("volume") for c in contracts],
+            "underlyingPrice": [spot] * count,
+            "updated": [close_stamp(session)] * count,
+            "iv": [c.get("iv") for c in contracts],
+        },
     }
 
 
 def standard_chain(
     *,
     spot: float = SPOT,
-    timestamp: str = TIMESTAMP,
+    session: date = SESSION,
 ) -> dict[str, Any]:
     """Return a small chain with every case the matcher must handle.
 
@@ -196,4 +217,4 @@ def standard_chain(
             iv=0.2,
         ),
     )
-    return payload(contracts, spot=spot, timestamp=timestamp)
+    return payload(contracts, spot=spot, session=session)

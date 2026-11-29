@@ -10,13 +10,15 @@ not degrade ``/health`` for an input nothing reads.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from deltadewa.app.factory import create_app
+from deltadewa.clock import program_now
 from deltadewa.marketdata import StaticProvider, write_cache_manifest
-from deltadewa.marketdata.chain import parse_cboe_chain
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.chain_builders import standard_chain
 from tests.test_app.freshness_fixtures import cached_provider
 from tests.test_app.test_health import (
@@ -25,6 +27,8 @@ from tests.test_app.test_health import (
     _state,
     _write_matching_manifest,
 )
+
+_TOKEN = "test-token-not-a-secret"  # ruff: ignore[hardcoded-password-string]
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -59,7 +63,7 @@ class TestFeedSeries:
     ) -> None:
         provider = cached_provider(
             rates={"DGS1": 4.6},
-            chains={"SPX": parse_cboe_chain(standard_chain())},
+            chains={"SPX": parse_marketdata_chain(standard_chain())},
         )
         state = _fully_wired_state(tmp_path)
         app = create_app(
@@ -78,9 +82,9 @@ class TestFeedSeries:
     ) -> None:
         provider = cached_provider(
             rates={"DGS1": 4.6},
-            chains={"SPX": parse_cboe_chain(standard_chain())},
+            chains={"SPX": parse_marketdata_chain(standard_chain())},
         )
-        state = _fully_wired_state(tmp_path, chain_source="cboe")
+        state = _fully_wired_state(tmp_path, chain_source="marketdata")
         app = create_app(
             state=state,
             market_data=provider,
@@ -97,7 +101,7 @@ class TestFeedSeries:
         self,
         tmp_path: Path,
     ) -> None:
-        state = _fully_wired_state(tmp_path, chain_source="cboe")
+        state = _fully_wired_state(tmp_path, chain_source="marketdata")
         app = create_app(
             state=state,
             market_data=cached_provider(),
@@ -117,7 +121,7 @@ class TestFeedSeries:
         self,
         tmp_path: Path,
     ) -> None:
-        state = _fully_wired_state(tmp_path, chain_source="cboe")
+        state = _fully_wired_state(tmp_path, chain_source="marketdata")
         app = create_app(
             state=state,
             market_data=cached_provider(),
@@ -132,6 +136,7 @@ class TestFeedSeries:
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
+                "sessions_behind": None,
                 "adopted": False,
             },
             "rate": {
@@ -139,6 +144,7 @@ class TestFeedSeries:
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
+                "sessions_behind": None,
                 "adopted": False,
             },
         }
@@ -150,7 +156,7 @@ class TestFeedSeries:
     ) -> None:
         """Listed, not counted: no input adopts it (the example's adopt: [])."""
         _write_matching_manifest(tmp_path)
-        state = _fully_wired_state(tmp_path, chain_source="cboe")
+        state = _fully_wired_state(tmp_path, chain_source="marketdata")
         app = create_app(
             state=state,
             market_data=cached_provider(),
@@ -176,7 +182,7 @@ class TestFeedSeries:
             def get_option_chain(self, underlying: str):
                 raise RuntimeError("parser bug")
 
-        state = _fully_wired_state(tmp_path, chain_source="cboe")
+        state = _fully_wired_state(tmp_path, chain_source="marketdata")
         app = create_app(
             state=state,
             market_data=Faulty(spot_prices={"SPX": 5000.0}, vix=18.0),
@@ -204,29 +210,42 @@ class TestFeedSeries:
     def test_the_timestamps_of_a_cached_chain_are_reported(
         self,
         tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Through a real read-only provider over a warm cache."""
         from unittest.mock import MagicMock
 
         import requests
 
+        from deltadewa.ips_config import ChainSource
         from deltadewa.marketdata import CboeFredProvider
-        from tests.chain_builders import standard_chain as chain_payload
+        from tests.marketdata_builders import close_stamp, md_response
+
+        def dated(_url: str, **kwargs: Any) -> MagicMock:
+            asked = date.fromisoformat(kwargs["params"]["date"])
+            response = MagicMock()
+            response.status_code = 200
+            response.json.return_value = md_response(session=asked)
+            return response
 
         cache = tmp_path / "cache"
-        response = MagicMock()
-        response.raise_for_status = MagicMock()
-        response.json.return_value = chain_payload()
         session = MagicMock(spec=requests.Session)
-        session.get.return_value = response
-        CboeFredProvider(
+        session.get.side_effect = dated
+        written = CboeFredProvider(
             cache_dir=cache,
             session=session,
             force_fetch=True,
+            chain_source=ChainSource.MARKETDATA,
+            marketdata_token=_TOKEN,
         ).get_option_chain("SPX")
+        asked = written.value.session_date
         write_cache_manifest(cache, {})
-        reader = CboeFredProvider(cache_dir=cache, read_only=True)
-        state = _fully_wired_state(tmp_path, chain_source="cboe")
+        reader = CboeFredProvider(
+            cache_dir=cache,
+            read_only=True,
+            chain_source=ChainSource.MARKETDATA,
+        )
+        state = _fully_wired_state(tmp_path, chain_source="marketdata")
         app = create_app(
             state=state,
             market_data=reader,
@@ -236,6 +255,28 @@ class TestFeedSeries:
         feed = _health(app)["market_data"]["feed"]
 
         assert feed["chain"]["quality"] in {"CACHED", "STALE"}
-        assert feed["chain"]["as_of"].startswith("2026-11-17T01:33:27")
+        assert feed["chain"]["session_date"] == asked.isoformat()
+        assert (
+            feed["chain"]["as_of"]
+            == datetime.fromtimestamp(
+                close_stamp(asked),
+                tz=UTC,
+            ).isoformat()
+        )
+        # The newest session the vendor serves, so nothing newer is out.
+        assert feed["chain"]["sessions_behind"] == 0
+
+        # A week on, with no refresh and no restart, the same cache is
+        # behind: the block is aged when it is read, not when the app began.
+        later = program_now() + timedelta(days=7)
+        monkeypatch.setattr(
+            "deltadewa.app.factory.program_now",
+            lambda: later,
+        )
+
+        assert (
+            _health(app)["market_data"]["feed"]["chain"]["sessions_behind"] >= 4
+        )
+        assert state.resolution.resolved_at < later
         assert feed["chain"]["fetched_at"] is not None
         assert feed["rate"]["quality"] == "UNAVAILABLE"

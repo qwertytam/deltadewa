@@ -1,8 +1,8 @@
 """MarketData.app as the option-chain source (9b, ``chain_source: marketdata``).
 
-Cboe's delayed-quote file, the first chain source, has been refused to
-automated clients since November 2026. MarketData.app sells the same
-contracts through a REST API under a licence for internal use, which is
+Cboe's delayed-quote file, the first chain source, is retired (#523): Cboe
+prohibits automated extraction. MarketData.app sells the same contracts
+through a REST API under a licence for internal use, which is
 how this program uses them (a private app and its own encrypted backup; no
 redistribution).
 
@@ -22,7 +22,8 @@ sessions (the vendor's trial tier allows nothing else), so the book is
 priced on the previous session's close for the whole of the next trading
 day (and on Thursday's close over a weekend, until Monday's 09:30
 release). Every surface already states which close
-the book is priced on, and ``pricing_feed.max_quote_age_days`` bounds it.
+the book is priced on, and ``pricing_feed.max_quote_age_sessions`` bounds
+how far behind it may be (``deltadewa.marketdata.releases``).
 
 **The token** is ``MARKETDATA_TOKEN`` in the jobs container's environment
 (the host's ``.env``). It is sent only in the ``Authorization`` header,

@@ -279,8 +279,8 @@ strike_ladder:
     - {pct_otm: 30.0, weight_pct: 40.0}   # example allocation, not a handbook
     - {pct_otm: 40.0, weight_pct: 25.0}   # limit. Set your own.
 
-# Fetched pricing inputs (9b). The nightly refresh job downloads Cboe's
-# delayed SPX option chain and a FRED Treasury yield, and /design's "Fetched
+# Fetched pricing inputs (9b). The nightly refresh job downloads the SPX
+# option chain (from chain_source) and a FRED Treasury yield, and /design's "Fetched
 # inputs" panel shows them beside the typed-in values. POLICY, with NO code
 # defaults: omit the whole section and nothing is fetched and every pricing
 # input stays hand-entered. If the section is present, every key is required.
@@ -295,20 +295,21 @@ pricing_feed:
                                  # series standing for the book's one rate.
                                  # DGS1 (1-year) suits 6-18 month options.
   chain_source: none             # Where the refresh gets the option chain:
-                                 # marketdata, none or cboe. marketdata is
+                                 # marketdata or none. marketdata is
                                  # MarketData.app (MARKETDATA_TOKEN in .env;
                                  # the previous session's close, so run the
                                  # refresh in the morning, RUNBOOK 9). none
                                  # fetches no chain, so volatility cannot be
                                  # adopted (spot then comes from the index
-                                 # close). cboe is Cboe's delayed-quote file,
-                                 # blocked to automated clients since
-                                 # November 2026 (docs/market-data.md).
-  max_quote_age_days: 5          # EXAMPLE VALUE — calendar days between the
-                                 # program's date and the chain's trading
-                                 # session beyond which a fetched quote is not
-                                 # used. 5 spans a long weekend plus a missed
-                                 # night.
+                                 # close).
+  max_quote_age_sessions: 3      # EXAMPLE VALUE — how many sessions behind the
+                                 # newest one its source could have released a
+                                 # fetched value may be and still price the
+                                 # book (the chain, the index close and the
+                                 # rate). Weekends, holidays and the hours
+                                 # before a release count for nothing, so a
+                                 # healthy feed reads 0 and each missed
+                                 # session adds 1 (docs/market-data.md).
   max_spread_pct: 25.0           # EXAMPLE VALUE — % of mid. A quote wider than
                                  # this yields no implied volatility. The
                                  # strikes a hedge ladder uses quoted 2-5%

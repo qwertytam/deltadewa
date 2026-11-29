@@ -410,8 +410,9 @@ class TestTheDigestCarriesTheRollPlansAction:
     ) -> None:
         from ..test_analysis import test_roll_by as shapes
 
-        records = self._real_records(monkeypatch, shapes._put(days=219))
-        opens = days_from_today(219).date() - timedelta(days=180)
+        days = shapes._buffer_days()
+        records = self._real_records(monkeypatch, shapes._put(days=days))
+        opens = days_from_today(days).date() - timedelta(days=180)
 
         digest = build_weekly_digest(
             report=_make_report(),
@@ -469,7 +470,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             # Both legs are still listed, each with its own action.
             actions = {row.leg: row.action for row in digest.roll_legs}
             assert actions["PUT 5,700"] == "ROLL NOW"
-            assert str(actions["PUT 5,600"]).startswith("ROLL BY ")
+            assert str(actions["PUT 5,600"]).startswith("ROLL BY")
 
     def test_two_review_legs_name_the_dated_one_whichever_is_listed_first(
         self,
@@ -501,7 +502,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             assert digest.snapshot.worst_roll_verdict == "REVIEW"
             assert digest.snapshot.worst_roll_leg == "PUT 5,600"
             assert str(digest.snapshot.worst_roll_action).startswith(
-                "ROLL BY ",
+                "ROLL BY",
             )
 
     def test_without_the_ips_a_tie_is_left_to_portfolio_order(

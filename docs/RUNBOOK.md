@@ -260,7 +260,7 @@ curl http://<tailscale-ip>:8050/health
 needs one extra step: the new cache folder starts empty, so `/health` reads
 `market_data` `UNAVAILABLE` (and `status` degraded) until the refresh job
 has run once. Run it by hand right after `up -d` (§11; `.env` must already
-carry the SMTP block, §10) instead of waiting for the 02:30 cron, then remove
+carry the SMTP block, §10) instead of waiting for the scheduled run, then remove
 the old `exports/marketdata-cache` (§1). Later deploys need neither. If the
 policy adopts anything from the feed (§4.1), also `docker compose restart
 app` after that refresh: the app reads the cache once, when it starts.
@@ -283,10 +283,11 @@ written to it.
 **The data path, and why the app restarts nightly.**
 
 ```text
-02:30  refresh job   -> ./cache  (the chain, the rate; §9)
-02:30+ restart app   -> the app reads ./cache ONCE, decides each input's
+daily    refresh job -> ./cache  (the chain, the rate; §9: 15:00 UTC with
+                        marketdata, else 02:30)
+then     restart app -> the app reads ./cache ONCE, decides each input's
                         value, and prices every page on it
-Sun 03:00 digest job -> reads the same ./cache in its own process and
+Mon 15:30 digest job -> reads the same ./cache in its own process and
                         decides the same way
 ```
 
@@ -295,8 +296,8 @@ not update them: every page renders the one reading the process took at
 start. That is why the cron line in §9 restarts the app right after the
 refresh, and why a manual `docker compose run ... refresh` during the day
 changes nothing on the pages until the next restart (the Pricing inputs panel
-says "a newer chain is cached; restart the app to price on it" when that is
-so). The header on `/monitor` and `/design` says when the prices were read
+says "A newer chain is cached", names its session and tells you to restart
+the app when that is so). The header on `/monitor` and `/design` says when the prices were read
 and which close they are from. The restart takes a few seconds; the app is
 unavailable for that long, a minute after the refresh.
 
@@ -304,15 +305,13 @@ unavailable for that long, a minute after the refresh.
 
 1. Edit `config/ips.yaml` on the droplet. If it has no `pricing_feed:`
    section yet, paste the whole section from `config/ips.example.yaml`: all
-   six keys (`adopt`, `chain_source`, `rate_series`, `max_quote_age_days`,
+   six keys (`adopt`, `chain_source`, `rate_series`, `max_quote_age_sessions`,
    `max_spread_pct`, `override_warn_vol_points`) are required, and the
    loader refuses a partial section. Then set `pricing_feed.adopt: [spot,
    risk_free_rate, volatility]` (any subset; `dividend_yield` is refused)
    and `pricing_feed.chain_source`: `marketdata` (MarketData.app, the
-   licensed source; needs `MARKETDATA_TOKEN` in `.env`, §10), `none` (no
-   chain: `volatility` cannot be adopted, spot comes from the index close)
-   or `cboe` (Cboe's delayed-quote file, **blocked to automated clients
-   since November 2026**, `docs/market-data.md`).
+   licensed source; needs `MARKETDATA_TOKEN` in `.env`, §10) or `none` (no
+   chain: `volatility` cannot be adopted, spot comes from the index close).
    The policy is baked into the image (§4), so rebuild, validate the baked
    file before cutover, then bring it up:
    `docker compose build app jobs`, then
@@ -354,13 +353,20 @@ until Monday 09:30. The header says which close the book is priced on.
 
 **What each input is priced on, and what you are told when the feed fails.**
 One effective value per input, each labelled with its origin
-(`FETCHED`, `LAST_GOOD`, `OVERRIDE`, `FALLBACK`, `ENTERED`):
+(`FETCHED`, `LAST_GOOD`, `OVERRIDE`, `FALLBACK`, `ENTERED`).
+
+A fed value's age is counted in **sessions** behind the newest one its source
+could have released (`pricing_feed.max_quote_age_sessions`), never in days:
+a weekend, a holiday and the hours before a release add nothing. A healthy
+feed reads 0 and each missed session adds 1; `/health` shows
+`market_data.feed.<series>.sessions_behind`. The rule for each series is in
+`docs/market-data.md`, "Age in sessions".
 
 |Situation|The book is priced on|What you are told|
 |---|---|---|
 |Normal|Last night's fetched value|The close it is from, in the header and the panel|
 |A night's download failed|The last good value, labelled with its date|`STALE` once the cache is older than `market_environment.data_ttl_minutes`: the banner, `/health`, and the digest's `STALE DATA` headline|
-|The last good value is older than `pricing_feed.max_quote_age_days`|Your typed value, graded by when you last confirmed it|The banner: "PRICING FEED DOWN — feed down since <date>; pricing on your value from <date>"; `/health` `status` degraded|
+|The last good value is more than `pricing_feed.max_quote_age_sessions` behind|Your typed value, graded by when you last confirmed it|The banner: "PRICING FEED DOWN — feed down since <date>; pricing on your value from <date>"; `/health` `status` degraded|
 |One option's quote has no bid or ask, is wider than `max_spread_pct`, or cannot be solved|That option alone falls back to your typed IV|The panel names the reason; a never-confirmed typed IV alarms through the existing hand-entered rule|
 |The resolving code itself raises|Your typed values, for everything|`/health` `resolution_error` and `status: "degraded"`; the Pricing inputs panel says so; **the app still boots and the weekly email still sends and pings**|
 
@@ -529,7 +535,7 @@ That writes the **opening mark**: the book as it stands, priced once. Legs
 already held enter the history at their value in it; their earlier
 premiums are deliberately not reconstructed, and every surface says "No
 position history before <date>". `init` refuses a second time (exit 1).
-If it is never run, Sunday's weekly digest starts the history itself,
+If it is never run, Monday's weekly digest starts the history itself,
 so a missed step costs a few days of history, not all of it.
 
 From then on, record trades through `/design`'s **Record a trade** block (§6
@@ -628,7 +634,7 @@ structure tag, §6):
 the **Book changes** panel (in `/design`'s Planning zone) shows a close and an
 open per leg, each marked "(roll)" with its cash. Then run §5.1's
 `history_cli status`: the latest period should not list this roll among its
-breaks. (The Sunday digest's §4 is the same check, a week later.)
+breaks. (The next weekly digest's §4 is the same check, a week later.)
 
 **A close**: **Close** → **Lot**, **Contracts to close** (the **Whole lot**
 button fills the size; a partial close is a number you type), **Price per
@@ -644,12 +650,19 @@ the lot's expiry: it decides which period the cash falls in), then **Review
 settlement** and **Confirm and record settlement**.
 
 **What a back-dated trade does.** The history takes a mark each week (the
-Sunday digest, §9). A trade dated on or before the latest mark belongs to a
+Monday digest, §9). A trade has a date and no time, and that mark is taken
+while the market is open, so a trade dated **on** the mark's own date goes by
+when you record it: recorded before the mark was taken, it is in the week the
+mark ends; recorded after, in the next. Neither needs anything from you. (One
+recorded before Monday's mark is marked in it at Friday's close, so the move
+from that close to your fill sits in the week ending that day and offsets in
+the next.) A trade dated **before** the latest mark's date belongs to a
 stretch whose marks were taken without it, so realized carry will not tie to
 your statements there, and the review warns you (Add has no review, so it
 warns in its status line once it has recorded). It may be listed as a break
 and it may not (one dated before the history's opening mark is not listed by
-any period). Enter trades the week they happen.
+any period). Enter trades the week they happen. **Remove** follows the same
+rule.
 
 **If you used Remove for a trade.** It cannot be turned into a close
 afterwards. A deletion is a book edit with no cash, and the lot is gone from
@@ -1066,7 +1079,7 @@ one problem per run; work through it rather than guessing:
   and any autosaves.
 - **`cache/`** — the market-data cache, **outside `exports/` on
   purpose** (9b): the warmed CBOE/FRED readings and the raw option-chain
-  payload (about 13 MB, tonight's and last night's), which both `app` and
+  payload (a few MB: the latest session's and the one before), which both `app` and
   `jobs` share via `DELTADEWA_CACHE_DIR=/app/cache`. It is vendor data, so
   it must never be committed or ride the offsite backup; it is gitignored,
   rebuilt by one run of the refresh job, and absent from a restore. See
@@ -1122,10 +1135,7 @@ them are kept apart:
 ```bash
 # deploy's crontab (crontab -e, as `deploy`) — the two jobs run through the
 # `jobs` compose service (see compose.yaml); the restart after the refresh
-# is the `app` service. The digest reads whatever cache the last refresh
-# left: with the 02:30 line, Sunday's 03:00 digest follows that night's run;
-# with the morning line below, it reads Saturday's (the chain is Thursday's
-# close over a weekend either way, §4.1).
+# is the `app` service. The digest reads whatever cache the last refresh left.
 # Cron runs in the HOST's local time: check `timedatectl` says UTC, or
 # shift the hours below.
 mkdir -p ~/deltadewa/logs
@@ -1143,28 +1153,99 @@ crontab -e
 # With pricing_feed.chain_source: marketdata, run it at 15:00 UTC instead
 # (10:00 New York in winter, 11:00 in summer: always after the 09:30
 # release of the previous session's chain, §4.1). One line, not both.
+# MarketData releases a session at 09:30 New York on the next trading day, so
+# over a weekend or a holiday there is nothing newer to ask for: a run whose
+# newest released session is already cached makes no chain request, logs it,
+# and still counts the chain as refreshed (§11 says how to force one).
 # 0 15 * * * cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh >> /home/deploy/deltadewa/logs/refresh.log 2>&1 ; docker compose restart app >> /home/deploy/deltadewa/logs/refresh.log 2>&1
 
-# Weekly digest, with delivery — Sundays 03:00 UTC, on the last refresh's cache.
-0 3 * * 0 cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --send-email >> /home/deploy/deltadewa/logs/weekly_report.log 2>&1
+# Weekly digest, with delivery — Mondays 15:30 UTC (10:30 New York in winter,
+# 11:30 in summer), 30 minutes after the 15:00 refresh and after the 09:30
+# release, so an ordinary Monday prices Friday's close. On a Monday market
+# holiday Friday's is not released yet: it prices Thursday's close and says
+# so. If the refresh is late or has failed it prices what is cached and says
+# how many sessions behind that is (and headlines STALE DATA once the cache is
+# older than data_ttl_minutes). With the 02:30 line, that run is 13 hours
+# earlier. It takes the week's boundary mark during market hours (§6.1), and
+# the nightly backup picks the mark up the next morning.
+30 15 * * 1 cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --send-email >> /home/deploy/deltadewa/logs/weekly_report.log 2>&1
 ```
 
+**root's crontab — the offsite backup push.** It is separate from
+`deploy`'s crontab because the push credential is root-owned (§10). The
+script takes two settings: `BACKUP_REMOTE`, which is required (it exits
+with an error if unset, #243), and `BACKUP_HEARTBEAT_URL`, which wires up
+the third dead-man's-switch check (§13; left unset, the backup still runs
+but sends no ping). Neither goes in `.env` or is hardcoded in the script
+(§10). Before the first run, `age` must be installed (§1) and
+`BACKUP_AGE_RECIPIENTS_FILE` (default
+`/etc/deltadewa/backup-age-recipients.txt`, §10) must exist with both
+recipients' public keys. The script fails rather than push unencrypted if
+either is missing (#320).
+
+**Set the two values in one of these two places.** You don't need both.
+
+**Option A — in `/etc/deltadewa/backup.env`.** Create or edit the file,
+and keep it root-owned with mode `0600`:
+
 ```bash
-# root's crontab (sudo crontab -e) — the offsite backup push. Separate
-# from deploy's crontab because the push credential is root-owned (§10).
-# BACKUP_REMOTE is required — the script fails loudly at the first line
-# if it's unset (#243); see §10 for why neither value below goes in
-# .env or gets hardcoded in the script. BACKUP_HEARTBEAT_URL wires up
-# the third dead-man's-switch check — see §13. Before this first runs:
-# `age` must be installed (§1) and BACKUP_AGE_RECIPIENTS_FILE (default
-# /etc/deltadewa/backup-age-recipients.txt, §10) must exist with both
-# recipients' public keys — the script fails loudly, not silently
-# unencrypted, if either is missing (#320).
+sudo mkdir -p /etc/deltadewa
+sudoedit /etc/deltadewa/backup.env
+sudo chmod 600 /etc/deltadewa/backup.env
+```
+
+The script reads the file as shell code, so keep the quotes: without
+them, a character such as `&` in a URL breaks the line.
+
+```bash
+# /etc/deltadewa/backup.env
+BACKUP_REMOTE='<see private ops doc>'
+BACKUP_HEARTBEAT_URL='<see private ops doc>'
+```
+
+Root's crontab then needs only the schedule line:
+
+```bash
+sudo crontab -e
+30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
+```
+
+**Option B — in root's crontab**, above the schedule line. No
+`backup.env` is needed:
+
+```bash
 sudo crontab -e
 BACKUP_REMOTE=<see private ops doc>
 BACKUP_HEARTBEAT_URL=<see private ops doc>
 30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
 ```
+
+If a value is set in both places, the crontab wins (§10). So when you use
+Option A, an empty `sudo crontab -l | grep BACKUP_` is expected. A manual
+run differs between the two options (§11). The offsite backup does not
+carry `backup.env`, so a new droplet needs the values set again, from the
+private ops doc.
+
+**Moving the digest from Sunday to Monday (once, upgrading from 1.x).**
+Time the edit, or one week comes out wrong:
+
+1. Wait for a Sunday digest, then for the Monday 15:30 UTC after it. Make
+   steps 2 and 3 **after that and before the next Sunday 03:00 UTC**. An edit
+   made sooner fires a digest the very next day: a one-day period, and every
+   "Nth week" count moves up twice.
+2. In `deploy`'s crontab, replace the `0 3 * * 0` digest line with the
+   `30 15 * * 1` line above.
+3. At the heartbeat service, change the **digest** check to the same
+   schedule (`30 15 * * 1`, UTC; grace 1 day, §13). Left as a one-week
+   period it alarms before the first Monday run. Check that its next expected
+   ping is the coming Monday. Some services count from the last ping and show
+   the check late as soon as you change it. Do **not** ping its URL by hand to
+   clear that: a hand ping reads as a digest that was sent. Leave it, and on
+   the first Monday check that the email arrived and the check turned green.
+
+The first period after the move is **8 days**. Weekly and realized carry use
+the actual number of days, and the "Nth week" counts count digests, so
+neither needs adjusting.
 
 **Log rotation (#244)** — install once, as root:
 
@@ -1317,18 +1398,20 @@ needed here.
   default or fallback — the script fails loudly at the top if it's unset,
   rather than reusing whatever happened to be configured from a previous
   run.
-- **The optional token alternative** — `/etc/deltadewa/backup.env`
+- **The backup settings file (optional)** — `/etc/deltadewa/backup.env`
   (mode `0600`, root-owned), sourced by `ops/backup-exports.sh` if
   present, before `BACKUP_REMOTE` is even checked for (so this file alone
-  is enough to satisfy it). **Never** put the backup-remote credential in
+  is enough to satisfy it). It is one of the two places for `BACKUP_REMOTE`
+  and `BACKUP_HEARTBEAT_URL` (§9, Option A), and it can also hold a
+  token-based push credential as an alternative to the SSH deploy key
+  above. **Never** put the backup-remote credential in
   `.env` — `env_file: .env` is read into the `jobs` container, so
   anything there is exposed to every job command run through it; the
   whole point of a host-side credential (SSH key or this file) is that it
-  never enters a container at all. This same file (or the crontab line
-  itself, §9) is also where `BACKUP_REMOTE` and `BACKUP_HEARTBEAT_URL`
-  are set — `.env.example` documents both for discoverability, but the
-  backup cron never reads `.env` for the same reason: it's root's
-  crontab, not the `jobs` container.
+  never enters a container at all. `.env.example` lists `BACKUP_REMOTE`
+  and `BACKUP_HEARTBEAT_URL` for discoverability, but the backup cron
+  never reads `.env` for the same reason: it's root's crontab, not the
+  `jobs` container.
 
   **The crontab line and this file are not interchangeable (#253):** the
   crontab environment always wins if both set `BACKUP_REMOTE` and/or
@@ -1361,7 +1444,10 @@ docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_repo
 # Weekly digest — build and send
 docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --send-email
 
-# Offsite backup push (root; needs the SSH key from §10)
+# Offsite backup push (root; needs the SSH key from §10). As written, this
+# works with /etc/deltadewa/backup.env (§9, Option A). A manual run does not
+# see variables set in root's crontab, so with Option B pass them inline:
+#   sudo BACKUP_REMOTE='...' BACKUP_HEARTBEAT_URL='...' <same script path>
 sudo /home/deploy/deltadewa/ops/backup-exports.sh
 
 # Position history (#313): start it (once), take a mark by hand (e.g. a
@@ -1375,10 +1461,14 @@ docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
 `config/ips.yaml` the refresh run adds the FRED yield the policy names
 (`rate`), and with a chain source also the SPX option chain (`chain`):
 seven or eight series instead of six. With `marketdata` the chain is the
-last fully closed session, cached raw as `mdchain_SPX` (a few MB); with
-`cboe`, Cboe's delayed-quote file, cached as `chain_SPX` (about 13 MB);
-either keeps the previous session's copy beside it as `.prev`. With
-`chain_source: none` nothing calls a chain host. A chain download failing
+last fully closed session, cached raw as `mdchain_SPX` (a few MB), with the
+previous session's copy beside it as `.prev`. When the newest released
+session is already cached (a weekend, a holiday, a second run the same day)
+no chain request is made: the log says `no chain request made`, the entry's
+`fetched_at` moves to now, and the series counts as refreshed. To ask again
+anyway (the vendor corrected a session you hold), add `--refetch-chain` to
+the refresh command. With `chain_source: none`
+nothing calls a chain host. A chain download failing
 is a partial run (exit `1`): it does not stop the other series or the
 heartbeat. After a live
 chain fetch the job appends a small daily record to
@@ -1399,17 +1489,19 @@ services:
       - "cdn.cboe.com:127.0.0.1"
 EOF
 docker compose -f compose.yaml -f ~/block-cboe.yaml run --rm --no-deps \
-    jobs python -m deltadewa.marketdata.refresh; echo "exit=$?"
+    jobs python -m deltadewa.marketdata.refresh --refetch-chain; echo "exit=$?"
 rm ~/block-cboe.yaml
 ```
 
-Every Cboe reading fails (the chain, spot, skew and the VIX term structure);
-FRED's (`vix`, `vix_history`, `rate`) do not. Expect `NOT refreshed` for the
-five Cboe series, `Fetched 3/8 series live` (with `chain_source: none`,
-four Cboe series and `Fetched 3/7`; with `chain_source: marketdata` and a
-working token the chain does not come from Cboe, so four Cboe series fail
-and the run reads `Fetched 4/8`), exit `1` and a heartbeat ping.
-The cache files are left as they were. A series reads `STALE` in `/health`
+Every Cboe reading fails (spot, the skew index, the skew percentile and the
+VIX term structure); FRED's (`vix`, `vix_history`, `rate`) do not, and
+neither does the chain, which does not come from Cboe. Expect `NOT refreshed`
+for the four Cboe series, then `Fetched 4/8 series live` (`Fetched 3/7` with
+`chain_source: none`), exit `1` and a heartbeat ping. (`--refetch-chain`
+makes the count the same every time: without it, a chain already held counts
+as refreshed with no request.) This is a real run: the series that succeed are
+written to the live cache, and the refresh heartbeat is pinged. The failed
+series' cache files are left as they were. A series reads `STALE` in `/health`
 only once its cache is older than `market_environment.data_ttl_minutes`, so
 the run's own log and the unchanged cache files are the proof, not `/health`
 straight afterwards.
@@ -1428,7 +1520,7 @@ See `deltadewa/marketdata/refresh.py`'s module docstring for the
 authoritative version of this table.
 
 **A chain that never works does not trip the dead-man's switch.** A missing or
-rejected `MARKETDATA_TOKEN` (or Cboe's block) leaves the `chain` series failing
+rejected `MARKETDATA_TOKEN` leaves the `chain` series failing
 every night: exit `1`, and the heartbeat still pings. After any deploy, and
 weekly, look for `chain: NOT refreshed` in `logs/refresh.log` and for a
 `freshness_reason` naming the chain in `/health` (§12).
@@ -1522,8 +1614,8 @@ to read):
   heartbeat (§13), which would normally have alarmed first.
   `"market_data STALE (oldest series: chain (pricing feed))"` (or `rate`)
   is the pricing feed (9b, §4.1): an input in `pricing_feed.adopt` is
-  priced on that series and it is stale, or past `max_quote_age_days` and
-  so `UNAVAILABLE` (the book is then priced on your typed values, and the
+  priced on that series and it is stale, or more than
+  `max_quote_age_sessions` behind and so `UNAVAILABLE` (the book is then priced on your typed values, and the
   banner says so). A chain no input adopts is only listed under
   `market_data.feed`, never counted.
   `"pricing_inputs UNKNOWN (...)"` is the *book* half — a hand-entered
@@ -1592,14 +1684,16 @@ grace window (see §13).
 ## 13. What each heartbeat alarm means when it fires
 
 `REFRESH_HEARTBEAT_URL`, `DIGEST_HEARTBEAT_URL`, and
-`BACKUP_HEARTBEAT_URL` (`.env`/root's crontab, §10) are three *separate*
+`BACKUP_HEARTBEAT_URL` (the first two in `.env`; the last in
+`/etc/deltadewa/backup.env` or root's crontab, §9) are three *separate*
 checks because the three jobs fail independently and an overdue alarm
 means something different for each — see `deltadewa/heartbeat.py`'s
 docstring for the refresh/digest design rationale (`ops/backup-exports.sh`'s
 own `ping_heartbeat()` mirrors the same contract in bash, since that cron
 runs outside Python entirely). Suggested starting grace periods
 (comfortably over each job's own schedule; tune from there): refresh —
-period 1 day, grace 4 hours; digest — period 1 week, grace 1 day; backup
+period 1 day, grace 4 hours; digest — schedule `30 15 * * 1` (UTC; or a
+period of 1 week), grace 1 day; backup
 — period 1 day, grace 4 hours (same cadence reasoning as refresh — it
 also runs nightly, at 03:30).
 

@@ -17,7 +17,82 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **Breaking: a fetched value's age is counted in sessions, not calendar days
+  (#519).** `pricing_feed.max_quote_age_days` is replaced by the required
+  `pricing_feed.max_quote_age_sessions`. A value's age is now the number of
+  sessions after its own date that its source could already have released:
+  NYSE sessions from 09:30 New York the next trading day for the option chain
+  and the index close, and bond-market days from 17:00 New York the next
+  Federal Reserve business day for the FRED yield. A weekend, a holiday and
+  the hours before a release add nothing. The banner, the provenance panel,
+  the `/design` liquidity and Pricing inputs panels and the resolver's reasons
+  say "N sessions behind", and `/health` adds `sessions_behind` to each feed
+  series.
+  **Before deploying:** in the host's `config/ips.yaml`, replace
+  `max_quote_age_days` with `max_quote_age_sessions`. The templates carry 3 as
+  an example value. A file with only the old key does not load.
+- **The weekly digest moves to Monday 15:30 UTC (#520).** On an ordinary
+  Monday it prices Friday's close (the Sunday run always priced Thursday's).
+  On a Monday market holiday it prices Thursday's and says so, naming both
+  days; after a late or failed refresh it says how many sessions behind the
+  close is. The weekly mark moves with it, so **the first period after the
+  move is 8 days**.
+  **Deploy step:** change the digest's crontab line and the digest check's
+  schedule at the heartbeat service, after the Monday 15:30 UTC that follows a
+  Sunday digest and before the next Sunday 03:00 UTC (RUNBOOK §9).
+
+- **The refresh job no longer re-downloads a chain it already holds (#524).**
+  When the newest released session is cached (a weekend, a holiday, a second
+  run the same day) it makes no chain request, logs that, brings the entry's
+  `fetched_at` up to now and counts the chain as refreshed, so the exit code,
+  the heartbeat and every freshness grade match a successful fetch.
+  `--refetch-chain` asks anyway.
+- **A roll window that opens on a closed day is no longer given as the day to
+  roll by (#522).** The action then reads `ROLL BY: window opens <date>; first
+  trading day <date>`, and the Roll plan's reasoning says the same, on
+  `/design`, `/monitor` and the digest. On a trading day it reads `ROLL BY
+  <date>` as before. The time trigger's own edge has not moved.
+- **A candidate past the chain's last listed expiry is unmeasured (#521).**
+  It was priced on the book's typed flat volatility, which nothing grades, so
+  it could look cheapest for that reason alone. The strike candidates, the
+  sizing workbench and the ladder composer now say `UNMEASURED` with the two
+  expiries and print no figure or verdict; a ladder with one such rung shows no
+  contract counts, totals or scorecard. A roll's delta-based target past the
+  chain is solved on the held leg's own volatility, as its cost already was.
+  Unchanged: other gaps in the chain (still the book's flat volatility,
+  labelled), a volatility you type, and running with no fetched chain.
+- **A reading's date is no longer printed as the evening before (#506).** The
+  banner, `/monitor`'s observed-spot line and the provenance panel converted a
+  date-only observation as if it were an instant, so it showed one day early
+  with an invented 19:00 (20:00 in summer). It is now just the date. Real
+  instants, such as when the data was fetched or when you confirmed an input,
+  show in the program's timezone with the zone, in the provenance panel too.
+  `/health` is unchanged, and no freshness grade depended on this.
+
+### Removed
+
+- **Breaking, only for a policy that names it: `pricing_feed.chain_source:
+  cboe` (#523).** Cboe's delayed-quote chain is retired: Cboe prohibits
+  automated extraction, and nothing fetches it any more. `cboe` is now an
+  ordinary invalid value, and the error lists `none` and `marketdata`. The six
+  readings from Cboe's index history files are unchanged.
+  `docs/market-data.md` gains "Data sources and terms".
+  **Before deploying:** if the host's `config/ips.yaml` says `cboe`, change it.
+  Any `cache/chain_SPX.json` and `chain_SPX.prev.json` left on the host are
+  read by nothing and can be deleted.
+
+### Fixed
+
+- **A trade or edit dated on a weekly mark's own date now falls on the side of
+  the mark it was recorded on (#520).** Periods were assigned by date alone,
+  which assumed no trade could share a mark's date. With the digest moving to a
+  Monday, a roll recorded after it would have made two periods not
+  reconcilable, and a Remove would have flagged the period already reported
+  while the period that lost the lot read reconcilable. `/design` no longer
+  warns about back-dating for a trade dated on the latest mark's date. No saved
+  record changes.
 
 ## [1.0.0] - 2026-11-22
 

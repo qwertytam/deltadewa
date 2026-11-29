@@ -59,6 +59,8 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
+from deltadewa.marketdata.chain import first_trading_day, is_trading_day
+from deltadewa.portfolio.vol_quote import BeyondChainError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -138,13 +140,40 @@ def action_label(action: RollAction, window_opens: date | None = None) -> str:
     """Return the words every surface prints for an action (#461).
 
     ``ROLL BY 2026-12-22`` for a dated action, the plain upper-case name
-    otherwise. One function, so the roll plan, ``/monitor``, the roll status
-    table and the digest cannot word the same action, or its date,
-    differently.
+    otherwise. When the window opens on a day the market is closed, the
+    dated form says both days (:func:`window_dates`) rather than print a
+    day nothing can be traded on as the day to roll by (#522). One
+    function, so the roll plan, ``/monitor``, the roll status table and the
+    digest cannot word the same action, or its date, differently.
     """
     if action is RollAction.ROLL_BY and window_opens is not None:
-        return f"ROLL BY {window_opens.isoformat()}"
+        if is_trading_day(window_opens):
+            return f"ROLL BY {window_opens.isoformat()}"
+        return f"ROLL BY: {window_dates(window_opens)}"
     return action.value.replace("_", " ")
+
+
+def window_dates(window_opens: date) -> str:
+    """Return when the roll window opens, as a reader can act on it.
+
+    The date alone on a trading day. Otherwise ``window opens <date>; first
+    trading day <date>``. The time trigger's own edge does not move (#470):
+    the first date is when it reads ROLL, the second the first day the open
+    window can be traded.
+
+    Args:
+        window_opens: The date the time trigger first reads ROLL.
+
+    Returns:
+        The words, with no trailing full stop.
+
+    """
+    if is_trading_day(window_opens):
+        return f"window opens {window_opens.isoformat()}"
+    return (
+        f"window opens {window_opens.isoformat()}; first trading day "
+        f"{first_trading_day(window_opens).isoformat()}"
+    )
 
 
 ROLL_NOW_LABEL: Final[str] = action_label(RollAction.ROLL_NOW)
@@ -849,13 +878,20 @@ def _sentence(reason: str) -> str:
     return reason if reason.endswith(".") else f"{reason}."
 
 
+def _capitalised(text: str) -> str:
+    """Return *text* with its first letter upper-cased, the rest as is."""
+    return text[:1].upper() + text[1:]
+
+
 def _roll_by_rationale(record: RollStatusRecord) -> str:
     """State the rule and the date for a leg in Rule 1's review buffer."""
-    opens = roll_window_opens(record).isoformat()
-    return (
-        f"Time trigger: {_sentence(record.time_trigger.reason)}"
-        f" Roll by {opens}, when the window opens."
+    opens = roll_window_opens(record)
+    by = (
+        f"Roll by {opens.isoformat()}, when the window opens."
+        if is_trading_day(opens)
+        else f"{_capitalised(window_dates(opens))}."
     )
+    return f"Time trigger: {_sentence(record.time_trigger.reason)} {by}"
 
 
 # One resolution per trigger: the action that trigger asks for, and why.
@@ -971,10 +1007,10 @@ def _also_note(
             " is not a reason to roll sooner."
         )
     if name == "time" and action is RollAction.ROLL_BY:
-        opens = roll_window_opens(record).isoformat()
+        opens = roll_window_opens(record)
         return (
-            f"The time trigger is also in its review band; the window opens"
-            f" {opens}."
+            "The time trigger is also in its review band; the"
+            f" {window_dates(opens)}."
         )
     if name == "time" and action is RollAction.DELAY:
         return (
@@ -1076,6 +1112,36 @@ def leg_action(
     )
 
 
+def _delta_target(
+    portfolio: OptionPortfolio,
+    held: OptionPosition,
+    *,
+    target_delta: float,
+    days_to_maturity: int,
+) -> float | None:
+    """Solve a roll's target strike at the held leg's remaining maturity.
+
+    Past the chain's last listed expiry the solve uses the held leg's own
+    volatility, as the roll's cost does
+    (:func:`~deltadewa.analysis.roll_status.roll_target_vol`), and never
+    the book's typed flat one (#521).
+    """
+    maturity_years = days_to_maturity / const.DAYS_PER_YEAR
+    try:
+        return strike_for_delta(
+            portfolio,
+            target_delta=target_delta,
+            maturity_years=maturity_years,
+        )
+    except BeyondChainError:
+        return strike_for_delta(
+            portfolio,
+            target_delta=target_delta,
+            maturity_years=maturity_years,
+            vol=held.option.volatility,
+        )
+
+
 def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # one structure's full roll context; every argument is a distinct input
     structure: RollStructure,
     *,
@@ -1104,12 +1170,11 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
                     anchor_record.moneyness.entry_otm_pct,
                 )
         elif target_basis == "delta" and target_delta is not None:
-            anchor_target = strike_for_delta(
+            anchor_target = _delta_target(
                 portfolio,
+                anchor,
                 target_delta=target_delta,
-                maturity_years=(
-                    anchor_record.days_to_maturity / const.DAYS_PER_YEAR
-                ),
+                days_to_maturity=anchor_record.days_to_maturity,
             )
 
     # ── Netted cost across every leg ─────────────────────────────────────

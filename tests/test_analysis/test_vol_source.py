@@ -8,7 +8,8 @@ interpolation rule has an exact expected answer.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -38,8 +39,9 @@ from deltadewa.analysis.vol_source import (
 )
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import ChainSource, IpsPricingFeed
-from deltadewa.marketdata.chain import parse_cboe_chain
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from deltadewa.portfolio.core import OptionPortfolio
+from deltadewa.portfolio.vol_quote import BeyondChainError
 from tests.chain_builders import (
     DECEMBER,
     DIVIDEND,
@@ -59,8 +61,8 @@ from tests.test_analysis.test_convexity_agreement import _SPOT, _ips, _portfolio
 _FEED = IpsPricingFeed(
     adopt=("volatility",),
     rate_series="DGS1",
-    chain_source=ChainSource.CBOE,
-    max_quote_age_days=5,
+    chain_source=ChainSource.MARKETDATA,
+    max_quote_age_sessions=3,
     max_spread_pct=25.0,
     override_warn_vol_points=2.0,
 )
@@ -71,7 +73,7 @@ _TERM = {_NEAR: 0.20, JUNE_THURSDAY: 0.24, DECEMBER: 0.28}
 
 
 def _source(snapshot_payload: dict | None = None) -> ChainVolSource:
-    snapshot = parse_cboe_chain(
+    snapshot = parse_marketdata_chain(
         snapshot_payload if snapshot_payload is not None else standard_chain(),
     )
     return ChainVolSource(
@@ -79,7 +81,11 @@ def _source(snapshot_payload: dict | None = None) -> ChainVolSource:
         risk_free_rate=RATE,
         dividend_yield=DIVIDEND,
         feed=_FEED,
-        program_date=SESSION,
+        now=datetime.combine(
+            SESSION,
+            time(21),
+            tzinfo=ZoneInfo("America/New_York"),
+        ),
         book_vol=_BOOK_VOL,
     )
 
@@ -188,7 +194,6 @@ class TestOneChain:
             (2000.0, DECEMBER),  # a strike below every listed one
             (6000.0, DECEMBER),  # a strike above every listed one
             (4000.0, date(2026, 11, 20)),  # an expiry before the first
-            (4000.0, date(2031, 1, 1)),  # an expiry after the last
         ],
     )
     def test_outside_the_listed_range_is_the_book_vol_not_a_guess(
@@ -203,6 +208,18 @@ class TestOneChain:
         )
 
         assert quote == VolQuote(_BOOK_VOL, VolOrigin.BOOK_FLAT)
+
+    def test_past_the_last_listed_expiry_there_is_no_volatility(self) -> None:
+        """#521: not the book's flat figure, which nothing grades."""
+        with pytest.raises(BeyondChainError) as raised:
+            _source(_term_chain()).vol_for(
+                strike=4000.0,
+                maturity=date(2031, 1, 1),
+                option_type=OptionType.PUT,
+            )
+
+        assert raised.value.last_listed == max(_TERM)
+        assert "past the chain's last listed expiry" in str(raised.value)
 
     def test_an_unusable_contract_is_skipped_for_its_neighbours(self) -> None:
         """No bid at the listed strike: interpolate between the usable ones."""

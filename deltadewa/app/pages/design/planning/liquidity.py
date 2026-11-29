@@ -39,6 +39,10 @@ from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_trading_date
+from deltadewa.marketdata.releases import (
+    chain_sessions_behind,
+    describe_sessions_behind,
+)
 from deltadewa.portfolio.liquidity import (
     LiquidityObservation,
     LiquiditySource,
@@ -51,7 +55,7 @@ from ..book import (
 )
 
 if TYPE_CHECKING:
-    from datetime import date
+    from datetime import datetime
 
     from dash.development.base_component import Component
 
@@ -280,9 +284,12 @@ def _fetched_for_book(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     market_data: MarketDataProvider | None,
-    program_date: date,
+    graded_at: datetime,
 ) -> tuple[dict[str, LiquidityObservation], str]:
     """Derive each held leg's fetched quote from the cached chain.
+
+    *graded_at* is when the process resolved its prices: a quote's age is
+    graded there, as the book's prices were.
 
     Returns:
         ``(by position id, note)``. The note says why there are none, or
@@ -301,28 +308,33 @@ def _fetched_for_book(
         snapshot,
         portfolio,
         feed,
-        program_date=program_date,
+        now=graded_at,
     ).items():
         observation = fetched_observation(reading)
         if observation is not None:
             fetched[position_id] = observation
     session = f"{snapshot.session_date:%Y-%m-%d}"
-    age_days = (program_date - snapshot.session_date).days
-    if age_days > feed.max_quote_age_days:
+    behind = chain_sessions_behind(snapshot.session_date, now=graded_at)
+    if behind > feed.max_quote_age_sessions:
         return fetched, (
-            f"The cached chain is the {session} close, {age_days} days old, "
-            f"past pricing_feed.max_quote_age_days ({feed.max_quote_age_days}"
-            "): fetched quotes are not used until the refresh job runs again."
+            f"The cached chain is the {session} close, "
+            f"{describe_sessions_behind(behind)}, past "
+            "pricing_feed.max_quote_age_sessions "
+            f"({feed.max_quote_age_sessions}): fetched quotes are not used "
+            "until the refresh job fetches a newer chain."
         )
+    age = f", {describe_sessions_behind(behind)}" if behind else ""
     return fetched, (
         f"Fetched quotes are the {session} close "
-        f"({chain.observation.source.value.lower()})."
+        f"({chain.observation.source.value.lower()}{age})."
     )
 
 
 def _build_checklist(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
+    *,
+    graded_at: datetime,
     market_data: MarketDataProvider | None = None,
 ) -> tuple[LiquidityChecklist, str]:
     program_date = program_trading_date(ips_config.program.timezone).date()
@@ -331,7 +343,7 @@ def _build_checklist(
             portfolio,
             ips_config,
             market_data,
-            program_date,
+            graded_at,
         )
     except Exception:  # pylint: disable=broad-exception-caught
         # The fetched half is a bonus: a fault reading the chain must not
@@ -359,12 +371,18 @@ def _render_liquidity_panel_logic(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
+    graded_at: datetime,
     market_data: MarketDataProvider | None = None,
 ) -> Component:
     """Render the liquidity checklist for the current book."""
 
     def build() -> Component:
-        checklist, note = _build_checklist(portfolio, ips_config, market_data)
+        checklist, note = _build_checklist(
+            portfolio,
+            ips_config,
+            graded_at=graded_at,
+            market_data=market_data,
+        )
         return _liquidity_panel_view(checklist, ips_config, note)
 
     return _safe_render(build)
@@ -398,6 +416,7 @@ def layout(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
+    graded_at: datetime,
     market_data: MarketDataProvider | None = None,
 ) -> html.Div:
     """Build the Liquidity Check panel: checklist, then the record form."""
@@ -409,6 +428,7 @@ def layout(
                 _render_liquidity_panel_logic(
                     portfolio=portfolio,
                     ips_config=ips_config,
+                    graded_at=graded_at,
                     market_data=market_data,
                 ),
                 id=_PANEL_ID,
@@ -457,6 +477,7 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         return _render_liquidity_panel_logic(
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
+            graded_at=app.program_state.resolution.resolved_at,
             market_data=app.market_data,
         )
 

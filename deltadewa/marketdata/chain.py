@@ -1,9 +1,10 @@
-"""Cboe delayed-quote option chain: parse it, date it, match a contract.
+"""An SPX option chain: its contracts, and which one a leg is.
 
-Pure: no I/O, no clock. The provider fetches and caches the raw payload;
-this module turns it into a :class:`ChainSnapshot` and answers "which
-listed contract is this leg?". Everything here was measured on a real
-payload in the 9b.0 spike (``docs/market-data.md``, "Option-chain spike"):
+Pure: no I/O, no clock. The provider fetches and caches the vendor's
+payload (``deltadewa.marketdata.marketdata_chain`` parses it into the
+:class:`ChainSnapshot` defined here), and this module answers "which listed
+contract is this leg?". The contract rules were measured on a real chain in
+the 9b.0 spike (``docs/market-data.md``, "Option-chain spike"):
 
 - A contract is named in OCC form: root, ``YYMMDD``, ``C`` or ``P``, then
   the strike times 1000 as eight digits. The expiry date is read **from the
@@ -13,11 +14,8 @@ payload in the 9b.0 spike (``docs/market-data.md``, "Option-chain spike"):
   weekly/daily, and ``SPXO`` an unidentified third that is never matched.
   Where both ``SPX`` and ``SPXW`` list a date, ``SPX`` is preferred and the
   match says so (:attr:`MatchFlag.AMBIGUOUS_ROOT`).
-- The top-level ``timestamp`` is **naive UTC**; the only quote time in the
-  payload. A contract's ``last_trade_time`` says nothing about quote age.
-- A contract's ``iv`` is a decimal fraction, and ``0`` means the vendor did
-  not solve it (deep in the money, or unquoted): a bid and an IV are tested
-  separately.
+- A vendor's ``iv`` is not needed: every IV here is solved from the mid, so
+  a bid is tested on its own.
 """
 
 from __future__ import annotations
@@ -25,7 +23,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final
@@ -37,7 +35,7 @@ from deltadewa.constants import OptionType
 from deltadewa.marketdata._errors import MarketDataError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    pass
 
 __all__ = [
     "SESSION_CLOSE",
@@ -47,19 +45,14 @@ __all__ = [
     "MatchFlag",
     "OccTerms",
     "finite_number",
+    "first_trading_day",
     "is_trading_day",
-    "parse_cboe_chain",
     "parse_occ_symbol",
-    "payload_session_date",
-    "quote_session_date",
     "session_close",
 ]
 
 _NEW_YORK: Final[ZoneInfo] = ZoneInfo("America/New_York")
 _NYSE: Final[QtLib.Calendar] = QtLib.UnitedStates(QtLib.UnitedStates.NYSE)
-
-#: Before this New York time a payload still describes the previous session.
-_SESSION_OPEN: Final[time] = time(9, 30)
 
 #: SPX options trade until 16:15 New York; the close a quote is dated to.
 SESSION_CLOSE: Final[time] = time(16, 15)
@@ -95,7 +88,7 @@ class MatchFlag(StrEnum):
     AMBIGUOUS_ROOT = "AMBIGUOUS-ROOT"
     """Both ``SPX`` and ``SPXW`` list the date; ``SPX`` was used."""
     STALE_QUOTE = "STALE-QUOTE"
-    """The snapshot's session is older than ``max_quote_age_days``."""
+    """The session is more than ``max_quote_age_sessions`` behind."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,10 +156,10 @@ class ChainSnapshot:
     """A parsed chain: the index level, when it was struck, the contracts.
 
     Attributes:
-        underlying: The vendor's symbol for the chain (``_SPX``).
-        spot: The index level in the payload (``current_price``), struck at
-            the same instant as the quotes.
-        quoted_at: When the payload was generated (timezone-aware UTC).
+        underlying: The vendor's symbol for the chain (``SPX``).
+        spot: The index level in the payload, struck at the same instant as
+            the quotes.
+        quoted_at: When the quotes were struck (timezone-aware UTC).
         session_date: The trading session the quotes belong to.
         quotes: Every kept contract.
 
@@ -280,37 +273,16 @@ def is_trading_day(day: date) -> bool:
     )
 
 
+def first_trading_day(day: date) -> date:
+    """Return *day* if the NYSE is open on it, else the first day it is."""
+    while not is_trading_day(day):
+        day += timedelta(days=1)
+    return day
+
+
 def session_close(day: date) -> datetime:
     """Return the SPX options close on *day* (16:15, aware New York)."""
     return datetime.combine(day, SESSION_CLOSE, tzinfo=_NEW_YORK)
-
-
-def quote_session_date(quoted_at: datetime) -> date:
-    """Return the trading session a payload's quotes belong to.
-
-    A payload generated overnight, at a weekend or on a holiday describes
-    the last session that closed; one generated from 09:30 New York on a
-    trading day describes that day.
-
-    Args:
-        quoted_at: When the payload was generated (timezone-aware).
-
-    Returns:
-        The session date.
-
-    Raises:
-        ValueError: If *quoted_at* is naive.
-
-    """
-    if quoted_at.tzinfo is None:
-        raise ValueError("quoted_at must be timezone-aware")
-    local = quoted_at.astimezone(_NEW_YORK)
-    day = local.date()
-    if local.time() < _SESSION_OPEN:
-        day -= timedelta(days=1)
-    while not is_trading_day(day):
-        day -= timedelta(days=1)
-    return day
 
 
 def finite_number(raw: Any, field: str, symbol: str) -> float:  # ruff: ignore[any-type]  # JSON scalar
@@ -382,118 +354,4 @@ def parse_occ_symbol(symbol: str) -> OccTerms | None:
             OptionType.CALL if found["right"] == "C" else OptionType.PUT
         ),
         strike=int(found["strike"]) / _STRIKE_SCALE,
-    )
-
-
-def _parse_quote(raw: Mapping[str, Any]) -> ChainQuote | None:
-    """Parse one contract, or return ``None`` for a dropped root."""
-    symbol = str(raw["option"])
-    terms = parse_occ_symbol(symbol)
-    if terms is None:
-        return None
-    iv = finite_number(raw.get("iv"), "iv", symbol)
-    oi = raw.get("open_interest")
-    volume = raw.get("volume")
-    return ChainQuote(
-        symbol=symbol,
-        root=terms.root,
-        expiry=terms.expiry,
-        option_type=terms.option_type,
-        strike=terms.strike,
-        bid=finite_number(raw.get("bid"), "bid", symbol),
-        ask=finite_number(raw.get("ask"), "ask", symbol),
-        vendor_iv=iv if iv > 0.0 else None,
-        open_interest=(
-            None if oi is None else int(finite_number(oi, "oi", symbol))
-        ),
-        volume=(
-            None
-            if volume is None
-            else int(finite_number(volume, "vol", symbol))
-        ),
-    )
-
-
-def _payload_stamp(payload: Mapping[str, Any]) -> datetime:
-    """Return the payload's generation time as an aware UTC datetime.
-
-    The vendor writes the top-level ``timestamp`` as naive UTC.
-
-    Raises:
-        KeyError: The payload has no ``timestamp``.
-        ValueError: It does not read as ``YYYY-MM-DD HH:MM:SS``.
-
-    """
-    return datetime.strptime(  # parsed naive, tagged UTC next
-        str(payload["timestamp"]),
-        "%Y-%m-%d %H:%M:%S",
-    ).replace(tzinfo=UTC)
-
-
-def payload_session_date(payload: Mapping[str, Any]) -> date | None:
-    """Return the trading session a raw payload belongs to, or ``None``.
-
-    Cheap (it reads one field, not the contracts) and never raises: the
-    disk cache uses it to decide whether a new payload is a new session, and
-    an unreadable old entry must not stop a good new one from being written.
-    """
-    try:
-        return quote_session_date(_payload_stamp(payload))
-    except (KeyError, TypeError, ValueError, AttributeError):
-        return None
-
-
-def parse_cboe_chain(payload: Mapping[str, Any]) -> ChainSnapshot:
-    """Turn a Cboe delayed-quote payload into a :class:`ChainSnapshot`.
-
-    ``SPXO`` contracts are dropped. Every way this can fail is reported as
-    :class:`~deltadewa.marketdata.MarketDataError`, never as a bare
-    ``KeyError`` or ``ValueError``: it runs inside the refresh job's fetch,
-    where only ``MarketDataError`` is contained per series, and a payload
-    that does not parse must not replace a good cache entry.
-
-    Args:
-        payload: The decoded JSON (``timestamp``, ``data``, ``symbol``).
-
-    Returns:
-        The parsed snapshot.
-
-    Raises:
-        MarketDataError: On any malformed or unrecognised payload.
-
-    """
-    try:
-        data = payload["data"]
-        stamp = _payload_stamp(payload)
-        spot = float(data["current_price"])
-        raw_options = data["options"]
-        quotes = tuple(
-            quote
-            for quote in (_parse_quote(raw) for raw in raw_options)
-            if quote is not None
-        )
-        underlying = str(payload.get("symbol", ""))
-    except (
-        KeyError,
-        TypeError,
-        ValueError,
-        AttributeError,
-        OverflowError,
-    ) as exc:
-        raise MarketDataError(
-            f"unreadable option-chain payload: {exc}",
-        ) from exc
-    if not math.isfinite(spot) or spot <= 0.0 or not quotes:
-        # float() accepts JSON's NaN and Infinity, and neither fails the
-        # sign test: a non-finite index level must not be cached as a good
-        # chain (the contract fields are held to the same rule in _number).
-        raise MarketDataError(
-            "option-chain payload has no usable index level or contracts",
-        )
-    return ChainSnapshot(
-        underlying=underlying,
-        spot=spot,
-        quoted_at=stamp,
-        session_date=quote_session_date(stamp),
-        quotes=quotes,
     )

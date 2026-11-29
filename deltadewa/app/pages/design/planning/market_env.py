@@ -2,7 +2,7 @@
 
 The three readings :func:`~deltadewa.analysis.decision_matrix.decision_matrix`
 takes, shown together with the verdict they produce. Splitting them
-across surfaces — the numbers nowhere, the verdict in the Sunday
+across surfaces — the numbers nowhere, the verdict in the weekly
 digest — is what the 2026-08-06 re-audit found had lost them.
 
 The market-environment snapshot (``market_env``) is a parameter, not
@@ -351,7 +351,7 @@ def _market_env_panel_view(
     Part X #6, #7 and #8 are exactly the three inputs
     :func:`~deltadewa.analysis.decision_matrix.decision_matrix` takes, so
     they are shown here together with the verdict they produce. Splitting
-    them across surfaces — the numbers nowhere, the verdict in the Sunday
+    them across surfaces — the numbers nowhere, the verdict in the weekly
     digest — is what the 2026-08-06 re-audit found had lost them.
     """
     cost_text = (

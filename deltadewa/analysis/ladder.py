@@ -47,7 +47,11 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from deltadewa import constants as const
-from deltadewa.analysis.candidate import CandidateMetrics, evaluate_candidate
+from deltadewa.analysis.candidate import (
+    CandidateMetrics,
+    candidate_maturity_date,
+    evaluate_candidate,
+)
 from deltadewa.analysis.convexity_band import (
     same_crash_depth,
     with_ips_depth,
@@ -64,7 +68,7 @@ from deltadewa.analysis.sizing import SizingBasis, size_from_unit, sizing_basis
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.vol_quote import VolOrigin
+from deltadewa.portfolio.vol_quote import BeyondChainError, VolOrigin
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -355,6 +359,55 @@ class SizedLadder:
         return self.implied_annual_carry <= self.basis.carry_budget
 
 
+@dataclass(frozen=True)
+class UnmeasuredRung:
+    """A proposed rung that cannot be priced (#521).
+
+    Attributes:
+        spec: The rung as proposed.
+        reason: Why, naming both expiries.
+
+    """
+
+    spec: RungSpec
+    reason: str
+
+
+def unmeasured_rungs(
+    portfolio: OptionPortfolio,
+    ladder: ProposedLadder,
+) -> tuple[UnmeasuredRung, ...]:
+    """Return the rungs past the chain's last listed expiry.
+
+    A ladder is sized as one: its contract counts come from every rung's
+    payoff together. So one unmeasured rung makes the whole ladder's totals
+    and grades unmeasured. Ask this before :func:`size_ladder`, which raises
+    on such a rung.
+
+    Args:
+        portfolio: Live portfolio supplying the chain and valuation date.
+        ladder: The proposal.
+
+    Returns:
+        One entry per unmeasured rung, in ladder order; empty when every
+        rung can be priced.
+
+    """
+    found: list[UnmeasuredRung] = []
+    for rung in ladder.rungs:
+        try:
+            portfolio.candidate_vol(
+                strike=portfolio.spot_price * (1.0 - rung.pct_otm / 100.0),
+                maturity=candidate_maturity_date(
+                    portfolio,
+                    rung.maturity_years,
+                ),
+            )
+        except BeyondChainError as exc:
+            found.append(UnmeasuredRung(spec=rung, reason=str(exc)))
+    return tuple(found)
+
+
 def _allocate_contracts(
     total_units: int,
     weights: Sequence[float],
@@ -404,7 +457,9 @@ def size_ladder(
         The sized ladder.
 
     Raises:
-        ValueError: When the book has no underlying position.
+        ValueError: When the book has no underlying position, or (as
+            ``BeyondChainError``) when a rung is past the chain's last
+            listed expiry and no *vol* is given (:func:`unmeasured_rungs`).
 
     """
     basis = sizing_basis(portfolio, ips_config, purpose="ladder sizing")

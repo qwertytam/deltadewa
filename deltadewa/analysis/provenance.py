@@ -146,6 +146,10 @@ class InputProvenance:
         detail: A one-clause human explanation of the grade.
         origin: Where a typed input's value came from when the feed is
             adopted (``OVERRIDE`` or ``FALLBACK``), else ``None``.
+        sessions_behind: For a pricing-feed series, how many sessions behind
+            the newest releasable one it is: what it is graded on, where
+            ``age_days`` is only the calendar distance. ``None`` otherwise.
+        max_sessions_behind: The policy limit for it, or ``None``.
 
     """
 
@@ -159,6 +163,8 @@ class InputProvenance:
     quality: DataQuality | None
     detail: str
     origin: str | None = None
+    sessions_behind: int | None = None
+    max_sessions_behind: int | None = None
 
 
 @dataclass(frozen=True)
@@ -565,6 +571,8 @@ def _feed_entry(
         max_age_days=None,
         quality=use.quality,
         detail=detail,
+        sessions_behind=use.sessions_behind,
+        max_sessions_behind=use.max_sessions_behind,
     )
 
 

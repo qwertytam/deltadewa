@@ -70,7 +70,11 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
     excluded = record.action is None
     # The label carries the date for a dated action (#461), from the one
     # function every surface uses.
-    action_text = record.action_label or "—"
+    action_text = (
+        fmt.action_lines(record.action_label)
+        if record.action_label is not None
+        else "—"
+    )
     action_class = (
         "verdict-badge verdict-badge--excluded"
         if record.action is None
@@ -190,7 +194,9 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
         "roll is warranted at all (CHECKED). A leg in the review buffer "
         "before the roll window, approaching it but not yet inside it, is "
         "due rather than overdue: it reads ROLL BY the date the window "
-        "opens, and ROLL NOW is kept for a trigger that has reached ROLL. "
+        "opens (and, when the market is closed that day, the first trading "
+        "day after it), and ROLL NOW is kept for a trigger that has reached "
+        "ROLL. "
         "Each says why in the reasoning cell. Legs that get no "
         "recommendation of their own — short legs of a spread, non-puts, "
         "expired legs — are still listed, greyed, with the reason: a leg "

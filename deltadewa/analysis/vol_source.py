@@ -19,9 +19,12 @@ Rules, in order, and nothing is extrapolated:
    two listed expiries either side gives its IV at the strike (exact or
    between strikes), and the two are interpolated in **total variance**
    (``sigma^2 * T``), linear in time, the standard calendar interpolation.
-4. **The book's flat volatility**, labelled ``BOOK_FLAT``, anywhere outside
-   the listed range (a strike beyond the listed ones, an expiry before the
-   first or after the last) or where a neighbour has no usable quote.
+4. **Past the last listed expiry there is no volatility at all** (#521):
+   :class:`~deltadewa.portfolio.vol_quote.BeyondChainError`, and the
+   candidate is unmeasured.
+5. **The book's flat volatility**, labelled ``BOOK_FLAT``, anywhere else the
+   chain cannot say: a strike beyond the listed ones, an expiry before the
+   first, or where a neighbour has no usable quote.
 """
 
 from __future__ import annotations
@@ -31,11 +34,16 @@ from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.chain_quotes import read_contract
-from deltadewa.portfolio.vol_quote import VolOrigin, VolQuote, VolSource
+from deltadewa.portfolio.vol_quote import (
+    BeyondChainError,
+    VolOrigin,
+    VolQuote,
+    VolSource,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from datetime import date
+    from datetime import date, datetime
 
     from deltadewa.constants import OptionType
     from deltadewa.ips_config import IpsPricingFeed
@@ -95,7 +103,7 @@ class ChainVolSource:
         risk_free_rate: float,
         dividend_yield: float,
         feed: IpsPricingFeed,
-        program_date: date,
+        now: datetime,
         book_vol: float,
     ) -> None:
         """Hold the chain and the inputs every IV is solved at.
@@ -105,7 +113,8 @@ class ChainVolSource:
             risk_free_rate: The effective rate the book is priced at.
             dividend_yield: The effective yield the book is priced at.
             feed: The ``pricing_feed`` policy (spread and age limits).
-            program_date: The book's valuation date, for the quote-age test.
+            now: The instant quote age is graded at (aware): the one the
+                process resolved its prices at.
             book_vol: The flat fallback volatility.
 
         """
@@ -113,7 +122,7 @@ class ChainVolSource:
         self._risk_free_rate = risk_free_rate
         self._dividend_yield = dividend_yield
         self._feed = feed
-        self._program_date = program_date
+        self._now = now
         self._book_vol = book_vol
         # Both roots: a contract listed only on the weekly root is still a
         # listed contract (``match`` prefers ``SPX`` where both list a date),
@@ -146,7 +155,12 @@ class ChainVolSource:
             The IV and how it was decided; the book's flat volatility,
             labelled, when the chain cannot say.
 
+        Raises:
+            BeyondChainError: *maturity* is past the last listed expiry.
+
         """
+        if self._expiries and maturity > self._expiries[-1]:
+            raise BeyondChainError(maturity, self._expiries[-1])
         if maturity in self._expiries:
             at_expiry = self._at_listed_expiry(maturity, option_type, strike)
             if at_expiry is not None:
@@ -190,8 +204,8 @@ class ChainVolSource:
                 risk_free_rate=self._risk_free_rate,
                 dividend_yield=self._dividend_yield,
                 max_spread_pct=self._feed.max_spread_pct,
-                max_quote_age_days=self._feed.max_quote_age_days,
-                program_date=self._program_date,
+                max_quote_age_sessions=self._feed.max_quote_age_sessions,
+                now=self._now,
             )
             self._solved_memo[key] = (
                 reading.solved_iv if reading.usable else None

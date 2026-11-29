@@ -13,15 +13,20 @@ from urllib.parse import urlparse
 import pytest
 import requests
 
+from deltadewa.ips_config import ChainSource
 from deltadewa.marketdata import (
     CACHE_MANIFEST_FILENAME,
     CboeFredProvider,
     Source,
 )
 from deltadewa.marketdata import cboe_fred_provider as _cfp_module
+from deltadewa.marketdata import marketdata_chain as _chain_module
 from deltadewa.marketdata import refresh as refresh_module
 from deltadewa.marketdata.refresh import main, refresh_all, verify_read_back
-from tests.chain_builders import standard_chain
+from tests.chain_builders import SESSION
+from tests.marketdata_builders import md_response
+
+_TOKEN = "test-token-not-a-secret"  # ruff: ignore[hardcoded-password-string]
 
 
 class _IncrementingClock:
@@ -84,6 +89,30 @@ def _mock_response(text: str) -> MagicMock:
     return response
 
 
+#: The chain vendor's host, as a request-URL substring.
+_CHAIN_HOST = "api.marketdata.app"
+
+
+def _chain_response(kwargs: dict[str, Any]) -> MagicMock:
+    """Answer a dated chain request with that session's synthetic chain."""
+    asked = date.fromisoformat(kwargs["params"]["date"])
+    chain = MagicMock()
+    chain.status_code = 200
+    chain.json.return_value = md_response(session=asked)
+    return chain
+
+
+def _chain_writer(tmp_path: Path, session: MagicMock) -> CboeFredProvider:
+    """A forced-fetch writer with the chain source configured."""
+    return CboeFredProvider(
+        cache_dir=tmp_path,
+        force_fetch=True,
+        session=session,
+        chain_source=ChainSource.MARKETDATA,
+        marketdata_token=_TOKEN,
+    )
+
+
 def _dispatching_session(
     *,
     fail_url_substrings: frozenset[str] = frozenset(),
@@ -99,15 +128,12 @@ def _dispatching_session(
     partial-failure tests.
     """
 
-    def _get(url: str, timeout: int) -> MagicMock:
+    def _get(url: str, **kwargs: Any) -> MagicMock:
         for needle in fail_url_substrings:
             if needle in url:
                 raise requests.ConnectionError(f"offline: {needle}")
-        if "delayed_quotes" in url:
-            chain = MagicMock()
-            chain.raise_for_status = MagicMock()
-            chain.json.return_value = standard_chain()
-            return chain
+        if _CHAIN_HOST in url:
+            return _chain_response(kwargs)
         if "fred.stlouisfed.org" in urlparse(url).netloc:
             return _mock_response(
                 _DGS1_CSV if "id=DGS1" in url else _VIXCLS_CSV,
@@ -349,7 +375,12 @@ class TestVerifyReadBack:
     ) -> None:
         """No point building a reader when nothing was written live."""
         with patch.object(refresh_module, "CboeFredProvider") as mock_ctor:
-            verified = verify_read_back(tmp_path, "SPX", {})
+            verified = verify_read_back(
+                tmp_path,
+                "SPX",
+                {},
+                chain_source=ChainSource.NONE,
+            )
 
         assert verified == ()
         mock_ctor.assert_not_called()
@@ -362,7 +393,12 @@ class TestVerifyReadBack:
         )
         live, _total = refresh_all(writer, "SPX")
 
-        verified = verify_read_back(tmp_path, "SPX", live)
+        verified = verify_read_back(
+            tmp_path,
+            "SPX",
+            live,
+            chain_source=ChainSource.NONE,
+        )
 
         assert set(verified) == set(live)
         assert len(verified) == 6
@@ -392,7 +428,12 @@ class TestVerifyReadBack:
         }
 
         with caplog.at_level(logging.WARNING):
-            verified = verify_read_back(tmp_path, "SPX", overclaimed)
+            verified = verify_read_back(
+                tmp_path,
+                "SPX",
+                overclaimed,
+                chain_source=ChainSource.NONE,
+            )
 
         assert verified == ()
         assert "read-back STALE" in caplog.text
@@ -435,7 +476,12 @@ class TestVerifyReadBack:
         # write, not vix's own.
         assert live["vix"] < on_disk_fetched_at
 
-        verified = verify_read_back(tmp_path, "SPX", live)
+        verified = verify_read_back(
+            tmp_path,
+            "SPX",
+            live,
+            chain_source=ChainSource.NONE,
+        )
 
         assert "vix" in verified
         assert "vix_history" in verified
@@ -817,14 +863,14 @@ def _ips_without_feed(tmp_path: Path) -> Path:
     return path
 
 
-def _ips_with_cboe_chain(tmp_path: Path) -> Path:
-    """The shipped example with ``chain_source: cboe`` (it ships ``none``)."""
+def _ips_with_chain(tmp_path: Path) -> Path:
+    """The shipped example with a chain source (it ships ``none``)."""
     text = _EXAMPLE_IPS.read_text().replace(
         "  chain_source: none ",
-        "  chain_source: cboe ",
+        "  chain_source: marketdata ",
         1,
     )
-    path = tmp_path / "ips-cboe.yaml"
+    path = tmp_path / "ips-chain.yaml"
     path.write_text(text)
     return path
 
@@ -836,28 +882,26 @@ class TestPricingFeedSeries:
         self,
         tmp_path: Path,
     ) -> None:
-        writer = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(),
+        writer = _chain_writer(
+            tmp_path,
+            _dispatching_session(),
         )
 
         live, total = refresh_all(writer, "SPX")
 
         assert total == 6
         assert {"chain", "rate"}.isdisjoint(live)
-        assert not (tmp_path / "chain_SPX.json").exists()
+        assert not (tmp_path / "mdchain_SPX.json").exists()
 
-    def test_chain_source_none_adds_the_rate_and_never_calls_cboe(
+    def test_chain_source_none_adds_the_rate_and_never_asks_for_a_chain(
         self,
         tmp_path: Path,
     ) -> None:
-        """chain_source: none: the blocked chain host is never asked."""
+        """chain_source: none: the chain vendor is never asked."""
         session = _dispatching_session()
-        writer = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=session,
+        writer = _chain_writer(
+            tmp_path,
+            session,
         )
 
         live, total = refresh_all(writer, "SPX", rate_series="DGS1")
@@ -865,18 +909,17 @@ class TestPricingFeedSeries:
         assert (len(live), total) == (7, 7)
         assert "rate" in live
         assert "chain" not in live
-        assert not (tmp_path / "chain_SPX.json").exists()
+        assert not (tmp_path / "mdchain_SPX.json").exists()
         requested = [str(call.args[0]) for call in session.get.call_args_list]
-        assert not any("delayed_quotes" in url for url in requested)
+        assert not any(_CHAIN_HOST in url for url in requested)
 
     def test_a_rate_series_adds_the_chain_and_the_rate(
         self,
         tmp_path: Path,
     ) -> None:
-        writer = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(),
+        writer = _chain_writer(
+            tmp_path,
+            _dispatching_session(),
         )
 
         live, total = refresh_all(
@@ -888,7 +931,7 @@ class TestPricingFeedSeries:
 
         assert (len(live), total) == (8, 8)
         assert {"chain", "rate"} <= set(live)
-        assert (tmp_path / "chain_SPX.json").exists()
+        assert (tmp_path / "mdchain_SPX.json").exists()
         assert (tmp_path / "rate_DGS1.json").exists()
 
     def test_a_chain_failure_leaves_every_other_series_alone(
@@ -896,11 +939,10 @@ class TestPricingFeedSeries:
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        writer = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(
-                fail_url_substrings=frozenset({"delayed_quotes"}),
+        writer = _chain_writer(
+            tmp_path,
+            _dispatching_session(
+                fail_url_substrings=frozenset({_CHAIN_HOST}),
             ),
         )
 
@@ -920,10 +962,9 @@ class TestPricingFeedSeries:
     def test_a_rate_failure_leaves_the_chain_alone(
         self, tmp_path: Path
     ) -> None:
-        writer = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(
+        writer = _chain_writer(
+            tmp_path,
+            _dispatching_session(
                 fail_url_substrings=frozenset({"id=DGS1"}),
             ),
         )
@@ -946,19 +987,18 @@ class TestPricingFeedSeries:
         session = _dispatching_session()
         real_get = session.get.side_effect
 
-        def broken_chain(url: str, timeout: int) -> MagicMock:
-            if "delayed_quotes" in url:
+        def broken_chain(url: str, **kwargs: Any) -> MagicMock:
+            if _CHAIN_HOST in url:
                 response = MagicMock()
-                response.raise_for_status = MagicMock()
-                response.json.return_value = {"data": {}}
+                response.status_code = 200
+                response.json.return_value = {"s": "ok"}
                 return response
-            return real_get(url, timeout)
+            return real_get(url, **kwargs)
 
         session.get.side_effect = broken_chain
-        writer = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=session,
+        writer = _chain_writer(
+            tmp_path,
+            session,
         )
 
         live, total = refresh_all(
@@ -970,16 +1010,15 @@ class TestPricingFeedSeries:
 
         assert total == 8
         assert "chain" not in live
-        assert not (tmp_path / "chain_SPX.json").exists()
+        assert not (tmp_path / "mdchain_SPX.json").exists()
 
     def test_read_back_verifies_the_chain_and_the_rate(
         self,
         tmp_path: Path,
     ) -> None:
-        writer = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(),
+        writer = _chain_writer(
+            tmp_path,
+            _dispatching_session(),
         )
         live, _ = refresh_all(
             writer,
@@ -994,6 +1033,7 @@ class TestPricingFeedSeries:
             live,
             rate_series="DGS1",
             fetch_chain=True,
+            chain_source=ChainSource.MARKETDATA,
         )
 
         assert {"chain", "rate"} <= set(verified)
@@ -1041,7 +1081,9 @@ class TestUnexpectedFaultInOneSeries:
     def test_main_still_writes_the_manifest_and_pings(
         self,
         tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        monkeypatch.setenv("MARKETDATA_TOKEN", "test-token")
         session = _dispatching_session()
         real = _factory(session)
 
@@ -1061,7 +1103,7 @@ class TestUnexpectedFaultInOneSeries:
                     "--cache-dir",
                     str(tmp_path / "cache"),
                     "--ips-path",
-                    str(_ips_with_cboe_chain(tmp_path)),
+                    str(_ips_with_chain(tmp_path)),
                     "--exports-dir",
                     str(tmp_path / "exports"),
                 ],
@@ -1078,6 +1120,24 @@ class TestUnexpectedFaultInOneSeries:
 
 class TestMainPricingFeed:
     """main() with and without the ips.yaml pricing_feed section."""
+
+    @pytest.fixture(autouse=True)
+    def _token(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("MARKETDATA_TOKEN", "test-token")
+
+    @pytest.fixture(autouse=True)
+    def _pinned_session(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Ask for the synthetic chain's own session, whatever today is.
+
+        Its expiries are fixed dates, and the daily chain record keeps only
+        those within three years of the session asked for.
+        """
+        for module in (_chain_module, _cfp_module):
+            monkeypatch.setattr(
+                module,
+                "latest_closed_session",
+                lambda _now: SESSION,
+            )
 
     def _run(
         self,
@@ -1122,10 +1182,12 @@ class TestMainPricingFeed:
             ),
         )
 
-        exit_code = self._run(tmp_path, _ips_with_cboe_chain(tmp_path))
+        exit_code = self._run(tmp_path, _ips_with_chain(tmp_path))
 
         assert exit_code == 0
-        history = tmp_path / "exports" / "chain-history" / "SPX-2026.jsonl"
+        (history,) = (tmp_path / "exports" / "chain-history").glob(
+            "SPX-*.jsonl"
+        )
         kinds = {
             json.loads(line)["kind"]
             for line in history.read_text().splitlines()
@@ -1136,15 +1198,59 @@ class TestMainPricingFeed:
         )
         assert {"chain", "rate"} <= set(manifest["series"])
 
+    def test_a_second_run_asks_for_no_chain_and_ends_the_same(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#524: exit code, heartbeat and manifest as after a fetch."""
+        session = _dispatching_session()
+        argv = [
+            "--cache-dir",
+            str(tmp_path / "cache"),
+            "--ips-path",
+            str(_ips_with_chain(tmp_path)),
+            "--exports-dir",
+            str(tmp_path / "exports"),
+        ]
+
+        def chain_requests() -> int:
+            return sum(
+                _CHAIN_HOST in str(call.args[0])
+                for call in session.get.call_args_list
+            )
+
+        with (
+            patch.object(
+                refresh_module,
+                "CboeFredProvider",
+                side_effect=_factory(session),
+            ),
+            patch.object(refresh_module, "ping") as ping,
+        ):
+            codes = [main(argv), main(argv)]
+            after_two = chain_requests()
+            codes.append(main([*argv, "--refetch-chain"]))
+
+        assert codes == [0, 0, 0]
+        assert ping.call_count == 3
+        assert after_two == 1
+        assert chain_requests() == 2
+        manifest = json.loads(
+            (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).read_text(),
+        )
+        assert "chain" in manifest["series"]
+
     def test_a_second_run_does_not_duplicate_the_days_rows(
         self,
         tmp_path: Path,
     ) -> None:
-        self._run(tmp_path, _ips_with_cboe_chain(tmp_path))
-        history = tmp_path / "exports" / "chain-history" / "SPX-2026.jsonl"
+        self._run(tmp_path, _ips_with_chain(tmp_path))
+        (history,) = (tmp_path / "exports" / "chain-history").glob(
+            "SPX-*.jsonl"
+        )
         first = history.read_text()
 
-        assert self._run(tmp_path, _ips_with_cboe_chain(tmp_path)) == 0
+        assert self._run(tmp_path, _ips_with_chain(tmp_path)) == 0
         assert history.read_text() == first
 
     def test_without_the_section_nothing_new_is_fetched_or_written(
@@ -1154,7 +1260,7 @@ class TestMainPricingFeed:
         exit_code = self._run(tmp_path, _ips_without_feed(tmp_path))
 
         assert exit_code == 0
-        assert not (tmp_path / "cache" / "chain_SPX.json").exists()
+        assert not (tmp_path / "cache" / "mdchain_SPX.json").exists()
         assert not (tmp_path / "cache" / "rate_DGS1.json").exists()
         assert not (tmp_path / "exports" / "chain-history").exists()
 
@@ -1163,9 +1269,11 @@ class TestMainPricingFeed:
         tmp_path: Path,
     ) -> None:
         """No program_state.json: the market points are still recorded."""
-        exit_code = self._run(tmp_path, _ips_with_cboe_chain(tmp_path))
+        exit_code = self._run(tmp_path, _ips_with_chain(tmp_path))
 
-        history = tmp_path / "exports" / "chain-history" / "SPX-2026.jsonl"
+        (history,) = (tmp_path / "exports" / "chain-history").glob(
+            "SPX-*.jsonl"
+        )
         kinds = {
             json.loads(line)["kind"]
             for line in history.read_text().splitlines()
@@ -1183,7 +1291,7 @@ class TestMainPricingFeed:
         blocker.write_text("a file, not a directory")
 
         with caplog.at_level(logging.WARNING):
-            exit_code = self._run(tmp_path, _ips_with_cboe_chain(tmp_path))
+            exit_code = self._run(tmp_path, _ips_with_chain(tmp_path))
 
         assert exit_code == 0
         assert "chain history" in caplog.text
@@ -1193,7 +1301,7 @@ class TestMainPricingFeed:
         tmp_path: Path,
     ) -> None:
         session = _dispatching_session(
-            fail_url_substrings=frozenset({"delayed_quotes"}),
+            fail_url_substrings=frozenset({_CHAIN_HOST}),
         )
         with (
             patch.object(
@@ -1208,7 +1316,7 @@ class TestMainPricingFeed:
                     "--cache-dir",
                     str(tmp_path / "cache"),
                     "--ips-path",
-                    str(_ips_with_cboe_chain(tmp_path)),
+                    str(_ips_with_chain(tmp_path)),
                     "--exports-dir",
                     str(tmp_path / "exports"),
                 ],

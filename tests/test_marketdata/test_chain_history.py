@@ -9,19 +9,18 @@ from pathlib import Path
 import pytest
 
 from deltadewa.constants import OptionType
-from deltadewa.marketdata.chain import parse_cboe_chain
 from deltadewa.marketdata.chain_history import (
     HeldContract,
     append_daily_record,
     market_quotes,
     read_held_contracts,
 )
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.chain_builders import (
     BOTH_ROOTS,
     DECEMBER,
     JUNE_THURSDAY,
     SESSION,
-    TIMESTAMP,
     WEEKLY_ONLY,
     payload,
     priced_contract,
@@ -33,7 +32,7 @@ _HELD = HeldContract(DECEMBER, OptionType.PUT, 4000.0)
 
 @pytest.fixture(name="snapshot")
 def _snapshot():
-    return parse_cboe_chain(standard_chain())
+    return parse_marketdata_chain(standard_chain())
 
 
 def _rows(path: Path) -> list[dict]:
@@ -77,7 +76,7 @@ class TestMarketQuotes:
             priced_contract("SPX", DECEMBER, OptionType.PUT, 5000.0),
             priced_contract("SPX", DECEMBER, OptionType.CALL, 5000.0),
         ]
-        quotes = market_quotes(parse_cboe_chain(payload(contracts)))
+        quotes = market_quotes(parse_marketdata_chain(payload(contracts)))
 
         assert {q.option_type for q in quotes} == {
             OptionType.PUT,
@@ -123,8 +122,8 @@ class TestAppendDailyRecord:
 
     def test_a_new_session_appends(self, snapshot, tmp_path: Path) -> None:
         append_daily_record(snapshot, [_HELD], tmp_path)
-        next_day = parse_cboe_chain(
-            {**standard_chain(), "timestamp": "2026-11-18 01:33:27"},
+        next_day = parse_marketdata_chain(
+            standard_chain(session=date(2026, 11, 17)),
         )
         assert next_day.session_date == date(2026, 11, 17)
 
@@ -182,8 +181,8 @@ class TestAppendDailyRecord:
         append_daily_record(snapshot, None, tmp_path)
         path = tmp_path / "SPX-2026.jsonl"
         path.write_text(path.read_text() + '{"session": "2026-11-1')
-        next_day = parse_cboe_chain(
-            {**standard_chain(), "timestamp": "2026-11-18 01:33:27"},
+        next_day = parse_marketdata_chain(
+            standard_chain(session=date(2026, 11, 17)),
         )
 
         written = append_daily_record(next_day, None, tmp_path)
@@ -206,8 +205,8 @@ class TestAppendDailyRecord:
         self,
         tmp_path: Path,
     ) -> None:
-        january = parse_cboe_chain(
-            {**standard_chain(), "timestamp": "2027-01-05 01:33:27"},
+        january = parse_marketdata_chain(
+            standard_chain(session=date(2027, 1, 4)),
         )
 
         append_daily_record(january, None, tmp_path)
@@ -225,12 +224,11 @@ class TestAppendDailyRecord:
 
         assert (target / "SPX-2026.jsonl").exists()
 
-    def test_the_timestamp_in_the_default_chain_is_the_session_above(
+    def test_the_default_chain_is_the_session_above(
         self,
         snapshot,
     ) -> None:
         """Guards the builder: the fixtures describe the 2026-11-16 close."""
-        assert TIMESTAMP.startswith("2026-11-17")
         assert snapshot.session_date == SESSION
 
 

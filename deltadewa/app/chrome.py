@@ -54,7 +54,7 @@ from dash import dcc, html
 
 from deltadewa.analysis.market_environment import DataQuality
 from deltadewa.analysis.provenance import Freshness, InputKind
-from deltadewa.clock import program_now
+from deltadewa.clock import describe_stamp, program_now
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -179,14 +179,12 @@ def _stamp_text(ledger: ProvenanceLedger) -> str:
     if ledger.market_data_as_of is None:
         market_part = f"No as-of date ({ledger.market_data_quality.value})"
     else:
-        # Shown in the program's timezone, with the zone named rather than
-        # assumed. A US desk reading "14:30 UTC" has to do the conversion
-        # in their head to judge whether a feed is stale (#182); the
-        # abbreviation comes from the zone itself, so it tracks DST.
-        local = ledger.market_data_as_of.astimezone(program_now().tzinfo)
+        # A fetched series gives a date, shown as that date (#506); a real
+        # instant is shown in the program's timezone with the zone named
+        # rather than assumed (#182).
+        as_of_text = describe_stamp(ledger.market_data_as_of)
         market_part = (
-            f"Data as of {local:%Y-%m-%d %H:%M %Z} "
-            f"({ledger.market_data_quality.value}"
+            f"Data as of {as_of_text} ({ledger.market_data_quality.value}"
         )
         # #368: as_of is the *oldest* series' observation date — a fine
         # thing for VIX to lag behind on its own routine FRED schedule.

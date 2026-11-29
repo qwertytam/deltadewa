@@ -236,7 +236,8 @@ def fetched_observation(reading: ChainReading) -> LiquidityObservation | None:
         to the payload's own time: a quote is never dated after it was
         generated), or ``None`` when the contract is not listed, has no
         ask, is crossed (a quote no market could show), or the chain is
-        older than ``pricing_feed.max_quote_age_days`` (``STALE_QUOTE``):
+        more than ``pricing_feed.max_quote_age_sessions`` behind
+        (``STALE_QUOTE``):
         that key, not the operator-quote cadence, owns how old a fetched
         close may be, so a dead feed stops filling the checklist instead
         of passing as a recent read. A no-bid or wide quote is *kept*: it

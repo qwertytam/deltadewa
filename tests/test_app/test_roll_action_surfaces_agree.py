@@ -28,15 +28,23 @@ from deltadewa.analysis.roll_status import (
     roll_window_opens,
     verdict_reason,
 )
+from deltadewa.app.format import action_lines
 from deltadewa.app.pages import monitor
 from deltadewa.app.pages.design.planning import roll_plan, roll_status
+from deltadewa.marketdata.chain import first_trading_day
 from deltadewa.reporting.weekly_report import (
     build_weekly_digest,
     render_weekly_digest_markdown,
 )
 from tests.clock_helpers import days_from_today
 
-from ..test_analysis.test_roll_by import _book, _convexity, _ips, _put
+from ..test_analysis.test_roll_by import (
+    _book,
+    _buffer_days,
+    _convexity,
+    _ips,
+    _put,
+)
 from ..test_reporting.test_weekly_report import (
     _AS_OF,
     _make_report,
@@ -71,15 +79,29 @@ def _leg(
 class TestFiveSurfacesOneStatement:
     """PUT 5,600: ROLL BY the window-open date, said the same everywhere."""
 
+    @pytest.mark.parametrize(
+        "closed",
+        [False, True],
+        ids=["opens-on-a-trading-day", "opens-on-a-closed-day"],
+    )
     def test_every_surface_prints_the_one_action_and_date(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        closed: bool,
     ) -> None:
         ips = _ips()
-        status, plan = _leg(monkeypatch, 219)
+        days = _buffer_days(closed=closed)
+        status, plan = _leg(monkeypatch, days)
         (planned,) = plan
-        opens = days_from_today(219).date() - timedelta(days=180)
-        label = f"ROLL BY {opens.isoformat()}"
+        opens = days_from_today(days).date() - timedelta(days=180)
+        label = (
+            f"ROLL BY: window opens {opens}; first trading day "
+            f"{first_trading_day(opens)}"
+            if closed
+            else f"ROLL BY {opens.isoformat()}"
+        )
+        # A badge puts the two-part form on two lines; the words are one.
+        shown = action_lines(label)
 
         # The plan, the source.
         assert planned.action is RollAction.ROLL_BY
@@ -91,12 +113,12 @@ class TestFiveSurfacesOneStatement:
         status_row = _all_text(
             roll_status._roll_record_row(status, ips.triggers)
         )
-        assert label in plan_row
-        assert label in status_row
+        assert shown in plan_row
+        assert shown in status_row
 
         # /monitor: the decision row beside the verdict badge.
         monitor_row = _all_text(monitor._decision_row(status, ips.triggers))
-        assert label in monitor_row
+        assert shown in monitor_row
 
         # The digest's per-leg row and the snapshot's worst leg.
         digest = build_weekly_digest(
@@ -268,7 +290,8 @@ class TestTheNewActionIsExplainedAndFits:
         start = css.index(".verdict-badge--roll_by")
         rule = css[start : css.index("}", start)]
 
-        assert "white-space: nowrap" in rule
+        # `pre` wraps nowhere; it keeps the two-part form's one break.
+        assert "white-space: pre;" in rule
 
 
 class TestARallyReviewAcrossTheConvexityGrid:

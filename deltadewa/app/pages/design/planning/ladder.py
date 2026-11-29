@@ -52,6 +52,7 @@ if TYPE_CHECKING:
         CandidateGrid,
         CandidateGridResult,
         GridCell,
+        UnmeasuredCell,
         UnsolvableRung,
     )
     from deltadewa.app.factory import ProgramDashApp
@@ -283,6 +284,15 @@ def _unsolvable_rung_line(rung: UnsolvableRung) -> html.P:
     )
 
 
+def _unmeasured_cell_line(cell: UnmeasuredCell) -> html.P:
+    """One cell past the chain's last expiry: no strike, figure or verdict."""
+    return html.P(
+        f"{cell.target_delta:.2f}Δ @ {cell.maturity_years:.2f}y — "
+        f"{fmt.unmeasured_candidate(cell.reason)}",
+        className="unsolvable-note",
+    )
+
+
 def _budget_band_verdict(rung: GridCell) -> str:
     """Name what a candidate fails, or "within" when it fails nothing.
 
@@ -369,7 +379,7 @@ def _ladder_panel_view(
     table is always shown in the engine's own delta-major order, since
     there's no column value to sort those rows by.
     """
-    if not result.cells and not result.unsolvable:
+    if not (result.cells or result.unsolvable or result.unmeasured):
         # Unreachable by construction: _render_ladder_panel_logic only
         # calls build_candidate_grid with two non-empty sequences (a
         # None list already short-circuits to the INPUT notice above
@@ -381,9 +391,14 @@ def _ladder_panel_view(
 
     if not result.cells:
         return panel_notice(
-            "No rung solves at these inputs.",
+            "No rung is measured at these inputs."
+            if result.unmeasured and not result.unsolvable
+            else "No rung solves at these inputs.",
             kind=NoticeKind.EMPTY,
-            body=[_unsolvable_rung_line(rung) for rung in result.unsolvable],
+            body=[
+                *(_unsolvable_rung_line(rung) for rung in result.unsolvable),
+                *(_unmeasured_cell_line(cell) for cell in result.unmeasured),
+            ],
         )
 
     rows = [
@@ -410,6 +425,11 @@ def _ladder_panel_view(
         children.append(html.H4("Unsolvable"))
         children.extend(
             _unsolvable_rung_line(rung) for rung in result.unsolvable
+        )
+    if result.unmeasured:
+        children.append(html.H4("Unmeasured"))
+        children.extend(
+            _unmeasured_cell_line(cell) for cell in result.unmeasured
         )
     return html.Div(children)
 

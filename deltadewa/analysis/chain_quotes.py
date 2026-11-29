@@ -24,6 +24,7 @@ from deltadewa.analysis.implied_vol import solve_implied_vol
 from deltadewa.constants import OptionType
 from deltadewa.marketdata import MarketDataError
 from deltadewa.marketdata.chain import MatchFlag
+from deltadewa.marketdata.releases import chain_sessions_behind
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -93,8 +94,8 @@ def read_contract(  # pylint: disable=too-many-arguments
     risk_free_rate: float,
     dividend_yield: float,
     max_spread_pct: float,
-    max_quote_age_days: int,
-    program_date: date,
+    max_quote_age_sessions: int,
+    now: datetime,
 ) -> ChainReading:
     """Match one contract and solve its IV at the caller's r and q.
 
@@ -107,9 +108,10 @@ def read_contract(  # pylint: disable=too-many-arguments
         risk_free_rate: Continuously compounded rate, as a fraction.
         dividend_yield: Continuous dividend yield, as a fraction.
         max_spread_pct: Spread above which the quote is ``WIDE``.
-        max_quote_age_days: Age of the snapshot's session, in calendar days,
-            beyond which every reading is ``STALE_QUOTE``.
-        program_date: The program's trading date.
+        max_quote_age_sessions: How many releasable sessions behind the
+            snapshot may be before every reading is ``STALE_QUOTE``.
+        now: The instant the quote's age is graded at (aware): the one the
+            process resolved its prices at.
 
     Returns:
         The reading. The IV is solved only from a two-sided, uncrossed
@@ -124,7 +126,8 @@ def read_contract(  # pylint: disable=too-many-arguments
         max_spread_pct=max_spread_pct,
     )
     flags = set(match.flags)
-    if (program_date - snapshot.session_date).days > max_quote_age_days:
+    behind = chain_sessions_behind(snapshot.session_date, now=now)
+    if behind > max_quote_age_sessions:
         flags.add(MatchFlag.STALE_QUOTE)
     solved: float | None = None
     quote = match.quote
@@ -217,7 +220,7 @@ def read_positions(
     portfolio: OptionPortfolio,
     feed: IpsPricingFeed,
     *,
-    program_date: date,
+    now: datetime,
 ) -> dict[str, ChainReading]:
     """Read every held leg off the chain, at the book's own r and q.
 
@@ -225,7 +228,7 @@ def read_positions(
         snapshot: The parsed chain.
         portfolio: The live book.
         feed: The ``pricing_feed`` policy (spread and age limits).
-        program_date: The program's trading date.
+        now: The instant quote age is graded at (aware).
 
     Returns:
         ``position_id`` to reading, in book order. Labels are ``L1``,
@@ -242,8 +245,8 @@ def read_positions(
             risk_free_rate=portfolio.risk_free_rate,
             dividend_yield=portfolio.dividend_yield,
             max_spread_pct=feed.max_spread_pct,
-            max_quote_age_days=feed.max_quote_age_days,
-            program_date=program_date,
+            max_quote_age_sessions=feed.max_quote_age_sessions,
+            now=now,
         )
         for index, position in enumerate(portfolio.positions, start=1)
     }
@@ -256,7 +259,7 @@ def rung_readings(  # pylint: disable=too-many-arguments
     *,
     risk_free_rate: float,
     dividend_yield: float,
-    program_date: date,
+    now: datetime,
 ) -> tuple[ChainReading, ...]:
     """Read the IPS ``strike_ladder`` rungs off the chain.
 
@@ -273,7 +276,7 @@ def rung_readings(  # pylint: disable=too-many-arguments
         feed: The ``pricing_feed`` policy (spread and age limits).
         risk_free_rate: Continuously compounded rate, as a fraction.
         dividend_yield: Continuous dividend yield, as a fraction.
-        program_date: The program's trading date.
+        now: The instant quote age is graded at (aware).
 
     Returns:
         One reading per rung, in policy order; empty without a ladder.
@@ -317,8 +320,8 @@ def rung_readings(  # pylint: disable=too-many-arguments
                 risk_free_rate=risk_free_rate,
                 dividend_yield=dividend_yield,
                 max_spread_pct=feed.max_spread_pct,
-                max_quote_age_days=feed.max_quote_age_days,
-                program_date=program_date,
+                max_quote_age_sessions=feed.max_quote_age_sessions,
+                now=now,
             ),
         )
     return tuple(readings)

@@ -39,12 +39,12 @@ to absorb. See RUNBOOK §9 for the crontab line and §11 to run it by hand.
 | SKEW percentile | `get_skew_percentile` | CBOE | `skew_percentile_history` | `assess_market_environment` |
 | **Spot (SPX)** | `get_spot` | CBOE | `spot_SPX` | `analysis.spot_reading.observe_spot`, `/monitor` (#336) |
 | Treasury yield *(with `pricing_feed`)* | `get_rate(series)` | FRED `DGS*` | `rate_<series>` | The book's rate when `adopt` names it; `/design` Pricing inputs |
-| SPX option chain *(with `pricing_feed`)* | `get_option_chain(underlying)` | CBOE delayed quotes | `chain_SPX`, plus last night's copy as `chain_SPX.prev` (files carry a `.json` suffix) | The book's spot and per-leg IVs when `adopt` names them; candidate IVs; `/design` Pricing inputs and Liquidity check |
+| SPX option chain *(with `pricing_feed`)* | `get_option_chain(underlying)` | MarketData.app | `mdchain_SPX`, plus the previous session's copy as `mdchain_SPX.prev` (files carry a `.json` suffix) | The book's spot and per-leg IVs when `adopt` names them; candidate IVs; `/design` Pricing inputs and Liquidity check |
 
 Notes on the table:
 
 - **Six index readings and nine cache files** (the two feed rows below the
-  six add `rate_<series>` and `chain_SPX` with its `.prev`, three more files,
+  six add `rate_<series>` and `mdchain_SPX` with its `.prev`, three more files,
   only with a `pricing_feed` section). `vix`/`vix_history` deliberately
   share `vix_fred`; the term structure fans out to five.
 - **VIX arrives twice, from two sources.** The headline VIX comes from
@@ -139,16 +139,10 @@ read as another's.
 - **`none`**: no chain is fetched or read. The rate can still be adopted,
   an adopted spot comes from the index close, and `volatility` cannot be
   adopted (a validation error).
-- **`cboe`**: Cboe's delayed-quote file, the JSON behind its website's
-  quote tables. It was never an official API, Cboe's pages prohibit
-  automated extraction of the quote tables, and since about 2026-11-19
-  Cloudflare refuses it (HTTP 403, "you have been blocked") to automated
-  clients. The code stays, selectable, so a restored route needs no code
-  change.
 
 | Series | Source | Cache key |
 | --- | --- | --- |
-| `chain` | the SPX option chain from `pricing_feed.chain_source`, cached **raw**: MarketData.app's chain for the last fully closed session (a few MB), or Cboe's delayed-quote file (about 13 MB) | `mdchain_SPX` or `chain_SPX` (the previous session's copy kept as `.prev`) |
+| `chain` | MarketData.app's SPX option chain for the last fully closed session (`chain_source: marketdata`), cached **raw** (a few MB) | `mdchain_SPX` (the previous session's copy kept as `.prev`) |
 | `rate` | the FRED constant-maturity series the policy names (`pricing_feed.rate_series`) | `rate_<series>` |
 
 Both live in the **cache folder**, `./cache` on the host (`/app/cache` in
@@ -203,17 +197,25 @@ does not, and says so.
   listed. The vendor's `iv: 0` is irrelevant (the IV is solved), and a bid
   and an IV are tested separately.
 - *Stale quotes.* The payload carries no per-contract quote time, so a
-  quote's age is the program date minus the chain's trading session
-  (NYSE calendar; a payload overnight, at a weekend or on a holiday belongs
-  to the last close). Beyond `pricing_feed.max_quote_age_days` it is not
-  used.
+  quote's age is its chain's session's age ("Age in sessions", below). More
+  than `pricing_feed.max_quote_age_sessions` behind, it is not used.
 - *Candidates.* When `adopt` names `volatility` (otherwise they are priced at
   the book's flat vol, as before the feed), a strike the book does not hold
   (the strike grid, the sizing workbench, the ladder composer, a roll's cost)
   takes its IV from the same chain: the exact listed contract; else between the two listed
   strikes either side; else between the two listed expiries either side, in
-  total variance. Nothing is extrapolated: outside the listed range the
-  candidate uses the book's flat vol and is labelled so.
+  total variance. Nothing is extrapolated. **Past the chain's last listed
+  expiry a candidate is unmeasured** (#521): the strike candidates, the sizing
+  workbench and the ladder composer say `UNMEASURED` and print no figure or
+  verdict for it, and a ladder with such a rung shows no totals. The book's
+  flat vol is a typed figure nothing grades, so a candidate priced on it could
+  look cheapest for that reason alone. Elsewhere outside the listed range (a
+  strike beyond the listed ones, an expiry before the first, no usable
+  neighbouring quote) the candidate uses the book's flat vol and is labelled
+  so. A roll's cost and delta-based target use the held leg's own vol wherever
+  the chain cannot say. A volatility you type into the workbench is a what-if
+  and is priced. With no fetched chain, every candidate is priced on the
+  book's flat vol, by design.
 
 **Rate.** One book-level rate from one named FRED series
 (`pricing_feed.rate_series`, `DGS1` in the template), converted from a
@@ -234,6 +236,33 @@ quotes the IVs are solved from. The nightly index close is the fallback.
 On a weekend or holiday the book prices at the last trading day's close.
 `/monitor`'s book-versus-observed cross-check warns only when both figures
 are from the same session.
+
+**Age in sessions** (#519). A fed value's age is the number of observation
+days after its own date, up to the newest one its source could have released
+when the process read the feed. A weekend, a holiday and the hours before a
+release add nothing, so a healthy feed reads 0 and each missed session adds
+1. It is not a count of calendar days: those ran to four on a healthy
+Monday, so a limit loose enough for them was loose for real missed sessions.
+
+| Series | Observation days | Counts as released |
+| --- | --- | --- |
+| Option chain | NYSE sessions | 09:30 New York on the next trading day |
+| Index close (backup spot) | NYSE sessions | as the chain; a source that publishes sooner reads 0 |
+| FRED Treasury yield | Bond-market days | 17:00 New York on the first Federal Reserve business day after the observation |
+
+FRED appears to post a day's yield the following afternoon. The 17:00 rule
+is later on purpose: data already published reads 0, while an early rule
+would show a healthy feed as 1 behind every morning. The two calendars
+differ: the NYSE trades on Columbus Day and Veterans Day, when there is no
+Treasury yield.
+
+One limit, `pricing_feed.max_quote_age_sessions`, covers all three. A value
+up to that many sessions behind still prices the book, and every surface
+that shows the series says how far behind it is. The age is graded at the
+instant the process read the feed (the app: at start), so the banner and the
+`/design` panels cannot age one quote two ways; the nightly restart moves
+it. An app restarted after a release but before the refresh reads 1 behind,
+which is true: a newer value exists.
 
 **Provenance.** A fetched input is graded as a fetched one (`DataQuality`,
 by `fetched_at` against the data TTL, with the quote's age gating whether
@@ -261,7 +290,7 @@ the panel says they stay solved at the chain's own index level.
 | --- | --- | --- | --- |
 | 1 | Normal | today's fetched value | the session of the quotes |
 | 2 | A night's download failed | the last good value, labelled with its date | `STALE` once `fetched_at` passes the TTL: banner, `/health`, and the digest headline by the unchanged #398 rule |
-| 3 | Last good value older than `max_quote_age_days` | the typed value, graded by its stamp | the banner: "feed down since <date>; pricing on your value from <date>" |
+| 3 | Last good value more than `max_quote_age_sessions` behind | the typed value, graded by its stamp | the banner: "feed down since <date>; pricing on your value from <date>" |
 | - | The resolving code itself raises | typed values for everything | `/health` and the banner say so; the weekly email still sends and pings |
 
 **Realized carry.** An option whose IV source changed between two weekly
@@ -412,8 +441,10 @@ Two consequences worth knowing:
   dead cron. `/health`'s `market_data.series` (per-reading
   quality/as_of/fetched_at) and `market_data.oldest_series` are that
   breakdown; the chrome stamp shows the same `fetched_at`/laggard pair
-  inline: `Data as of 2026-08-20 20:00 EDT (CACHED · refreshed
-  2026-08-25 02:30 EDT · oldest series: vix)`.
+  inline: `Data as of 2026-08-21 (CACHED · refreshed
+  2026-08-25 02:30 EDT · oldest series: vix)`. A series' observation date is
+  shown as that date, never converted to a time (#506); `refreshed` is a
+  real instant, shown in the program's timezone with the zone.
 
 ### Hand-entered inputs
 
@@ -457,8 +488,9 @@ not price (an override, a fallback, anything not adopted) is graded as
 hand-entered, by its stamp, exactly as before, with its origin named on the
 entry. The adopted series' quality is folded into `market_data_quality`, so
 the one `assess_freshness` rule alarms on a dead feed with no change to it:
-a chain served stale degrades the fetched cut, and a chain older than
-`max_quote_age_days` (not used, so the book is priced on typed values) reads
+a chain served stale degrades the fetched cut, and a chain more than
+`max_quote_age_sessions` behind (not used, so the book is priced on typed
+values) reads
 `UNAVAILABLE` and says "feed down since <date>; pricing on your value from
 <date>". One option whose quote cannot be priced from falls back alone and
 is graded by its typed stamp, so a never-confirmed typed IV alarms through
@@ -523,9 +555,9 @@ chain (9b).
   is matched on the cached chain; the result is a `FETCHED` observation
   dated to the close of its trading session (never later than the payload
   itself). It puts no nightly write on the book and cannot overwrite an
-  operator quote. A chain older than `pricing_feed.max_quote_age_days` is
-  not used at all (that key, not the operator-quote cadence, owns how old a
-  fetched close may be), so a dead feed leaves the checklist as it was
+  operator quote. A chain more than `pricing_feed.max_quote_age_sessions`
+  behind is not used at all (that key, not the operator-quote cadence, owns
+  how old a fetched close may be), so a dead feed leaves the checklist as it was
   rather than passing as a recent read.
 - **Which is graded.** The later of the two is graded and the other is shown
   beside it; on a tie the operator's wins. A broker quote taken at roll time
@@ -583,10 +615,27 @@ chain (9b).
 - **Depth and volume** behind a quote, beyond the traded volume the payload
   reports.
 
+## Data sources and terms
+
+| Source | What it supplies | Terms |
+| --- | --- | --- |
+| MarketData.app | The SPX option chain (`chain_source: marketdata`) | Under its own licence |
+| FRED | `VIXCLS` and the `DGS*` Treasury series | FRED |
+| CBOE index history CSVs | `SPX`, `VIX`, `VIX9D`, `VIX3M`, `VIX6M`, `VIX1Y`, `SKEW` | Used under the operator's reading of [cboe.com/terms](https://www.cboe.com/terms), decided 2026-11-23 |
+
+**Cboe's delayed-quote option chain is retired** (#523): Cboe prohibits
+automated extraction of it. Nothing fetches it and `chain_source: cboe` is no
+longer accepted. That is separate from the index history CSVs above.
+
+No vendor payload is committed, put in the offsite backup or used as a test
+fixture.
+
 ## Option-chain spike (9b.0)
 
-A one-off measurement that preceded the feed, and the reference for the
-payload's shape and quirks. It was run on 2026-11-16 against Cboe's delayed-quote chain for the
+A one-off measurement that preceded the feed. **The source it measured is
+retired (#523)**: nothing fetches it. What it found about contracts and quotes
+(roots, symbols, spreads, solving from the mid) still holds; its payload shape
+does not describe the chain the program now reads. It was run on 2026-11-16 against Cboe's delayed-quote chain for the
 SPX (terms of use are the operator's to settle and are not revisited here),
 one payload, fetched once, **after the close** (20:39
 New York). The payload was kept outside the repo and is not committed.

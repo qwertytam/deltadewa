@@ -98,10 +98,10 @@ class MarketDataProvider(Protocol):
         """
 
     def get_option_chain(self, underlying: str) -> Observation[ChainSnapshot]:
-        """Return the vendor's delayed-quote option chain for *underlying*.
+        """Return the vendor's option chain for *underlying*.
 
-        The observation's ``as_of`` is when the vendor generated the
-        payload; ``ChainSnapshot.session_date`` is the trading session its
+        The observation's ``as_of`` is when the quotes were struck;
+        ``ChainSnapshot.session_date`` is the trading session its
         quotes belong to.
 
         Raises:

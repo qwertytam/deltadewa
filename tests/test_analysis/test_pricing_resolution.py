@@ -39,7 +39,8 @@ from deltadewa.marketdata import (
     Source,
     StaticProvider,
 )
-from deltadewa.marketdata.chain import ChainSnapshot, parse_cboe_chain
+from deltadewa.marketdata.chain import ChainSnapshot
+from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.chain_builders import (
     DECEMBER,
     DIVIDEND,
@@ -76,13 +77,13 @@ _UNLISTED = LegTerms("unlisted", DECEMBER, OptionType.PUT, 4050.0)
 def _policy(
     adopt: tuple[str, ...] = ("spot", "risk_free_rate", "volatility"),
     *,
-    max_quote_age_days: int = 5,
+    max_quote_age_sessions: int = 3,
 ) -> IpsPricingFeed:
     return IpsPricingFeed(
         adopt=adopt,
         rate_series="DGS1",
-        chain_source=ChainSource.CBOE,
-        max_quote_age_days=max_quote_age_days,
+        chain_source=ChainSource.MARKETDATA,
+        max_quote_age_sessions=max_quote_age_sessions,
         max_spread_pct=25.0,
         override_warn_vol_points=2.0,
     )
@@ -104,13 +105,8 @@ def _entered(
     )
 
 
-def _snapshot(*, timestamp: str | None = None) -> ChainSnapshot:
-    payload = (
-        standard_chain()
-        if timestamp is None
-        else standard_chain(timestamp=timestamp)
-    )
-    return parse_cboe_chain(payload)
+def _snapshot() -> ChainSnapshot:
+    return parse_marketdata_chain(standard_chain())
 
 
 def _chain(
@@ -159,6 +155,7 @@ def _resolve(
     entered: EnteredInputs | None = None,
     legs: tuple[LegTerms, ...] = (_DEEP, _NEAR),
     program_date: date = _TODAY,
+    resolved_at: datetime = _NOW,
 ) -> ResolvedInputs:
     return resolve_pricing_inputs(
         entered=entered if entered is not None else _entered(legs),
@@ -166,7 +163,7 @@ def _resolve(
         policy=policy if policy is not None else _policy(),
         feed=feed,
         program_date=program_date,
-        resolved_at=_NOW,
+        resolved_at=resolved_at,
     )
 
 
@@ -379,7 +376,7 @@ class TestWhenTheFeedFails:
         assert resolved.worst_series_quality is DataQuality.STALE
         assert resolved.spot.value == pytest.approx(SPOT)
 
-    def test_a_chain_older_than_the_limit_falls_back_to_typed_values(
+    def test_a_chain_past_the_session_limit_falls_back_to_typed_values(
         self,
     ) -> None:
         feed = FeedInputs(chain=_chain(), rate=_rate(), index_spot=None)
@@ -387,7 +384,7 @@ class TestWhenTheFeedFails:
         resolved = _resolve(
             feed=feed,
             program_date=date(2026, 11, 25),
-            policy=_policy(max_quote_age_days=5),
+            resolved_at=datetime(2026, 11, 25, 12, tzinfo=_NEW_YORK),
         )
 
         assert resolved.spot.origin is InputOrigin.FALLBACK
@@ -396,7 +393,38 @@ class TestWhenTheFeedFails:
         assert resolved.legs["near"].value == _TYPED_VOL
         chain = next(use for use in resolved.series if use.name == "chain")
         assert chain.quality is DataQuality.UNAVAILABLE
+        # Sessions 17, 18, 19, 20, 23 and 24 November have been released.
+        assert chain.sessions_behind == 6
+        assert "6 sessions behind (limit 3)" in chain.detail
         assert resolved.feed_down_since == SESSION
+
+    @pytest.mark.parametrize(
+        ("graded_at", "behind"),
+        [
+            # Session Monday 11-16. Over the weekend of 21-22 November the
+            # newest released session is Thursday 19th: three behind.
+            (datetime(2026, 11, 22, 12, tzinfo=_NEW_YORK), 3),
+            # Before Tuesday's 09:30 release nothing newer than it exists.
+            (datetime(2026, 11, 17, 9, 29, tzinfo=_NEW_YORK), 0),
+            (datetime(2026, 11, 18, 12, tzinfo=_NEW_YORK), 1),
+        ],
+    )
+    def test_a_chain_within_the_limit_prices_and_states_how_far_behind(
+        self,
+        graded_at: datetime,
+        behind: int,
+    ) -> None:
+        resolved = _resolve(
+            feed=FeedInputs(chain=_chain(), rate=_rate()),
+            resolved_at=graded_at,
+        )
+
+        chain = next(use for use in resolved.series if use.name == "chain")
+        assert resolved.spot.origin is InputOrigin.FETCHED
+        assert chain.sessions_behind == behind
+        assert chain.max_sessions_behind == 3
+        # Nothing about age is said while the value is the newest there is.
+        assert ("behind" in chain.detail) is bool(behind)
 
     def test_a_missing_chain_falls_back_and_reads_unavailable(self) -> None:
         resolved = _resolve(feed=FeedInputs(rate=_rate()))
@@ -419,7 +447,7 @@ class TestWhenTheFeedFails:
         assert resolved.spot.value == pytest.approx(4950.0)
         assert resolved.legs["near"].origin is InputOrigin.FALLBACK
 
-    def test_a_rate_older_than_the_limit_falls_back(self) -> None:
+    def test_a_rate_past_the_session_limit_falls_back(self) -> None:
         feed = FeedInputs(
             chain=_chain(),
             rate=_rate(as_of=datetime(2026, 11, 1, tzinfo=UTC)),
@@ -431,6 +459,9 @@ class TestWhenTheFeedFails:
         assert resolved.risk_free_rate.value == _TYPED_RATE
         rate = next(use for use in resolved.series if use.name == "rate")
         assert rate.quality is DataQuality.UNAVAILABLE
+        assert rate.sessions_behind is not None
+        assert rate.sessions_behind > 3
+        assert "sessions behind (limit 3)" in rate.detail
         assert resolved.feed_down_since == date(2026, 11, 1)
 
     def test_one_unusable_quote_falls_back_alone(self) -> None:

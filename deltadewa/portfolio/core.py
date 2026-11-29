@@ -801,6 +801,10 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
         Returns:
             The volatility and how it was decided.
 
+        Raises:
+            BeyondChainError: With a fetched chain, *maturity* is past its
+                last listed expiry: the candidate is unmeasured (#521).
+
         """
         if self.vol_source is None:
             return VolQuote(self.volatility, VolOrigin.BOOK_FLAT)

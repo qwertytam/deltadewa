@@ -3,20 +3,20 @@
 Every price in the program rests on four inputs: the index level (spot), the
 risk-free rate, the dividend yield and each option's implied volatility.
 Until 9b a person typed all four. With a ``pricing_feed`` policy the
-nightly refresh caches Cboe's delayed SPX option chain and a FRED rate, and
+nightly refresh caches the SPX option chain and a FRED rate, and
 this module chooses, **for each input, one value and where it came from**:
 
 ``FETCHED``
     Today's fetched value.
 ``LAST_GOOD``
     The last cached value, served past its TTL because a night's download
-    failed, and still inside ``max_quote_age_days``.
+    failed, and still inside ``max_quote_age_sessions``.
 ``OVERRIDE``
     The operator's typed value, pinned above the feed.
 ``FALLBACK``
     The operator's typed value, because the feed has nothing usable for
     this input (no chain, a quote that cannot be priced from, or a feed
-    older than ``max_quote_age_days``).
+    more than ``max_quote_age_sessions`` behind).
 ``ENTERED``
     The operator's typed value, because the policy does not adopt this
     input (or there is no ``pricing_feed`` section at all).
@@ -31,6 +31,11 @@ Order matters and is fixed: the rate, then the dividend yield, then spot,
 then each option's IV. An IV and the (r, q) it was solved with are a pair
 (9b.0): a mid reprices exactly only at the rate and yield it was solved at,
 so each IV is solved at the **effective** r and q, never the typed ones.
+
+A fed value's age is the number of sessions behind the newest one its source
+could have released at the instant the process read the feed
+(``resolved_at``; ``deltadewa.marketdata.releases``). One process grades on
+that one instant, so a panel and the banner cannot age a quote differently.
 """
 
 from __future__ import annotations
@@ -48,6 +53,11 @@ from deltadewa.analysis.market_environment import (
 )
 from deltadewa.marketdata import MarketDataError, Source
 from deltadewa.marketdata.chain import MatchFlag
+from deltadewa.marketdata.releases import (
+    chain_sessions_behind,
+    describe_sessions_behind,
+    rate_sessions_behind,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -277,10 +287,11 @@ def newer_cached_session(
         return None
     session = cached.value.session_date
     # Only a chain the book could now be priced on counts as "newer": one
-    # that is still older than the limit would be rejected again after a
-    # restart, so telling the operator to restart would be wrong.
-    started = resolution.resolved_at.date()
-    if (started - session).days > policy.max_quote_age_days:
+    # still further behind than the limit would be rejected again after a
+    # restart, so telling the operator to restart would be wrong. A chain
+    # released since this process started reads 0 behind.
+    behind = chain_sessions_behind(session, now=resolution.resolved_at)
+    if behind > policy.max_quote_age_sessions:
         return None
     if resolution.session_date is None or session > resolution.session_date:
         return session
@@ -323,11 +334,16 @@ class SeriesUse:
     Attributes:
         name: ``"chain"`` or ``"rate"``.
         quality: The series' grade. ``UNAVAILABLE`` when nothing usable is
-            cached, or the cached value is older than ``max_quote_age_days``
-            (so the book is not priced on it).
+            cached, or the cached value is more than
+            ``max_quote_age_sessions`` behind (so the book is not priced on
+            it).
         as_of: The observation date of the datum itself.
         fetched_at: When the process last retrieved it.
         detail: One clause for a panel.
+        sessions_behind: How many sessions behind the newest releasable one
+            the datum is, or ``None`` when nothing is cached or it carries
+            no date.
+        max_sessions_behind: The policy limit it was graded against.
 
     """
 
@@ -336,6 +352,8 @@ class SeriesUse:
     as_of: datetime | None
     fetched_at: datetime | None
     detail: str
+    sessions_behind: int | None = None
+    max_sessions_behind: int | None = None
 
 
 @dataclass(frozen=True)
@@ -454,13 +472,11 @@ def _typed(value: float, detail: str = "your value") -> ResolvedValue:
     return ResolvedValue(value, InputOrigin.ENTERED, detail)
 
 
-def _age_days(program_date: date, observed: datetime | None) -> int | None:
-    return None if observed is None else (program_date - observed.date()).days
-
-
-def _within(age: int | None, limit: int) -> bool:
-    """Whether data of *age* days is young enough (no date means unknown)."""
-    return age is None or age <= limit
+def _behind_note(behind: int | None, limit: int) -> str:
+    """Return the clause a usable series adds when it is not current."""
+    if not behind:
+        return ""
+    return f", {describe_sessions_behind(behind, limit=limit)}"
 
 
 def _feed_origin(source: Source) -> InputOrigin:
@@ -488,11 +504,12 @@ def _resolve_rate(
     entered: EnteredInputs,
     policy: IpsPricingFeed,
     feed: FeedInputs,
-    program_date: date,
+    now: datetime,
 ) -> tuple[ResolvedValue, SeriesUse | None]:
     """Choose the rate and grade the series it came from."""
     if _RATE not in policy.adopt:
         return _typed(entered.risk_free_rate), None
+    limit = policy.max_quote_age_sessions
     observation = feed.rate
     if observation is None:
         return (
@@ -507,37 +524,47 @@ def _resolve_rate(
                 None,
                 None,
                 f"no {policy.rate_series} observation cached",
+                max_sessions_behind=limit,
             ),
         )
-    age = _age_days(program_date, observation.as_of)
-    if not _within(age, policy.max_quote_age_days):
+    behind = (
+        None
+        if observation.as_of is None
+        else rate_sessions_behind(observation.as_of.date(), now=now)
+    )
+    observed = (
+        f"{observation.as_of:%Y-%m-%d}"
+        if observation.as_of is not None
+        else "?"
+    )
+    if behind is not None and behind > limit:
+        too_old = (
+            f"observation {observed} is "
+            f"{describe_sessions_behind(behind, limit=limit)}"
+        )
         return (
             ResolvedValue(
                 entered.risk_free_rate,
                 InputOrigin.FALLBACK,
-                f"{policy.rate_series} is {age} days old "
-                f"(limit {policy.max_quote_age_days}); your value",
+                f"{policy.rate_series} {too_old}; your value",
             ),
             SeriesUse(
                 "rate",
                 DataQuality.UNAVAILABLE,
                 observation.as_of,
                 observation.fetched_at,
-                f"{policy.rate_series} observation {age} days old "
-                f"(limit {policy.max_quote_age_days})",
+                f"{policy.rate_series} {too_old}",
+                sessions_behind=behind,
+                max_sessions_behind=limit,
             ),
         )
     quality = data_quality_of(observation.source)
-    observed = (
-        f"{observation.as_of:%Y-%m-%d}"
-        if observation.as_of is not None
-        else "?"
-    )
+    note = _behind_note(behind, limit)
     return (
         ResolvedValue(
             cmt_to_continuous(observation.value),
             _feed_origin(observation.source),
-            f"FRED {policy.rate_series}, {observed}",
+            f"FRED {policy.rate_series}, {observed}{note}",
             session=None
             if observation.as_of is None
             else observation.as_of.date(),
@@ -548,7 +575,9 @@ def _resolve_rate(
             quality,
             observation.as_of,
             observation.fetched_at,
-            f"{policy.rate_series}, {observed}",
+            f"{policy.rate_series}, {observed}{note}",
+            sessions_behind=behind,
+            max_sessions_behind=limit,
         ),
     )
 
@@ -556,11 +585,12 @@ def _resolve_rate(
 def _chain_use(
     policy: IpsPricingFeed,
     feed: FeedInputs,
-    program_date: date,
+    now: datetime,
 ) -> tuple[SeriesUse | None, bool]:
     """Grade the chain series, and say whether the book may price on it."""
     if not frozenset(policy.adopt) & {_SPOT, _VOLATILITY}:
         return None, False
+    limit = policy.max_quote_age_sessions
     observation = feed.chain
     if observation is None:
         return (
@@ -570,12 +600,13 @@ def _chain_use(
                 None,
                 None,
                 "no option chain cached",
+                max_sessions_behind=limit,
             ),
             False,
         )
     snapshot = observation.value
-    age = (program_date - snapshot.session_date).days
-    if age > policy.max_quote_age_days:
+    behind = chain_sessions_behind(snapshot.session_date, now=now)
+    if behind > limit:
         return (
             SeriesUse(
                 "chain",
@@ -583,7 +614,9 @@ def _chain_use(
                 observation.as_of,
                 observation.fetched_at,
                 f"newest chain is the {snapshot.session_date} session, "
-                f"{age} days old (limit {policy.max_quote_age_days})",
+                f"{describe_sessions_behind(behind, limit=limit)}",
+                sessions_behind=behind,
+                max_sessions_behind=limit,
             ),
             False,
         )
@@ -593,7 +626,9 @@ def _chain_use(
             data_quality_of(observation.source),
             observation.as_of,
             observation.fetched_at,
-            f"{snapshot.session_date} session",
+            f"{snapshot.session_date} session{_behind_note(behind, limit)}",
+            sessions_behind=behind,
+            max_sessions_behind=limit,
         ),
         True,
     )
@@ -603,7 +638,7 @@ def _resolve_spot(  # pylint: disable=too-many-arguments
     entered: EnteredInputs,
     policy: IpsPricingFeed,
     feed: FeedInputs,
-    program_date: date,
+    now: datetime,
     *,
     chain_usable: bool,
 ) -> ResolvedValue:
@@ -617,7 +652,7 @@ def _resolve_spot(  # pylint: disable=too-many-arguments
     fetched, session, source = _fetched_spot(
         feed,
         policy,
-        program_date,
+        now,
         chain_usable=chain_usable,
     )
     if entered.spot_pinned:
@@ -648,7 +683,7 @@ def _resolve_spot(  # pylint: disable=too-many-arguments
 def _fetched_spot(
     feed: FeedInputs,
     policy: IpsPricingFeed,
-    program_date: date,
+    now: datetime,
     *,
     chain_usable: bool,
 ) -> tuple[float | None, date | None, Source | None]:
@@ -661,16 +696,18 @@ def _fetched_spot(
         snapshot = feed.chain.value
         return snapshot.spot, snapshot.session_date, feed.chain.source
     index = feed.index_spot
-    if index is not None and _within(
-        _age_days(program_date, index.as_of),
-        policy.max_quote_age_days,
+    if index is None:
+        return None, None, None
+    observed = None if index.as_of is None else index.as_of.date()
+    # The index close publishes on the chain's calendar. With no date there
+    # is nothing to age it by, so it is not rejected.
+    if (
+        observed is not None
+        and chain_sessions_behind(observed, now=now)
+        > policy.max_quote_age_sessions
     ):
-        return (
-            index.value,
-            None if index.as_of is None else index.as_of.date(),
-            index.source,
-        )
-    return None, None, None
+        return None, None, None
+    return index.value, observed, index.source
 
 
 def _resolve_leg(  # pylint: disable=too-many-arguments,too-many-locals
@@ -680,6 +717,7 @@ def _resolve_leg(  # pylint: disable=too-many-arguments,too-many-locals
     policy: IpsPricingFeed,
     feed: FeedInputs,
     program_date: date,
+    now: datetime,
     *,
     risk_free_rate: float,
     dividend_yield: float,
@@ -702,8 +740,8 @@ def _resolve_leg(  # pylint: disable=too-many-arguments,too-many-locals
             risk_free_rate=risk_free_rate,
             dividend_yield=dividend_yield,
             max_spread_pct=policy.max_spread_pct,
-            max_quote_age_days=policy.max_quote_age_days,
-            program_date=program_date,
+            max_quote_age_sessions=policy.max_quote_age_sessions,
+            now=now,
         )
     solved = reading.solved_iv if reading is not None else None
     usable = (
@@ -771,8 +809,10 @@ def resolve_pricing_inputs(  # pylint: disable=too-many-arguments,too-many-local
         policy: ``ips.yaml``'s ``pricing_feed`` section, or ``None`` (every
             input is then typed).
         feed: The feed as read once at start (:func:`read_feed`).
-        program_date: The program's trading date.
-        resolved_at: When the feed was read, for the "prices read at" line.
+        program_date: The program's trading date, for expiry.
+        resolved_at: When the feed was read (aware): shown in the "prices
+            read at" line, and the instant every fed value's age is graded
+            at.
 
     Returns:
         The resolution.
@@ -781,14 +821,14 @@ def resolve_pricing_inputs(  # pylint: disable=too-many-arguments,too-many-local
     if policy is None or not policy.adopt:
         return ResolvedInputs.all_entered(entered, resolved_at=resolved_at)
 
-    rate, rate_use = _resolve_rate(entered, policy, feed, program_date)
+    rate, rate_use = _resolve_rate(entered, policy, feed, resolved_at)
     dividend = _typed(entered.dividend_yield)
-    chain_use, chain_usable = _chain_use(policy, feed, program_date)
+    chain_use, chain_usable = _chain_use(policy, feed, resolved_at)
     spot = _resolve_spot(
         entered,
         policy,
         feed,
-        program_date,
+        resolved_at,
         chain_usable=chain_usable,
     )
     resolved_legs: dict[str, ResolvedValue] = {}
@@ -801,6 +841,7 @@ def resolve_pricing_inputs(  # pylint: disable=too-many-arguments,too-many-local
             policy,
             feed,
             program_date,
+            resolved_at,
             risk_free_rate=rate.value,
             dividend_yield=dividend.value,
             chain_usable=chain_usable,

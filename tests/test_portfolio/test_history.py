@@ -25,6 +25,7 @@ from deltadewa.portfolio.history import (
     MarkBasis,
     PositionHistory,
     fill_cash,
+    is_after_mark,
     mark_book,
     record_from_json,
 )
@@ -366,11 +367,65 @@ class TestPositionHistory:
             PositionHistory(marks=(mark(D1), mark(D2, is_opening=True)))
 
     def test_period_membership_is_half_open(self) -> None:
-        """A fill on the start date belongs to the prior period."""
+        """A fill recorded before the start mark is in the prior period."""
         on_start = fill(FillKind.OPEN, "a", 1, 1.0, day=D1)
         on_end = fill(FillKind.OPEN, "b", 1, 1.0, day=D2)
         history = PositionHistory(recorded_fills=(on_start, on_end))
-        assert history.fills_between(D1, D2) == (on_end,)
+        # The builders record at noon and mark at 22:00 UTC.
+        assert history.fills_between(mark(D1), mark(D2)) == (on_end,)
+
+    @pytest.mark.parametrize(
+        ("recorded_hour", "after"),
+        [(15, False), (16, True)],
+    )
+    def test_on_the_marks_own_date_recording_time_decides(
+        self,
+        recorded_hour: int,
+        after: bool,
+    ) -> None:
+        """A mark taken at 15:30 UTC splits its own day."""
+        boundary = mark(D1, marked_at=at(D1, 15).replace(minute=30))
+
+        assert is_after_mark(D1, at(D1, recorded_hour), boundary) is after
+
+    @pytest.mark.parametrize(
+        ("day", "after"),
+        [(date(2026, 11, 6), False), (date(2026, 11, 8), True)],
+    )
+    def test_on_any_other_date_the_date_decides(
+        self,
+        day: date,
+        after: bool,
+    ) -> None:
+        """Whenever it was recorded."""
+        for recorded in (at(date(2026, 11, 1)), at(date(2026, 11, 30))):
+            assert is_after_mark(day, recorded, mark(D1)) is after
+
+    def test_a_correction_keeps_the_originals_place(self) -> None:
+        """Fixing a fee weeks later must not move the trade."""
+        original = fill(
+            FillKind.OPEN,
+            "a",
+            1,
+            1.0,
+            day=D1,
+            recorded_at=at(D1, 9),
+            fees=None,
+        )
+        corrected = fill(
+            FillKind.OPEN,
+            "a",
+            1,
+            1.0,
+            day=D1,
+            recorded_at=at(D2, 9),
+            fees=2.0,
+            supersedes=original.event_id,
+        )
+        history = PositionHistory(recorded_fills=(original, corrected))
+
+        assert history.booked_at(history.fills[0]) == at(D1, 9)
+        assert history.fills_between(mark(D1), mark(D2)) == ()
 
     def test_edit_kinds_cover_the_three_unfilled_changes(self) -> None:
         """AMEND, DELETE and REPLACE are the whole vocabulary."""

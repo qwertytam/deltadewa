@@ -11,8 +11,9 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
 from deltadewa.analysis.roll_status import verdict_reason
-from deltadewa.clock import program_now
+from deltadewa.clock import describe_stamp
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -79,23 +80,56 @@ def signed_percent(value: float, *, decimals: int = 1) -> str:
     return f"{value:+.{decimals}f}%"
 
 
-def as_of_local(value: datetime) -> str:
-    """Format *value* in the program's timezone, with the zone abbreviation.
+def unmeasured_candidate(reason: str) -> str:
+    """Return what every candidate surface says of an unmeasured one (#521).
 
-    Same conversion ``chrome.py``'s provenance stamp applies: a bare
-    UTC/naive timestamp forces the reader to convert in their head to judge
-    freshness (#182), and the abbreviation tracks DST because it comes from
-    the zone itself rather than a fixed offset.
+    One sentence, so the strike candidates, the sizing workbench and the
+    ladder composer cannot word it differently.
 
     Args:
-        value: A timezone-aware observation timestamp.
+        reason: Why it cannot be priced
+            (``str(BeyondChainError)``).
 
     Returns:
-        E.g. ``"2026-08-22 09:14 EDT"``.
+        ``UNMEASURED``, the reason, and that it is not a breach.
 
     """
-    local = value.astimezone(program_now().tzinfo)
-    return f"{local:%Y-%m-%d %H:%M %Z}"
+    return f"UNMEASURED: {reason}. {UNMEASURED_NOT_BREACHING}"
+
+
+def action_lines(label: str) -> str:
+    """Return a roll action's *label* as a badge shows it.
+
+    The words are the plan's own and unchanged. The one two-part form, for a
+    roll window that opens on a closed day (#522), is put on two lines: the
+    action styles keep line breaks and add none, so a date is never split.
+
+    Args:
+        label: From ``roll_planner.action_label``.
+
+    Returns:
+        *label*, with a line break between its two parts when it has two.
+
+    """
+    return label.replace("; ", ";\n")
+
+
+def as_of_local(value: datetime) -> str:
+    """Format an observation's ``as_of`` or any stored instant for a reader.
+
+    The same rule ``chrome.py``'s provenance stamp and the provenance panel
+    apply (:func:`~deltadewa.clock.describe_stamp`): a market reading's date
+    stays a date (#506), and a real instant is shown in the program's
+    timezone with the zone named (#182).
+
+    Args:
+        value: A reading's observation date, or a timezone-aware instant.
+
+    Returns:
+        E.g. ``"2026-08-21"`` or ``"2026-08-22 09:14 EDT"``.
+
+    """
+    return describe_stamp(value)
 
 
 def _round_sig_figs(value: float, sig_figs: int = 3) -> float:

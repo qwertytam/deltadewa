@@ -38,6 +38,8 @@ from zoneinfo import ZoneInfo
 __all__ = [
     "DEFAULT_PROGRAM_TIMEZONE",
     "days_between",
+    "describe_stamp",
+    "is_date_only",
     "program_now",
     "program_trading_date",
 ]
@@ -91,6 +93,50 @@ def program_now(tz: ZoneInfo | None = None) -> dt:
 
     """
     return dt.now(tz=tz if tz is not None else DEFAULT_PROGRAM_TIMEZONE)
+
+
+def is_date_only(stamp: dt) -> bool:
+    """Whether *stamp* is a date carried in a datetime, not an instant (#506).
+
+    A market series gives each reading a **date**. The provider holds it as
+    midnight UTC (a hand-edited file's bare date reads as naive midnight).
+    Converting that to another zone moves it to the evening before and
+    invents a time of day the source never gave.
+
+    Args:
+        stamp: A stored timestamp.
+
+    Returns:
+        ``True`` for midnight with no offset from UTC.
+
+    """
+    offset = stamp.utcoffset()
+    return stamp.time() == dt.min.time() and (offset is None or not offset)
+
+
+def describe_stamp(stamp: dt, tz: ZoneInfo | None = None) -> str:
+    """Return *stamp* as a reader sees it: a date, or an instant with zone.
+
+    A date-only value is its date and nothing else. A real instant is shown
+    in the program's timezone with the zone named, so a reader need not
+    convert in their head to judge how fresh it is (#182). A naive instant
+    has no zone to name or convert from, and is shown as written.
+
+    Args:
+        stamp: An observation date or an instant.
+        tz: The program's timezone. Defaults to
+            :data:`DEFAULT_PROGRAM_TIMEZONE`.
+
+    Returns:
+        ``"2026-08-21"`` or ``"2026-08-22 09:14 EDT"``.
+
+    """
+    if is_date_only(stamp):
+        return f"{stamp:%Y-%m-%d}"
+    if stamp.tzinfo is None:
+        return f"{stamp:%Y-%m-%d %H:%M}"
+    local = stamp.astimezone(tz if tz is not None else DEFAULT_PROGRAM_TIMEZONE)
+    return f"{local:%Y-%m-%d %H:%M %Z}"
 
 
 def days_between(as_of: dt, maturity: dt) -> int:

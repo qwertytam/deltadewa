@@ -569,11 +569,11 @@ chain's index level, the index close as backup), `risk_free_rate` (the one
 `rate_series`), and `volatility` (each held option's IV, solved by this
 program's own European engine from the close mid at the effective rate and
 dividend yield). The dividend yield is never fetched and stays typed.
-`chain_source` (`none`, `marketdata`, `cboe`; required, no default) picks the
-chain: Cboe's delayed file is refused to automated clients and its terms
-forbid extraction, so `marketdata` (MarketData.app, a licensed API; token in
-`.env` as `MARKETDATA_TOKEN`, read by the refresh job alone) fetches the last
-fully closed session and the book is priced on the previous close. The
+`chain_source` (`none` or `marketdata`; required, no default) picks the
+chain: `marketdata` (MarketData.app, a licensed API; token in `.env` as
+`MARKETDATA_TOKEN`, read by the refresh job alone) fetches the last fully
+closed session and the book is priced on the previous close. (Cboe's
+delayed-quote file, once selectable, is retired, #523.) The
 mechanism: the typed book is the only thing saved; `ProgramState` derives a
 **priced view** from it (`analysis/pricing_resolution.py`, one origin per
 input: FETCHED, LAST_GOOD, OVERRIDE, FALLBACK, ENTERED), read **once, at
@@ -581,7 +581,8 @@ start**: the refresh is followed by `docker compose restart app` (with
 `marketdata`, run both in the morning, `0 15 * * *` UTC, RUNBOOK §9), and
 both pages say a reload does not update prices. Candidates the book does not
 hold are priced on the same smile (`analysis/vol_source.py`: exact contract,
-between strikes, between expiries, else the book's flat vol, labelled).
+between strikes, between expiries, else the book's flat vol, labelled; past
+the chain's last expiry it is unmeasured, #521).
 Overrides (spot, one option's IV) and the dividend-yield edit are
 review-then-confirm on `/design`'s **Pricing inputs** panel, and are listed on
 `/monitor` and in the digest. A fetched value is never saved to the book,

@@ -250,6 +250,7 @@ def render(app: ProgramDashApp) -> html.Div:
             liquidity.layout(
                 portfolio=portfolio,
                 ips_config=ips_config,
+                graded_at=app.program_state.resolution.resolved_at,
                 market_data=app.market_data,
             ),
             pricing_inputs.layout(

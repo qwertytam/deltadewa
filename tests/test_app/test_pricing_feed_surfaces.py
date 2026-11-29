@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -609,6 +609,26 @@ class TestAResolverFaultReachesTheReader:
 
 class TestPricedSession:
     """The digest names the close the book was priced on."""
+
+    def test_a_monday_holiday_run_says_it_in_the_digest_lines(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#520, on an invented book, with the run's instant pinned."""
+        state, provider = _state(tmp_path)
+        ledger = replace(
+            _ledger(state, provider),
+            priced_at=datetime(2027, 1, 18, 15, 30, tzinfo=UTC),
+            priced_session=date(2027, 1, 14),
+        )
+
+        lines = _input_lines(ledger)
+
+        assert any(
+            "Monday 2027-01-18 is a market holiday" in line
+            and "Thursday 2027-01-14 close" in line
+            for line in lines
+        )
 
     def test_a_spot_fed_from_the_index_close_still_names_its_session(
         self,
