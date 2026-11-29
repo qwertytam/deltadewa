@@ -1171,22 +1171,60 @@ crontab -e
 30 15 * * 1 cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --send-email >> /home/deploy/deltadewa/logs/weekly_report.log 2>&1
 ```
 
+**root's crontab — the offsite backup push.** It is separate from
+`deploy`'s crontab because the push credential is root-owned (§10). The
+script takes two settings: `BACKUP_REMOTE`, which is required (it exits
+with an error if unset, #243), and `BACKUP_HEARTBEAT_URL`, which wires up
+the third dead-man's-switch check (§13; left unset, the backup still runs
+but sends no ping). Neither goes in `.env` or is hardcoded in the script
+(§10). Before the first run, `age` must be installed (§1) and
+`BACKUP_AGE_RECIPIENTS_FILE` (default
+`/etc/deltadewa/backup-age-recipients.txt`, §10) must exist with both
+recipients' public keys. The script fails rather than push unencrypted if
+either is missing (#320).
+
+**Set the two values in one of these two places.** You don't need both.
+
+**Option A — in `/etc/deltadewa/backup.env`.** Create or edit the file,
+and keep it root-owned with mode `0600`:
+
 ```bash
-# root's crontab (sudo crontab -e) — the offsite backup push. Separate
-# from deploy's crontab because the push credential is root-owned (§10).
-# BACKUP_REMOTE is required — the script fails loudly at the first line
-# if it's unset (#243); see §10 for why neither value below goes in
-# .env or gets hardcoded in the script. BACKUP_HEARTBEAT_URL wires up
-# the third dead-man's-switch check — see §13. Before this first runs:
-# `age` must be installed (§1) and BACKUP_AGE_RECIPIENTS_FILE (default
-# /etc/deltadewa/backup-age-recipients.txt, §10) must exist with both
-# recipients' public keys — the script fails loudly, not silently
-# unencrypted, if either is missing (#320).
+sudo mkdir -p /etc/deltadewa
+sudoedit /etc/deltadewa/backup.env
+sudo chmod 600 /etc/deltadewa/backup.env
+```
+
+The script reads the file as shell code, so keep the quotes: without
+them, a character such as `&` in a URL breaks the line.
+
+```bash
+# /etc/deltadewa/backup.env
+BACKUP_REMOTE='<see private ops doc>'
+BACKUP_HEARTBEAT_URL='<see private ops doc>'
+```
+
+Root's crontab then needs only the schedule line:
+
+```bash
+sudo crontab -e
+30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
+```
+
+**Option B — in root's crontab**, above the schedule line. No
+`backup.env` is needed:
+
+```bash
 sudo crontab -e
 BACKUP_REMOTE=<see private ops doc>
 BACKUP_HEARTBEAT_URL=<see private ops doc>
 30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
 ```
+
+If a value is set in both places, the crontab wins (§10). So when you use
+Option A, an empty `sudo crontab -l | grep BACKUP_` is expected. A manual
+run differs between the two options (§11). The offsite backup does not
+carry `backup.env`, so a new droplet needs the values set again, from the
+private ops doc.
 
 **Moving the digest from Sunday to Monday (once, upgrading from 1.x).**
 Time the edit, or one week comes out wrong:
@@ -1360,18 +1398,20 @@ needed here.
   default or fallback — the script fails loudly at the top if it's unset,
   rather than reusing whatever happened to be configured from a previous
   run.
-- **The optional token alternative** — `/etc/deltadewa/backup.env`
+- **The backup settings file (optional)** — `/etc/deltadewa/backup.env`
   (mode `0600`, root-owned), sourced by `ops/backup-exports.sh` if
   present, before `BACKUP_REMOTE` is even checked for (so this file alone
-  is enough to satisfy it). **Never** put the backup-remote credential in
+  is enough to satisfy it). It is one of the two places for `BACKUP_REMOTE`
+  and `BACKUP_HEARTBEAT_URL` (§9, Option A), and it can also hold a
+  token-based push credential as an alternative to the SSH deploy key
+  above. **Never** put the backup-remote credential in
   `.env` — `env_file: .env` is read into the `jobs` container, so
   anything there is exposed to every job command run through it; the
   whole point of a host-side credential (SSH key or this file) is that it
-  never enters a container at all. This same file (or the crontab line
-  itself, §9) is also where `BACKUP_REMOTE` and `BACKUP_HEARTBEAT_URL`
-  are set — `.env.example` documents both for discoverability, but the
-  backup cron never reads `.env` for the same reason: it's root's
-  crontab, not the `jobs` container.
+  never enters a container at all. `.env.example` lists `BACKUP_REMOTE`
+  and `BACKUP_HEARTBEAT_URL` for discoverability, but the backup cron
+  never reads `.env` for the same reason: it's root's crontab, not the
+  `jobs` container.
 
   **The crontab line and this file are not interchangeable (#253):** the
   crontab environment always wins if both set `BACKUP_REMOTE` and/or
@@ -1404,7 +1444,10 @@ docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_repo
 # Weekly digest — build and send
 docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --send-email
 
-# Offsite backup push (root; needs the SSH key from §10)
+# Offsite backup push (root; needs the SSH key from §10). As written, this
+# works with /etc/deltadewa/backup.env (§9, Option A). A manual run does not
+# see variables set in root's crontab, so with Option B pass them inline:
+#   sudo BACKUP_REMOTE='...' BACKUP_HEARTBEAT_URL='...' <same script path>
 sudo /home/deploy/deltadewa/ops/backup-exports.sh
 
 # Position history (#313): start it (once), take a mark by hand (e.g. a
@@ -1641,7 +1684,8 @@ grace window (see §13).
 ## 13. What each heartbeat alarm means when it fires
 
 `REFRESH_HEARTBEAT_URL`, `DIGEST_HEARTBEAT_URL`, and
-`BACKUP_HEARTBEAT_URL` (`.env`/root's crontab, §10) are three *separate*
+`BACKUP_HEARTBEAT_URL` (the first two in `.env`; the last in
+`/etc/deltadewa/backup.env` or root's crontab, §9) are three *separate*
 checks because the three jobs fail independently and an overdue alarm
 means something different for each — see `deltadewa/heartbeat.py`'s
 docstring for the refresh/digest design rationale (`ops/backup-exports.sh`'s
