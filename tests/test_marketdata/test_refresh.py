@@ -20,8 +20,10 @@ from deltadewa.marketdata import (
     Source,
 )
 from deltadewa.marketdata import cboe_fred_provider as _cfp_module
+from deltadewa.marketdata import marketdata_chain as _chain_module
 from deltadewa.marketdata import refresh as refresh_module
 from deltadewa.marketdata.refresh import main, refresh_all, verify_read_back
+from tests.chain_builders import SESSION
 from tests.marketdata_builders import md_response
 
 _TOKEN = "test-token-not-a-secret"  # ruff: ignore[hardcoded-password-string]
@@ -1122,6 +1124,20 @@ class TestMainPricingFeed:
     @pytest.fixture(autouse=True)
     def _token(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("MARKETDATA_TOKEN", "test-token")
+
+    @pytest.fixture(autouse=True)
+    def _pinned_session(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Ask for the synthetic chain's own session, whatever today is.
+
+        Its expiries are fixed dates, and the daily chain record keeps only
+        those within three years of the session asked for.
+        """
+        for module in (_chain_module, _cfp_module):
+            monkeypatch.setattr(
+                module,
+                "latest_closed_session",
+                lambda _now: SESSION,
+            )
 
     def _run(
         self,

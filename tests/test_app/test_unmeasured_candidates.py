@@ -1,14 +1,14 @@
 """Candidates past the chain's last expiry are unmeasured everywhere (#521).
 
-An invented chain and an invented book. The chain's last listed expiry is
-2027-12-17; the book's valuation date is pinned to the chain's session, so
-which side of it a tenor falls on never depends on today.
+An invented chain and an invented book. The chain is built around today:
+its listed expiries are 200 and 600 days out, so which side of the last one
+a tenor falls on is the same on any day. (The valuation date is not pinned,
+because a candidate is priced as of the program's own day.)
 """
 
 from __future__ import annotations
 
-from datetime import datetime, time
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 
 import pytest
 
@@ -30,45 +30,60 @@ from deltadewa.portfolio.vol_quote import BeyondChainError
 from tests.chain_builders import (
     DIVIDEND,
     RATE,
-    SESSION,
     SPOT,
-    standard_chain,
+    payload,
+    priced_contract,
 )
+from tests.clock_helpers import days_from_today, program_date
+from tests.feed_fixtures import session_of
 from tests.test_analysis.test_convexity_agreement import _ips, _portfolio
 from tests.test_app.test_design import _collect_text
 
-#: Years from the pinned valuation date: inside the chain, and past it.
+#: Years out: between the chain's two expiries, and past its last one.
 _INSIDE = 0.6
 _PAST = 6.0
-_VALUED = datetime.combine(
-    SESSION,
-    time(0),
-    tzinfo=ZoneInfo("America/New_York"),
-)
+_LISTED_DAYS = (200, 600)
+
+
+def _last_listed() -> date:
+    return days_from_today(_LISTED_DAYS[-1]).date()
+
+
+def _chain_source(book: OptionPortfolio) -> ChainVolSource:
+    session = session_of(program_date())
+    contracts = [
+        priced_contract(
+            "SPX",
+            days_from_today(days).date(),
+            OptionType.PUT,
+            float(strike),
+            valuation=session,
+        )
+        for days in _LISTED_DAYS
+        for strike in range(2500, 5101, 100)
+    ]
+    return ChainVolSource(
+        parse_marketdata_chain(payload(contracts, session=session)),
+        risk_free_rate=RATE,
+        dividend_yield=DIVIDEND,
+        feed=IpsPricingFeed(
+            adopt=("volatility",),
+            rate_series="DGS1",
+            chain_source=ChainSource.MARKETDATA,
+            max_quote_age_sessions=3,
+            max_spread_pct=25.0,
+            override_warn_vol_points=2.0,
+        ),
+        now=program_date() + timedelta(hours=21),
+        book_vol=book.volatility,
+    )
 
 
 def _book(*, fed: bool = True) -> OptionPortfolio:
     book = _portfolio()
-    book.update_market_conditions(
-        valuation_date=_VALUED,
-        spot_price=SPOT,
-    )
+    book.update_market_conditions(spot_price=SPOT)
     if fed:
-        book.vol_source = ChainVolSource(
-            parse_marketdata_chain(standard_chain()),
-            risk_free_rate=RATE,
-            dividend_yield=DIVIDEND,
-            feed=IpsPricingFeed(
-                adopt=("volatility",),
-                rate_series="DGS1",
-                chain_source=ChainSource.MARKETDATA,
-                max_quote_age_sessions=3,
-                max_spread_pct=25.0,
-                override_warn_vol_points=2.0,
-            ),
-            now=_VALUED.replace(hour=21),
-            book_vol=book.volatility,
-        )
+        book.vol_source = _chain_source(book)
     return book
 
 
@@ -140,7 +155,7 @@ class TestTheThreeCandidateSurfacesAgree:
         book = _book()
         sentence = fmt.unmeasured_candidate(_reason(book, _PAST))
 
-        assert "2027-12-17" in sentence
+        assert f"last listed expiry, {_last_listed()}," in sentence
         assert "Unmeasured, not breaching." in sentence
         assert sentence in _grid_text(book, f"{_PAST}")
         assert sentence in _sizing_text(book, _PAST)
@@ -207,7 +222,7 @@ class TestWhatStaysAsItWas:
         days = round(_PAST * 365)
         book.add_position(
             strike_price=4000.0,
-            maturity_date=book.valuation_date.replace(year=SESSION.year + 6),
+            maturity_date=days_from_today(days),
             quantity=1,
             option_type=OptionType.PUT,
             volatility=0.31,
