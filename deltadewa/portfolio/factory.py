@@ -11,19 +11,22 @@ from deltadewa.constants import ExerciseStyle, OptionType
 if TYPE_CHECKING:
     from deltadewa.portfolio.core import OptionPortfolio
 
+#: The demo book's invented volatility. A demo is not priced on the feed.
+_DEMO_VOL = 0.25
+
 
 def create_empty_portfolio(**kwargs: Any) -> OptionPortfolio:  # ruff: ignore[any-type]  # OptionPortfolio **kwargs; PEP 692 Unpack needed for proper typing
     """Create and return an empty `OptionPortfolio` with sensible defaults.
 
     Args:
         **kwargs: Any `OptionPortfolio` constructor kwargs (spot_price,
-        volatility, etc.)
+        risk_free_rate, etc.)
 
     Returns:
         OptionPortfolio: empty portfolio instance
 
     Example:
-        p = create_empty_portfolio(spot_price=150.0, volatility=0.25)
+        p = create_empty_portfolio(spot_price=150.0)
 
     """
     # Import here to avoid circular imports
@@ -50,7 +53,6 @@ def create_demo_portfolio() -> OptionPortfolio:
     p = OptionPortfolio(
         underlying_quantity=0,
         spot_price=100.0,
-        volatility=0.25,
         symbol="DEMO",
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
@@ -62,6 +64,7 @@ def create_demo_portfolio() -> OptionPortfolio:
         maturity_date=today + timedelta(days=30),
         quantity=1,
         option_type=OptionType.CALL,
+        volatility=_DEMO_VOL,
     )
 
     # Protective put
@@ -70,6 +73,7 @@ def create_demo_portfolio() -> OptionPortfolio:
         maturity_date=today + timedelta(days=60),
         quantity=1,
         option_type=OptionType.PUT,
+        volatility=_DEMO_VOL,
     )
 
     return p

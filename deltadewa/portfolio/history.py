@@ -33,7 +33,7 @@ Three record types
         rather than found at year-end.
     :class:`BookMark`
         One per program date: every open leg's model mark plus the
-        inputs it was priced on, including how stale the spot was.
+        inputs it was priced on, including how old the priced close was.
 
 Unknown is not zero
     ``Fill.price_per_share`` and ``Fill.fees`` are nullable, and ``None``
@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
@@ -65,12 +65,22 @@ from deltadewa.constants import ExerciseStyle, OptionType
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.position import OptionPosition
 
 #: On-disk record version. A reader refuses any other value rather than
-#: guessing at a shape it was not written for.
-SCHEMA_VERSION: Final = 1
+#: guessing at a shape it was not written for. 2: marks record where each
+#: IV came from and the age of the priced close, and no confirmation stamps
+#: (9c.3). ``python -m deltadewa.upgrade_to_3`` converts version 1.
+SCHEMA_VERSION: Final = 2
+
+#: A leg's IV origin on marks taken before 9c.3, when a person typed it.
+#: Written only by the converter; nothing prices a leg this way now.
+TYPED_ORIGIN: Final = "TYPED"
+
+#: A lot the book held but could not price: it is marked at nothing.
+UNMEASURED_ORIGIN: Final = "UNMEASURED"
 
 
 class HistorySchemaError(ValueError):
@@ -179,6 +189,17 @@ class ContractTerms:
     expiry: date
     contract_size: int
     exercise_style: ExerciseStyle
+
+    @classmethod
+    def from_leg(cls, leg: LegRecord) -> ContractTerms:
+        """Read the terms off a recorded lot."""
+        return cls(
+            option_type=OptionType(leg.option_type),
+            strike=float(leg.strike_price),
+            expiry=leg.expiry,
+            contract_size=int(leg.contract_size),
+            exercise_style=ExerciseStyle(leg.exercise_style),
+        )
 
     @classmethod
     def from_position(cls, position: OptionPosition) -> ContractTerms:
@@ -445,35 +466,40 @@ class LegMark:
         position_id: The lot.
         terms: Its contract.
         quantity: Signed contracts held at the mark.
-        volatility: The volatility it was priced at.
-        volatility_as_of: When a human last confirmed that volatility, or
-            ``None`` if never (#367).
-        price_per_share: The per-share mark.
-        value: ``quantity * price_per_share * contract_size``, signed.
+        volatility: The volatility it was priced at, or ``None`` when the
+            lot could not be priced.
+        price_per_share: The per-share mark, or ``None`` when unpriced.
+        value: ``quantity * price_per_share * contract_size``, signed, or
+            ``None`` when unpriced: unknown is not zero.
         expired_unsettled: The lot is at or past expiry and no settlement
             has been recorded, so it is still in the book. The model
             prices an expired option at its intrinsic value at the mark's
             spot, which is not its settlement value, so any period this
             mark bounds is not reconcilable until the ``SETTLE`` fill is
             entered.
-        volatility_origin: Where that volatility came from (9b): an
-            ``InputOrigin`` value. A week whose two marks disagree on
-            whether an option's IV was the feed's or a typed one was
+        volatility_origin: Where that volatility came from: an
+            ``InputOrigin`` value, or :data:`TYPED_ORIGIN` on a mark taken
+            before 9c.3. A period whose two marks disagree on it was
             re-priced with no trade, and ``realized_carry`` says so.
-            Defaults to ``"ENTERED"``, which is what every mark written
-            before the feed existed read as.
+        quote_session: The session the IV was solved from, or ``None``
+            (an override, an unpriced lot, or a mark before 9c.3).
 
     """
 
     position_id: str
     terms: ContractTerms
     quantity: int
-    volatility: float
-    volatility_as_of: datetime | None
-    price_per_share: float
-    value: float
+    volatility: float | None
+    price_per_share: float | None
+    value: float | None
     expired_unsettled: bool
-    volatility_origin: str = "ENTERED"
+    volatility_origin: str
+    quote_session: date | None = None
+
+    @property
+    def priced(self) -> bool:
+        """Whether the lot has a value at this mark."""
+        return self.value is not None
 
     def to_json(self) -> dict[str, Any]:
         """Serialize to a JSON-safe dict."""
@@ -482,11 +508,11 @@ class LegMark:
             "terms": self.terms.to_json(),
             "quantity": self.quantity,
             "volatility": self.volatility,
-            "volatility_as_of": _optional_iso(self.volatility_as_of),
             "price_per_share": self.price_per_share,
             "value": self.value,
             "expired_unsettled": self.expired_unsettled,
             "volatility_origin": self.volatility_origin,
+            "quote_session": _optional_date_iso(self.quote_session),
         }
 
     @classmethod
@@ -496,12 +522,12 @@ class LegMark:
             position_id=data["position_id"],
             terms=ContractTerms.from_json(data["terms"]),
             quantity=int(data["quantity"]),
-            volatility=float(data["volatility"]),
-            volatility_as_of=_optional_datetime(data.get("volatility_as_of")),
-            price_per_share=float(data["price_per_share"]),
-            value=float(data["value"]),
+            volatility=_optional_float(data["volatility"]),
+            price_per_share=_optional_float(data["price_per_share"]),
+            value=_optional_float(data["value"]),
             expired_unsettled=bool(data["expired_unsettled"]),
-            volatility_origin=str(data.get("volatility_origin", "ENTERED")),
+            volatility_origin=str(data["volatility_origin"]),
+            quote_session=_optional_date(data["quote_session"]),
         )
 
 
@@ -520,9 +546,11 @@ class BookMark:  # pylint: disable=too-many-instance-attributes  # the mark's in
         written_by: The writing process's label (#355).
         basis: How the legs were priced.
         spot: The spot the book was priced on.
-        spot_as_of: When a human last confirmed that spot, or ``None`` if
-            never. A mark on a stale spot is still a mark, but the reader
-            is told.
+        priced_session: The close the book's prices are from, or ``None``
+            on a mark taken before 9c.3.
+        sessions_behind: How many sessions old that close was when the mark
+            was taken, or ``None`` before 9c.3. A mark on last good prices
+            is still a mark, but the reader is told.
         risk_free_rate: The rate the book was priced on.
         dividend_yield: The dividend yield the book was priced on.
         underlying_quantity: Shares of the hedged underlying. With
@@ -540,11 +568,12 @@ class BookMark:  # pylint: disable=too-many-instance-attributes  # the mark's in
     written_by: str
     basis: MarkBasis
     spot: float
-    spot_as_of: datetime | None
     risk_free_rate: float
     dividend_yield: float
     underlying_quantity: float
     legs: tuple[LegMark, ...]
+    priced_session: date | None = None
+    sessions_behind: int | None = None
     is_opening: bool = False
 
     def __post_init__(self) -> None:
@@ -555,8 +584,18 @@ class BookMark:  # pylint: disable=too-many-instance-attributes  # the mark's in
 
     @property
     def hedge_value(self) -> float:
-        """V: the signed sum of every lot's mark."""
-        return sum(leg.value for leg in self.legs)
+        """V: the signed sum of every **priced** lot's mark.
+
+        A lot the book could not price adds nothing, and
+        ``realized_carry`` names it as a reason the period does not
+        reconcile (:attr:`unpriced_legs`).
+        """
+        return sum(leg.value for leg in self.legs if leg.value is not None)
+
+    @property
+    def unpriced_legs(self) -> tuple[LegMark, ...]:
+        """Lots the mark could not price."""
+        return tuple(leg for leg in self.legs if not leg.priced)
 
     @property
     def portfolio_value(self) -> float:
@@ -578,7 +617,8 @@ class BookMark:  # pylint: disable=too-many-instance-attributes  # the mark's in
             "written_by": self.written_by,
             "basis": self.basis.value,
             "spot": self.spot,
-            "spot_as_of": _optional_iso(self.spot_as_of),
+            "priced_session": _optional_date_iso(self.priced_session),
+            "sessions_behind": self.sessions_behind,
             "risk_free_rate": self.risk_free_rate,
             "dividend_yield": self.dividend_yield,
             "underlying_quantity": self.underlying_quantity,
@@ -595,7 +635,12 @@ class BookMark:  # pylint: disable=too-many-instance-attributes  # the mark's in
             written_by=data["written_by"],
             basis=MarkBasis(data["basis"]),
             spot=float(data["spot"]),
-            spot_as_of=_optional_datetime(data.get("spot_as_of")),
+            priced_session=_optional_date(data["priced_session"]),
+            sessions_behind=(
+                None
+                if data["sessions_behind"] is None
+                else int(data["sessions_behind"])
+            ),
             risk_free_rate=float(data["risk_free_rate"]),
             dividend_yield=float(data["dividend_yield"]),
             underlying_quantity=float(data["underlying_quantity"]),
@@ -623,7 +668,6 @@ class OpenOrder:  # pylint: disable=too-many-instance-attributes  # one field pe
         fees: Commissions and fees for this leg, ``>= 0``.
         contract_size: Shares per contract; the book's default if
             ``None``.
-        volatility: A per-lot volatility, or ``None`` for the book's.
         exercise_style: The pricing style; the book's default if ``None``.
         structure_id: Groups lots that trade as one structure (#333).
 
@@ -636,7 +680,6 @@ class OpenOrder:  # pylint: disable=too-many-instance-attributes  # one field pe
     price_per_share: float
     fees: float
     contract_size: int | None = None
-    volatility: float | None = None
     exercise_style: ExerciseStyle | None = None
     structure_id: str | None = None
 
@@ -714,7 +757,9 @@ def record_from_json(data: object) -> HistoryRecord:
     if version != SCHEMA_VERSION:
         raise HistorySchemaError(
             f"history record schema {version!r} is not {SCHEMA_VERSION} — "
-            "written by a different version of deltadewa; refusing to guess",
+            "written by a different version of deltadewa; refusing to guess. "
+            "A record from before 3.0.0 is converted once with "
+            "`python -m deltadewa.upgrade_to_3` (docs/RUNBOOK.md §9)",
         )
     decoder = _DECODERS.get(str(data.get("record")))
     if decoder is None:
@@ -907,43 +952,59 @@ def _resolve_supersession(fills: tuple[Fill, ...]) -> tuple[Fill, ...]:
     return tuple(f for f in fills if f.event_id not in superseded)
 
 
+@dataclass(frozen=True)
+class MarkInput:
+    """Where one lot's IV came from, for the mark.
+
+    Attributes:
+        origin: An ``InputOrigin`` value.
+        session: The session the IV was solved from, or ``None``.
+
+    """
+
+    origin: str
+    session: date | None = None
+
+
 def mark_book(
     portfolio: OptionPortfolio,
     *,
     marked_at: datetime,
     written_by: str,
+    inputs: Mapping[str, MarkInput],
+    priced_session: date | None = None,
+    sessions_behind: int | None = None,
     basis: MarkBasis = MarkBasis.MODEL,
     is_opening: bool = False,
-    volatility_origins: Mapping[str, str] | None = None,
-    fed_spot_session: date | None = None,
 ) -> BookMark:
     """Mark the whole book on its own valuation date.
 
     The mark's date is the portfolio's ``valuation_date``, not an
     argument, so a mark cannot carry a different day from the one it was
-    priced on. Each lot is valued through ``OptionPosition.position_value``,
-    the same read every other "a leg's value today" surface uses (pinned
-    by ``tests/test_portfolio/test_leg_marks_agree.py``), so the history
-    adds no new pricing route.
+    priced on. Each priced lot is valued through
+    ``OptionPosition.position_value``, the same read every other "a leg's
+    value today" surface uses (pinned by
+    ``tests/test_portfolio/test_leg_marks_agree.py``), so the history adds
+    no new pricing route. A lot the book could not price
+    (``portfolio.unpriced_legs``) is marked at nothing.
 
     Args:
-        portfolio: The live book, already priced at its valuation date.
+        portfolio: The priced book, at its valuation date.
         marked_at: When the mark is being taken.
         written_by: The writing process's label (#355).
+        inputs: Where each priced lot's IV came from, by ``position_id``
+            (``ProgramState.resolution``'s legs).
+        priced_session: The close the prices are from.
+        sessions_behind: How many sessions old that close is now.
         basis: The pricing basis. Only ``MODEL`` exists today.
         is_opening: Whether this is the migration mark that starts the
             history.
-        volatility_origins: Where each lot's volatility came from, by
-            ``position_id`` (``ProgramState.resolution``'s legs). A lot not
-            named is a typed value, ``"ENTERED"``.
-        fed_spot_session: The chain session the book's spot was fetched
-            from, when the feed prices it. The mark's ``spot_as_of`` is then
-            that session, not the typed spot's confirmation stamp: a fetched
-            number was confirmed by nobody, and recording the typed stamp
-            beside it would date the mark's spot weeks before it was read.
 
     Returns:
         The mark. Nothing is written.
+
+    Raises:
+        KeyError: If a priced lot has no entry in *inputs*.
 
     """
     # Local import: deltadewa.analysis imports OptionPortfolio, so a
@@ -952,41 +1013,45 @@ def mark_book(
     from deltadewa.analysis.crash_repricing import is_expired
 
     valuation_date = portfolio.valuation_date
-    origins = volatility_origins if volatility_origins is not None else {}
-    legs = tuple(
+    priced = [
         LegMark(
             position_id=pos.position_id,
             terms=ContractTerms.from_position(pos),
             quantity=int(pos.quantity),
             volatility=float(pos.option.volatility),
-            volatility_as_of=pos.volatility_as_of,
             price_per_share=float(pos.option.price()),
             value=float(pos.position_value()),
             expired_unsettled=is_expired(pos, valuation_date=valuation_date),
-            volatility_origin=origins.get(pos.position_id, "ENTERED"),
+            volatility_origin=inputs[pos.position_id].origin,
+            quote_session=inputs[pos.position_id].session,
         )
         for pos in portfolio.positions
-    )
+    ]
+    unpriced = [
+        LegMark(
+            position_id=leg.position_id,
+            terms=ContractTerms.from_leg(leg),
+            quantity=int(leg.quantity),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+            expired_unsettled=leg.expiry <= valuation_date.date(),
+            volatility_origin=UNMEASURED_ORIGIN,
+        )
+        for leg in portfolio.unpriced_legs
+    ]
     return BookMark(
         mark_date=valuation_date.date(),
         marked_at=marked_at,
         written_by=written_by,
         basis=basis,
         spot=float(portfolio.spot_price),
-        spot_as_of=(
-            datetime(
-                fed_spot_session.year,
-                fed_spot_session.month,
-                fed_spot_session.day,
-                tzinfo=UTC,
-            )
-            if fed_spot_session is not None
-            else portfolio.stamps.spot_as_of
-        ),
+        priced_session=priced_session,
+        sessions_behind=sessions_behind,
         risk_free_rate=float(portfolio.risk_free_rate),
         dividend_yield=float(portfolio.dividend_yield),
         underlying_quantity=float(portfolio.underlying_quantity),
-        legs=legs,
+        legs=(*priced, *unpriced),
         is_opening=is_opening,
     )
 
@@ -995,9 +1060,9 @@ def _optional_float(value: object) -> float | None:
     return None if value is None else float(value)  # type: ignore[arg-type]
 
 
-def _optional_iso(value: datetime | None) -> str | None:
+def _optional_date_iso(value: date | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def _optional_datetime(value: object) -> datetime | None:
-    return datetime.fromisoformat(str(value)) if value else None
+def _optional_date(value: object) -> date | None:
+    return date.fromisoformat(str(value)) if value else None

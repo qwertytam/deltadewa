@@ -9,13 +9,15 @@ like inside each mixin at runtime — i.e., the full composed PortfolioAnalyzer.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
 if TYPE_CHECKING:
+    from deltadewa.constants import OptionType
     from deltadewa.portfolio.position import OptionPosition
+    from deltadewa.portfolio.vol_quote import VolQuote
 
 
 class _PortfolioProtocol(Protocol):
@@ -23,7 +25,6 @@ class _PortfolioProtocol(Protocol):
 
     positions: list[OptionPosition]
     underlying_quantity: float
-    volatility: float
     valuation_date: datetime
     spot_price: float
     risk_free_rate: float
@@ -33,6 +34,13 @@ class _PortfolioProtocol(Protocol):
     )
 
     # OptionPortfolioBase methods
+    def candidate_vol(
+        self,
+        *,
+        strike: float,
+        maturity: datetime | date,
+        option_type: OptionType = ...,
+    ) -> VolQuote: ...
     def total_value(self) -> float: ...
     def total_underlying_value(self) -> float: ...
     def total_portfolio_value(self) -> float: ...

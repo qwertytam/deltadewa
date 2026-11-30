@@ -5,7 +5,6 @@ from datetime import datetime as dt
 from typing import Any
 
 from deltadewa.constants import ExerciseStyle
-from deltadewa.portfolio.liquidity import LiquidityObservation
 from deltadewa.valuation import OptionValuation
 
 
@@ -18,12 +17,10 @@ class OptionPosition:
         quantity: int,
         exercise_style: ExerciseStyle,
         contract_size: int = 100,
-        custom_volatility: bool = False,
         entry_spot: float | None = None,
         entry_date: dt | None = None,
         entry_premium: float | None = None,
         position_id: str = "",
-        volatility_as_of: dt | None = None,
         structure_id: str | None = None,
     ) -> None:
         """Initialize an option position.
@@ -35,7 +32,6 @@ class OptionPosition:
             exercise_style: ExerciseStyle.AMERICAN or ExerciseStyle.EUROPEAN
             contract_size: Number of underlying shares per option
             contract (e.g. 100)
-            custom_volatility: Whether this position uses custom volatility
             entry_spot: Spot price when this position was entered, or None
             if unknown (e.g. imported from a file predating entry tracking)
             entry_date: Date this position was entered, or None if unknown
@@ -56,38 +52,17 @@ class OptionPosition:
             sign" mispairs a book that legs into positions separately or
             holds several overlapping spreads on one expiry, which is
             exactly the book this program runs.
-            volatility_as_of: When a human last confirmed this leg's
-            effective volatility (custom or inherited), or None if unknown
-            — e.g. a position imported from a file predating #367's
-            provenance tracking. See ``deltadewa.portfolio.stamps`` for
-            what "confirmed" means. Callers restoring a serialized position
-            should pass the stored value (or leave it None) rather than
-            re-deriving one; ``OptionPortfolioBase.add_position`` is the
-            only caller expected to stamp "now" by default.
 
         """
         self.option = option
         self.quantity = quantity
         self.contract_size = contract_size
-        self.custom_volatility = custom_volatility
         self.exercise_style = exercise_style
         self.entry_spot = entry_spot
         self.entry_date = entry_date
         self.entry_premium = entry_premium
         self.position_id = position_id if position_id else str(uuid.uuid4())
         self.structure_id = structure_id
-        self.volatility_as_of = volatility_as_of
-        # 8c / N10: the operator's last-read quote for this contract, or
-        # None if never recorded. Not a constructor argument: like
-        # volatility_as_of on import, it is restored directly onto a
-        # freshly-built position, and only record_liquidity sets it live.
-        # See deltadewa.portfolio.liquidity.
-        self.liquidity: LiquidityObservation | None = None
-        # 9b / D7: the operator pinned this leg's typed volatility, so a
-        # fetched one must not replace it. Not a constructor argument, for
-        # the same reason as ``liquidity``: only the override mutators and
-        # the persistence restore set it.
-        self.volatility_override: bool = False
 
     def position_value(self) -> float:
         """Calculate the total value of the position.
@@ -146,8 +121,6 @@ class OptionPosition:
             "position_rho": greeks["rho"] * multiplier,
             "contract_size": self.contract_size,
             "volatility": self.option.volatility,
-            "custom_volatility": self.custom_volatility,
-            "volatility_as_of": self.volatility_as_of,
             "entry_spot": self.entry_spot,
             "entry_date": self.entry_date,
             "entry_premium": self.entry_premium,

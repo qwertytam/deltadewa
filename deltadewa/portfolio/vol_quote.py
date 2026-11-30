@@ -2,11 +2,10 @@
 
 A held option carries its own IV. A candidate (a strike the book does not
 hold yet: the strike grid, the sizing workbench, the ladder composer, the
-cost of a roll) has none, and was priced at the book's single flat
-volatility. With a fetched option chain it can be read off the market's own
-smile instead, and a reader must be told which: an IV read at a listed
-contract is not an IV interpolated between two, and neither is the flat
-fallback outside the listed range.
+cost of a roll) is read off the fetched chain's own smile, and a reader must
+be told how: an IV read at a listed contract is not an IV interpolated
+between two. Where the chain cannot say, the candidate is **unmeasured**
+(9c.3): there is no typed volatility to fall back on.
 
 This module is only the vocabulary, with no pricing in it, so the portfolio
 layer can carry a source without importing the analysis layer above it
@@ -24,20 +23,57 @@ if TYPE_CHECKING:
 
     from deltadewa.constants import OptionType
 
-__all__ = ["BeyondChainError", "VolOrigin", "VolQuote", "VolSource"]
+__all__ = [
+    "BeyondChainError",
+    "ChainGapError",
+    "NoSurfaceError",
+    "UnmeasuredVolError",
+    "VolOrigin",
+    "VolQuote",
+    "VolSource",
+]
 
 
-class BeyondChainError(ValueError):
+class UnmeasuredVolError(ValueError):
+    """There is no market volatility for a candidate, so it is unmeasured.
+
+    A surface that shows candidates says so and prints no figure for it. An
+    exception, not a flag on a quote, so that no caller can price such a
+    candidate by forgetting to look.
+    """
+
+
+class NoSurfaceError(UnmeasuredVolError):
+    """No option chain is cached to read any candidate's volatility from."""
+
+    def __init__(self) -> None:
+        """Say that there is no chain."""
+        super().__init__(
+            "there is no option chain to read a volatility from, so this "
+            "candidate is not priced",
+        )
+
+
+class ChainGapError(UnmeasuredVolError):
+    """The chain lists nothing usable near enough to price this candidate.
+
+    A strike beyond the listed ones, an expiry before the first, or a
+    neighbour with no usable quote. Nothing is extrapolated.
+    """
+
+    def __init__(self, strike: float, maturity: date) -> None:
+        """Say which candidate the chain cannot price."""
+        super().__init__(
+            f"the chain has no usable quotes to price a {strike:g} strike "
+            f"expiring {maturity}, so this candidate is not priced",
+        )
+
+
+class BeyondChainError(UnmeasuredVolError):
     """A candidate expires after the chain's last listed expiry (#521).
 
-    There is nothing on the market to read its volatility from, and the
-    book's flat volatility is a typed figure nothing grades: where it is
-    below what the market would charge, the candidate prices cheapest and so
-    looks best. The candidate is **unmeasured**. A surface that shows
-    candidates says so and prints no figure for it.
-
-    An exception, not a flag on a quote, so that no caller can price such a
-    candidate by forgetting to look.
+    There is nothing on the market to read its volatility from. The
+    candidate is **unmeasured** (:class:`UnmeasuredVolError`).
 
     Attributes:
         maturity: The candidate's expiry.
@@ -64,11 +100,6 @@ class VolOrigin(StrEnum):
     """Interpolated linearly in strike between two listed contracts."""
     BETWEEN_EXPIRIES = "BETWEEN_EXPIRIES"
     """Interpolated in total variance between two listed expiries."""
-    BOOK_FLAT = "BOOK_FLAT"
-    """The book's flat volatility: no feed, or a gap inside the chain's
-    expiries (an expiry past its last one is :class:`BeyondChainError`)."""
-    OVERRIDE = "OVERRIDE"
-    """A volatility you typed into the workbench."""
 
 
 @dataclass(frozen=True)
@@ -98,7 +129,7 @@ class VolSource(Protocol):
         """Return the volatility for a candidate contract.
 
         Raises:
-            BeyondChainError: The expiry is past every one the source lists.
+            UnmeasuredVolError: The source cannot price the candidate.
 
         """
         ...

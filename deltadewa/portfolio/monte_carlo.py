@@ -244,6 +244,7 @@ class MonteCarloMixin:
         days_to_expiry: int | None = None,
         expected_return: float | None = None,
         persist_cache: bool = True,
+        volatility: float | None = None,
     ) -> dict[str, Any]:
         """Run Monte Carlo simulation and store results on portfolio object.
 
@@ -265,6 +266,8 @@ class MonteCarloMixin:
                 by ``results["drift_measure"] == "risk_neutral"``. Supplying a
                 value makes the results real-world (P-measure), flagged
                 ``"real_world"``.
+            volatility: The annualised diffusion volatility. ``None`` (default)
+                reads the chain's at-the-money volatility at the horizon.
             persist_cache: When ``True`` (default), caches the result on
                 ``self.monte_carlo_results`` as before. Since #312 nothing
                 reads that cache back (its last reader, the retired
@@ -297,7 +300,14 @@ class MonteCarloMixin:
 
         # 2. Setup market parameters
         spot_price = self.spot_price
-        volatility = self.volatility
+        if volatility is None:
+            # 9c.3: the market's at-the-money volatility at the horizon.
+            # Raises UnmeasuredVolError when the chain cannot give one; a
+            # caller with a labelled stand-in passes it as *volatility*.
+            volatility = self.candidate_vol(
+                strike=spot_price,
+                maturity=self.valuation_date + timedelta(days=days_to_expiry),
+            ).vol
         risk_free_rate = self.risk_free_rate
         dividend_yield = self.dividend_yield
 
