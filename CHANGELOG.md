@@ -17,6 +17,12 @@ history for that record instead.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [2.0.1] - 2026-11-30
+
+No config or saved-file change since 2.0.0: deploy as usual (RUNBOOK §4).
+
 ### Fixed
 
 - **One error no longer blanks `/design`** (#489). Several things the page
@@ -1062,7 +1068,8 @@ Phase 1 close-out and the start of Phase 2, tagged together:
 - **M2.2 — Dash skeleton + shared layer** (#212) — the two-page app
   scaffold and `state.ProgramState`. Observation provenance (#213).
 
-[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/qwertytam/deltadewa/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/qwertytam/deltadewa/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/qwertytam/deltadewa/compare/v0.11.0...v1.0.0
 [0.11.0]: https://github.com/qwertytam/deltadewa/compare/v0.10.0...v0.11.0
