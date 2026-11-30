@@ -2638,8 +2638,8 @@ class TestCompliancePanel:
     """The IPS compliance strip (#298), now also on /design (Batch 8a.4).
 
     ``/monitor`` has carried this since #298; ``/design`` never did, and
-    field-testing the June 2026 book against the live app found nothing
-    that documented leaving it off deliberately. Both pages now call
+    nothing documented
+    leaving it off deliberately. Both pages now call
     ``app.compliance`` end to end — the check that matters here is not
     just "does it render" but "does it say the same thing /monitor
     says for the same book", since that agreement is the entire point
@@ -2682,7 +2682,7 @@ class TestCompliancePanel:
         layout = compliance_panel.layout(
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
-            market_env=_make_market_env(),
+            market_env=_make_market_env,
         )
 
         text = _collect_text(layout)

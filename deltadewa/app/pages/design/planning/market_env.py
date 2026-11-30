@@ -456,7 +456,7 @@ def layout(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
-    market_env: MarketEnvironment,
+    market_env: Callable[[], MarketEnvironment],
 ) -> html.Div:
     """Build the Market Environment panel."""
     return html.Div(
@@ -469,10 +469,12 @@ def layout(
                 id=SECTION.anchor_id,
             ),
             html.Div(
-                _render_market_env_panel_logic(
-                    portfolio=portfolio,
-                    ips_config=ips_config,
-                    market_env=market_env,
+                _safe_render(
+                    lambda: _render_market_env_panel_logic(
+                        portfolio=portfolio,
+                        ips_config=ips_config,
+                        market_env=market_env(),
+                    ),
                 ),
                 id="plan-market-env-panel",
             ),
@@ -493,11 +495,13 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         # themselves don't depend on the book, but the decision verdict does
         # (it takes current convexity and the monetization plan), so an edit
         # that moves convexity out of band has to move this verdict too.
-        return _render_market_env_panel_logic(
-            portfolio=app.program_state.portfolio,
-            ips_config=ips_config,
-            market_env=assess_market_environment(
-                app.market_data,
-                ips_config.market_environment,
+        return _safe_render(
+            lambda: _render_market_env_panel_logic(
+                portfolio=app.program_state.portfolio,
+                ips_config=ips_config,
+                market_env=assess_market_environment(
+                    app.market_data,
+                    ips_config.market_environment,
+                ),
             ),
         )
