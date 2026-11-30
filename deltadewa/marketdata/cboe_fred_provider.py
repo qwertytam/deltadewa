@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 import pandas as pd
 import requests
 
-from deltadewa.ips_config import ChainSource
 from deltadewa.marketdata._errors import MarketDataError
 from deltadewa.marketdata._observation import Observation, Source
 from deltadewa.marketdata._policy import default_cache_dir, resolve_data_ttl
@@ -295,7 +294,6 @@ class CboeFredProvider:
         *,
         read_only: bool = False,
         force_fetch: bool = False,
-        chain_source: ChainSource = ChainSource.NONE,
         marketdata_token: str | None = None,
         refetch_chain: bool = False,
     ) -> None:
@@ -331,13 +329,9 @@ class CboeFredProvider:
                 process whose entire job is to re-observe. Mutually
                 exclusive with *read_only* — there is nothing to force
                 when live fetches are structurally disabled.
-            chain_source: Where :meth:`get_option_chain` fetches from and
-                which cache entry it reads (``pricing_feed.chain_source``;
-                :func:`read_only_provider_for` and the refresh job pass the
-                policy's value). ``none`` makes it raise.
             marketdata_token: The MarketData.app API token, needed only to
-                *fetch* with ``chain_source: marketdata``; a read-only
-                provider never needs it.
+                *fetch* the option chain; a read-only provider never needs
+                it.
             refetch_chain: With *force_fetch*, request the chain even when
                 the newest releasable session is already cached (for a
                 vendor correction to a session already held). The default
@@ -360,7 +354,6 @@ class CboeFredProvider:
         self._fred_api_key = fred_api_key
         self._read_only = read_only
         self._force_fetch = force_fetch
-        self._chain_source = chain_source
         self._marketdata_token = marketdata_token
         self._refetch_chain = refetch_chain
         self._chain_memo: dict[
@@ -488,10 +481,10 @@ class CboeFredProvider:
         return fetched.observe(float(rows[-1][1]), rows)
 
     def get_option_chain(self, underlying: str) -> Observation[ChainSnapshot]:
-        """Return the option chain for *underlying*, from the chain source.
+        """Return the option chain for *underlying*.
 
-        ``marketdata``: MarketData.app's chain for the last fully closed
-        session (``deltadewa.marketdata.marketdata_chain``), cached as
+        MarketData.app's chain for the last fully closed session
+        (``deltadewa.marketdata.marketdata_chain``), cached as
         ``mdchain_<UND>``. The raw payload is cached, with the previous
         session's copy kept as ``.prev``, and parsed on read.
         A payload that fails to parse never replaces a good cache entry: the
@@ -508,19 +501,14 @@ class CboeFredProvider:
         including one kept because a release ran late, is requested.
 
         Raises:
-            MarketDataError: If *underlying* is not ``SPX``, the chain source
-                is ``none``, or no chain can be fetched or read from cache.
+            MarketDataError: If *underlying* is not ``SPX``, or no chain can
+                be fetched or read from cache.
 
         """
         if underlying != _CHAIN_UNDERLYING:
             raise MarketDataError(
                 f"option chains are supported for {_CHAIN_UNDERLYING} only, "
                 f"not {underlying!r}",
-            )
-        if self._chain_source is ChainSource.NONE:
-            raise MarketDataError(
-                "no option chain source is configured "
-                "(pricing_feed.chain_source: none)",
             )
         key = f"mdchain_{underlying}"
 
@@ -779,16 +767,11 @@ def read_only_provider_for(ips_config: IpsConfig | None) -> CboeFredProvider:
     The app, the weekly digest and the history CLI all read what the nightly
     refresh cached and must never fetch: same cache directory
     (``DELTADEWA_CACHE_DIR``), same freshness window (the IPS's
-    ``data_ttl_minutes``, or the default without one), same chain source
-    (``pricing_feed.chain_source``; ``none`` without the section). One
-    construction, so the three cannot disagree about any of them.
+    ``data_ttl_minutes``, or the default without one). One construction, so
+    the three cannot disagree about either.
     """
-    feed = ips_config.pricing_feed if ips_config is not None else None
     return CboeFredProvider(
         cache_dir=default_cache_dir(),
         ttl=resolve_data_ttl(ips_config),
         read_only=True,
-        chain_source=(
-            feed.chain_source if feed is not None else ChainSource.NONE
-        ),
     )

@@ -1,4 +1,4 @@
-"""MarketData.app as the option-chain source (9b, ``chain_source: marketdata``).
+"""MarketData.app as the option-chain source (9b).
 
 Cboe's delayed-quote file, the first chain source, is retired (#523): Cboe
 prohibits automated extraction. MarketData.app sells the same contracts
