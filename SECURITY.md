@@ -29,6 +29,21 @@ rule that now governs everything that goes into it:
 or RUNBOOK/docs for exactly this reason — treat a bypass or gap in that
 coverage as itself worth reporting.
 
+### The held book (#485)
+
+> **No live book figures in anything tracked or public.** No strike, expiry,
+> quantity, premium, price, spot level, or date derived from a live leg, in
+> code, tests, docs, CHANGELOG, commit messages, PR bodies or issue bodies.
+> Use invented books ("an invented 18-month put spread"), or describe a leg by
+> class ("the nearer tranche's long leg").
+
+A reading taken from the book counts as a figure derived from it: a graded
+percentage, a day count, a roll-up cost, a leg's value. So does how many long
+or short legs are held. Issue comments and titles are covered, and GitHub
+keeps an issue's earlier titles after a rename. An invented sample in a test
+may happen to equal a real strike or a standard expiry date; it is a hit only
+where the text ties it to the held book.
+
 ### What the rule allows, and what it does not (#475)
 
 The rule is about **this deployment**, not about vendor names as such. The
@@ -178,6 +193,9 @@ made tracked and public. The distinction matters: a threshold reveals how
 the program thinks, and can be re-set. A position or a counterparty
 reveals who and how much, and cannot.
 
+**Part of this no longer holds:** see [Accepted risk: the held book in public
+text](#accepted-risk-the-held-book-in-public-text-485).
+
 **Why nothing needs rotating.** The same audit found no credential of any
 kind: no private keys, no AWS or GitHub tokens, no `password=<value>`.
 Every email address in tracked content is `@example.com`, every IP is
@@ -244,6 +262,34 @@ only. For a low-sensitivity class that is not worth the cost.
 **When to revisit.** This covers the class of value above and only that
 class. If a credential, an address or an account name is ever found in
 those revisions, this decision is void and is retaken from scratch.
+
+### Accepted risk: the held book in public text (#485)
+
+**Decision (2026-11-30): scrub going forward. No history rewrite.**
+
+**What was public, from August 2026.** The structure of the held book (each
+leg's type, strike, expiry and direction), an entry spot, a spot level, and
+book-level readings and money figures, one of which depends on position size.
+One leg's roll date. Tracked files, issue and pull-request titles and text, and
+commit messages carried parts of this. History keeps what history held:
+commits, earlier versions of edited text until they are deleted, and the
+earlier titles GitHub records after a rename. **Not found:** premiums paid,
+the underlying holding, position values, contract counts for current legs, a
+broker, custodian, counterparty or legal entity.
+
+**This replaces the #245 audit's "no positions" finding.** That sign-off was
+void once a value touching position size was found. It is retaken here: the
+older history stays as it is too.
+
+**Why accepted.** The repository has been cloned by unknown parties, so a
+rewrite reaches none of those copies. None of this is a credential, so there is
+nothing to rotate. A position cannot be re-set as a threshold can; it stops
+being current only when the leg is rolled or expires.
+
+**The rule now in force** is [The held book](#the-held-book-485), above.
+
+**When to revisit.** If a premium paid, a contract count, the holding, an
+account, a broker or a counterparty is found, retake this from scratch.
 
 ### Why the offsite backup carries policy but not secrets
 

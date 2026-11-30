@@ -49,14 +49,14 @@ class TestMaturityBuckets:
         assert DEFAULT.classify(730) == "366-730 days"
         assert DEFAULT.classify(731) == "730+ days"
 
-    def test_the_live_book_tranches_land_in_different_buckets(self) -> None:
-        """#305's whole point: 310d and 493d were indistinguishable."""
-        assert DEFAULT.classify(310) != DEFAULT.classify(493)
+    def test_two_long_dated_tranches_land_in_different_buckets(self) -> None:
+        """#305's whole point: 300d and 500d were indistinguishable."""
+        assert DEFAULT.classify(300) != DEFAULT.classify(500)
 
     def test_the_retired_scheme_could_not_separate_them(self) -> None:
         """Pins why the edges moved, not just that they did."""
         weeklies = MaturityBuckets(edges_days=(7, 30, 60, 90))
-        assert weeklies.classify(310) == weeklies.classify(493) == "90+ days"
+        assert weeklies.classify(300) == weeklies.classify(500) == "90+ days"
 
     def test_empty_edges_are_rejected(self) -> None:
         with pytest.raises(ValueError, match="must not be empty"):

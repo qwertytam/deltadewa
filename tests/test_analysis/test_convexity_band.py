@@ -146,7 +146,7 @@ class TestDisplayRule:
     @pytest.mark.parametrize(
         ("value", "shown"),
         [
-            (10.2, "10.2%"),  # the live book
+            (10.4, "10.4%"),
             (10.0, "10.0%"),  # exactly the floor: WITHIN
             (9.9, "9.9%"),  # #436's FAIL evidence
             (20.0, "20.0%"),

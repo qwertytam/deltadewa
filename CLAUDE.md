@@ -258,7 +258,7 @@ Two follow-ups came out of it, both now resolved:
   change for a live `config/ips.yaml`.** The same archaeology filed **#384**:
   `strike_drift_max_otm_pct` was transcribed from the handbook as a 45% OTM
   *level* and implemented as a 40 pp *change since entry*, so it cannot fire
-  (a 16%-OTM put needs a ~91% rally). Its rule has since been deleted from the
+  (a 15%-OTM put needs a ~89% rally). Its rule has since been deleted from the
   handbook entirely — the rally trigger supersedes it.
 - ~~**Retiring the two `strike_drift_*` keys is #384's job, deliberately not
   5a's.**~~ **Done** (fix/roll-and-exposure): `strike_drift_max_otm_pct` /
@@ -712,8 +712,9 @@ don't fix):
   badge or prose sentence on a surface that grades something for a reader
   back to the value it describes, reported FAITHFUL / MISLABELLED /
   OMITTED / UNGRADED / STALE-BLIND — e.g. #304's "attractive against the
-  IPS 3-6x band" rendered for a reading of 20.7, where `policy-leak-checker`
-  would have passed the same code because the band itself was read
+  IPS 3-6x band" rendered for a reading several times its ceiling, where
+  `policy-leak-checker` would have passed the same code because the band
+  itself was read
   correctly. Use on any dashboard panel, digest, or health endpoint, and
   before closing any issue whose complaint is "the screen says fine and it
   isn't".

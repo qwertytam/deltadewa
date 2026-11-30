@@ -450,7 +450,7 @@ def _hedged_portfolio(*positions: OptionPosition) -> OptionPortfolio:
 class TestTheTimeTriggerStatesItsRule:
     """#463: the reason says which side of the window, and where both edges are.
 
-    The old reason, "216d to maturity, 180d roll window", was one string for
+    The old reason, "NNNd to maturity, 180d roll window", was one string for
     all three verdicts, so a leg in the review buffer read as though it were
     already past the window. Now the wording depends on the verdict, and
     both numbers come from the IPS.
@@ -463,8 +463,8 @@ class TestTheTimeTriggerStatesItsRule:
         assert reason(150, RollVerdict.ROLL) == (
             "150d to maturity \u2014 inside the 180d roll window"
         )
-        assert reason(219, RollVerdict.REVIEW) == (
-            "219d to maturity \u2014 approaching the roll window "
+        assert reason(233, RollVerdict.REVIEW) == (
+            "233d to maturity \u2014 approaching the roll window "
             "(opens at 180d; review starts at 270d)"
         )
         assert reason(300, RollVerdict.HOLD) == (
@@ -473,7 +473,7 @@ class TestTheTimeTriggerStatesItsRule:
         )
 
     def test_the_review_phrase_is_the_reviews_own_words(self) -> None:
-        trigger = roll_status._time_trigger_verdict(219, 180.0, 1.5)
+        trigger = roll_status._time_trigger_verdict(233, 180.0, 1.5)
 
         assert trigger.verdict is RollVerdict.REVIEW
         assert (
@@ -481,7 +481,7 @@ class TestTheTimeTriggerStatesItsRule:
             in trigger.reason
         )
 
-    @pytest.mark.parametrize("days", [150, 219, 300])
+    @pytest.mark.parametrize("days", [150, 233, 300])
     def test_the_old_wording_is_gone(self, days: int) -> None:
         trigger = roll_status._time_trigger_verdict(days, 180.0, 1.5)
 

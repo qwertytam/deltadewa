@@ -512,7 +512,7 @@ body {
 
 .verdict-badge--roll_by {
   background: #e07b00;
-  /* The label carries an ISO date ("ROLL BY 2026-12-22"). Left to wrap in a
+  /* The label carries an ISO date ("ROLL BY 2026-10-23"). Left to wrap in a
      narrow Action column it split mid-date, onto three lines. `pre` never
      wraps, and keeps the one line break the two-part form carries (#522). */
   white-space: pre;

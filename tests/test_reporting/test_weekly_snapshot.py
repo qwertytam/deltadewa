@@ -216,7 +216,7 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
     """#461: the plan's action rides with the worst leg, for rendering only.
 
     ``worst_roll_action`` is the roll plan's own words for the worst leg
-    (``ROLL BY 2026-12-22``). Like ``worst_roll_reason`` it explains a
+    (``ROLL BY 2026-10-23``). Like ``worst_roll_reason`` it explains a
     crossing and is never one: the verdict word is what crosses, and an
     action that carries a date would otherwise fire every time the date text
     changed.
@@ -225,13 +225,13 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
     def test_the_action_survives_the_json_file(self) -> None:
         import json
 
-        snap = replace(_snapshot(), worst_roll_action="ROLL BY 2026-12-22")
+        snap = replace(_snapshot(), worst_roll_action="ROLL BY 2026-10-23")
 
         restored = WeeklySnapshot.from_json_dict(
             json.loads(json.dumps(snap.to_json_dict())),
         )
 
-        assert restored.worst_roll_action == "ROLL BY 2026-12-22"
+        assert restored.worst_roll_action == "ROLL BY 2026-10-23"
         assert restored == snap
 
     def test_snapshot_from_report_carries_it(self) -> None:
@@ -239,9 +239,9 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
             _make_report(),
             decision_verdict="MAINTAIN",
             worst_roll_verdict="REVIEW",
-            worst_roll_leg="PUT 5,600",
-            worst_roll_reason="219d to maturity",
-            worst_roll_action="ROLL BY 2026-12-22",
+            worst_roll_leg="PUT 5,300",
+            worst_roll_reason="233d to maturity",
+            worst_roll_action="ROLL BY 2026-10-23",
             expired_leg_count=0,
             rally_status="OK",
             worst_rally_pct=3.0,
@@ -249,16 +249,16 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
             cumulative_carry_cost=1_000.0,
         )
 
-        assert snap.worst_roll_action == "ROLL BY 2026-12-22"
+        assert snap.worst_roll_action == "ROLL BY 2026-10-23"
 
     def test_a_crossing_names_the_action_beside_the_leg(self) -> None:
         prior = _snapshot()
         current = replace(
             prior,
             worst_roll_verdict="REVIEW",
-            worst_roll_leg="PUT 5,600",
-            worst_roll_reason="219d to maturity",
-            worst_roll_action="ROLL BY 2026-12-22",
+            worst_roll_leg="PUT 5,300",
+            worst_roll_reason="233d to maturity",
+            worst_roll_action="ROLL BY 2026-10-23",
         )
 
         (change,) = [
@@ -269,13 +269,13 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
 
         assert change.detail == (
             "HOLD \u2192 REVIEW "
-            "(PUT 5,600, ROLL BY 2026-12-22, 219d to maturity)"
+            "(PUT 5,300, ROLL BY 2026-10-23, 233d to maturity)"
         )
 
     def test_a_changed_action_on_an_unchanged_verdict_is_not_a_crossing(
         self,
     ) -> None:
-        prior = replace(_snapshot(), worst_roll_action="ROLL BY 2026-12-22")
+        prior = replace(_snapshot(), worst_roll_action="ROLL BY 2026-10-23")
         current = replace(prior, worst_roll_action="ROLL BY 2027-01-05")
 
         diff = diff_snapshots(prior, current)

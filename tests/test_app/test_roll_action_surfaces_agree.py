@@ -1,6 +1,6 @@
 """Every surface that shows a leg's verdict shows the same action and date.
 
-#461: PUT 5,600 at 219 days read ROLL NOW on the roll plan beside a rally
+#461: a put in the review buffer read ROLL NOW on the roll plan beside a rally
 sentence that said "no roll", while ``/monitor``, the roll status table and
 the digest said only REVIEW. The action now reaches every one of them, asked
 of one function (``roll_planner.leg_action_label``), and the reason beside it
@@ -77,7 +77,7 @@ def _leg(
 
 
 class TestFiveSurfacesOneStatement:
-    """PUT 5,600: ROLL BY the window-open date, said the same everywhere."""
+    """PUT 5,300: ROLL BY the window-open date, said the same everywhere."""
 
     @pytest.mark.parametrize(
         "closed",
@@ -142,7 +142,7 @@ class TestFiveSurfacesOneStatement:
     ) -> None:
         """Action, date and the rule that earned them, in one reading."""
         ips = _ips()
-        status, _ = _leg(monkeypatch, 219)
+        status, _ = _leg(monkeypatch, 233)
 
         assert _RULE in verdict_reason(status)
         assert _RULE in _all_text(monitor._decision_row(status, ips.triggers))
@@ -161,7 +161,7 @@ class TestFiveSurfacesOneStatement:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        _, (planned,) = _leg(monkeypatch, 219)
+        _, (planned,) = _leg(monkeypatch, 233)
 
         assert planned.driver == "time"
         assert planned.rationale.startswith("Time trigger:")
@@ -223,8 +223,8 @@ class TestTheReasonBesideAnActionIsTheTriggerThatDecidedIt:
     ) -> None:
         ips = _ips()
         _convexity(monkeypatch, 25.0)  # above the 10-20% band
-        (status,) = evaluate_roll_status(_book(_put(days=219)), ips)
-        (planned,) = build_roll_plan(_book(_put(days=219)), ips)
+        (status,) = evaluate_roll_status(_book(_put(days=233)), ips)
+        (planned,) = build_roll_plan(_book(_put(days=233)), ips)
 
         assert status.verdict.value == "REVIEW"
         assert planned.action is RollAction.ROLL_NOW
@@ -260,7 +260,7 @@ class TestTheReasonBesideAnActionIsTheTriggerThatDecidedIt:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         ips = _ips()
-        status, _ = _leg(monkeypatch, 219)  # convexity in band: ROLL BY
+        status, _ = _leg(monkeypatch, 233)  # convexity in band: ROLL BY
 
         monitor_row = _all_text(monitor._decision_row(status, ips.triggers))
 
@@ -270,7 +270,7 @@ class TestTheReasonBesideAnActionIsTheTriggerThatDecidedIt:
 class TestTheNewActionIsExplainedAndFits:
     """What the screenshots found (#461): a new word needs a gloss and room.
 
-    The first render wrapped ``ROLL BY 2026-12-22`` onto three lines, splitting
+    The first render wrapped ``ROLL BY 2026-10-23`` onto three lines, splitting
     the date, and the roll plan's intro explained DELAY and CHECKED but not the
     action that was new. A smoke test saw neither.
     """

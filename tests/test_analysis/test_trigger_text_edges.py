@@ -142,9 +142,9 @@ class TestAFractionalWindowIsPrintedAsComparedAndDated:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """``:g`` keeps 180, not 180.0: the shipped values read as before."""
-        record = _status(monkeypatch, _ips(), days=219)
+        record = _status(monkeypatch, _ips(), days=233)
 
-        assert _dte_text(record) == "219d / 180d"
+        assert _dte_text(record) == "233d / 180d"
         assert "opens at 180d" in record.time_trigger.reason
 
 
@@ -209,20 +209,20 @@ class TestTheBookLevelRallySentenceDoesToo:
     _T = HedgeTriggerThresholds(rally_monitor_pct=2.5, rally_action_pct=7.5)
 
     def test_the_action_band(self) -> None:
-        reason = rally_reason((7.6, "PUT 5,600"), self._T)
+        reason = rally_reason((7.6, "PUT 5,300"), self._T)
 
         assert reason.status is TriggerStatus.ACTION
         assert "at or past the 7.5% action band" in reason.reason
 
     def test_the_monitor_band_names_both_edges(self) -> None:
-        reason = rally_reason((5.0, "PUT 5,600"), self._T)
+        reason = rally_reason((5.0, "PUT 5,300"), self._T)
 
         assert reason.status is TriggerStatus.MONITOR
         assert "past the 2.5% monitor band" in reason.reason
         assert "below the 7.5% action band" in reason.reason
 
     def test_below_the_monitor_band(self) -> None:
-        reason = rally_reason((1.0, "PUT 5,600"), self._T)
+        reason = rally_reason((1.0, "PUT 5,300"), self._T)
 
         assert reason.status is TriggerStatus.OK
         assert "below the 2.5% monitor band" in reason.reason
@@ -256,7 +256,7 @@ class TestTheDelayWindowIsPrintedAsComparedAndDated:
     ) -> None:
         _convexity(monkeypatch, _IN_BAND)
         deferred = _put(
-            days=219,
+            days=233,
             spot=5_900.0,
             entry_spot=7_000.0,
             strike=5_000.0,
@@ -267,23 +267,23 @@ class TestTheDelayWindowIsPrintedAsComparedAndDated:
         assert "outside the 6 mo roll window" in record.rationale
 
 
-class TestThePutFromIssue461KeepsItsDate:
-    """#461's PUT 5,600 is ROLL BY 2026-12-22 under the shipped IPS, as it was.
+class TestABufferLegKeepsItsDate:
+    """A buffer-zone leg keeps its window-open date under the shipped IPS.
 
     The window is 6.0 months, so 180 days, and the date does not move when
-    the window is carried as a float. Pinned as a calendar fact, on a
-    fixture book that reproduces #461's published case: a leg maturing
-    2027-06-20 opens its window 180 days earlier.
+    the window is carried as a float. Pinned as a calendar fact on an
+    invented book: a leg maturing 2027-04-21 opens its window 180 days
+    earlier.
     """
 
     def test_the_date_under_the_shipped_ips(self) -> None:
         zone = ZoneInfo("America/New_York")
-        as_of = datetime(2026, 11, 13, tzinfo=zone)
-        maturity = datetime(2027, 6, 20, tzinfo=zone)
+        as_of = datetime(2026, 8, 31, tzinfo=zone)
+        maturity = datetime(2027, 4, 21, tzinfo=zone)
         ips = load_ips_config(_SHIPPED_IPS)
         option = OptionValuation(
             spot_price=6_300.0,
-            strike_price=5_600.0,
+            strike_price=5_300.0,
             maturity_date=maturity,
             volatility=0.2,
             risk_free_rate=0.04,
@@ -297,19 +297,19 @@ class TestThePutFromIssue461KeepsItsDate:
             quantity=5,
             exercise_style=ExerciseStyle.EUROPEAN,
             entry_spot=6_300.0,
-            entry_date=datetime(2026, 10, 14, tzinfo=UTC),
+            entry_date=datetime(2026, 8, 3, tzinfo=UTC),
         )
         book = OptionPortfolio(spot_price=6_300.0, valuation_date=as_of)
         book.positions.append(position)
 
         (record,) = evaluate_roll_status(book, ips)
 
-        assert record.days_to_maturity == 219
+        assert record.days_to_maturity == 233
         assert record.roll_window_days == pytest.approx(180.0)
-        assert roll_window_opens(record) == date(2026, 12, 22)
+        assert roll_window_opens(record) == date(2026, 10, 23)
         assert (
             leg_action_label(record, ips_triggers=ips.triggers)
-            == "ROLL BY 2026-12-22"
+            == "ROLL BY 2026-10-23"
         )
 
 

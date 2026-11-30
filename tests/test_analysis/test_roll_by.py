@@ -1,6 +1,6 @@
 """The roll plan's dated action, and which trigger gets named (#461).
 
-PUT 5,600 sat at 219 days: outside the 180d roll window, inside the 270d
+Take a long put outside the 180d roll window and inside the 270d
 review buffer, so Rule 1's time trigger read REVIEW. The rally trigger read
 REVIEW as well, with convexity in band. The plan showed ROLL NOW beside the
 rally trigger's "calls for no roll" sentence, because the two REVIEWs
@@ -100,7 +100,7 @@ def _put(
     days: int,
     spot: float = _RALLIED,
     entry_spot: float | None = _ENTRY,
-    strike: float = 5_600.0,
+    strike: float = 5_300.0,
     quantity: int = 5,
     option_type: OptionType = OptionType.PUT,
 ) -> OptionPosition:
@@ -124,13 +124,13 @@ def _put(
 
 
 def _buffer_days(*, closed: bool = False) -> int:
-    """Return days to maturity for a review-buffer leg, from 219 up.
+    """Return days to maturity for a review-buffer leg, from 233 up.
 
     The window opens ``_WINDOW_DAYS`` before maturity. Whether that day is a
     trading day depends on today's date, and the label differs (#522), so a
     test says which case it wants and never inherits it from the calendar.
     """
-    for days in range(219, 240):
+    for days in range(233, 254):
         opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
         if is_trading_day(opens) is not closed:
             return days
@@ -165,20 +165,20 @@ def _plan(
     return build_roll_plan(_book(*positions), _ips())
 
 
-def _put_5600(monkeypatch: pytest.MonkeyPatch):
-    """The review's leg: 219d, time REVIEW, rally REVIEW, convexity in band."""
-    (record,) = _plan(monkeypatch, _put(days=219))
+def _buffer_leg(monkeypatch: pytest.MonkeyPatch):
+    """A buffer-zone leg: time REVIEW, rally REVIEW, convexity in band."""
+    (record,) = _plan(monkeypatch, _put(days=233))
     return record
 
 
 class TestABufferZoneReviewIsADatedAction:
-    """The review's PUT 5,600: a roll that is due, not overdue."""
+    """A buffer-zone leg: a roll that is due, not overdue."""
 
     def test_the_leg_reads_the_way_the_review_found_it(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        (status,) = _plan_status(monkeypatch, _put(days=219))
+        (status,) = _plan_status(monkeypatch, _put(days=233))
 
         assert status.verdict is RollVerdict.REVIEW
         assert status.time_trigger.verdict is RollVerdict.REVIEW
@@ -202,7 +202,7 @@ class TestABufferZoneReviewIsADatedAction:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        record = _put_5600(monkeypatch)
+        record = _buffer_leg(monkeypatch)
 
         assert record.rationale.startswith("Time trigger:")
         assert (
@@ -216,7 +216,7 @@ class TestABufferZoneReviewIsADatedAction:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The contradiction #461 found: a ROLL NOW quoting "no roll"."""
-        record = _put_5600(monkeypatch)
+        record = _buffer_leg(monkeypatch)
 
         assert "no roll" not in record.rationale.lower()
         assert "calls for no" not in record.rationale.lower()
@@ -225,7 +225,7 @@ class TestABufferZoneReviewIsADatedAction:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        record = _put_5600(monkeypatch)
+        record = _buffer_leg(monkeypatch)
 
         assert "The rally trigger is also at REVIEW" in record.rationale
         assert "not a reason to roll sooner" in record.rationale
@@ -233,7 +233,7 @@ class TestABufferZoneReviewIsADatedAction:
 
     def test_the_date_is_when_the_time_trigger_turns_roll(self) -> None:
         """``window_opens`` is a date the trigger really changes on."""
-        position = _put(days=219)
+        position = _put(days=233)
         (status,) = evaluate_roll_status(_book(position), _ips())
         opens = roll_window_opens(status)
         maturity = position.option.maturity_date
@@ -293,7 +293,7 @@ class TestABufferZoneReviewIsADatedAction:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The action is new; the verdict scale the digest reduces is not."""
-        assert _put_5600(monkeypatch).verdict is RollVerdict.REVIEW
+        assert _buffer_leg(monkeypatch).verdict is RollVerdict.REVIEW
 
 
 def _plan_status(monkeypatch: pytest.MonkeyPatch, *positions: OptionPosition):
@@ -343,7 +343,7 @@ class TestWhatDoesNotMove:
     ) -> None:
         """Nearer the money, outside the window, convexity in band: defer."""
         declined = _put(
-            days=219,
+            days=233,
             spot=5_900.0,
             entry_spot=7_000.0,
             strike=5_000.0,
@@ -361,7 +361,7 @@ class TestWhatDoesNotMove:
     ) -> None:
         (record,) = _plan(
             monkeypatch,
-            _put(days=219),
+            _put(days=233),
             convexity=_BELOW_BAND,
         )
 
@@ -387,7 +387,7 @@ class TestTheRationaleNamesTheTriggerThatDecided:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         # +20% from entry is Rule 2's URGENT band, which grades ROLL.
-        urgent = _put(days=219, spot=7_560.0)
+        urgent = _put(days=233, spot=7_560.0)
         (record,) = _plan(monkeypatch, urgent)
 
         assert record.verdict is RollVerdict.ROLL
@@ -395,7 +395,7 @@ class TestTheRationaleNamesTheTriggerThatDecided:
         assert record.driver == "rally"
         assert record.rationale.startswith("Rally trigger:")
         assert "The time trigger is also in its review band" in record.rationale
-        assert days_from_today(219).date().isoformat() not in (record.rationale)
+        assert days_from_today(233).date().isoformat() not in (record.rationale)
 
     def test_a_tie_goes_to_the_earlier_trigger_in_the_shared_precedence(
         self,
@@ -431,7 +431,7 @@ class TestTheRationaleNamesTheTriggerThatDecided:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        (status,) = _plan_status(monkeypatch, _put(days=219))
+        (status,) = _plan_status(monkeypatch, _put(days=233))
 
         # Time and rally are both at REVIEW; the table names time.
         assert driving_trigger(status) == "time"
@@ -482,7 +482,7 @@ class TestAnUnmeasuredBandGivesARallyReviewNoAction:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        (record,) = _plan(monkeypatch, _put(days=219), convexity=None)
+        (record,) = _plan(monkeypatch, _put(days=233), convexity=None)
 
         assert record.action is RollAction.ROLL_BY
         assert record.window_opens is not None
@@ -503,7 +503,7 @@ class TestTheVerdictAndTheActionNameTheSameTrigger:
     action's own trigger's (``leg_reason``).
     """
 
-    @pytest.mark.parametrize("days", [150, 219, 400], ids=lambda d: f"{d}d")
+    @pytest.mark.parametrize("days", [150, 233, 400], ids=lambda d: f"{d}d")
     @pytest.mark.parametrize(
         "convexity",
         [_BELOW_BAND, _IN_BAND, 25.0],
@@ -566,7 +566,7 @@ class TestTheActionScale:
     def test_a_rally_review_cannot_also_satisfy_the_deferral(self) -> None:
         """CHECKED and DELAY stay exclusive: a rally moves a put away."""
         # drift_pct > 0 for every rally REVIEW; the deferral needs drift < 0.
-        position = _put(days=219)
+        position = _put(days=233)
         (status,) = evaluate_roll_status(_book(position), _ips())
 
         assert status.moneyness.drift_pct is not None
@@ -629,7 +629,7 @@ class TestLegActionIsTheSourceTheSurfacesShare:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        legs = (_put(days=219), _put(days=150), _put(days=400))
+        legs = (_put(days=233), _put(days=150), _put(days=400))
         _convexity(monkeypatch, _IN_BAND)
         ips = _ips()
         book = _book(*legs)
@@ -650,8 +650,8 @@ class TestLegActionIsTheSourceTheSurfacesShare:
     @pytest.mark.parametrize(
         "leg",
         [
-            _put(days=219, quantity=-5),
-            _put(days=219, option_type=OptionType.CALL),
+            _put(days=233, quantity=-5),
+            _put(days=233, option_type=OptionType.CALL),
             _put(days=-10),
         ],
         ids=["short put", "call", "expired"],

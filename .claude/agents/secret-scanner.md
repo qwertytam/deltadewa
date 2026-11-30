@@ -42,6 +42,16 @@ flag it. If no, it is allowed — do not flag it.
    That the key exists and how it works is documented; where it sits is not.
 6. Real policy numbers in files that are meant to be templates
    (`*.example.yaml`).
+7. Live-book figures (SECURITY.md, "The held book", #485) — a strike, expiry,
+   quantity, premium, price, spot level, or date derived from a held leg, or a
+   reading taken from the book (a graded percentage, a day count, a roll-up
+   cost, a leg's value, how many long or short legs are held). Judge by the
+   text around the number: "the live book", "the live leg", "on the host", "a
+   field test read", "the reported case". A number cannot be pattern-checked, so
+   this one is yours alone. An invented sample, a canonical example book, or a
+   test value that merely happens to equal a round strike or a standard expiry
+   date is not a hit unless the text ties it to the held book. Report these by
+   `file:line` and category only: never repeat the figure.
 
 ## Allowed — do NOT flag
 

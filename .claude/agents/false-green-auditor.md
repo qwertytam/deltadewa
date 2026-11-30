@@ -22,9 +22,9 @@ Not a wrong number — a wrong *sentence about* a right number. This repo has
 shipped four:
 
 - **#304** — `/monitor` renders "attractive against the IPS 3-6x band" for a
-  reading of 20.7. The verdict is right, the band is read correctly from the
-  IPS, and the phrasing still says in-band about a value 3.4× above the
-  ceiling.
+  reading far above that band. The verdict is right, the band is read
+  correctly from the IPS, and the phrasing still says in-band about a value
+  several times the ceiling.
 - **#296** — the digest subject reads "NO ACTION" while its own §6 says
   `Overall: ✗ FAIL`. The headline derives from diff crossings, so a standing
   breach announces itself once and then goes quiet.

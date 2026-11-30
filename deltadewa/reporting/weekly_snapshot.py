@@ -85,7 +85,7 @@ class WeeklySnapshot:
         worst_roll_reason: That leg's plain-language trigger reason.
             ``None`` when there is no worst leg (#374).
         worst_roll_action: The roll plan's action for that leg, in the
-            plan's own words (``"ROLL BY 2026-12-22"``, ``"ROLL NOW"``), or
+            plan's own words (``"ROLL BY 2026-10-23"``, ``"ROLL NOW"``), or
             ``None`` when there is no worst leg or the plan makes no
             recommendation for it (#461).
 
@@ -96,7 +96,7 @@ class WeeklySnapshot:
             moved. The verdict word is the thing that genuinely crosses;
             these two explain it.
         roll_now_legs: Every leg whose roll plan action is ROLL NOW, by label
-            (``("PUT 5,600",)``); ``()`` when none is; ``None`` when no
+            (``("PUT 5,300",)``); ``()`` when none is; ``None`` when no
             action was recorded (a digest assembled without the IPS, which
             decides none, or a snapshot from before 0.10.0, converted by
             ``deltadewa.upgrade_to_2``). The worst leg alone cannot say

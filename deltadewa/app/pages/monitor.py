@@ -437,7 +437,7 @@ def _efficiency_sentence(
 
     **Wording rule (#304):** the verdict word alone used to read as if the
     ratio sat *inside* the band ("attractive against the IPS 3-6x band" for
-    a reading of 20.7 — 3.4x above the ceiling). The sentence now says
+    a reading several times its ceiling). The sentence now says
     which side of the band the reading is on: below it (``POOR``), inside
     it (``ACCEPTABLE``), or how far above the ceiling (``ATTRACTIVE``).
 
@@ -634,7 +634,7 @@ def _decision_row(
 ) -> html.Div:
     """Build one row of the DECISIONS list: badge, reason, convexity band.
 
-    The plan's action follows the badge (#461): ``ROLL BY 2026-12-22`` for a
+    The plan's action follows the badge (#461): ``ROLL BY 2026-10-23`` for a
     leg in Rule 1's review buffer, from the same call ``/design``'s roll
     plan makes, so the verdict here and the action there are one statement.
 
