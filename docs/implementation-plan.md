@@ -1556,7 +1556,7 @@ host this deployment actually uses are in the private ops doc):
 
 ### M2.7 — Restore the Part X coverage the Dash rebuild dropped
 
-**Shipped.** A surfacing milestone, not a rebuild: every engine function
+**Status: done.** A surfacing milestone, not a rebuild: every engine function
 already existed and was unit-tested. Driven by `docs/part-x-coverage.md`'s
 2026-08-06 re-audit, which found five handbook items the M2.4/M2.5 Dash
 rebuild silently stopped surfacing, with no decision recorded anywhere to
@@ -2355,8 +2355,8 @@ per "A finding gets filed once".
   guard.
 - **#384** — found by the same archaeology that built #297: the
   neighbouring strike-drift trigger transcribed the handbook's 45%-OTM
-  *level* as a 40 pp *change since entry*, so it could not fire on this
-  program (a 16%-OTM put needs a ~91% rally to trip it) — and the
+  *level* as a 40 pp *change since entry*, so it could not fire in
+  practice (a 15%-OTM put needs a ~89% rally to trip it) — and the
   handbook has since deleted the rule outright in favour of the rally
   trigger. `IpsTriggers.strike_drift_max_otm_pct`/`_review_fraction` and
   `RollStatusRecord.drift_trigger` (with the `suppressed` MONITOR-demotion
@@ -2439,22 +2439,71 @@ the calendar 7/7 FAITHFUL.
 ### Not backfilled here
 
 Everything between Phase 4's close and 5a — roughly #292 through #383,
-including the clock-fixture seeding (#321/#343), the Batch 3d provenance
-ledger (#367/#368), the `/monitor` panel-level error boundary
-(#362/#363), and the crash-convexity/skew re-canon (#294/#303/#335/#338)
-— shipped across `v0.8.0`–`v0.8.6` but was never written up here in this
+including the clock-fixture seeding (#321/#343), the `/monitor` panel-level
+error boundary (#362/#363), and the crash-convexity/skew re-canon
+(#294/#303/#335/#338) — shipped across `v0.8.0`–`v0.8.6` but was never written up here in this
 doc's milestone format; `CLAUDE.md`'s "Work in progress" section is the
 running narrative for that stretch today, and `CHANGELOG.md` now has the
 release-by-release list (backfilled in #390). Folding that stretch into
 this doc's format is a separate pass, not done as part of recording
-Batch 5.
+Batch 5. The Batch 3d provenance ledger from that stretch has its status
+below.
+
+## Batches 3d to 8e.1, and #308 — status, recorded after the fact
+
+These shipped without a section here (#460). Each entry gives the status, the
+merge and the first tag that contains it. `CLAUDE.md`'s "Work in progress"
+carries the narrative and the decisions, and `CHANGELOG.md` lists them from
+`[0.9.3]`.
+
+### Batch 3d — one provenance ledger (#367, #368)
+
+**Status: done** — PR #379 (`cdd5b9a`), merged 2026-08-26; first tag
+`v0.8.4`. Hand-entered pricing inputs are graded beside the fetched market
+readings, per series.
+
+### #308 — `pages/design.py` split into `pages/design/`
+
+**Status: done** — PR #400 (`2472d68`), merged 2026-09-03; first tag
+`v0.9.3`. One module per panel; `page.py` is the composition layer.
+
+### Batch 7e — navigation, sorting, print, tooltips, encrypted backup
+
+**Status: done** — PR #406 (`feb3c8e`), merged 2026-09-05; first tag
+`v0.9.3`. Closed #323, #357, #358, #388, #315 and #320.
+
+### Batch 8b — the digest keeps its promises (#398, #399)
+
+**Status: done** — PR #426 (`2d3dd77`), merged 2026-09-09; first tag
+`v0.9.3`. The stale-data alarm now follows the two-channel rule.
+
+### Batch 8c — skew window, liquidity checklist, skew beta
+
+**Status: done** — PR #430 (`0efe0dd`), merged 2026-11-09; first tag
+`v0.9.3`. The code half of #317 (the issue stays open for its handbook half)
+and review findings N5 and N9 to N11. N11 left forward variance unbanded, so
+#417 is still open.
+
+### Batch 8d — a ladder, as an object (#410)
+
+**Status: done** — PR #443 (`6fb2fe9`), merged 2026-11-09; first tag
+`v0.9.3`. The Strike candidates grid and the Ladder composer.
+
+### Batch 8e.1 — the position history (#313, #262)
+
+**Status: done** — PR #444 (`cf9304e`), merged 2026-11-09; first tag
+`v0.9.3`. Fills and boundary marks, realized carry in digest section 4, and
+the Book changes panel. The same PR retired the matplotlib half of
+`visualization/` (#312).
 
 ## Batch 9a — one referee for the convexity band
 
-**Status: in progress.** PR A (`fix/convexity-referee`, #466) closed #434,
-#431, #433, #436, #442 and #435. PR B (`fix/verdicts-say-why`) closes #432,
-#461, #462 and #463: see "PR B" below. `#460`'s other missing sections of this
-doc are Batch 10's, not filled here.
+**Status: done.** The setup (#464), PR A (`fix/convexity-referee`, #466),
+which closed #434, #431, #433, #436, #442 and #435, and PR B
+(`fix/verdicts-say-why`, #468), which closed #432, #461, #462 and #463, were
+released as 0.10.0. 9a.7b (#484) was released as 0.11.0: see below.
+Follow-ups filed from this batch and still open: #473, #474, #476, #477,
+#483, #492, #493, #494 and #495.
 
 Review #4 found that "is crash convexity inside the IPS band?" was answered
 in 13 places (nine that set a verdict, four that re-graded for prose), and
@@ -2524,7 +2573,7 @@ docstring):
 - `ROLL_BY` is a roll that is **due, not overdue**: Rule 1's review buffer
   (181-270d at the shipped IPS), outside the window. It carries the date the
   window opens (`roll_status.roll_window_opens`: maturity less the window), and
-  every surface prints it as `ROLL BY 2026-12-22`. Named `ROLL BY`, not the
+  every surface prints it as `ROLL BY 2026-10-23`. Named `ROLL BY`, not the
   plan's `ROLL_DUE`, because `position_aging` already labels a leg *inside*
   the window "ROLL DUE".
 - **The rationale names the trigger that produced the action**, never one
@@ -2554,6 +2603,25 @@ and what must not move), `tests/test_app/test_roll_action_surfaces_agree.py`
 (five surfaces, one action and date), and additions in `test_roll_status.py`,
 `test_weekly_report.py`, `test_weekly_snapshot.py` and `test_program_report.py`.
 
+### 9a.7b: the verdict-trust tail
+
+**Status: done** — PR #484 (`e97ad79`), merged 2026-11-15; first tag
+`v0.11.0`. It closed #465, #467, #469, #470, #471 and #472, and fixed a count
+in the digest's carry line: a leg standing at ROLL NOW sets the digest
+headline, a rally REVIEW whose convexity cannot be measured gives no roll
+action, the vega row never prints a figure that contradicts its grade, and the decision verdict
+names the failing IPS rows it did not grade. `CHANGELOG.md` `[0.11.0]` has the
+detail.
+
+---
+
+## Batch 9d.1 — trade forms on `/design` (#446)
+
+**Status: done** — PR #486 (`ee16437`), merged 2026-11-16; first tag
+`v0.11.0`. Close, Settle and Roll forms (review, then confirm), the
+unsettled-expiry prompt, and required fees on Add. See RUNBOOK §6.1 and
+`docs/part-x-coverage.md`, "The trade forms (9d.1)".
+
 ---
 
 ## Batch 9b — prices from a feed instead of typed-in numbers (1.0.0)
@@ -2582,7 +2650,8 @@ a vendor, whose rate and dividend differ from the book's.
   began refusing automated clients, and added MarketData.app as the licensed
   source. Its lower tiers serve only fully closed sessions, so the book is
   priced one session behind; a tier that serves same-day quotes would be a
-  small follow-up.
+  small follow-up. **`cboe` has since been retired** (#523, PR #529, in
+  2.0.0): `chain_source` is `none` or `marketdata`.
 
 The decisions, so they are not re-litigated: resolve once at start and
 restart nightly (not a live reload); one book rate from one named series; a

@@ -21,6 +21,7 @@ from deltadewa.analysis.stress import (
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.visualization.stress_charts_plotly import (
     STRESS_BASELINE_NOTE,
@@ -137,12 +138,20 @@ def layout(
     Bounds the days-forward slider at layout-build time; the empty-book
     fallback matches ``build_spot_vol_grid_spec``'s own default.
     """
-    max_days = (
-        days_to_max_maturity(portfolio)
-        if portfolio.positions
-        else _FALLBACK_MAX_DAYS
+    max_days, bound_notice = safe_value(
+        lambda: (
+            days_to_max_maturity(portfolio)
+            if portfolio.positions
+            else _FALLBACK_MAX_DAYS
+        ),
+        _FALLBACK_MAX_DAYS,
+        failed=(
+            "The book's longest maturity could not be read, so the days "
+            f"forward slider stops at {_FALLBACK_MAX_DAYS} — see the server "
+            "log."
+        ),
     )
-    return html.Div(
+    panel = html.Div(
         [
             html.H3(
                 [SECTION.title, basis_chip(basis_proportional)],
@@ -253,6 +262,9 @@ def layout(
         ],
         className="panel",
     )
+    if bound_notice is not None:
+        panel.children = [bound_notice, *panel.children]
+    return panel
 
 
 def register(app: ProgramDashApp) -> None:

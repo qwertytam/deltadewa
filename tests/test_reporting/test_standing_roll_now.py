@@ -57,19 +57,19 @@ if TYPE_CHECKING:
 _IN_BAND = 15.0
 
 
-def _roll_now_leg(strike: float = 5_600.0) -> OptionPosition:
+def _roll_now_leg(strike: float = 5_300.0) -> OptionPosition:
     """Inside the 180d window: the time trigger reads ROLL."""
     return _put(days=150, strike=strike)
 
 
 def _roll_by_leg() -> OptionPosition:
     """In the review buffer at today's strike: ROLL BY the window date."""
-    return _put(days=219)
+    return _put(days=233)
 
 
 def _delay_leg() -> OptionPosition:
     """In the buffer, nearer the money since entry, convexity in band."""
-    return _put(days=219, spot=5_900.0, entry_spot=7_000.0, strike=5_000.0)
+    return _put(days=233, spot=5_900.0, entry_spot=7_000.0, strike=5_000.0)
 
 
 def _checked_leg() -> OptionPosition:
@@ -139,7 +139,7 @@ class TestAStandingRollNowSetsTheHeadline:
         digest = _unchanged(monkeypatch, _roll_now_leg())
 
         assert digest.diff.crossings == ()
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (2nd week)"
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (2nd week)"
 
     def test_it_names_the_leg_when_there_is_one(
         self,
@@ -155,7 +155,7 @@ class TestAStandingRollNowSetsTheHeadline:
     ) -> None:
         digest = _digest(
             monkeypatch,
-            _roll_now_leg(strike=5_600.0),
+            _roll_now_leg(strike=5_300.0),
             _roll_now_leg(strike=5_400.0),
             _hold_leg(),
         )
@@ -177,7 +177,7 @@ class TestAStandingRollNowSetsTheHeadline:
 
         assert digest.roll_legs[0].verdict == "REVIEW"
         assert digest.roll_legs[0].action == ROLL_NOW_LABEL
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (1st week)"
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (1st week)"
 
     def test_it_sits_above_a_crossing(
         self,
@@ -192,7 +192,7 @@ class TestAStandingRollNowSetsTheHeadline:
         )
 
         assert digest.diff.crossings
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (1st week)"
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (1st week)"
 
 
 class TestOnlyRollNowTriggersIt:
@@ -267,7 +267,7 @@ class TestPrecedence:
         )
 
         assert digest.headline == (
-            "STALE DATA — ACTION: PUT 5,600 ROLL NOW (1st week)"
+            "STALE DATA — ACTION: PUT 5,300 ROLL NOW (1st week)"
         )
 
     def test_the_subject_line_carries_it(
@@ -295,7 +295,7 @@ class TestPrecedence:
         assert failure is None
         subject = sent.call_args.args[0].subject
         assert subject == (
-            "Weekly Hedge Digest — ACTION: PUT 5,600 ROLL NOW (3rd week)"
+            "Weekly Hedge Digest — ACTION: PUT 5,300 ROLL NOW (3rd week)"
             f" ({_AS_OF})"
         )
         assert "NO ACTION" not in subject
@@ -310,7 +310,7 @@ class TestTheWeekCount:
     ) -> None:
         digest = _unchanged(monkeypatch, _roll_now_leg(), weeks=4)
 
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (5th week)"
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (5th week)"
         assert digest.standing_roll is not None
         assert digest.standing_roll.weeks == 5
         assert digest.standing_roll.since == _AS_OF - timedelta(days=28)
@@ -329,7 +329,7 @@ class TestTheWeekCount:
 
         digest = _digest(monkeypatch, _roll_now_leg(), history=history)
 
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (2nd week)"
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (2nd week)"
 
     @pytest.mark.parametrize(
         "leg",
@@ -397,7 +397,7 @@ class TestWeeksWithNoActionRecorded:
 
         digest = _digest(monkeypatch, _roll_now_leg(), history=history)
 
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (3rd week)"
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (3rd week)"
 
     def test_a_review_week_with_no_action_may_hide_a_roll_now(
         self,
@@ -572,8 +572,8 @@ class TestAShortLegAtRollDoesNotHideALongPutAtRollNow:
     ) -> None:
         digest = self._book(monkeypatch)
 
-        assert digest.snapshot.roll_now_legs == ("PUT 5,600",)
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (1st week)"
+        assert digest.snapshot.roll_now_legs == ("PUT 5,300",)
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (1st week)"
 
     def test_a_history_of_such_weeks_is_counted(
         self,
@@ -593,7 +593,7 @@ class TestAShortLegAtRollDoesNotHideALongPutAtRollNow:
             convexity=25.0,
         )
 
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (3rd week)"
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (3rd week)"
 
 
 class TestTheCountBelongsToWhatTheHeadlineNames:
@@ -663,7 +663,7 @@ class TestWhatASnapshotRecords:
             _prior_snapshot(),
             as_of=_AS_OF - timedelta(days=7 * weeks_ago),
             worst_roll_verdict=verdict,
-            worst_roll_leg="PUT 5,600",
+            worst_roll_leg="PUT 5,300",
             worst_roll_action=ROLL_NOW_LABEL if legs else None,
             roll_now_legs=legs,
         )
@@ -671,14 +671,14 @@ class TestWhatASnapshotRecords:
     def test_a_current_file_round_trips_its_legs(self) -> None:
         snapshot = replace(
             _prior_snapshot(),
-            roll_now_legs=("PUT 5,600", "PUT 5,400"),
+            roll_now_legs=("PUT 5,300", "PUT 5,400"),
         )
 
         loaded = WeeklySnapshot.from_json_dict(
             json.loads(json.dumps(snapshot.to_json_dict())),
         )
 
-        assert loaded.roll_now_legs == ("PUT 5,600", "PUT 5,400")
+        assert loaded.roll_now_legs == ("PUT 5,300", "PUT 5,400")
 
     def test_not_recorded_stays_not_recorded(self) -> None:
         """``None`` is "no action was decided", not "no leg at ROLL NOW"."""
@@ -703,12 +703,12 @@ class TestWhatASnapshotRecords:
     ) -> None:
         history = (
             self._recorded(weeks_ago=2, verdict="REVIEW", legs=()),
-            self._recorded(weeks_ago=1, verdict="ROLL", legs=("PUT 5,600",)),
+            self._recorded(weeks_ago=1, verdict="ROLL", legs=("PUT 5,300",)),
         )
 
         digest = _digest(monkeypatch, _roll_now_leg(), history=history)
 
-        assert digest.headline == "ACTION: PUT 5,600 ROLL NOW (2nd week)"
+        assert digest.headline == "ACTION: PUT 5,300 ROLL NOW (2nd week)"
         assert digest.standing_roll is not None
         assert digest.standing_roll.may_be_longer is False
         assert "may be longer than shown" not in (

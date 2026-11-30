@@ -1616,7 +1616,7 @@ class TestHedgeEfficiencySentence:
         self,
         monitor_app: MonitorAppHandle,
     ) -> None:
-        """#304's original finding: 20.7 read as "against" a 3-6x band.
+        """#304: a ratio far above a 3-6x band must not read "against" it.
 
         "Against" implies in-band. The sentence must instead say how far
         above the ceiling the reading is.
@@ -1626,7 +1626,7 @@ class TestHedgeEfficiencySentence:
             result,
             efficiency=dataclasses.replace(
                 result.efficiency,
-                ratio=20.69,
+                ratio=14.19,
                 verdict=EfficiencyVerdict.ATTRACTIVE,
                 band_min_ratio=3.0,
                 band_max_ratio=6.0,
@@ -1636,7 +1636,7 @@ class TestHedgeEfficiencySentence:
         text = self._sentence(attractive)
 
         assert "against" not in text
-        assert "3.4x above the IPS 3-6x band's ceiling" in text
+        assert "2.4x above the IPS 3-6x band's ceiling" in text
 
     def test_cheap_but_too_small_when_convexity_is_short(
         self,
@@ -1648,7 +1648,7 @@ class TestHedgeEfficiencySentence:
             result,
             efficiency=dataclasses.replace(
                 result.efficiency,
-                ratio=20.69,
+                ratio=14.19,
                 verdict=EfficiencyVerdict.ATTRACTIVE,
                 band_min_ratio=3.0,
                 band_max_ratio=6.0,
@@ -1674,7 +1674,7 @@ class TestHedgeEfficiencySentence:
             result,
             efficiency=dataclasses.replace(
                 result.efficiency,
-                ratio=20.69,
+                ratio=14.19,
                 verdict=EfficiencyVerdict.ATTRACTIVE,
                 band_min_ratio=3.0,
                 band_max_ratio=6.0,
@@ -1683,7 +1683,7 @@ class TestHedgeEfficiencySentence:
 
         text = self._sentence(
             attractive,
-            vega_sufficiency_pct=0.9,
+            vega_sufficiency_pct=0.8,
             vega_sufficiency_min_pct=1.5,
         )
 
@@ -1699,7 +1699,7 @@ class TestHedgeEfficiencySentence:
             result,
             efficiency=dataclasses.replace(
                 result.efficiency,
-                ratio=20.69,
+                ratio=14.19,
                 verdict=EfficiencyVerdict.ATTRACTIVE,
                 band_min_ratio=3.0,
                 band_max_ratio=6.0,

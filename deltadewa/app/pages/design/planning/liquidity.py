@@ -37,6 +37,7 @@ from deltadewa.analysis.liquidity import (
 from deltadewa.analysis.provenance import Freshness
 from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_trading_date
 from deltadewa.marketdata.releases import (
@@ -420,6 +421,21 @@ def layout(
     market_data: MarketDataProvider | None = None,
 ) -> html.Div:
     """Build the Liquidity Check panel: checklist, then the record form."""
+    unlisted: list[dict[str, str]] = []
+    options, options_notice = safe_value(
+        lambda: _leg_options(portfolio),
+        unlisted,
+        failed=(
+            "The held legs could not be listed, so no quote can be recorded "
+            "here — see the server log."
+        ),
+    )
+    leg_field: list[Component] = [
+        html.Label("Leg"),
+        dcc.Dropdown(id=_LEG_INPUT, options=options, clearable=False),
+    ]
+    if options_notice is not None:
+        leg_field.append(options_notice)
     return html.Div(
         [
             # No basis chip: nothing here is priced (see module docstring).
@@ -435,17 +451,7 @@ def layout(
             ),
             html.Fieldset(
                 [
-                    html.Div(
-                        [
-                            html.Label("Leg"),
-                            dcc.Dropdown(
-                                id=_LEG_INPUT,
-                                options=_leg_options(portfolio),
-                                clearable=False,
-                            ),
-                        ],
-                        className="editor-field",
-                    ),
+                    html.Div(leg_field, className="editor-field"),
                     _number_field("Bid", _BID_INPUT),
                     _number_field("Ask", _ASK_INPUT),
                     _number_field("Open interest (optional)", _OI_INPUT),
@@ -486,7 +492,15 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Input(BOOK_VERSION_STORE, "data"),
     )
     def _refresh_leg_options(_version: int) -> list[dict[str, str]]:
-        return _leg_options(app.program_state.portfolio)
+        # No room for a notice in an options list: a failed refresh empties
+        # it, so a quote can never be recorded against the old legs (#489).
+        unlisted: list[dict[str, str]] = []
+        options, _notice = safe_value(
+            lambda: _leg_options(app.program_state.portfolio),
+            unlisted,
+            failed="The held legs could not be listed.",
+        )
+        return options
 
     @app.callback(
         Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),

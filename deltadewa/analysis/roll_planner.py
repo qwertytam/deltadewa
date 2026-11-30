@@ -139,7 +139,7 @@ _ACTION_URGENCY: Final[dict[RollAction, int]] = {
 def action_label(action: RollAction, window_opens: date | None = None) -> str:
     """Return the words every surface prints for an action (#461).
 
-    ``ROLL BY 2026-12-22`` for a dated action, the plain upper-case name
+    ``ROLL BY 2026-10-23`` for a dated action, the plain upper-case name
     otherwise. When the window opens on a day the market is closed, the
     dated form says both days (:func:`window_dates`) rather than print a
     day nothing can be traded on as the day to roll by (#522). One

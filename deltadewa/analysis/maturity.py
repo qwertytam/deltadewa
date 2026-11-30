@@ -24,8 +24,8 @@ class MaturityBuckets:
     had to agree with each other, and whose edges (0-7 / 8-30 / 31-60 / 61-90
     / 90+) were sized for weekly options. An 18-month tail ladder, which is
     the program this package exists for, put every dollar of vega and theta in
-    the terminal bucket, so both panels reading it answered nothing: the live
-    book's 310d and 493d tranches were indistinguishable.
+    the terminal bucket, so both panels reading it answered nothing: a book's
+    300d and 500d tranches were indistinguishable.
 
     Edges are **policy**, not presentation — they decide what "long-dated"
     means for a given program — so they come from ``ips.yaml``'s

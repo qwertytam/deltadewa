@@ -36,6 +36,8 @@ from deltadewa.reporting.program_report import build_ips_compliance
 from ..book import BOOK_VERSION_STORE
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from dash.development.base_component import Component
 
     from deltadewa.analysis.market_environment import MarketEnvironment
@@ -85,16 +87,16 @@ def layout(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
-    market_env: MarketEnvironment,
+    market_env: Callable[[], MarketEnvironment],
 ) -> html.Div:
     """Build the Compliance panel.
 
-    Takes the already-assessed ``market_env`` snapshot ``page.py``'s
-    ``render()`` shares with the market-environment and monetization
-    panels — this panel only reads its ``data_quality`` for a caveat
-    line, never a graded input, so a second fetch here would add no
-    accuracy and only risk disagreeing with the other panels reading
-    the same snapshot.
+    ``market_env`` returns the one snapshot ``page.py``'s ``render()``
+    shares with the market-environment and monetization panels — this
+    panel only reads its ``data_quality`` for a caveat line, never a
+    graded input, so a second fetch here would add no accuracy and only
+    risk disagreeing with the other panels. It is called inside this
+    panel's own guard (#489).
     """
     return html.Div(
         [
@@ -103,10 +105,12 @@ def layout(
                 id=SECTION.anchor_id,
             ),
             html.Div(
-                _render_compliance_panel_logic(
-                    portfolio=portfolio,
-                    ips_config=ips_config,
-                    market_env=market_env,
+                _safe_render(
+                    lambda: _render_compliance_panel_logic(
+                        portfolio=portfolio,
+                        ips_config=ips_config,
+                        market_env=market_env(),
+                    ),
                 ),
                 id="plan-compliance-panel",
             ),
@@ -127,11 +131,13 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         # (market_env.py's docstring explains why: a callback fires
         # later than the render it followed, and there is no snapshot
         # from that render left to share).
-        return _render_compliance_panel_logic(
-            portfolio=app.program_state.portfolio,
-            ips_config=ips_config,
-            market_env=assess_market_environment(
-                app.market_data,
-                ips_config.market_environment,
+        return _safe_render(
+            lambda: _render_compliance_panel_logic(
+                portfolio=app.program_state.portfolio,
+                ips_config=ips_config,
+                market_env=assess_market_environment(
+                    app.market_data,
+                    ips_config.market_environment,
+                ),
             ),
         )

@@ -254,7 +254,7 @@ class TestReadHeldContracts:
                 },
                 {
                     "option_type": "PUT",
-                    "strike_price": 4600.0,
+                    "strike_price": 4400.0,
                     "maturity_date": "2027-06-17T00:00:00",
                 },
             ],
@@ -262,7 +262,7 @@ class TestReadHeldContracts:
 
         assert read_held_contracts(path) == (
             HeldContract(DECEMBER, OptionType.PUT, 4000.0),
-            HeldContract(JUNE_THURSDAY, OptionType.PUT, 4600.0),
+            HeldContract(JUNE_THURSDAY, OptionType.PUT, 4400.0),
         )
 
     def test_a_contract_held_in_two_lots_is_one(self, tmp_path: Path) -> None:

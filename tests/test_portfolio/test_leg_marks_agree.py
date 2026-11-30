@@ -78,16 +78,15 @@ from deltadewa.portfolio.position import OptionPosition
 from deltadewa.reporting.audit import PortfolioLogger
 
 _VAL = datetime(2026, 9, 5, tzinfo=UTC)
-_SPOT = 5900.0
-_VOL = 0.19
+_SPOT = 5000.0
+_VOL = 0.22
 
 
 def _two_tranche_book() -> OptionPortfolio:
-    """Near tranche inside the MC default horizon; far tranche outside it.
+    """An invented book: one tranche at the MC default horizon, one past it.
 
-    The near put carries the book's nearest maturity (it read $0 in the
-    report); the further-dated put is the control (it read correctly
-    throughout).
+    The near put carries the book's nearest maturity, the one the bug zeroed;
+    the further-dated put is the control.
     """
     pf = OptionPortfolio(
         underlying_quantity=0.0,
@@ -101,15 +100,15 @@ def _two_tranche_book() -> OptionPortfolio:
         contract_size=100,
     )
     pf.add_position(
-        round(_SPOT * 0.725, 2),
-        _VAL + timedelta(days=285),
-        56,
+        round(_SPOT * 0.75, 2),
+        _VAL + timedelta(days=240),
+        12,
         OptionType.PUT,
     )
     pf.add_position(
-        round(_SPOT * 0.70, 2),
-        _VAL + timedelta(days=465),
-        40,
+        round(_SPOT * 0.68, 2),
+        _VAL + timedelta(days=420),
+        8,
         OptionType.PUT,
     )
     return pf
@@ -215,11 +214,10 @@ class TestLegMarksSurviveMonteCarlo:
     """A leg's persistent marks must not zero out after an MC run."""
 
     def test_near_tranche_matches_hand_checked_black_scholes(self) -> None:
-        """Reproduces the review's #3 finding: the near tranche.
+        """The near tranche keeps its price (review #3, N1).
 
-        27.5% OTM, 0.78y, 19% vol hand-checks (closed-form Black-Scholes,
-        S=5900, K=4277.50, r=4%, q=1.5%) to $6.4182/unit -- not the $0 the
-        affected panels showed.
+        25% OTM, 0.66y, 22% vol hand-checks (closed-form Black-Scholes,
+        S=5000, K=3750, r=4%, q=1.5%) to $13.6725/unit -- not zero.
         """
         pf = _two_tranche_book()
         pf.run_monte_carlo_simulation(
@@ -228,7 +226,7 @@ class TestLegMarksSurviveMonteCarlo:
         )
 
         near = pf.positions[0]
-        assert near.option.price() == pytest.approx(6.4181, abs=1e-3)
+        assert near.option.price() == pytest.approx(13.6725, abs=1e-3)
         assert abs(near.option.delta()) > 1e-6
         assert abs(near.option.vega()) > 1e-6
         assert abs(near.option.theta()) > 1e-6
@@ -268,14 +266,14 @@ class TestLegMarksSurviveSpotVolGrid:
         pf = _two_tranche_book()
         analyzer = PortfolioAnalyzer(pf)
 
-        # Forward past the near tranche's own 285-day maturity -- the same
+        # Forward past the near tranche's own 240-day maturity -- the same
         # boundary that exposed the Monte Carlo instance of this bug.
         analyzer.scenario_grid_spot_vol(
             spot_scenarios=np.array([_SPOT * 0.9, _SPOT, _SPOT * 1.1]),
             vol_scenarios=np.array([_VOL]),
             vol_mapping=proportional_vol,
             metric="value",
-            days_forward=300,
+            days_forward=255,
         )
 
         serialized = _serialize_book(pf)

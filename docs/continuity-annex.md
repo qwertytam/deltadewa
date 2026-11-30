@@ -118,7 +118,7 @@ clicking it:
 | **RE-MARK** | Read the numbers off the option chain again and typed in the ones that moved. | Not needed for the changed values — editing a value already stamps it; use the button only for the ones you checked and left alone. |
 
 The failure this exists to prevent: a book whose per-leg IVs have gone
-flat (every leg at one number, e.g. all five at 19.00%, "range 0.00%
+flat (every leg at one number, e.g. every leg at 22.00%, "range 0.00%
 wide" on the volatility profile) goes **green** the moment the button is
 pressed, because a flat IV is a value, not a staleness. Crash pricing
 still steepens through the skew model, so scenario numbers look

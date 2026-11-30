@@ -448,19 +448,19 @@ class TestFlatIvNudge:
     def test_flat_surface_across_strikes_is_flagged(self) -> None:
         portfolio = _make_portfolio()
         for strike in (4500.0, 4300.0, 4100.0):
-            _add_put(portfolio, strike=strike, volatility=0.19)
+            _add_put(portfolio, strike=strike, volatility=0.22)
 
         note = self._ledger(portfolio).flat_iv_note
 
         assert note is not None
-        assert "19.00%" in note
+        assert "22.00%" in note
         assert "range 0.00% wide" in note
         assert "really?" in note
         assert "Re-mark" in note
 
     def test_skewed_surface_is_not_flagged(self) -> None:
         portfolio = _make_portfolio()
-        _add_put(portfolio, strike=4500.0, volatility=0.19)
+        _add_put(portfolio, strike=4500.0, volatility=0.22)
         _add_put(portfolio, strike=4100.0, volatility=0.23)
 
         assert self._ledger(portfolio).flat_iv_note is None
@@ -475,7 +475,7 @@ class TestFlatIvNudge:
                 maturity_date=maturity,
                 quantity=5,
                 option_type=OptionType.PUT,
-                volatility=0.19,
+                volatility=0.22,
             )
 
         assert self._ledger(portfolio).flat_iv_note is None
@@ -483,15 +483,15 @@ class TestFlatIvNudge:
     def test_empty_and_single_leg_books_are_not_flagged(self) -> None:
         portfolio = _make_portfolio()
         assert self._ledger(portfolio).flat_iv_note is None
-        _add_put(portfolio, strike=4500.0, volatility=0.19)
+        _add_put(portfolio, strike=4500.0, volatility=0.22)
         assert self._ledger(portfolio).flat_iv_note is None
 
     def test_nudge_never_moves_the_grade_or_the_values(self) -> None:
         flat = _make_portfolio()
         for strike in (4500.0, 4100.0):
-            _add_put(flat, strike=strike, volatility=0.19)
+            _add_put(flat, strike=strike, volatility=0.22)
         skewed = _make_portfolio()
-        _add_put(skewed, strike=4500.0, volatility=0.19)
+        _add_put(skewed, strike=4500.0, volatility=0.22)
         _add_put(skewed, strike=4100.0, volatility=0.23)
 
         flat_ledger = self._ledger(flat)
@@ -500,4 +500,4 @@ class TestFlatIvNudge:
         assert flat_ledger.flat_iv_note is not None
         assert flat_ledger.worst == skewed_ledger.worst
         assert flat_ledger.needs_banner == skewed_ledger.needs_banner
-        assert [p.option.volatility for p in flat.positions] == [0.19, 0.19]
+        assert [p.option.volatility for p in flat.positions] == [0.22, 0.22]

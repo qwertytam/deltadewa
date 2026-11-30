@@ -443,7 +443,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         """The digest reduces verdicts; an action never outranks one."""
         from ..test_analysis import test_roll_by as shapes
 
-        dated = shapes._put(days=219, strike=5_600.0)
+        dated = shapes._put(days=233, strike=5_300.0)
         rolling = shapes._put(days=150, strike=5_700.0)
         prior = replace(_prior_snapshot(), worst_roll_verdict="HOLD")
 
@@ -473,7 +473,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             # Both legs are still listed, each with its own action.
             actions = {row.leg: row.action for row in digest.roll_legs}
             assert actions["PUT 5,700"] == "ROLL NOW"
-            assert str(actions["PUT 5,600"]).startswith("ROLL BY")
+            assert str(actions["PUT 5,300"]).startswith("ROLL BY")
 
     def test_two_review_legs_name_the_dated_one_whichever_is_listed_first(
         self,
@@ -488,7 +488,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         from ..test_analysis import test_roll_by as shapes
 
         checked = shapes._put(days=400, strike=4_500.0)
-        dated = shapes._put(days=219, strike=5_600.0)
+        dated = shapes._put(days=233, strike=5_300.0)
         prior = replace(_prior_snapshot(), worst_roll_verdict="HOLD")
 
         for legs in ((checked, dated), (dated, checked)):
@@ -503,7 +503,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             )
 
             assert digest.snapshot.worst_roll_verdict == "REVIEW"
-            assert digest.snapshot.worst_roll_leg == "PUT 5,600"
+            assert digest.snapshot.worst_roll_leg == "PUT 5,300"
             assert str(digest.snapshot.worst_roll_action).startswith(
                 "ROLL BY",
             )
@@ -517,7 +517,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         records = self._real_records(
             monkeypatch,
             shapes._put(days=400, strike=4_500.0),
-            shapes._put(days=219, strike=5_600.0),
+            shapes._put(days=233, strike=5_300.0),
         )
 
         digest = build_weekly_digest(
@@ -534,7 +534,7 @@ class TestTheDigestCarriesTheRollPlansAction:
     ) -> None:
         from ..test_analysis import test_roll_by as shapes
 
-        records = self._real_records(monkeypatch, shapes._put(days=219))
+        records = self._real_records(monkeypatch, shapes._put(days=233))
 
         digest = build_weekly_digest(
             report=_make_report(),

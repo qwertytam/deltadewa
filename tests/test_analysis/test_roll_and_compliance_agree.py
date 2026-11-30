@@ -3,7 +3,7 @@
 Three surfaces describe one book to one reader, and review #3 found them
 disagreeing:
 
-- ``/design``'s roll plan said ``ROLL NOW`` for three long legs while the
+- ``/design``'s roll plan said ``ROLL NOW`` for long legs while the
   roll status table and ``/monitor``'s Decisions said ``REVIEW`` for the
   same legs at the same instant (#408). The rally sat in the handbook's
   Rule 2 REVIEW band, whose action is stated as a *conditional* — "roll
@@ -289,8 +289,8 @@ class TestPlanNeverEscalatesPastTheStatus:
           REVIEW band's own stated condition.
 
         A rally REVIEW with the target still met satisfies none of them,
-        and that is the case the live book hit: three long legs called
-        ROLL NOW at ~$140K of roll-up cost on a condition that was false.
+        and calling such a leg ROLL NOW, with a roll-up cost, on a
+        false condition is the defect review #3 found.
         """
         status, plan = self._only_leg(
             monkeypatch,
@@ -383,12 +383,12 @@ class TestPlanNeverEscalatesPastTheStatus:
 
 
 # ---------------------------------------------------------------------------
-# The specific cases review #3 reported, and their boundaries
+# Constructed cases for review #3's finding, and their boundaries
 # ---------------------------------------------------------------------------
 
 
-class TestTheReportedCase:
-    """The live book's exact shape, and the cases either side of it."""
+class TestTheConstructedCase:
+    """A constructed case, and the cases either side of it."""
 
     def _plan_for(
         self,
@@ -409,15 +409,15 @@ class TestTheReportedCase:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The reported case: +11.6% rally, convexity in band.
+        """A +12.4% rally (the REVIEW band), convexity in band.
 
-        Was ROLL_NOW on ~$140K of roll-up cost across three legs, against a
-        REVIEW in the table beside it.
+        Was ROLL_NOW, with a roll-up cost, against a REVIEW in the table
+        beside it.
         """
         assert (
             self._plan_for(
                 monkeypatch,
-                rally_pct=11.6,
+                rally_pct=12.4,
                 convexity_pct=_CONVEXITY_IN_BAND,
             )
             is RollAction.CHECKED
@@ -436,7 +436,7 @@ class TestTheReportedCase:
         assert (
             self._plan_for(
                 monkeypatch,
-                rally_pct=11.6,
+                rally_pct=12.4,
                 convexity_pct=_CONVEXITY_BELOW,
             )
             is RollAction.ROLL_NOW
@@ -483,7 +483,7 @@ class TestTheReportedCase:
         """
         action = self._plan_for(
             monkeypatch,
-            rally_pct=11.6,
+            rally_pct=12.4,
             convexity_pct=_CONVEXITY_IN_BAND,
             days_to_maturity=_DAYS_IN_REVIEW_BUFFER,
         )
@@ -502,7 +502,7 @@ class TestTheReportedCase:
         condition.
         """
         _force_convexity(monkeypatch, _CONVEXITY_IN_BAND)
-        portfolio = _portfolio_with(_put_rallied_by(11.6, _DAYS_CLEAR))
+        portfolio = _portfolio_with(_put_rallied_by(12.4, _DAYS_CLEAR))
         ips = _make_ips_config()
 
         (status,) = evaluate_roll_status(portfolio, ips)
@@ -525,7 +525,7 @@ class TestTheReportedCase:
         *was* met.
         """
         _force_convexity(monkeypatch, _CONVEXITY_IN_BAND)
-        portfolio = _portfolio_with(_put_rallied_by(11.6, _DAYS_CLEAR))
+        portfolio = _portfolio_with(_put_rallied_by(12.4, _DAYS_CLEAR))
         (plan,) = build_roll_plan(portfolio, _make_ips_config())
 
         assert "Recomputed:" in plan.rationale
@@ -743,7 +743,7 @@ def test_four_rally_bands_by_convexity_matrix(
 
     Time trigger held clear (``_DAYS_CLEAR``) so only the rally x convexity
     interaction is on test. ``CHECKED`` is reachable from exactly one
-    cell -- REVIEW-band rally with convexity in band, the reported case --
+    cell -- REVIEW-band rally with convexity in band --
     and a convexity-below-floor reading escalates every other cell to
     ``ROLL_NOW`` regardless of how mild the rally is, because the
     convexity trigger fires ``ROLL`` in its own right and ``max()`` picks
@@ -822,18 +822,18 @@ class TestPlanStatusAndDecisionsAgree:
                 f"{plan_record.verdict}, status says {status_record.verdict}"
             )
 
-    def test_the_reported_legs_verdict_is_review_everywhere(
+    def test_a_checked_legs_verdict_is_review_everywhere(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The live book's shape: REVIEW on both producers, CHECKED action.
+        """REVIEW on both producers, CHECKED action.
 
         This is what review #3 found broken — a leg the status table and
         Decisions called REVIEW while the plan called it ROLL NOW, an
         action, not a verdict, with no REVIEW-severity counterpart at all.
         """
         _force_convexity(monkeypatch, _CONVEXITY_IN_BAND)
-        portfolio = _portfolio_with(_put_rallied_by(11.6, _DAYS_CLEAR))
+        portfolio = _portfolio_with(_put_rallied_by(12.4, _DAYS_CLEAR))
         ips = _make_ips_config()
 
         (status,) = evaluate_roll_status(portfolio, ips)

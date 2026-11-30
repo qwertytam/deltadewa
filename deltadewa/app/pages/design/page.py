@@ -32,6 +32,7 @@ changed, re-read it."
 from __future__ import annotations
 
 import logging
+from functools import cache
 from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, dcc, html
@@ -40,6 +41,7 @@ from deltadewa import __version__
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.ips_notice import build_no_ips_layout
+from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
     SectionGroup,
@@ -77,7 +79,11 @@ from .planning import compliance as compliance_panel
 from .planning import market_env as market_env_panel
 
 if TYPE_CHECKING:
+    from dash.development.base_component import Component
+
+    from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.app.factory import ProgramDashApp
+    from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.state import ProgramState
 
 _logger = logging.getLogger(__name__)
@@ -160,6 +166,22 @@ def _no_ips_layout(state: ProgramState) -> html.Div:
     )
 
 
+def _shape_notice_children(
+    portfolio: OptionPortfolio,
+) -> str | Component | None:
+    """Return the book-shape notice, or a notice that it failed (#489).
+
+    The text itself, not a wrapper: the stylesheet hides the box when it is
+    empty.
+    """
+    notice, failure = safe_value(
+        lambda: shape_notice_text(portfolio),
+        None,
+        failed="The book-shape check failed — see the server log.",
+    )
+    return failure if failure is not None else notice
+
+
 def render(app: ProgramDashApp) -> html.Div:
     """Build the /design page: the BOOK zone and the PLANNING zone.
 
@@ -177,13 +199,18 @@ def render(app: ProgramDashApp) -> html.Div:
     ips_config = app.ips_config
     portfolio = app.program_state.portfolio
     default_style = ips_config.pricing.exercise_style.value
-    # One assessment shared by the market-environment and monetization
-    # panels. Both need the same snapshot, and a second fetch could return a
-    # different one — the two panels would then disagree on the same page.
-    market_env = assess_market_environment(
-        app.market_data,
-        ips_config.market_environment,
-    )
+
+    # One assessment shared by the compliance, market-environment and
+    # monetization panels: a second fetch could return a different reading,
+    # and the panels would then disagree on one page. Each panel asks for it
+    # inside its own guard (#489), so a raise degrades those three and nothing
+    # else. ``cache`` keeps the first reading that succeeds.
+    @cache
+    def market_env() -> MarketEnvironment:
+        return assess_market_environment(
+            app.market_data,
+            ips_config.market_environment,
+        )
 
     book_zone = book.layout(
         app=app,
@@ -364,7 +391,7 @@ def render(app: ProgramDashApp) -> html.Div:
             html.H1("Design", id=TOP_ANCHOR_ID),
             section_nav,
             html.Div(
-                shape_notice_text(portfolio),
+                _shape_notice_children(portfolio),
                 id="shape-notice",
                 className="shape-notice",
             ),
@@ -447,9 +474,9 @@ def register_callbacks(  # pylint: disable=too-many-locals
         Output("shape-notice", "children"),
         Input(book.BOOK_VERSION_STORE, "data"),
     )
-    def _render_shape_notice(_version: int) -> str | None:
+    def _render_shape_notice(_version: int) -> str | Component | None:
         # Restores #261: /design can change the book's shape (add/remove a
         # position) without a re-import, so this has to watch book-version
         # like every other read-only panel on this page, not just render
         # once at page load.
-        return shape_notice_text(app.program_state.portfolio)
+        return _shape_notice_children(app.program_state.portfolio)

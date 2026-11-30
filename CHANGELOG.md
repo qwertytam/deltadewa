@@ -17,7 +17,27 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **One error no longer blanks `/design`** (#489). Several things the page
+  worked out outside any panel's guard could each leave it empty below the
+  banner: the market reading, the book-shape notice, the spot box, the
+  position table, the list of files to import, and one control each on the
+  liquidity, spot x vol and vega term panels. Each now costs only what it
+  feeds, and a notice appears there. A spot box that cannot be read is
+  disabled, not blank.
+- **A panel that cannot refresh after an edit now says so** (#489). Before, it
+  kept showing the earlier reading. This matters most for the position table:
+  its Remove buttons go by row, so a button on an old row could have removed a
+  different leg.
+- **A page that cannot be built says so** (#489), on `/design` and `/monitor`,
+  instead of staying blank.
+- **Two writers can no longer leave a position history that will not load**
+  (#496). If the weekly job and `history_cli` marked one day at the same
+  moment, both could write. Each append now holds a lock file,
+  `exports/history/.lock`, across its check and its write. A writer that
+  cannot get it within 30 seconds fails and writes nothing. This adds the
+  `filelock` dependency, which the usual rebuild installs.
 
 ## [2.0.0] - 2026-11-29
 
@@ -309,8 +329,8 @@ verdict changes below were never released on their own, and ship here.
 - **#472 — a leg standing at ROLL NOW sets the digest headline.** The headline
   read `NO ACTION` unless something *changed*, so a leg that had stood at ROLL
   NOW for weeks, and so never crossed anything, sat under `NO ACTION` above a
-  table that said ROLL NOW. It now reads `ACTION: PUT 5,600 ROLL NOW (3rd
-  week)`, or `ACTION: 2 legs at ROLL NOW (3rd week)`, and so does the email
+  table that said ROLL NOW. It now takes the form `ACTION: [leg] ROLL NOW (Nth
+  week)`, or `ACTION: 2 legs at ROLL NOW (Nth week)`, and so does the email
   subject. Only the **action** counts: ROLL BY (due, not overdue), DELAY (a
   deliberate deferral) and CHECKED (a cleared review) never set it. The week
   count is consecutive snapshots, as breaches are counted, and it counts what
@@ -376,8 +396,8 @@ verdict changes below were never released on their own, and ship here.
   compares the exact value: a 7.5% review band read "REVIEW band (8-...)" and
   a 4.5-month window read "5 mo roll window". They print as set. The window is
   carried as the float the trigger compares. The shipped IPS is all whole
-  numbers, so nothing changes on it, and #461's case (PUT 5,600) is still
-  ROLL BY 2026-12-22.
+  numbers, so nothing changes on it, and a leg in the review buffer
+  still reads the same ROLL BY date.
 - **Adding two lots with the same quantity in a row no longer fails.** The add
   form blanked its inputs from the server, and a `dcc.Input` blanked that way
   keeps the last value typed and ignores the next entry if it is the same, so a
@@ -436,8 +456,8 @@ verdict changes below were never released on their own, and ship here.
 
 ### Changed
 
-- **#463 — the time trigger's reason states the rule.** "216d to maturity,
-  180d roll window" read as though a leg at 216d were already past the
+- **#463 — the time trigger's reason states the rule.** "NNNd to maturity,
+  180d roll window" read as though a leg in the buffer were already past the
   window; it was graded REVIEW for being in the buffer. The reason now says
   which side of the window the leg is on and where both edges are:
   "approaching the roll window (opens at 180d; review starts at 270d)",
@@ -493,9 +513,9 @@ verdict changes below were never released on their own, and ship here.
 
 ### Fixed
 
-- **#461 — the roll plan no longer shows `ROLL NOW` beside "no roll".** PUT
-  5,600 (219d: time REVIEW, rally REVIEW, convexity in band) showed `ROLL NOW`
-  with the rally trigger's "calls for no roll" as its reason, because two
+- **#461 — the roll plan no longer shows `ROLL NOW` beside "no roll".** A leg
+  in the review buffer (time REVIEW, rally REVIEW, convexity in band) showed
+  `ROLL NOW` with the rally trigger's "calls for no roll" as its reason, because two
   REVIEWs compared equal and the rationale quoted whichever it tested first.
   A leg's action is now the most urgent of what each trigger resolves to, and
   the reasoning names the trigger that produced it (ties: time, then

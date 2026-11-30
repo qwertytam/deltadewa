@@ -316,9 +316,9 @@ def time_trigger_phrase(
 ) -> str:
     """State Rule 1's rule, worded for the verdict it produced (#463).
 
-    The old reason, "216d to maturity, 180d roll window", was one string for
-    all three verdicts, and read as though a leg at 216d were already past
-    the window. It was graded REVIEW because it sits in the review buffer.
+    The old reason, "NNNd to maturity, 180d roll window", was one string for
+    all three verdicts, and read as though a leg in the buffer were already
+    past the window. It was graded REVIEW because it sits in the review buffer.
     This says which side of the window the leg is on and where both edges
     are:
 
@@ -425,7 +425,7 @@ def rally_from_entry_pct(
     scales: a rally ``r`` on a put entered ``m``% OTM moves its moneyness
     by only ``(1 - m/100) * r/(1+r)`` percentage points, so the handbook's
     most severe rally band (>+20%) produces about 14 pp of drift on a
-    16%-OTM put. A former strike-drift trigger banded ``drift_pct``
+    15%-OTM put. A former strike-drift trigger banded ``drift_pct``
     directly against a flat 40 pp threshold — a handbook rule that no
     longer exists, and one this scale relationship meant could not fire in
     the direction that mattered; retired in #384, superseded by this

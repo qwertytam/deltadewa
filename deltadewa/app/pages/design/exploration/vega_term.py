@@ -82,10 +82,11 @@ def _render_vega_term_panel_logic(
     structure is cut is policy, not presentation, and this is the panel the
     old weekly-options edges rendered useless on an 18-month ladder.
     """
-    buckets = MaturityBuckets.from_ips(ips_config.maturity_buckets)
     return _safe_render(
         lambda: _vega_term_panel_view(
-            PortfolioAnalyzer(portfolio).calculate_vega_by_maturity(buckets),
+            PortfolioAnalyzer(portfolio).calculate_vega_by_maturity(
+                MaturityBuckets.from_ips(ips_config.maturity_buckets),
+            ),
         ),
     )
 

@@ -38,6 +38,7 @@ from deltadewa.analysis.crash_repricing import is_expired
 from deltadewa.app import format as fmt
 from deltadewa.app import trade_entry as te
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.panel_guard import status_message as _status
 from deltadewa.app.section_nav import SectionSpec, back_to_top_link
 from deltadewa.clock import program_now
@@ -485,6 +486,79 @@ def _set_spot_price_logic(
     return version + 1, _status("Spot price updated.", error=False)
 
 
+def _spot_field(state: ProgramState) -> html.Div:
+    """Build the spot box: the typed spot, or a disabled box saying why.
+
+    A box that could not be read is disabled, never offered blank: an
+    operator typing into it would be replacing a value the page failed to
+    show them.
+    """
+    unread: tuple[str, float | None] = ("Spot price", None)
+    (label, spot), notice = safe_value(
+        lambda: (_spot_label(state), state.entered.spot),
+        unread,
+        failed=(
+            "The typed spot price could not be read, so it cannot be edited "
+            "here — see the server log."
+        ),
+    )
+    children: list[Component] = [
+        html.Label(label),
+        dcc.Input(
+            id="book-spot-price",
+            type="number",
+            # What you typed, never the book's effective spot: when the feed
+            # prices it, writing the feed's number back into this box would
+            # store it as yours.
+            value=spot,
+            debounce=True,
+            disabled=notice is not None,
+        ),
+    ]
+    if notice is not None:
+        children.append(notice)
+    return html.Div(children, className="editor-field")
+
+
+def _guarded_position_table(state: ProgramState) -> Component:
+    """Render the position table, or a notice in its place (#489).
+
+    Both the page and the refresh callback come through here. A refresh that
+    raised would otherwise leave the old rows on screen, and each row's Remove
+    button carries a position's index: after an edit, a stale row could remove
+    a different leg from the one it shows.
+    """
+    return _safe_render(
+        lambda: _render_position_table_logic(
+            positions=state.positions_snapshot(),
+        ),
+    )
+
+
+def _import_picker_field(state: ProgramState) -> html.Div:
+    """Build the server-file picker; uploading works even if listing fails."""
+    unlisted: list[dict[str, str]] = []
+    options, notice = safe_value(
+        lambda: _import_picker_options(state.list_import_candidates()),
+        unlisted,
+        failed=(
+            "The files on the server could not be listed. Uploading one "
+            "still works — see the server log."
+        ),
+    )
+    children: list[Component] = [
+        html.Label("Choose a file on the server"),
+        dcc.Dropdown(
+            id="import-source-picker",
+            options=options,
+            placeholder="Choose a file…",
+        ),
+    ]
+    if notice is not None:
+        children.append(notice)
+    return html.Div(children, className="editor-field")
+
+
 def _spot_label(state: ProgramState) -> str:
     """Label the spot box: yours, when the feed prices the book instead."""
     if state.resolution.spot.from_feed:
@@ -838,21 +912,7 @@ def layout(
                 ],
                 className="editor-field",
             ),
-            html.Div(
-                [
-                    html.Label(_spot_label(app.program_state)),
-                    dcc.Input(
-                        id="book-spot-price",
-                        type="number",
-                        # What you typed, never the book's effective spot:
-                        # when the feed prices it, writing the feed's number
-                        # back into this box would store it as yours.
-                        value=app.program_state.entered.spot,
-                        debounce=True,
-                    ),
-                ],
-                className="editor-field",
-            ),
+            _spot_field(app.program_state),
             html.Div(
                 _safe_render(lambda: _net_delta_readout(portfolio)),
                 id="net-delta-readout",
@@ -902,9 +962,7 @@ def layout(
                 id=SECTIONS_BEFORE_TRADES[1].anchor_id,
             ),
             html.Div(
-                _render_position_table_logic(
-                    positions=app.program_state.positions_snapshot(),
-                ),
+                _guarded_position_table(app.program_state),
                 id="position-table",
             ),
             trade_forms,
@@ -914,19 +972,7 @@ def layout(
             ),
             html.Div(
                 [
-                    html.Div(
-                        [
-                            html.Label("Choose a file on the server"),
-                            dcc.Dropdown(
-                                id="import-source-picker",
-                                options=_import_picker_options(
-                                    app.program_state.list_import_candidates(),
-                                ),
-                                placeholder="Choose a file…",
-                            ),
-                        ],
-                        className="editor-field",
-                    ),
+                    _import_picker_field(app.program_state),
                     html.Div(
                         [
                             html.Label("...or upload one"),
@@ -1180,9 +1226,7 @@ def register(app: ProgramDashApp) -> None:
         Input(BOOK_VERSION_STORE, "data"),
     )
     def _render_position_table(_version: int) -> Component:
-        return _render_position_table_logic(
-            positions=app.program_state.positions_snapshot(),
-        )
+        return _guarded_position_table(app.program_state)
 
     @app.callback(
         Output("net-delta-readout", "children"),

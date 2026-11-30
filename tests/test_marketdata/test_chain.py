@@ -48,13 +48,13 @@ class TestOccSymbol:
         assert JUNE_THURSDAY.weekday() == 3
 
     def test_strike_is_scaled_from_eight_digits(self) -> None:
-        """``05400000`` is a 5,400 strike."""
+        """``05200000`` is a 5,200 strike."""
         terms = parse_occ_symbol(
-            occ("SPX", DECEMBER, OptionType.PUT, 5400.0),
+            occ("SPX", DECEMBER, OptionType.PUT, 5200.0),
         )
 
         assert terms is not None
-        assert terms.strike == pytest.approx(5400.0)
+        assert terms.strike == pytest.approx(5200.0)
         assert terms.option_type is OptionType.PUT
 
     @pytest.mark.parametrize("symbol", ["NOT-OCC", "SPX261399P00500000"])
@@ -68,7 +68,7 @@ class TestOccSymbol:
     def test_a_zero_vendor_iv_means_unsolved_and_a_bid_is_separate(
         self,
     ) -> None:
-        symbol = occ("SPX", DECEMBER, OptionType.PUT, 5400.0)
+        symbol = occ("SPX", DECEMBER, OptionType.PUT, 5200.0)
         snapshot = parse_marketdata_chain(
             payload([raw_contract(symbol, bid=99.0, ask=101.0, iv=0.0)]),
         )
@@ -79,7 +79,7 @@ class TestOccSymbol:
 
     def test_null_open_interest_and_volume_stay_none(self) -> None:
         """Absent counts are None, not zero."""
-        symbol = occ("SPX", DECEMBER, OptionType.PUT, 5400.0)
+        symbol = occ("SPX", DECEMBER, OptionType.PUT, 5200.0)
         snapshot = parse_marketdata_chain(
             payload(
                 [
@@ -117,7 +117,7 @@ class TestMatch:
         match = self._snapshot().match(
             expiry=JUNE_THURSDAY,
             option_type=OptionType.PUT,
-            strike=4600.0,
+            strike=4400.0,
             max_spread_pct=_MAX_SPREAD,
         )
 
@@ -130,7 +130,7 @@ class TestMatch:
         match = self._snapshot().match(
             expiry=WEEKLY_ONLY,
             option_type=OptionType.PUT,
-            strike=4600.0,
+            strike=4400.0,
             max_spread_pct=_MAX_SPREAD,
         )
 
@@ -142,7 +142,7 @@ class TestMatch:
         match = self._snapshot().match(
             expiry=BOTH_ROOTS,
             option_type=OptionType.PUT,
-            strike=4600.0,
+            strike=4400.0,
             max_spread_pct=_MAX_SPREAD,
         )
 
@@ -169,7 +169,7 @@ class TestMatch:
         match = self._snapshot().match(
             expiry=DECEMBER,
             option_type=OptionType.CALL,
-            strike=4600.0,
+            strike=4400.0,
             max_spread_pct=_MAX_SPREAD,
         )
 

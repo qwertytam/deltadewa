@@ -909,8 +909,8 @@ repo's standing convention for never letting a verdict arrive as a bare
 word.
 
 **Batch 8a.2 put that split on the screen (#412).** The contract above was
-only ever written down here, and review #3 found the consequence: on the
-live book every leg shares one `entry_spot`, so the per-tranche readings
+only ever written down here, and review #3 found the consequence: on a
+book whose legs share one `entry_spot`, the per-tranche readings
 are numerically identical and indistinguishable from a book-level figure
 broadcast down the column. Both producers are correct and neither changed;
 the *labels* did. The roll-status table's per-leg columns now read "OTM
@@ -934,11 +934,11 @@ shipped, `strike_drift_max_otm_pct` and `strike_drift_review_fraction`
 *did* have live readers in `analysis/roll_status.py` — the strike-**drift**
 trigger existed, but it implemented a *retired* handbook rule (a 45% OTM
 **level**) as a 40 pp **change since entry**, and at that threshold could
-not fire for this program in the direction that mattered (a 16%-OTM put
-needs a ~91% rally to breach it). That was the full explanation for #297's
-"every surface says HOLD". A field test on 2026-08-31 produced a live
-instance of exactly this — every leg read `Drift: HOLD ... vs 40% max`
-while `Rally: REVIEW` fired on the same leg — and the user confirmed the
+not fire in the direction that mattered (a 15%-OTM put
+needs a ~89% rally to breach it). That was the full explanation for #297's
+"every surface says HOLD". The symptom is
+`Drift: HOLD ... vs 40% max` beside `Rally: REVIEW` on one leg, and the user
+confirmed the
 retirement. `RollStatusRecord.drift_trigger` and the `suppressed`
 MONITOR-demotion it fed (the latter unreachable once drift stops
 contributing to `verdict = max(...)` — see the roll-suppression-guard
@@ -980,9 +980,8 @@ met." `roll_planner.build_roll_plan` treated `REVIEW` and `ROLL` alike as
 actionable, and `gamma_theta_delay` — the only softening path — requires
 the put to have moved *nearer* the money, which a rally structurally cannot
 satisfy. So a rally REVIEW had exactly one destination, `ROLL_NOW`, on a
-condition nothing evaluated: review #3 caught the live book calling three
-long legs `ROLL NOW` at ~$140K of combined roll-up cost (the same book
-measures $125K at the spot this batch was verified against) while the
+condition nothing evaluated: review #3 found long legs called
+`ROLL NOW`, with a combined roll-up cost beside them, while the
 roll-status table and `/monitor`'s Decisions read `REVIEW` for the same
 legs at the same instant, with the unresolved conditional rendered verbatim
 in the reasoning cell.
@@ -990,8 +989,8 @@ in the reasoning cell.
 Two changes, at two layers:
 
 - `roll_status._rally_trigger_verdict` now **resolves** the conditional in
-  the reason it writes ("Recomputed: crash convexity 10.6% is still inside
-  the 10-20% IPS target band, so the target IS met…"). The verdict is
+  the reason it writes ("Recomputed: crash convexity N% is still inside
+the IPS target band, so the target IS met…"). The verdict is
   unchanged — `REVIEW` is a true statement about which band the rally
   landed in, and this table is the evidence layer. Resolving it at the
   source is what makes the roll-status table, `/monitor`'s Decisions and
@@ -1015,7 +1014,7 @@ against the raw trigger facts rather than against `rally_review_cleared`.
 
 ### The roll plan's dated action, and who decided it (#461, #463, Batch 9a PR B)
 
-PUT 5,600 sat at 219 days: outside the 180d roll window, inside the 270d
+A long put sat outside the 180d roll window and inside the 270d
 review buffer. The time trigger read REVIEW and so did the rally trigger,
 with convexity in band. The plan showed `ROLL NOW` beside the rally trigger's
 "calls for no roll": `rally_review_cleared` refused (the time trigger was
@@ -1052,15 +1051,14 @@ mirroring `CostSection`/`ProtectionSection` — so `/design`'s sizing panel,
 out, since the old hardcoded "carry and crash convexity both within policy"
 is precisely what let the omission stay invisible.
 
-**This puts the live book into a standing breach on the day it ships**, and
-that is the correct reading of the configured band: the book has been below
-the vega floor throughout. The digest headline becomes `BREACH: Vega
+**A book already below the vega floor goes into a standing breach on the day
+this ships**, and that is the correct reading of the configured band. The digest headline becomes `BREACH: Vega
 sufficiency out of policy (1st week)` — `1st`, not a fabricated run, because
 `standing_breaches` stops walking history at the first snapshot where a
 metric passes *or is absent*, and no prior snapshot carries this row.
-Operators should note that `config/ips.yaml`'s `vega:` numbers are the
-shipped defaults rather than a deliberate policy choice (the handbook gives
-no numeric band; see that file's own comment), so the honest responses are
+Operators should note that the shipped `vega:` numbers are defaults
+rather than a handbook band (the handbook gives
+no numeric band; see the template's own comment), so the honest responses are
 to set the band deliberately or to accept the breach — not to narrow the
 definition of compliant again.
 
@@ -1127,7 +1125,7 @@ now read the strip's gauge (`crash_convexity_pct(positions=...)`), pinned by
 **Decided: gross sizing is kept (#436, 2026-11-13).** Sizing covers the offset on
 *gross* crash payoff while convexity is *net of premium*, so a ladder sized to the
 minimum lands just under `|crash| - tolerance`. Where that equals the band floor,
-PASS/FAIL can flip on a 0.1-point difference (10.0% vs 9.9% in the field test).
+PASS/FAIL can flip on a 0.1-point difference (10.0% vs 9.9% in one sized example).
 That is accepted: premium is sunk, but the offset is what must be recovered in
 the crash, and netting it would change contract counts everywhere. It is said
 wherever a surface says "covers the offset" beside a convexity verdict

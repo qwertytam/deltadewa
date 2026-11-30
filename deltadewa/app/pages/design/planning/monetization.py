@@ -25,6 +25,8 @@ from deltadewa.app.section_nav import SectionSpec
 from ..book import BOOK_VERSION_STORE
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from dash.development.base_component import Component
 
     from deltadewa.analysis.market_environment import MarketEnvironment
@@ -137,7 +139,7 @@ def layout(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
-    market_env: MarketEnvironment | None,
+    market_env: Callable[[], MarketEnvironment],
     basis_crash_skew: str,
 ) -> html.Div:
     """Build the Monetization panel."""
@@ -148,10 +150,12 @@ def layout(
                 id=SECTION.anchor_id,
             ),
             html.Div(
-                _render_monetization_panel_logic(
-                    portfolio=portfolio,
-                    ips_config=ips_config,
-                    market_env=market_env,
+                _safe_render(
+                    lambda: _render_monetization_panel_logic(
+                        portfolio=portfolio,
+                        ips_config=ips_config,
+                        market_env=market_env(),
+                    ),
                 ),
                 id="plan-monetization-panel",
             ),
@@ -168,11 +172,13 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Input(BOOK_VERSION_STORE, "data"),
     )
     def _render_monetization_panel(_version: int) -> Component:
-        return _render_monetization_panel_logic(
-            portfolio=app.program_state.portfolio,
-            ips_config=ips_config,
-            market_env=assess_market_environment(
-                app.market_data,
-                ips_config.market_environment,
+        return _safe_render(
+            lambda: _render_monetization_panel_logic(
+                portfolio=app.program_state.portfolio,
+                ips_config=ips_config,
+                market_env=assess_market_environment(
+                    app.market_data,
+                    ips_config.market_environment,
+                ),
             ),
         )

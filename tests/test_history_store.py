@@ -8,15 +8,20 @@ for a date is the one kept.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
+import threading
 from datetime import date
 from typing import TYPE_CHECKING
 
 import pytest
+from filelock import FileLock, Timeout
 
+from deltadewa import history_store
 from deltadewa.history_store import (
     EVENTS_FILENAME,
+    LOCK_FILENAME,
     MARKS_FILENAME,
     HistoryCorruptError,
     HistoryStore,
@@ -25,6 +30,7 @@ from deltadewa.portfolio.history import EditKind, FillKind
 from tests.history_builders import edit, fill, leg, mark
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 D1 = date(2026, 11, 7)
@@ -225,3 +231,78 @@ class TestAppendEvents:
         """An empty change is not a write."""
         store.append_events([])
         assert not store.root.exists()
+
+
+class TestOneWriterAtATime:
+    """#496: the check and the append are one step, across writers."""
+
+    def test_two_writers_for_one_date_leave_a_history_that_loads(
+        self,
+        store: HistoryStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Force the race: both writers read the marks before either appends.
+
+        Each writer waits, after its read, for the other to have read too.
+        Under the lock the second cannot read yet, so the first gives up
+        waiting and writes, and the second then sees its mark. Without the
+        lock both reads happen, both append, and the history stops loading.
+        """
+        read = history_store._read_records
+        both_have_read = threading.Barrier(2)
+
+        def read_then_wait(path: Path) -> list[object]:
+            records = read(path)
+            in_a_writer = threading.current_thread() is not (
+                threading.main_thread()
+            )
+            if path.name == MARKS_FILENAME and in_a_writer:
+                with contextlib.suppress(threading.BrokenBarrierError):
+                    both_have_read.wait(timeout=0.5)
+            return records
+
+        monkeypatch.setattr(history_store, "_read_records", read_then_wait)
+        record = mark(D1, (leg("a", 12, 3.0),), is_opening=True)
+        written: list[bool] = []
+        raised: list[Exception] = []
+
+        def write() -> None:
+            try:
+                written.append(HistoryStore(store.root).append_mark(record))
+            except Exception as exc:  # collected for the assert
+                raised.append(exc)
+
+        writers = [threading.Thread(target=write) for _ in range(2)]
+        for writer in writers:
+            writer.start()
+        for writer in writers:
+            writer.join(timeout=10)
+
+        assert not raised
+        assert sorted(written) == [False, True]
+        assert len(HistoryStore(store.root).load().marks) == 1
+
+    @pytest.mark.parametrize(
+        "append",
+        [
+            lambda s: s.append_mark(
+                mark(D1, (leg("a", 12, 3.0),), is_opening=True),
+            ),
+            lambda s: s.append_events([edit(EditKind.DELETE, "a", day=D1)]),
+            lambda s: s.append_edit(edit(EditKind.DELETE, "a", day=D1)),
+        ],
+        ids=["mark", "events", "edit"],
+    )
+    def test_a_writer_that_cannot_get_the_lock_writes_nothing(
+        self,
+        store: HistoryStore,
+        monkeypatch: pytest.MonkeyPatch,
+        append: Callable[[HistoryStore], object],
+    ) -> None:
+        monkeypatch.setattr(history_store, "LOCK_TIMEOUT_SECONDS", 0.05)
+        store.root.mkdir(parents=True)
+
+        with FileLock(store.root / LOCK_FILENAME), pytest.raises(Timeout):
+            append(store)
+
+        assert not store.exists()

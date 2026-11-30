@@ -249,7 +249,7 @@ class RollLegRow:
         reason: The plain-language reason from
             ``roll_status.verdict_reason``.
         action: The roll plan's action for the leg in the plan's own words
-            (``"ROLL BY 2026-12-22"``), from ``roll_planner.
+            (``"ROLL BY 2026-10-23"``), from ``roll_planner.
             leg_action_label``; ``None`` for a leg with no recommendation
             or no active trigger (#461).
 
@@ -406,7 +406,7 @@ class WeeklyDigest:
             ``"BREACH: <metric> out of policy (Nth week)"`` when IPS
             compliance is failing (outranks everything else, #296), then
             ``"INCOMPLETE: ..."`` for an unmeasured metric, then
-            ``"ACTION: PUT 5,600 ROLL NOW (Nth week)"`` while a leg stands
+            ``"ACTION: PUT 5,300 ROLL NOW (Nth week)"`` while a leg stands
             at ROLL NOW (#472), then ``"ACTION: <first crossing>"``, else
             ``"NO ACTION"``; prefixed ``"STALE DATA — "`` when data
             quality is worse than CACHED.

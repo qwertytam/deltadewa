@@ -19,6 +19,7 @@ dependencies = [
 	"urllib3 (>=2.7,<3.0)",
 	"dash (>=4.4.1,<5.0.0)",
 	"gunicorn (>=26.0.0,<27.0.0)",
+	"filelock (>=3.16.1,<5)",
 ]
 
 [build-system]

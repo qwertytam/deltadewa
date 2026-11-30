@@ -33,6 +33,16 @@ Write discipline
     history unreadable (a correction of an unknown fill, a second mark for
     a date) never reaches disk.
 
+One writer at a time (#496)
+    That check and its append are one step. The app, the weekly job and
+    ``history_cli`` are separate processes over one directory, so every append
+    holds a lock file beside the two histories from before the read until
+    after the write. Without it, two writers could each read before either had
+    appended, and two marks for one date leave a history that no longer loads.
+    A writer that cannot get the lock within
+    :data:`LOCK_TIMEOUT_SECONDS` raises and writes nothing. Reading takes no
+    lock.
+
 Reading never skips
     A malformed line, including a torn final line from a crash mid-write,
     raises :class:`HistoryCorruptError` naming the file and line. Skipping
@@ -44,7 +54,10 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Final
+
+from filelock import FileLock
 
 from deltadewa.portfolio.history import (
     BookEdit,
@@ -56,7 +69,7 @@ from deltadewa.portfolio.history import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
     from datetime import date
     from pathlib import Path
 
@@ -64,6 +77,11 @@ if TYPE_CHECKING:
 
 EVENTS_FILENAME: Final = "events.jsonl"
 MARKS_FILENAME: Final = "marks.jsonl"
+#: Empty. Only the lock held on it matters; it is not a record.
+LOCK_FILENAME: Final = ".lock"
+#: How long a writer waits for another's append before giving up. An append
+#: is a read of two small files and one write.
+LOCK_TIMEOUT_SECONDS: Final = 30.0
 
 #: Where the history lives, relative to a program's export directory.
 HISTORY_DIRNAME: Final = "history"
@@ -95,6 +113,19 @@ class HistoryStore:
     def marks_path(self) -> Path:
         """``marks.jsonl``: boundary marks."""
         return self.root / MARKS_FILENAME
+
+    @contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        """Hold the store against every other writer, in any process.
+
+        Raises:
+            filelock.Timeout: If another writer still holds it after
+                :data:`LOCK_TIMEOUT_SECONDS`.
+
+        """
+        self.root.mkdir(parents=True, exist_ok=True)
+        with FileLock(self.root / LOCK_FILENAME, timeout=LOCK_TIMEOUT_SECONDS):
+            yield
 
     def exists(self) -> bool:
         """Whether any history has been recorded here."""
@@ -162,8 +193,9 @@ class HistoryStore:
             HistoryCorruptError: If the existing history is unreadable.
 
         """
-        self.load()
-        _append_lines(self.events_path, [edit])
+        with self._exclusive():
+            self.load()
+            _append_lines(self.events_path, [edit])
 
     def append_events(self, records: Sequence[Fill | BookEdit]) -> None:
         """Append several fills and edits as one change, all or none.
@@ -183,14 +215,18 @@ class HistoryStore:
             HistoryCorruptError: If the existing history is unreadable.
 
         """
-        current = self.load()
-        fills = [r for r in records if isinstance(r, Fill)]
-        PositionHistory(
-            recorded_fills=(*current.recorded_fills, *fills),
-            edits=current.edits,
-            marks=current.marks,
-        )
-        _append_lines(self.events_path, records)
+        if not records:
+            self.load()  # still report an unreadable history
+            return
+        with self._exclusive():
+            current = self.load()
+            fills = [r for r in records if isinstance(r, Fill)]
+            PositionHistory(
+                recorded_fills=(*current.recorded_fills, *fills),
+                edits=current.edits,
+                marks=current.marks,
+            )
+            _append_lines(self.events_path, records)
 
     def append_mark(self, mark: BookMark) -> bool:
         """Append a mark unless its date is already marked.
@@ -211,21 +247,23 @@ class HistoryStore:
             HistoryCorruptError: If the existing history is unreadable.
 
         """
-        current = self.load()
-        if any(m.mark_date == mark.mark_date for m in current.marks):
-            return False
-        if mark.is_opening and current.marks:
-            raise ValueError(
-                f"the history already started on {current.history_start}; "
-                "it can have only one opening mark",
-            )
-        if current.marks and mark.mark_date < current.marks[-1].mark_date:
-            raise ValueError(
-                f"mark for {mark.mark_date} is earlier than the latest mark "
-                f"({current.marks[-1].mark_date}); marks only move forward",
-            )
-        _append_lines(self.marks_path, [mark])
-        return True
+        with self._exclusive():
+            current = self.load()
+            if any(m.mark_date == mark.mark_date for m in current.marks):
+                return False
+            if mark.is_opening and current.marks:
+                raise ValueError(
+                    f"the history already started on {current.history_start}; "
+                    "it can have only one opening mark",
+                )
+            if current.marks and mark.mark_date < current.marks[-1].mark_date:
+                raise ValueError(
+                    f"mark for {mark.mark_date} is earlier than the latest "
+                    f"mark ({current.marks[-1].mark_date}); marks only move "
+                    "forward",
+                )
+            _append_lines(self.marks_path, [mark])
+            return True
 
 
 def _append_lines(path: Path, records: Sequence[HistoryRecord]) -> None:

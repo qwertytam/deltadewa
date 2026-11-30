@@ -47,7 +47,7 @@ from __future__ import annotations
 
 import logging
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from dash import html
 
@@ -57,6 +57,8 @@ if TYPE_CHECKING:
     from dash.development.base_component import Component
 
 _logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 
 class NoticeKind(StrEnum):
@@ -195,6 +197,67 @@ def safe_render(
         _logger.exception("Unexpected error rendering a panel")
         return panel_notice(
             "Something went wrong — see the server log.",
+            kind=NoticeKind.ERROR,
+        )
+
+
+def safe_value(
+    read: Callable[[], _T],
+    fallback: _T,
+    *,
+    failed: str,
+) -> tuple[_T, Component | None]:
+    """Read one value a layout needs, or fall back and say so (#489).
+
+    For what sits outside any panel's own closure: a dropdown's options, an
+    input's value, a slider's bound. A raise there would take the whole page
+    down, because the layout evaluates it while the page is being built. The
+    caller renders the returned notice beside the control, so a fallback is
+    never mistaken for the real reading.
+
+    Args:
+        read: Zero-argument callable producing the value.
+        fallback: What to use when *read* raises.
+        failed: The notice's headline: what could not be read, and what that
+            leaves the reader with.
+
+    Returns:
+        ``(value, None)``, or ``(fallback, notice)`` after a raise.
+
+    """
+    try:
+        return read(), None
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("Could not read a value for the layout: %s", failed)
+        return fallback, panel_notice(failed, kind=NoticeKind.ERROR)
+
+
+def safe_page(build: Callable[[], Component]) -> Component:
+    """Render one page's body, so that a raise never leaves it blank (#489).
+
+    The backstop behind every panel's own :func:`safe_render`, for whatever a
+    page evaluates outside them. Without it the page-content callback fails and
+    the operator sees a live banner and navigation over nothing at all. It is
+    not a substitute for guarding a panel: a raise that reaches it takes every
+    panel on the page with it.
+
+    The exception text is logged, never rendered, for
+    :func:`safe_chrome`'s reason.
+
+    Args:
+        build: Zero-argument callable producing the page's body.
+
+    Returns:
+        ``build()``'s result, or a notice saying the page could not be built.
+
+    """
+    try:
+        return build()
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("Unexpected error building a page")
+        return panel_notice(
+            "This page could not be built — see the server log. Nothing on "
+            "it was rendered.",
             kind=NoticeKind.ERROR,
         )
 

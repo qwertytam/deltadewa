@@ -856,27 +856,32 @@ def _render_composer_logic(
     ips_config: IpsConfig,
     rungs_raw: str | None,
 ) -> Component:
-    """Render the composer's result for the typed rungs."""
-    ladder, error = _parse_rungs(
-        rungs_raw,
-        default_tenor=ips_config.maturity_selection.entry_tenor_years,
-    )
-    if error is not None:
-        return _incomplete(error)
-    if ladder is None:
-        return panel_notice(
-            _EMPTY_HEADLINE,
-            kind=NoticeKind.EMPTY,
-            detail=_EMPTY_DETAIL,
+    """Render the composer's result for the typed rungs.
+
+    The parse is inside the guard too (#489): ``layout()`` calls this while
+    the page is being built.
+    """
+
+    def _build() -> Component:
+        ladder, error = _parse_rungs(
+            rungs_raw,
+            default_tenor=ips_config.maturity_selection.entry_tenor_years,
         )
-    return _safe_render(
-        lambda: _composer_view(
+        if error is not None:
+            return _incomplete(error)
+        if ladder is None:
+            return panel_notice(
+                _EMPTY_HEADLINE,
+                kind=NoticeKind.EMPTY,
+                detail=_EMPTY_DETAIL,
+            )
+        return _composer_view(
             ladder=ladder,
             portfolio=portfolio,
             ips_config=ips_config,
-        ),
-        blocked_hint=_COMPOSER_BLOCKED_HINT,
-    )
+        )
+
+    return _safe_render(_build, blocked_hint=_COMPOSER_BLOCKED_HINT)
 
 
 def layout(

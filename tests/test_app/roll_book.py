@@ -22,7 +22,7 @@ strike    DTE   why it lands on its action
 5,400     240   in the buffer, but the spot has *fallen* since entry
                 (the put is nearer the money, gaining gamma) and
                 convexity is in band: DELAY
-5,600     400   outside the buffer; the spot has rallied 12% since
+5,300     400   outside the buffer; the spot has rallied 12% since
                 entry (the rally REVIEW band) and convexity is in
                 band, so the review's condition is checked: CHECKED
 5,800     420   outside the buffer, no rally: HOLD (no label printed)
@@ -66,7 +66,7 @@ LEGS: Final[tuple[RollLeg, ...]] = (
     RollLeg(5_000.0, 120, SPOT, "ROLL NOW"),
     RollLeg(5_200.0, 230, SPOT, "ROLL BY"),
     RollLeg(5_400.0, 240, SPOT * 1.04, "DELAY"),
-    RollLeg(5_600.0, 400, SPOT / 1.12, "CHECKED"),
+    RollLeg(5_300.0, 400, SPOT / 1.12, "CHECKED"),
     RollLeg(5_800.0, 420, SPOT, None),
 )
 

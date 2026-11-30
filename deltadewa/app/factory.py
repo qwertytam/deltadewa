@@ -34,7 +34,7 @@ from deltadewa.app.chrome import (
 )
 from deltadewa.app.health_checks import run_checks, summarize
 from deltadewa.app.pages import design, monitor
-from deltadewa.app.panel_guard import safe_chrome
+from deltadewa.app.panel_guard import safe_chrome, safe_page
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.ips_config import NO_POLICY_PRICING_INPUTS
 from deltadewa.marketdata import MarketDataError, default_cache_dir
@@ -451,9 +451,9 @@ def create_app(
         return nav_items(_NAV_ITEMS, current=pathname)
 
     @app.callback(Output("page-content", "children"), Input("url", "pathname"))
-    def _render_page(pathname: str | None) -> html.Div:
+    def _render_page(pathname: str | None) -> Component:
         route = _ROUTES.get(pathname or _DEFAULT_ROUTE, _ROUTES[_DEFAULT_ROUTE])
-        return route(app)
+        return safe_page(lambda: route(app))
 
     # app.server is typed Any on Dash (it's pluggable, per-backend); cast
     # once so the route decorator below is properly typed rather than
