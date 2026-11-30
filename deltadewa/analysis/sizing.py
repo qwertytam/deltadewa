@@ -402,7 +402,6 @@ def size_hedge(
     *,
     candidate_pct_otm: float,
     candidate_maturity_years: float,
-    vol: float | None = None,
 ) -> HedgeSizingResult:
     """Size a candidate put against the IPS risk-budget constraints.
 
@@ -439,11 +438,9 @@ def size_hedge(
             (e.g. 5.0 → ``strike = spot * 0.95``).
         candidate_maturity_years: Time to expiry in years
             (e.g. 0.25 for ~3 months).
-        vol: Override for implied volatility (annualised fraction).  When
-            ``None`` the candidate is priced where the portfolio says a
-            candidate there trades (``OptionPortfolio.candidate_vol``): the
-            fetched smile when the feed prices volatility (9b), else the
-            book's flat ``volatility``.
+
+    The candidate is priced where the portfolio says a candidate there trades
+    (``OptionPortfolio.candidate_vol``): the fetched smile.
 
     Returns:
         ``HedgeSizingResult`` with all sizing and convexity metrics.
@@ -461,7 +458,6 @@ def size_hedge(
         strike=strike,
         maturity_years=candidate_maturity_years,
         shock=basis.shock,
-        vol=vol,
     )
 
     sizing = size_from_unit(

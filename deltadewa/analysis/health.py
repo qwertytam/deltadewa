@@ -359,51 +359,6 @@ class HealthMixin:
 
         return min_days
 
-    def calculate_vol_regime_percentile(
-        self,
-        historical_vol_low: float,
-        historical_vol_high: float,
-        *,
-        vix_history: Sequence[float] | None = None,
-        lookback_days: int = VOL_REGIME_LOOKBACK_DAYS,
-    ) -> float:
-        """Calculate the volatility-regime figure (0-100).
-
-        No product consumer since #435 retired ``calculate_health_metrics``,
-        its last caller; kept, with ``compute_vol_regime`` which it wraps,
-        because the true-rank vol-regime reading is a real metric with no
-        Dash home (``MarketEnvironment.regime_band_position_pct`` is a
-        different, band-position figure).
-
-        Returns a **true** percentile (rank of the current implied vol against
-        the trailing VIX distribution) when *vix_history* is supplied, and
-        otherwise a min-max normalized figure between the historical band. This
-        method returns only the value; use :func:`compute_vol_regime` when the
-        caller needs to know which basis was used (percentile vs normalized) so
-        a normalized figure is never mislabelled a percentile.
-
-        Args:
-            historical_vol_low: The IPS ``vol_regime_low``, for the
-                normalized fallback.
-            historical_vol_high: The IPS ``vol_regime_high``, for the
-                normalized fallback.
-            vix_history: Trailing VIX closes in vol points; when non-empty a
-                true percentile is computed. ``None``/empty -> normalized.
-            lookback_days: Rank window in trading days (default:
-                :data:`VOL_REGIME_LOOKBACK_DAYS`).
-
-        Returns:
-            Volatility-regime figure (0-100).
-
-        """
-        return compute_vol_regime(
-            self.portfolio.volatility,
-            vix_history=vix_history,
-            normalized_low=historical_vol_low,
-            normalized_high=historical_vol_high,
-            lookback_days=lookback_days,
-        ).value
-
     def calculate_hedge_success_pct(
         self,
         cumulative_carry_paid: float,

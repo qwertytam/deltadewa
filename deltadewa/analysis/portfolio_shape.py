@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from deltadewa.constants import OptionType
+from deltadewa.portfolio.book_record import BookRecord
 
 if TYPE_CHECKING:
     from deltadewa.portfolio.core import OptionPortfolio
@@ -48,7 +49,24 @@ class PortfolioShape:
     notice: str
 
 
-def classify_portfolio_shape(portfolio: OptionPortfolio) -> PortfolioShape:
+def _has_long_puts(book: OptionPortfolio | BookRecord) -> bool:
+    if isinstance(book, BookRecord):
+        return any(
+            leg.option_type == OptionType.PUT and leg.quantity > 0
+            for leg in book.legs
+        )
+    return any(
+        pos.option.option_type == OptionType.PUT and pos.quantity > 0
+        for pos in book.positions
+    ) or any(
+        leg.option_type == OptionType.PUT and leg.quantity > 0
+        for leg in book.unpriced_legs
+    )
+
+
+def classify_portfolio_shape(
+    portfolio: OptionPortfolio | BookRecord,
+) -> PortfolioShape:
     """Classify a portfolio against the downside-protection structure.
 
     Checks two conditions independently and combines them:
@@ -58,7 +76,8 @@ def classify_portfolio_shape(portfolio: OptionPortfolio) -> PortfolioShape:
        and ``quantity > 0``
 
     Args:
-        portfolio: Live portfolio to inspect.
+        portfolio: The priced book, or the saved record (which needs no
+            price to have a shape).
 
     Returns:
         :class:`PortfolioShape` with conforming status, component flags,
@@ -66,10 +85,7 @@ def classify_portfolio_shape(portfolio: OptionPortfolio) -> PortfolioShape:
 
     """
     has_underlying: bool = portfolio.underlying_quantity > 0
-    has_long_puts: bool = any(
-        pos.option.option_type == OptionType.PUT and pos.quantity > 0
-        for pos in portfolio.positions
-    )
+    has_long_puts: bool = _has_long_puts(portfolio)
     is_conforming = has_underlying and has_long_puts
 
     if is_conforming:

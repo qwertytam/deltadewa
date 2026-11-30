@@ -30,7 +30,7 @@ from deltadewa.analysis.crash_repricing import (
 )
 from deltadewa.constants import OptionType
 from deltadewa.portfolio.position import OptionPosition
-from deltadewa.portfolio.vol_quote import VolOrigin, VolQuote
+from deltadewa.portfolio.vol_quote import VolQuote
 from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
@@ -74,9 +74,9 @@ class CandidateMetrics:
             how sizing and the candidate grid read their achieved convexity
             (#410). ``0.0`` when the portfolio has no underlying position.
         vol_quote: The volatility the candidate was priced at and where it
-            came from (9b, D3): a listed contract's own IV, interpolated
-            between listed strikes or expiries, your override, or the
-            book's flat volatility. ``None`` only for a hand-built record.
+            came from (9b, D3): a listed contract's own IV, or interpolated
+            between listed strikes or expiries. ``None`` only for a
+            hand-built record.
 
     """
 
@@ -116,7 +116,7 @@ def build_put_valuation(
         strike: Put strike price.
         maturity_date: Option expiry date.
         effective_vol: Implied volatility (annualised fraction); typically
-            ``portfolio.volatility`` or an explicit override.
+            ``portfolio.candidate_vol(...)``.
         portfolio: Supplies ``risk_free_rate``, ``dividend_yield``, and
             ``default_exercise_style``.
 
@@ -163,7 +163,6 @@ def evaluate_candidate(
     strike: float,
     maturity_years: float,
     shock: CrashShock,
-    vol: float | None = None,
 ) -> CandidateMetrics:
     """Price one candidate put and return per-contract economics.
 
@@ -194,11 +193,9 @@ def evaluate_candidate(
             its anchor. **Required, with no default**, and built by callers with
             ``CrashShock.from_ips(ips_config.convexity)``, so a candidate can
             never be priced against a different crash state than the book.
-        vol: Implied volatility override (annualised fraction).  When
-            ``None`` the candidate is priced where the portfolio says a
-            candidate trades (``OptionPortfolio.candidate_vol``): the fetched
-            chain's smile when the feed prices volatility (9b), else the
-            book's flat ``volatility``.
+
+    The candidate is priced where the portfolio says a candidate trades
+    (``OptionPortfolio.candidate_vol``): the fetched chain's smile.
 
     Returns:
         :class:`CandidateMetrics` with strike, OTM %, delta, premium,
@@ -210,11 +207,7 @@ def evaluate_candidate(
     pct_otm = (spot - strike) / spot * 100.0
 
     maturity_date = candidate_maturity_date(portfolio, maturity_years)
-    vol_quote = (
-        VolQuote(vol, VolOrigin.OVERRIDE)
-        if vol is not None
-        else portfolio.candidate_vol(strike=strike, maturity=maturity_date)
-    )
+    vol_quote = portfolio.candidate_vol(strike=strike, maturity=maturity_date)
     effective_vol = vol_quote.vol
     valuation = build_put_valuation(
         spot, strike, maturity_date, effective_vol, portfolio

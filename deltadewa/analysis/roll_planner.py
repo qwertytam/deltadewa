@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeVar
 
 from deltadewa import constants as const
 from deltadewa.analysis.convexity_band import (
@@ -60,7 +60,10 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
-from deltadewa.portfolio.vol_quote import BeyondChainError
+from deltadewa.portfolio.vol_quote import (
+    NoSurfaceError,
+    UnmeasuredVolError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -552,16 +555,41 @@ class RollStructure:
         return None
 
 
+class _Tagged(Protocol):
+    """Anything that carries a structure tag: a priced leg or a saved lot."""
+
+    @property
+    def structure_id(self) -> str | None: ...
+
+
+_T = TypeVar("_T", bound=_Tagged)
+
+
+def group_by_structure(lots: Sequence[_T]) -> list[list[_T]]:
+    """Group *lots* by their structure tag, in first-appearance order.
+
+    Lots sharing a ``structure_id`` group together; a lot with
+    ``structure_id=None`` is a group of its own. Grouping is by the explicit
+    tag only — never inferred from maturity/type/sign, which mispairs a book
+    that legs in separately or holds overlapping spreads on one expiry.
+    """
+    # Keyed by the tag for a grouped lot, and by a per-lot sentinel for a
+    # standalone one, so insertion order alone gives first-appearance order
+    # without a second bookkeeping pass.
+    grouped: dict[object, list[_T]] = {}
+    for lot in lots:
+        tag = lot.structure_id
+        key: object = tag if tag is not None else object()
+        grouped.setdefault(key, []).append(lot)
+    return list(grouped.values())
+
+
 def group_into_structures(
     positions: Sequence[OptionPosition],
 ) -> tuple[RollStructure, ...]:
     """Group *positions* into the structures they trade as (#333).
 
-    Legs sharing a ``structure_id`` group together; a leg with
-    ``structure_id=None`` is its own single-leg structure. Grouping is by
-    the explicit tag only — never inferred from maturity/type/sign, which
-    mispairs a book that legs in separately or holds overlapping spreads on
-    one expiry.
+    The grouping rule is :func:`group_by_structure`'s.
 
     Args:
         positions: The book's legs, in portfolio order.
@@ -571,21 +599,12 @@ def group_into_structures(
         order, with each structure's legs in portfolio order.
 
     """
-    # Keyed by the tag for a grouped leg, and by a per-leg sentinel for a
-    # standalone one, so insertion order alone gives first-appearance order
-    # without a second bookkeeping pass.
-    grouped: dict[object, list[OptionPosition]] = {}
-    for position in positions:
-        tag = position.structure_id
-        key: object = tag if tag is not None else object()
-        grouped.setdefault(key, []).append(position)
-
     return tuple(
         RollStructure(
             structure_id=legs[0].structure_id,
             legs=tuple(legs),
         )
-        for legs in grouped.values()
+        for legs in group_by_structure(positions)
     )
 
 
@@ -660,6 +679,8 @@ def net_structure_roll_cost(
             if portfolio is not None
             else leg.option.volatility
         )
+        if vol is None:
+            return None
         total += estimate_roll_up_cost(leg, target, vol)
     return total
 
@@ -1121,10 +1142,11 @@ def _delta_target(
 ) -> float | None:
     """Solve a roll's target strike at the held leg's remaining maturity.
 
-    Past the chain's last listed expiry the solve uses the held leg's own
-    volatility, as the roll's cost does
-    (:func:`~deltadewa.analysis.roll_status.roll_target_vol`), and never
-    the book's typed flat one (#521).
+    Where the chain cannot price the search (past its last listed expiry,
+    or a gap in its strikes) the solve uses the held leg's own volatility,
+    as the roll's cost does
+    (:func:`~deltadewa.analysis.roll_status.roll_target_vol`). With no
+    chain at all there is no target.
     """
     maturity_years = days_to_maturity / const.DAYS_PER_YEAR
     try:
@@ -1133,7 +1155,9 @@ def _delta_target(
             target_delta=target_delta,
             maturity_years=maturity_years,
         )
-    except BeyondChainError:
+    except NoSurfaceError:
+        return None
+    except UnmeasuredVolError:
         return strike_for_delta(
             portfolio,
             target_delta=target_delta,

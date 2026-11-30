@@ -106,7 +106,6 @@ def get_portfolio_state_hash(portfolio: OptionPortfolio) -> str:
     # Collect all relevant state
     state_elements = [
         str(portfolio.spot_price),
-        str(portfolio.volatility),
         str(portfolio.risk_free_rate),
         str(portfolio.dividend_yield),
         str(portfolio.valuation_date.isoformat()),

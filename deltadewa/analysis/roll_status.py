@@ -33,7 +33,10 @@ from deltadewa.analysis.crash_repricing import (
 )
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
-from deltadewa.portfolio.vol_quote import BeyondChainError, VolOrigin
+from deltadewa.portfolio.vol_quote import (
+    NoSurfaceError,
+    UnmeasuredVolError,
+)
 from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
@@ -243,18 +246,22 @@ def roll_target_vol(
     portfolio: OptionPortfolio,
     position: OptionPosition,
     new_strike: float,
-) -> float:
+) -> float | None:
     """Return the volatility to price a roll's new strike at (9b, D3).
 
     The held leg's own volatility is the right basis for a same-expiry
     option at a nearby strike only when volatility is flat across strikes.
-    With a fetched smile the new strike has its own IV on the same chain,
+    With the fetched smile the new strike has its own IV on the same chain,
     at the same rate and yield the held leg's IV was solved at, so the cost
-    of the roll is measured on one surface. Where the chain cannot say (the
-    new strike is outside the listed range, or no feed prices volatility)
-    this is the held leg's own volatility, exactly as before. That includes
-    an expiry past the chain's last one (#521): the reference for a roll is
-    the leg it replaces, never the book's typed flat volatility.
+    of the roll is measured on one surface. Where the chain cannot price
+    that strike (outside the listed range, or an expiry past its last one,
+    #521) the reference is the held leg's own volatility: the leg the roll
+    replaces.
+
+    Returns:
+        The volatility, or ``None`` with no chain at all: the cost is then
+        unmeasured.
+
     """
     try:
         quote = portfolio.candidate_vol(
@@ -262,20 +269,19 @@ def roll_target_vol(
             maturity=position.option.maturity_date,
             option_type=position.option.option_type,
         )
-    except BeyondChainError:
+    except NoSurfaceError:
+        return None
+    except UnmeasuredVolError:
         return position.option.volatility
     except Exception:  # pylint: disable=broad-exception-caught  # contained: this is on the digest's build path
         # Roll status feeds the weekly digest, and an unexpected fault in a
         # chain read must not take the whole build (and so the send and the
         # heartbeat) down for an estimate that has an honest fallback. Logged,
-        # and the estimate is priced on the held leg's own volatility as it
-        # was before the feed.
+        # and the estimate is priced on the held leg's own volatility.
         _logger.exception(
             "reading the candidate surface for a roll's new strike failed; "
             "pricing it on the held leg's own volatility",
         )
-        return position.option.volatility
-    if quote.origin is VolOrigin.BOOK_FLAT:
         return position.option.volatility
     return quote.vol
 
@@ -889,11 +895,13 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
                 current_spot,
                 moneyness.entry_otm_pct,
             )
-            estimated_roll_up_cost = estimate_roll_up_cost(
-                position,
-                new_strike,
-                roll_target_vol(portfolio, position, new_strike),
-            )
+            target_vol = roll_target_vol(portfolio, position, new_strike)
+            if target_vol is not None:
+                estimated_roll_up_cost = estimate_roll_up_cost(
+                    position,
+                    new_strike,
+                    target_vol,
+                )
 
         records.append(
             RollStatusRecord(

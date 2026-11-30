@@ -34,7 +34,7 @@ from deltadewa.analysis.candidate import (
 )
 from deltadewa.analysis.convexity_band import grade_convexity
 from deltadewa.analysis.sizing import size_from_unit, sizing_basis
-from deltadewa.portfolio.vol_quote import BeyondChainError
+from deltadewa.portfolio.vol_quote import UnmeasuredVolError
 
 if TYPE_CHECKING:
     from deltadewa.analysis.convexity_band import ConvexityGrading
@@ -216,22 +216,21 @@ def strike_for_delta(
         target_delta: Desired put-delta magnitude as a positive number
             (e.g. ``0.10`` for a 10-delta put).
         maturity_years: Time to expiry in years.
-        vol: Implied volatility override (annualised fraction).  When
+        vol: A reference volatility (annualised fraction) to solve at, such
+            as the held leg's own for a roll the chain cannot price.  When
             ``None`` each trial strike is priced where the portfolio says a
             candidate there trades (``OptionPortfolio.candidate_vol``): the
-            fetched smile when the feed prices volatility (9b), else the
-            book's flat ``volatility``. With a smile the delta is no longer
-            guaranteed monotone in strike, so the solve brackets a sign
-            change rather than a unique root.
+            fetched smile. With a smile the delta is no longer guaranteed
+            monotone in strike, so the solve brackets a sign change rather
+            than a unique root.
 
     Returns:
         Strike price (float) at which ``|put_delta| ≈ target_delta``, or
         ``None`` when the target falls outside the solvable OTM range
         (e.g. *target_delta* ≥ 0.5).
 
-        With no *vol* and a fetched chain, a maturity past its last listed
-        expiry raises
-        :class:`~deltadewa.portfolio.vol_quote.BeyondChainError`.
+        With no *vol*, a candidate the chain cannot price raises
+        :class:`~deltadewa.portfolio.vol_quote.UnmeasuredVolError`.
 
     Raises:
         ValueError: Only when *target_delta* is non-positive (programmer
@@ -251,8 +250,8 @@ def strike_for_delta(
     def _put_delta_at(strike: float) -> float:
         """Compute put delta for *strike* at the vol a candidate there has.
 
-        With a fetched smile the volatility varies with the strike (9b), so
-        it is read per strike; an explicit override or no feed is one number.
+        On the fetched smile the volatility varies with the strike (9b), so
+        it is read per strike; a reference *vol* is one number.
         """
         effective_vol = (
             vol
@@ -304,7 +303,6 @@ def build_candidate_grid(
     *,
     target_deltas: Sequence[float],
     maturities_years: Sequence[float],
-    vol: float | None = None,
 ) -> CandidateGridResult:
     """Build a full strike/maturity ladder sized against the IPS risk budget.
 
@@ -331,11 +329,9 @@ def build_candidate_grid(
             (e.g. ``[0.05, 0.10, 0.15]``).
         maturities_years: Sequence of maturities to include as columns
             (e.g. ``[0.25, 0.50, 1.0]``).
-        vol: Implied volatility override (annualised fraction).  When
-            ``None`` each cell is priced where the portfolio says a candidate
-            there trades (``OptionPortfolio.candidate_vol``): the fetched
-            smile when the feed prices volatility (9b), else the book's flat
-            ``volatility``.
+
+    Each cell is priced where the portfolio says a candidate there trades
+    (``OptionPortfolio.candidate_vol``): the fetched smile.
 
     Returns:
         :class:`CandidateGridResult` — ``cells`` is a flat list of
@@ -367,9 +363,8 @@ def build_candidate_grid(
                 portfolio,
                 target_delta=delta,
                 maturity_years=maturity,
-                vol=vol,
             )
-        except BeyondChainError as exc:
+        except UnmeasuredVolError as exc:
             unmeasured.append(
                 UnmeasuredCell(
                     target_delta=delta,
@@ -397,7 +392,6 @@ def build_candidate_grid(
             strike=strike,
             maturity_years=maturity,
             shock=basis.shock,
-            vol=vol,
         )
         sizing = size_from_unit(
             basis.required_crash_offset,

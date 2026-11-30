@@ -84,11 +84,7 @@ from deltadewa.analysis.position_aging import (
     expiry_boundaries,
 )
 from deltadewa.analysis.provenance import (
-    Freshness,
-    InputKind,
-    InputProvenance,
     ProvenanceLedger,
-    assess_freshness,
     build_provenance_ledger,
 )
 from deltadewa.analysis.repricing import (
@@ -124,7 +120,7 @@ from deltadewa.analysis.sizing import (
     size_from_unit,
     size_hedge,
 )
-from deltadewa.analysis.spot_reading import SpotReading, observe_spot
+from deltadewa.analysis.spot_reading import SpotCheck, check_spot
 from deltadewa.analysis.stress import (
     EmpiricalCdf,
     PnlHistogram,
@@ -170,7 +166,6 @@ __all__ = [
     "ExpiryBucketLabel",
     "ExpiryBucketTotal",
     "ExpiryCalendarEntry",
-    "Freshness",
     "GridCell",
     "HedgeAdequacy",
     "HedgeCostVerdict",
@@ -179,8 +174,6 @@ __all__ = [
     "HedgeTriggerReason",
     "HedgeTriggerSet",
     "HedgeTriggerThresholds",
-    "InputKind",
-    "InputProvenance",
     "MarketEnvironment",
     "MarketShock",
     "MarketState",
@@ -198,14 +191,13 @@ __all__ = [
     "RollVerdict",
     "ScenarioGridCache",
     "SignedTotals",
-    "SpotReading",
+    "SpotCheck",
     "SpotVolGridSpec",
     "TermShape",
     "TimePriceGridSpec",
     "TriggerStatus",
     "UnsolvableRung",
     "VolMapping",
-    "assess_freshness",
     "assess_market_environment",
     "beta_adjusted_notional",
     "build_candidate_grid",
@@ -214,6 +206,7 @@ __all__ = [
     "build_roll_plan",
     "build_spot_vol_grid_spec",
     "build_time_price_grid_spec",
+    "check_spot",
     "classify_expiry_bucket",
     "classify_portfolio_shape",
     "classify_vix_regime",
@@ -241,7 +234,6 @@ __all__ = [
     "hedge_efficiency",
     "leg_convexity_contribution_pct",
     "new_strike_for_entry_otm",
-    "observe_spot",
     "payoff_vs_premium_multiple",
     "percentile_of_value",
     "proportional_vol",

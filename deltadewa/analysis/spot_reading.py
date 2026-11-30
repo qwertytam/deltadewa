@@ -1,113 +1,99 @@
-"""Cross-check the book's hand-entered spot against the observed market spot.
+"""Cross-check the chain's spot against the index close, for ``/health`` (A2).
 
-The book's ``portfolio.spot_price`` prices every position — crash convexity,
-roll OTM%, every drift trigger, hedge value, the monetization gain — and
-changes only on portfolio import (see #322). Nothing here feeds that
-pricing; this module builds a labelled, independent second opinion for
-``/monitor`` to display beside it, so a stale hand-entered spot stops
-reading as current. See ``docs/market-data.md`` and #322/#336.
+The book is priced on the index level the option chain was struck at, one
+spot everywhere. The CBOE index close is the one independent reading of the
+same number, so ``/health`` compares the two. No page shows it, and the
+index close never prices anything. Comparing two different sessions would
+report a day's market move as an error, so the divergence is given only
+when both are the same session.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
-from deltadewa.analysis.market_environment import DataQuality
-from deltadewa.marketdata import MarketDataError, Source
+from deltadewa.analysis.pricing_resolution import InputOrigin
 
 if TYPE_CHECKING:
-    from datetime import datetime
+    from datetime import date
 
-    from deltadewa.marketdata import MarketDataProvider
+    from deltadewa.analysis.pricing_resolution import ResolvedInputs
+    from deltadewa.marketdata import Observation
 
-_SOURCE_TO_QUALITY: Final[dict[Source, DataQuality]] = {
-    Source.LIVE: DataQuality.LIVE,
-    Source.CACHED: DataQuality.CACHED,
-    Source.STALE: DataQuality.STALE,
-    Source.STATIC: DataQuality.STATIC,
-}
+__all__ = ["SpotCheck", "check_spot"]
 
 
 @dataclass(frozen=True)
-class SpotReading:
-    """The book's spot beside the last observed market spot, with provenance.
+class SpotCheck:
+    """The priced session's chain spot beside the index close.
 
     Attributes:
-        book_spot: ``portfolio.spot_price`` — the hand-entered value every
-            page number is actually computed from.
-        observed_spot: The cached market spot, or ``None`` iff ``quality``
-            is ``DataQuality.UNAVAILABLE``.
-        quality: ``CACHED``, ``STALE``, or ``UNAVAILABLE`` against a
-            read-only provider — never ``LIVE`` (the deployed app never
-            fetches) and never ``STATIC`` outside tests.
-        as_of: The observed spot's source-series observation date. ``None``
-            iff ``quality`` is ``UNAVAILABLE`` or ``STATIC``.
-        fetched_at: When this deployment last retrieved ``observed_spot``.
-            ``None`` under the same conditions as ``as_of``.
+        priced_session: The chain session the book is priced from.
+        chain_spot: That session's index level (the feed's, even while an
+            override prices the book), or ``None``.
+        index_session: The index close's date, or ``None``.
+        index_spot: The index close, or ``None`` when none is cached.
+        warn_pct: ``market_environment.index_spot_divergence_warn_pct``.
 
     """
 
-    book_spot: float
-    observed_spot: float | None
-    quality: DataQuality
-    as_of: datetime | None
-    fetched_at: datetime | None
+    priced_session: date | None
+    chain_spot: float | None
+    index_session: date | None
+    index_spot: float | None
+    warn_pct: float
 
     @property
     def divergence_pct(self) -> float | None:
-        """Signed ``(observed - book) / book`` as a percent.
-
-        ``None`` when there is no observed spot to compare (``UNAVAILABLE``)
-        or the book spot is zero, which would make the ratio meaningless
-        rather than merely large.
-        """
-        if self.observed_spot is None or self.book_spot == 0:
+        """Signed ``(index - chain) / chain`` in percent, same session only."""
+        if (
+            self.chain_spot is None
+            or self.index_spot is None
+            or not self.chain_spot
+            or self.index_session != self.priced_session
+        ):
             return None
-        return (self.observed_spot - self.book_spot) / self.book_spot * 100
+        return (self.index_spot - self.chain_spot) / self.chain_spot * 100.0
+
+    @property
+    def warn(self) -> bool | None:
+        """Whether the two diverge past policy; ``None`` when not compared."""
+        divergence = self.divergence_pct
+        if divergence is None:
+            return None
+        return abs(divergence) > self.warn_pct
 
 
-def observe_spot(
-    provider: MarketDataProvider,
+def check_spot(
+    resolution: ResolvedInputs,
+    index: Observation[float] | None,
     *,
-    symbol: str,
-    book_spot: float,
-) -> SpotReading:
-    """Read the cached market spot for *symbol* against the book's *book_spot*.
-
-    Never raises: a ``MarketDataError`` (no cache entry, the #293
-    drift/missing-key case included) degrades to ``UNAVAILABLE`` rather than
-    propagating. Deliberately not folded into ``assess_market_environment``
-    — that function's single unbound ``except MarketDataError`` already
-    blanks all four of its readings together on any one failure, and a spot
-    miss must not additionally blank the vol-regime verdict.
+    warn_pct: float,
+) -> SpotCheck:
+    """Compare the chain's spot with the index close *index*.
 
     Args:
-        provider: A market data provider — read-only in the deployed app,
-            so this can reach ``CACHED``/``STALE``/``UNAVAILABLE`` but never
-            ``LIVE``.
-        symbol: The underlying to read the observed spot for.
-        book_spot: ``portfolio.spot_price`` — the value being cross-checked.
+        resolution: What priced the book.
+        index: The cached index close, or ``None``.
+        warn_pct: The IPS divergence threshold, percent.
 
     Returns:
-        A ``SpotReading`` carrying both values and the observed one's
-        provenance.
+        The two readings and, for one session, their divergence.
 
     """
-    try:
-        observation = provider.get_spot(symbol)
-    except MarketDataError:
-        return SpotReading(
-            book_spot=book_spot,
-            observed_spot=None,
-            quality=DataQuality.UNAVAILABLE,
-            as_of=None,
-            fetched_at=None,
+    spot = resolution.spot
+    chain_spot = None
+    if spot is not None:
+        chain_spot = (
+            spot.fetched if spot.origin is InputOrigin.OVERRIDE else spot.value
         )
-    return SpotReading(
-        book_spot=book_spot,
-        observed_spot=observation.value,
-        quality=_SOURCE_TO_QUALITY[observation.source],
-        as_of=observation.as_of,
-        fetched_at=observation.fetched_at,
+    return SpotCheck(
+        priced_session=resolution.priced_session,
+        chain_spot=chain_spot,
+        index_session=(
+            None if index is None or index.as_of is None else index.as_of.date()
+        ),
+        index_spot=None if index is None else index.value,
+        warn_pct=warn_pct,
     )

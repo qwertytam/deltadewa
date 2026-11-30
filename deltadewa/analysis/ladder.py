@@ -68,7 +68,7 @@ from deltadewa.analysis.sizing import SizingBasis, size_from_unit, sizing_basis
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.vol_quote import BeyondChainError, VolOrigin
+from deltadewa.portfolio.vol_quote import UnmeasuredVolError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -315,15 +315,12 @@ class SizedLadder:
         ladder: The proposal this sizes.
         rungs: One :class:`SizedRung` per proposed rung, same order.
         basis: The target it was sized to (offset, budget, crash basis).
-        vol: Volatility override used to price the rungs, or ``None`` for
-            the portfolio's own.
 
     """
 
     ladder: ProposedLadder
     rungs: tuple[SizedRung, ...]
     basis: SizingBasis
-    vol: float | None
 
     @property
     def total_contracts(self) -> int:
@@ -403,7 +400,7 @@ def unmeasured_rungs(
                     rung.maturity_years,
                 ),
             )
-        except BeyondChainError as exc:
+        except UnmeasuredVolError as exc:
             found.append(UnmeasuredRung(spec=rung, reason=str(exc)))
     return tuple(found)
 
@@ -429,8 +426,6 @@ def size_ladder(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     ladder: ProposedLadder,
-    *,
-    vol: float | None = None,
 ) -> SizedLadder:
     """Price a proposed ladder and size it to the program's target.
 
@@ -451,7 +446,6 @@ def size_ladder(
         portfolio: Live portfolio supplying market data and the underlying.
         ips_config: Policy (budget, drawdown tolerance, crash basis, beta).
         ladder: The proposal.
-        vol: Volatility override for pricing the rungs.
 
     Returns:
         The sized ladder.
@@ -469,7 +463,6 @@ def size_ladder(
             strike=portfolio.spot_price * (1.0 - rung.pct_otm / 100.0),
             maturity_years=rung.maturity_years,
             shock=basis.shock,
-            vol=vol,
         )
         for rung in ladder.rungs
     )
@@ -499,24 +492,22 @@ def size_ladder(
             for spec, m, n in zip(ladder.rungs, metrics, contracts, strict=True)
         ),
         basis=basis,
-        vol=vol,
     )
 
 
-def _rung_volatility(sized: SizedLadder, rung: SizedRung) -> float | None:
+def _rung_volatility(rung: SizedRung) -> float:
     """Return the volatility to hold *rung* at in the shadow book.
 
-    The rung's own (the one its metrics were priced at, so the shadow book
-    and the per-rung figures cannot disagree), unless that was only the
-    book's flat volatility, which the shadow book inherits anyway and which
-    keeps the leg "inheriting" rather than "custom". An explicit
-    ``sized.vol`` override wins, as it always did.
+    The rung's own: the one its metrics were priced at, so the shadow book
+    and the per-rung figures cannot disagree.
+
+    Raises:
+        ValueError: If the rung's metrics carry no volatility.
+
     """
-    if sized.vol is not None:
-        return sized.vol
     quote = rung.metrics.vol_quote
-    if quote is None or quote.origin is VolOrigin.BOOK_FLAT:
-        return None
+    if quote is None:
+        raise ValueError("a sized rung carries no volatility quote")
     return quote.vol
 
 
@@ -529,11 +520,9 @@ def materialize_ladder(
     The result is a throwaway shadow book: the live book's market inputs,
     valuation date and underlying, and only the ladder's legs (rungs sized
     to zero contracts are omitted). Every leg is priced at the volatility
-    its rung was sized at (the fetched smile's, when the feed prices
-    volatility; else the book's, or ``sized.vol``); a held leg's own
-    entered volatility is not carried, so a held ladder reads exactly as the
-    book does only where its legs sit at that volatility; the composer says
-    so when they do not.
+    its rung was sized at (the fetched smile's); a held leg's own IV is not
+    carried, so a held ladder reads exactly as the book does only where its
+    legs sit at that volatility; the composer says so when they do not.
 
     It exists so the existing graders -- the compliance strip,
     ``build_scenario`` -- can score a proposal with no ladder-specific
@@ -551,7 +540,6 @@ def materialize_ladder(
     shadow = OptionPortfolio(
         underlying_quantity=portfolio.underlying_quantity,
         spot_price=portfolio.spot_price,
-        volatility=portfolio.volatility,
         risk_free_rate=portfolio.risk_free_rate,
         dividend_yield=portfolio.dividend_yield,
         valuation_date=portfolio.valuation_date,
@@ -571,7 +559,7 @@ def materialize_ladder(
             ),
             quantity=rung.contracts,
             option_type=OptionType.PUT,
-            volatility=_rung_volatility(sized, rung),
+            volatility=_rung_volatility(rung),
         )
     return shadow
 

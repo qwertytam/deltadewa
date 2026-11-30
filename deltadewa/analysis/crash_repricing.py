@@ -84,7 +84,7 @@ from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import datetime
+    from datetime import date, datetime
 
     from deltadewa.ips_config import IpsConvexity
     from deltadewa.portfolio.core import OptionPortfolio
@@ -247,7 +247,18 @@ def is_expired(position: OptionPosition, *, valuation_date: datetime) -> bool:
         ``True`` when *position* is at or past expiry on *valuation_date*.
 
     """
-    return position.option.maturity_date.date() <= valuation_date.date()
+    return is_expiry_reached(
+        position.option.maturity_date.date(),
+        valuation_date=valuation_date,
+    )
+
+
+def is_expiry_reached(expiry: date, *, valuation_date: datetime) -> bool:
+    """Whether a contract expiring on *expiry* is expired at *valuation_date*.
+
+    :func:`is_expired`'s boundary, for a saved lot that has no priced leg.
+    """
+    return expiry <= valuation_date.date()
 
 
 def partition_expired_legs(
@@ -301,11 +312,22 @@ def describe_expired_legs(
 
     """
     return tuple(
-        f"{position.option.strike_price:,.0f} "
-        f"{position.option.option_type.value}, expired "
-        f"{position.option.maturity_date.date()}"
+        describe_expired(
+            position.option.strike_price,
+            position.option.option_type,
+            position.option.maturity_date.date(),
+        )
         for position in positions
     )
+
+
+def describe_expired(
+    strike: float,
+    option_type: OptionType,
+    expiry: date,
+) -> str:
+    """Return one expired lot's label: ``234 PUT, expired 2026-07-28``."""
+    return f"{strike:,.0f} {option_type.value}, expired {expiry}"
 
 
 # Bounded: with a fetched smile each candidate has its own float volatility,
