@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.pricing_resolution import sessions_behind
 from deltadewa.analysis.realized_carry import (
     latest_period,
     reconcile_book,
@@ -37,7 +38,7 @@ from deltadewa.analysis.realized_carry import (
 )
 from deltadewa.clock import program_now
 from deltadewa.marketdata import read_only_provider_for
-from deltadewa.portfolio.history import BookMark, mark_book
+from deltadewa.portfolio.history import BookMark, MarkInput, mark_book
 from deltadewa.state import ProgramState
 
 if TYPE_CHECKING:
@@ -78,7 +79,8 @@ def take_mark(
     """Mark the live book once for its program date.
 
     The first mark ever taken is the opening mark that starts the
-    history.
+    history. A book nothing prices gets no mark; a priced book with some
+    lots unpriced is marked, with those lots marked at nothing.
 
     Args:
         state: The loaded program state.
@@ -98,10 +100,18 @@ def take_mark(
     store = state.history
     if store is None:
         raise RuntimeError("this ProgramState has no history store")
-    # Read together, once: the portfolio is the priced view the resolution
+    # Read together, once: the portfolio is the priced book the resolution
     # describes, so the mark's volatilities and their origins cannot come
     # from two different rebuilds.
-    portfolio, resolution = state.portfolio, state.resolution
+    resolution = state.resolution
+    if not state.priced:
+        reason = resolution.error or "no spot or no rate from the feed"
+        return MarkOutcome(
+            mark=None,
+            written=False,
+            message=f"no mark taken: the book is not priced ({reason})",
+        )
+    portfolio = state.portfolio
     book_date = portfolio.valuation_date.date()
     if as_of is not None and as_of != book_date:
         return MarkOutcome(
@@ -114,23 +124,26 @@ def take_mark(
         )
     existing = store.load().marks
     tz = state.ips_config.program.timezone if state.ips_config else None
+    now = program_now(tz)
     mark = mark_book(
         portfolio,
-        marked_at=program_now(tz),
+        marked_at=now,
         written_by=written_by,
         is_opening=not existing,
-        volatility_origins={
-            position_id: leg.origin.value
+        inputs={
+            position_id: MarkInput(leg.origin.value, leg.session)
             for position_id, leg in resolution.legs.items()
         },
-        fed_spot_session=(
-            resolution.spot.session if resolution.spot.from_feed else None
-        ),
+        priced_session=resolution.priced_session,
+        sessions_behind=sessions_behind(resolution, now=now),
     )
     if store.append_mark(mark):
         started = (
             " — the position history starts here" if mark.is_opening else ""
         )
+        unpriced = len(mark.unpriced_legs)
+        if unpriced:
+            started += f"; {unpriced} lot(s) not priced"
         return MarkOutcome(
             mark=mark,
             written=True,
@@ -193,7 +206,7 @@ def _status_lines(state: ProgramState) -> list[str]:
                 f"({len(inception.breaks)} reason(s)):",
             )
             lines.extend(f"  - {reason}" for reason in inception.breaks)
-    findings = reconcile_book(history, state.positions_snapshot())
+    findings = reconcile_book(history, state.record.legs)
     lines.append(
         "Lots reconcile with the history."
         if not findings
@@ -228,7 +241,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         ``0`` on success; ``1`` when ``init`` is refused because the
-        history has already started.
+        history has already started, or no mark could be taken.
 
     """
     logging.basicConfig(level=logging.INFO)
@@ -253,7 +266,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _EXIT_REFUSED
     outcome = take_mark(state, written_by=_WRITER_LABEL)
     print(f"history_cli: {outcome.message}")
-    return _EXIT_OK
+    return _EXIT_OK if outcome.mark is not None else _EXIT_REFUSED
 
 
 if __name__ == "__main__":  # pragma: no cover

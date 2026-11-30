@@ -46,8 +46,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any, Final
 
-from deltadewa.analysis.crash_repricing import is_expired
-from deltadewa.analysis.roll_planner import group_into_structures
+from deltadewa.analysis.crash_repricing import is_expiry_reached
+from deltadewa.analysis.roll_planner import group_by_structure
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.formatters.values import format_currency
@@ -62,7 +62,7 @@ from deltadewa.portfolio.history import (
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from deltadewa.portfolio.position import OptionPosition
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.state import ProgramState
 
 #: The roll form's structure choices: a tagged structure by its tag, a
@@ -438,82 +438,85 @@ def parse_open(
 
 
 # ── What the book holds ─────────────────────────────────────────────────
+#
+# Read off the saved record, not the priced book, so a lot the feed cannot
+# price can still be closed, settled or rolled.
 
 
-def _lot(
-    positions: Sequence[OptionPosition], position_id: str
-) -> OptionPosition:
-    for position in positions:
-        if position.position_id == position_id:
-            return position
+def _lot(lots: Sequence[LegRecord], position_id: str) -> LegRecord:
+    for lot in lots:
+        if lot.position_id == position_id:
+            return lot
     raise TradeEntryError(
         "That lot is no longer in the book (it was changed or removed since "
         "the form was filled in). Pick it again.",
     )
 
 
-def lot_label(position: OptionPosition) -> str:
+def lot_label(lot: LegRecord) -> str:
     """Name a lot as the history does, with its signed size."""
-    terms = ContractTerms.from_position(position)
-    return f"{terms.describe()} ({int(position.quantity):+d})"
+    terms = ContractTerms.from_leg(lot)
+    return f"{terms.describe()} ({int(lot.quantity):+d})"
 
 
 def unsettled_lots(
-    positions: Sequence[OptionPosition],
+    lots: Sequence[LegRecord],
     *,
     valuation_date: datetime,
-) -> tuple[OptionPosition, ...]:
+) -> tuple[LegRecord, ...]:
     """Return the lots at or past expiry that are still in the book.
 
-    The boundary is :func:`~deltadewa.analysis.crash_repricing.is_expired`,
-    the same call ``mark_book`` makes for ``LegMark.expired_unsettled``.
-    Pass the program's day (:func:`program_day`), not the running app's
-    ``portfolio.valuation_date``: the weekly job loads the book afresh, so
-    its mark is taken on the program's day, while the app's own date is
-    seeded once at boot and lags after a midnight. A settled lot has left the
-    book, so what remains here is by construction not settled.
+    The boundary is
+    :func:`~deltadewa.analysis.crash_repricing.is_expiry_reached`, the one
+    ``mark_book`` records as ``LegMark.expired_unsettled``. Pass the
+    program's day (:func:`program_day`), not the running app's valuation
+    date: the weekly job loads the book afresh, so its mark is taken on the
+    program's day, while the app's own date is seeded once at boot and lags
+    after a midnight. A settled lot has left the book, so what remains here
+    is by construction not settled.
     """
     return tuple(
-        position
-        for position in positions
-        if is_expired(position, valuation_date=valuation_date)
+        lot
+        for lot in lots
+        if is_expiry_reached(lot.expiry, valuation_date=valuation_date)
     )
 
 
-def structure_options(
-    positions: Sequence[OptionPosition],
-) -> list[dict[str, str]]:
+def _structure_key(legs: Sequence[LegRecord]) -> str:
+    tag = legs[0].structure_id
+    if tag is None:
+        return f"{_LOT_PREFIX}{legs[0].position_id}"
+    return f"{_TAG_PREFIX}{tag}"
+
+
+def structure_options(lots: Sequence[LegRecord]) -> list[dict[str, str]]:
     """Return the roll form's structure choices, in book order."""
     options: list[dict[str, str]] = []
-    for structure in group_into_structures(positions):
-        legs = ", ".join(lot_label(leg) for leg in structure.legs)
-        if structure.structure_id is None:
-            value = f"{_LOT_PREFIX}{structure.legs[0].position_id}"
-            label = legs
-        else:
-            value = f"{_TAG_PREFIX}{structure.structure_id}"
-            label = f"{structure.structure_id}: {legs}"
-        options.append({"label": label, "value": value})
+    for legs in group_by_structure(lots):
+        names = ", ".join(lot_label(leg) for leg in legs)
+        tag = legs[0].structure_id
+        options.append(
+            {
+                "label": names if tag is None else f"{tag}: {names}",
+                "value": _structure_key(legs),
+            },
+        )
     return options
 
 
 def structure_legs(
-    positions: Sequence[OptionPosition],
+    lots: Sequence[LegRecord],
     key: str,
-) -> tuple[OptionPosition, ...]:
+) -> tuple[LegRecord, ...]:
     """Return the legs of the structure a roll form's choice names.
 
     Raises:
         TradeEntryError: The choice is not in the book any more.
 
     """
-    for structure in group_into_structures(positions):
-        if structure.structure_id is None:
-            candidate = f"{_LOT_PREFIX}{structure.legs[0].position_id}"
-        else:
-            candidate = f"{_TAG_PREFIX}{structure.structure_id}"
-        if candidate == key:
-            return structure.legs
+    for legs in group_by_structure(lots):
+        if _structure_key(legs) == key:
+            return tuple(legs)
     raise TradeEntryError(
         "That structure is no longer in the book. Pick it again.",
     )
@@ -597,7 +600,7 @@ def _when(trade_date: date | None, today: date) -> str:
 
 def review_close(
     entry: CloseEntry,
-    positions: Sequence[OptionPosition],
+    positions: Sequence[LegRecord],
     *,
     today: date,
     last_mark: date | None,
@@ -618,7 +621,7 @@ def review_close(
         )
     direction = 1 if held > 0 else -1
     moved = -direction * entry.contracts
-    terms = ContractTerms.from_position(position)
+    terms = ContractTerms.from_leg(position)
     remaining = abs(held) - entry.contracts
     left = f"{remaining} remain" if remaining else "the lot is closed"
     return Review(
@@ -643,7 +646,7 @@ def review_close(
 
 def review_settle(
     entry: SettleEntry,
-    positions: Sequence[OptionPosition],
+    positions: Sequence[LegRecord],
     *,
     today: date,
     last_mark: date | None,
@@ -655,7 +658,7 @@ def review_settle(
 
     """
     position = _lot(positions, entry.position_id)
-    terms = ContractTerms.from_position(position)
+    terms = ContractTerms.from_leg(position)
     if entry.trade_date < terms.expiry:
         raise TradeEntryError(
             f"{terms.describe()} expires {terms.expiry}; it cannot settle "
@@ -686,7 +689,7 @@ def review_settle(
 
 def review_roll(
     entry: RollEntry,
-    positions: Sequence[OptionPosition],
+    positions: Sequence[LegRecord],
     *,
     today: date,
     last_mark: date | None,
@@ -707,7 +710,7 @@ def review_roll(
     lines: list[str] = []
     net = 0.0
     for number, (leg, old) in enumerate(zip(entry.legs, held, strict=True), 1):
-        old_terms = ContractTerms.from_position(old)
+        old_terms = ContractTerms.from_leg(old)
         old_qty = int(old.quantity)
         new_qty = leg.quantity if leg.quantity is not None else old_qty
         size = old_terms.contract_size
@@ -770,8 +773,8 @@ def review_roll(
 
 
 def _require_whole_structure(
-    held: Sequence[OptionPosition],
-    positions: Sequence[OptionPosition],
+    held: Sequence[LegRecord],
+    positions: Sequence[LegRecord],
 ) -> None:
     """Refuse a roll that would leave part of a structure behind.
 
@@ -826,7 +829,7 @@ def record_settle(entry: SettleEntry, state: ProgramState) -> None:
 
 def _roll_leg(
     leg: RollLegEntry,
-    old: OptionPosition,
+    old: LegRecord,
     *,
     tag: str | None,
 ) -> RollLeg:
@@ -838,7 +841,7 @@ def _roll_leg(
         into=OpenOrder(
             strike_price=leg.strike,
             maturity_date=_utc_midnight(leg.maturity),
-            option_type=OptionType(old.option.option_type),
+            option_type=OptionType(old.option_type),
             quantity=(
                 leg.quantity if leg.quantity is not None else int(old.quantity)
             ),
@@ -858,7 +861,7 @@ def record_roll(entry: RollEntry, state: ProgramState) -> None:
         TradeEntryError: A lot is gone or the structure changed.
 
     """
-    positions = state.positions_snapshot()
+    positions = state.record.legs
     held = [_lot(positions, leg.position_id) for leg in entry.legs]
     _require_whole_structure(held, positions)
     state.roll_structure(

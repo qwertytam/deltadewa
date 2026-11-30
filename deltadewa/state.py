@@ -1,6 +1,6 @@
 """Shared server-side program state, backed by ``exports/``.
 
-One hedge program, one shared ``OptionPortfolio`` + ``IpsConfig`` — not
+One hedge program, one shared saved book + ``IpsConfig`` — not
 per-browser-session state. Both viewers of the dashboard must see the same
 book, and a single shared instance is what makes autosave meaningful: there
 is exactly one file to keep in sync.
@@ -14,28 +14,28 @@ destructive edit or import applied over unsaved changes. Every mutator on
 ``ProgramState`` marks the state dirty and immediately autosaves itself, and
 the two destructive operations (``remove_position``, ``clear_positions``) and
 ``import_portfolio`` require an explicit ``confirm=True`` — there is no
-context-manager or other path that hands back the live portfolio for
-unguarded mutation, so a caller cannot reach a destructive
-``OptionPortfolio`` method without going through the guard.
+context-manager or other path that hands back the live book for unguarded
+mutation: the saved record is immutable, and the priced book is rebuilt
+from it.
 
-``ProgramState.portfolio`` returns the live, shared object — read it fresh
-each time rather than caching a reference, since ``import_portfolio``
-replaces the instance wholesale and every edit rebuilds the priced view.
+``ProgramState.portfolio`` returns the live priced book — read it fresh
+each time rather than caching a reference, since every edit rebuilds it.
 
-Typed book and priced view (9b)
--------------------------------
-The state holds **two** books. The *typed* book is what a human typed and
-what ``save_if_dirty`` writes; every mutator works on it, so stamping,
-journaling and the file format are exactly what they were before the feed
-existed. The *priced view* is what :attr:`ProgramState.portfolio` returns:
-the typed book itself when nothing is adopted, otherwise a copy priced on
-the spot, rate and per-option IVs :func:`~deltadewa.analysis.
-pricing_resolution.resolve_pricing_inputs` chose. A fetched number therefore
-cannot be saved, stamped as confirmed, or journaled as a trade: it never
-touches the book that is. The feed is read **once**, when the process
-starts; an edit re-resolves from that same reading, so a page never sees
-two chains, and a page reload does not read new prices (only a restart
-does).
+The saved record and the priced book (9c.3)
+-------------------------------------------
+The state holds a :class:`~deltadewa.portfolio.book_record.BookRecord`, which
+is what a human recorded and what ``save_if_dirty`` writes, and the **priced
+book** built from it, which :attr:`ProgramState.portfolio` returns and which
+is never saved. The record carries no market input: spot, the rate and every
+held option's IV come from the feed
+(:mod:`deltadewa.analysis.pricing_resolution`), priced by
+:func:`~deltadewa.analysis.priced_book.price_book`. A fetched number
+therefore cannot be saved or journaled as a trade. With nothing to price the
+book on, there is no priced book: :attr:`ProgramState.priced` is ``False``
+and :attr:`ProgramState.portfolio` raises :class:`UnpricedBookError`. The
+feed is read **once**, when the process starts; an edit re-resolves from that
+same reading, so a page never sees two chains, and a page reload does not
+read new prices (only a restart does).
 
 Concurrency (#299)
 ------------------
@@ -45,7 +45,7 @@ this stays one shared in-memory instance rather than forking into several
 independently-drifting books. Four request threads therefore share it.
 
 One ``threading.RLock`` guards every mutator, both saves, and the
-``import_portfolio`` portfolio replacement. It is an ``RLock`` because the
+``import_portfolio`` book replacement. It is an ``RLock`` because the
 call graph nests: ``import_portfolio`` → ``_mutate_and_save`` →
 ``save_if_dirty``; a plain ``Lock`` deadlocks on the first mutation.
 
@@ -63,16 +63,16 @@ that.
 **Readers do not take the lock**, and that is what keeps a coarse lock from
 becoming a latency bug: a page render prices the whole book, so a locked
 reader would put mutators behind renders and renders behind saves. See
-:attr:`ProgramState.portfolio` for the accepted-stale contract that buys, and
-:meth:`ProgramState.positions_snapshot` for the one case that needs a
-consistent view.
+:attr:`ProgramState.portfolio` for the accepted-stale contract that buys.
+:attr:`ProgramState.record` is immutable, so a caller that needs a
+consistent list of lots reads it once.
 
 What this module still does not do (#355)
 ------------------------------------------
 There is no reload path, and this is deliberate rather than an omission.
-``self._portfolio`` is rebound in ``import_portfolio`` (in-process, under
-the lock) and in the revert after a failed journal write, and nowhere
-else; the priced view is rebuilt after each. A file
+``self._record`` is rebound by the mutators (in-process, under the lock)
+and by the revert after a failed journal write, and nowhere else; the
+priced book is rebuilt after each. A file
 watcher or an admin reload endpoint would rebind it from *outside* a
 request, mid-render: a page callback reads :attr:`ProgramState.portfolio`
 more than once, so half the panels would price the book a reload swapped in
@@ -98,18 +98,15 @@ mutator decides which record:
 * a trade method (``open_position``, ``close_position``,
   ``settle_position``, ``roll_position``, ``roll_structure``) writes a
   :class:`~deltadewa.portfolio.history.Fill` with its price and fees. These
-  are what ``/design``'s Add, Close, Settle and Roll forms call (#446);
-* ``add_position`` writes an ``OPEN`` fill at ``entry_premium`` with the
-  fees *not captured*. Nothing in the app calls it any more: it remains for
-  a caller with no fee to record, and for the tests;
-* ``update_position`` (when it changes a lot's contract or quantity),
-  ``remove_position``, ``clear_positions`` and ``import_portfolio``
+  are what ``/design``'s Add, Close, Settle and Roll forms call (#446).
+  A new lot's opening fill is also what prices it until the chain quotes it;
+* ``remove_position``, ``clear_positions`` and ``import_portfolio``
   change the book without a fill, so they write a
   :class:`~deltadewa.portfolio.history.BookEdit`. Any period containing
   one reports itself as not reconcilable, naming the edit.
 
-Market-input setters (spot, volatility, rates) write nothing: they move
-the marks, not the book.
+The dividend yield and the overrides write nothing: they move the marks,
+not the book.
 
 The order is **mutate, then journal, then save**, under the same lock.
 Journaling first would record an edit that never happened every time the
@@ -126,30 +123,36 @@ does not explain. Either way, the error is raised.
 from __future__ import annotations
 
 import logging
-import math
 import threading
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from deltadewa import create_empty_portfolio
-from deltadewa.analysis.market_environment import DataQuality
+from deltadewa.analysis.priced_book import price_book
 from deltadewa.analysis.pricing_resolution import (
-    EnteredInputs,
+    BookInputs,
     FeedInputs,
+    OpeningFill,
     OverrideKind,
     ResolvedInputs,
     leg_terms,
     read_feed,
-    resolve_pricing_inputs,
+    resolve_safely,
 )
 from deltadewa.analysis.vol_source import ChainVolSource
 from deltadewa.clock import program_now, program_trading_date
-from deltadewa.constants import OptionType
 from deltadewa.history_store import HISTORY_DIRNAME, HistoryStore
 from deltadewa.ips_config import IpsConfigError, load_ips_config
+from deltadewa.marketdata.chain_history import read_recent_sessions
 from deltadewa.persistence import PortfolioSerializer
+from deltadewa.portfolio.book_record import (
+    BookRecord,
+    DividendYield,
+    LegRecord,
+    Override,
+    new_position_id,
+)
 from deltadewa.portfolio.history import (
     BookEdit,
     CloseReason,
@@ -159,7 +162,6 @@ from deltadewa.portfolio.history import (
     FillKind,
     new_event_id,
 )
-from deltadewa.reporting import PortfolioLogger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -170,19 +172,17 @@ if TYPE_CHECKING:
     from deltadewa.marketdata import MarketDataProvider
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.history import OpenOrder, RollLeg
-    from deltadewa.portfolio.position import OptionPosition
 
 STATE_FILENAME: Final = "program_state.json"
+
+#: Where the refresh job records each session's chain, under the exports
+#: directory (``marketdata.refresh``): the source of last good prices.
+CHAIN_HISTORY_DIRNAME: Final = "chain-history"
 
 # #325: the /design import picker's second source, alongside a state's own
 # export directory — bundled example portfolios, not operator data. Shipped
 # into the production image at this same relative path (Dockerfile).
 _DEFAULT_EXAMPLES_DIR: Final = Path("examples/portfolios")
-
-#: An IV override is a fraction; anything above this is a percentage typed
-#: where a fraction was asked for (25 for 25%), which would price the leg at
-#: 2,500% vol.
-MAX_OVERRIDE_VOLATILITY: Final = 5.0
 
 _logger = logging.getLogger(__name__)
 
@@ -209,38 +209,53 @@ class ConfirmationRequiredError(RuntimeError):
     """
 
 
+class UnpricedBookError(RuntimeError):
+    """Nothing prices the book, so there is no priced portfolio to read.
+
+    There is no spot or no rate from the feed or its recorded history (a new
+    host before its first refresh), or no policy loaded. Every surface checks
+    :attr:`ProgramState.priced` and says so instead of reading figures.
+    """
+
+
 def _read_feed_once(
     factory: Callable[[IpsConfig | None], MarketDataProvider] | None,
     ips_config: IpsConfig | None,
+    history_dir: Path,
 ) -> tuple[MarketDataProvider | None, FeedInputs, str | None]:
     """Build the provider and read the feed once, containing any failure.
 
     A provider that cannot be built, or a cache that cannot be read, must
-    not stop the *load*: the failure becomes an error string, the book
-    prices on its typed values, and ``/health`` and the banner say why. Only
-    ``MarketDataError`` is an expected "nothing cached" (``read_feed`` turns
-    it into an empty reading); anything else here is a fault, logged with its
-    traceback.
+    not stop the *load*: the failure becomes an error string, the book is
+    priced from the recorded history alone, and ``/health`` and the pages
+    say why. Only ``MarketDataError`` is an expected "nothing cached"
+    (``read_feed`` turns it into an empty reading); anything else here is a
+    fault, logged with its traceback.
     """
-    if factory is None:
-        return None, FeedInputs(), None
     provider: MarketDataProvider | None = None
     try:
-        provider = factory(ips_config)
-        return provider, read_feed(provider, ips_config), None
-    except Exception as exc:  # pylint: disable=broad-exception-caught  # contained: pricing falls back to typed values
+        if factory is not None:
+            provider = factory(ips_config)
+        return provider, read_feed(provider, ips_config, history_dir), None
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # contained: priced from the history, and reported
         _logger.exception(
-            "reading the pricing feed failed; pricing on the typed values",
+            "reading the pricing feed failed; pricing from the recorded "
+            "history",
         )
-        return provider, FeedInputs(), f"{type(exc).__name__}: {exc}"
+        error = f"reading the pricing feed failed: {type(exc).__name__}: {exc}"
+    try:
+        history = read_recent_sessions(history_dir)
+    except Exception:  # pylint: disable=broad-exception-caught  # contained: reported as unpriced
+        _logger.exception("reading the chain history failed too")
+        history = ()
+    return provider, FeedInputs(history=history), error
 
 
 class ProgramState:  # pylint: disable=too-many-public-methods
-    # A thin, lock-wrapped facade over OptionPortfolio: each portfolio
-    # mutator gets exactly one public twin here (add this, mark_inputs_
-    # reviewed for #367 is the latest), so the count tracks the domain
-    # model's own mutator surface rather than growing responsibilities.
-    """Owns the one shared ``OptionPortfolio`` + ``IpsConfig``.
+    # A lock-wrapped facade over the saved record: one public method per
+    # change an operator can make, so the count tracks the book's own
+    # mutator surface rather than growing responsibilities.
+    """Owns the one shared saved book, its priced form, and ``IpsConfig``.
 
     Construct via :meth:`load`, not directly — the constructor takes
     already-resolved objects so ``load`` can keep all the "file missing /
@@ -250,7 +265,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
     def __init__(  # pylint: disable=too-many-arguments
         self,
         *,
-        portfolio: OptionPortfolio,
+        record: BookRecord,
+        valuation_date: datetime,
         loaded_from: Path | None,
         ips_config: IpsConfig | None,
         serializer: PortfolioSerializer,
@@ -264,7 +280,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         history: HistoryStore | None = None,
         market_data: MarketDataProvider | None = None,
         feed: FeedInputs | None = None,
-        resolution_error: str | None = None,
+        feed_error: str | None = None,
     ) -> None:
         """Wrap already-resolved state; prefer :meth:`load`.
 
@@ -273,18 +289,18 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         nothing is journaled.
 
         ``market_data`` and ``feed`` are the provider and what it held when
-        the process started (9b); without them every input is the typed one.
-        ``resolution_error`` says why reading the feed failed, when it did.
+        the process started (9b); without them the book is not priced.
+        ``feed_error`` says why reading the feed failed, when it did.
         """
         self._history = history
-        self._portfolio = portfolio
+        self._record = record
+        self._valuation_date = valuation_date
         self._loaded_from = loaded_from
         self._ips_config = ips_config
         self._ips_path = ips_path
         self._ips_load_error = ips_load_error
         self._serializer = serializer
         self._default_exercise_style = default_exercise_style
-        self._changelog = PortfolioLogger(name="program_state.changelog")
         self._dirty = False
         # RLock, not Lock: the mutators nest into _mutate_and_save() ->
         # save_if_dirty(), and import_portfolio() nests into both, so a
@@ -299,15 +315,14 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         self._written_by = written_by
         self._loaded_at = loaded_at
         self._own_mtime = loaded_mtime
-        # 9b: the typed book above is what is saved. The priced view below
-        # is what every reader sees; it is the same object when nothing is
-        # adopted. Prices are read once, here, at process start.
+        # The record above is what is saved. The priced book below is what
+        # every reader sees. Prices are read once, here, at process start.
         self._market_data = market_data
         self._feed = feed if feed is not None else FeedInputs()
-        self._resolution_error = resolution_error
+        self._feed_error = feed_error
         self._resolved_at = program_now(self._timezone())
         self._resolution: ResolvedInputs
-        self._view: OptionPortfolio
+        self._view: OptionPortfolio | None
         self._rebuild_view()
 
     @classmethod
@@ -356,16 +371,14 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 it inside the nightly offsite backup.
             market_data: Builds the read-only provider from the loaded IPS
                 (its TTL is policy, so it cannot be built before the IPS is
-                read), e.g. ``read_only_provider_for``. With a
-                ``pricing_feed`` section the process reads the feed once,
-                here, and prices the book on what it adopts (9b); the book
-                file is never changed by it. Omitted, every input is the
-                typed one. A provider that cannot be built, or a feed that
-                cannot be read, never stops the load: the book prices on
-                typed values and :attr:`resolution` says why. (The pages
-                still need a provider to read market data through, so a
-                caller that gets none back builds its own, as ``wsgi`` and the
-                digest do.)
+                read), e.g. ``read_only_provider_for``. The process reads
+                the feed once, here; the book file is never changed by it.
+                A provider that cannot be built, or a feed that cannot be
+                read, never stops the load: the book is priced from the
+                recorded history, or not at all, and :attr:`resolution` says
+                why. (The pages still need a provider to read market data
+                through, so a caller that gets none back builds its own, as
+                ``wsgi`` and the digest do.)
 
         Returns:
             A ready-to-use ``ProgramState``.
@@ -427,9 +440,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             result = serializer.import_from_json(
                 state_path,
                 default_exercise_style=default_exercise_style,
-                valuation_date=as_of,
             )
-            portfolio = result["portfolio"]
+            record = result["record"]
             loaded_from = state_path
             metadata = result.get("metadata") or {}
             written_by = metadata.get("written_by")
@@ -455,9 +467,12 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                     state_path,
                 )
         else:
-            portfolio = create_empty_portfolio(
-                default_exercise_style=default_exercise_style,
-                valuation_date=as_of,
+            record = BookRecord(
+                symbol=(
+                    ips_config.program.instrument
+                    if ips_config is not None
+                    else "SPX"
+                ),
             )
             loaded_from = None
             _logger.info(
@@ -465,13 +480,15 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 state_path,
             )
 
-        provider, feed, resolution_error = _read_feed_once(
+        provider, feed, feed_error = _read_feed_once(
             market_data,
             ips_config,
+            export_dir / CHAIN_HISTORY_DIRNAME,
         )
 
         return cls(
-            portfolio=portfolio,
+            record=record,
+            valuation_date=as_of,
             loaded_from=loaded_from,
             ips_config=ips_config,
             serializer=serializer,
@@ -489,7 +506,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             ),
             market_data=provider,
             feed=feed,
-            resolution_error=resolution_error,
+            feed_error=feed_error,
         )
 
     @property
@@ -498,15 +515,19 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         return self._history
 
     @property
+    def priced(self) -> bool:
+        """Whether there is a priced book to read."""
+        return self._view is not None
+
+    @property
     def portfolio(self) -> OptionPortfolio:
-        """The live, shared portfolio. **Deliberately unlocked** (#299).
+        """The live priced book. **Deliberately unlocked** (#299).
 
         Reading the attribute is a single load, so this never hands back a
         torn *reference* — even mid-``import_portfolio``, a caller gets
         either the old book or the new one. What it does not promise is
-        that the object's *interior* holds still: a mutator on another
-        thread can add, remove or edit a position while the caller is
-        reading this one.
+        that the object's *interior* holds still: an edit on another thread
+        rebuilds it.
 
         That is the accepted trade, not an oversight. Taking the lock here
         would be the real regression — a page render prices the whole book
@@ -514,48 +535,36 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         mutators behind renders and renders behind saves. Renders tolerate
         a slightly stale book; they do not tolerate blocking.
 
-        Use :meth:`positions_snapshot` where iteration must not tear.
+        Built from :attr:`record` and :attr:`resolution`. A lot no price
+        could be found for is not among its ``positions`` but in its
+        ``unpriced_legs``. It is never saved.
 
-        **This is the priced view (9b).** It is the typed book itself when
-        nothing is adopted, and otherwise a copy of it priced on the spot,
-        rate and per-option IVs :attr:`resolution` chose, so every reader
-        sees one effective value per input. It is never what is saved: the
-        typed book is, and a fetched number is never written to it. Read
-        :attr:`entered` for what a human typed.
-        """
-        return self._view
-
-    def positions_snapshot(self) -> tuple[OptionPosition, ...]:
-        """Return a point-in-time copy of the positions, safe to iterate.
-
-        Take this instead of iterating ``portfolio.positions`` directly
-        when another thread could be mutating the book: a plain iteration
-        races ``add_position``/``remove_position`` and raises
-        ``RuntimeError: list changed size during iteration`` (#299).
-        Copying the list under the lock is microseconds — unlike a save,
-        it prices nothing.
-
-        Note the limit: this gives a consistent *list*, not a consistent
-        *book*. The ``OptionPosition`` objects are the live, shared ones, so
-        ``update_position`` can still change one while the caller reads it.
-        Closing that would need copy-on-write inside ``OptionPortfolio``.
-
-        Returns:
-            The positions held at the moment of the call.
+        Raises:
+            UnpricedBookError: Nothing prices the book (:attr:`priced`).
 
         """
-        with self._lock:
-            return tuple(self._view.positions)
+        view = self._view
+        if view is None:
+            reason = (
+                self._resolution.error or "no spot or no rate from the feed"
+            )
+            raise UnpricedBookError(f"the book is not priced: {reason}")
+        return view
 
     @property
-    def entered(self) -> EnteredInputs:
-        """What a human typed, with the override pins (9b).
+    def record(self) -> BookRecord:
+        """The saved book: immutable, so safe to read from any thread."""
+        return self._record
 
-        Read off the typed book, the one that is saved. A panel showing
-        "your value" beside an effective one reads this, never
-        :attr:`portfolio`, whose values may be the feed's.
-        """
-        return EnteredInputs.from_portfolio(self._portfolio)
+    @property
+    def valuation_date(self) -> datetime:
+        """The program date the book is priced on, fixed at start."""
+        return self._valuation_date
+
+    @property
+    def feed(self) -> FeedInputs:
+        """What the feed held when the process read it."""
+        return self._feed
 
     @property
     def resolution(self) -> ResolvedInputs:
@@ -563,7 +572,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
 
         Decided once, when the process started, and re-derived from the
         same readings after an edit. A reload of a page does **not** read
-        new prices: only a restart does.
+        new prices: only a restart does. Its ages are the start-up ones; ask
+        ``feed_alarm``/``sessions_behind`` for the age now.
         """
         return self._resolution
 
@@ -691,8 +701,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             if not self._dirty:
                 return False
             self._serializer.export_to_json(
-                self._portfolio,
-                self._changelog,
+                self._record,
                 filename=STATE_FILENAME,
             )
             self._dirty = False
@@ -709,13 +718,13 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             return True
 
     def export_snapshot(self, filename: str, *, fmt: str = "json") -> Path:
-        """Write a point-in-time copy of the live portfolio to *filename*.
+        """Write a point-in-time copy of the saved book to *filename*.
 
         Unlike the mutators, this never touches ``dirty`` — it's a
         read-only snapshot for the operator to download, not a change to
-        the live book, and it goes through this class's own serializer/
-        changelog rather than a second ``PortfolioSerializer`` pointed at
-        the same directory, so it stays inside the guarded session layer.
+        the live book, and it goes through this class's own serializer rather
+        than a second ``PortfolioSerializer`` pointed at the same directory,
+        so it stays inside the guarded session layer.
 
         Takes the same lock as the mutators (#299) — an operator must never
         download a book that never existed — but still never touches
@@ -745,8 +754,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         with self._lock:
             if fmt == "yaml":
                 path = self._serializer.export_to_yaml(
-                    self._portfolio,
-                    self._changelog,
+                    self._record,
                     filename=filename,
                 )
                 if path is None:
@@ -755,8 +763,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                     )
                 return path
             return self._serializer.export_to_json(
-                self._portfolio,
-                self._changelog,
+                self._record,
                 filename=filename,
             )
 
@@ -806,78 +813,117 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             self.save_if_dirty()
             self._rebuild_view()
 
+    def _opening_fills(self) -> tuple[dict[str, OpeningFill], str | None]:
+        """Read each lot's opening fill from the history. Never raises.
+
+        Returns:
+            The fills by ``position_id``, and why the history could not be
+            read, or ``None``.
+
+        """
+        if self._history is None:
+            return {}, None
+        try:
+            fills = self._history.load().fills
+        except Exception as exc:  # pylint: disable=broad-exception-caught  # contained: only the fill rung needs it
+            _logger.exception("reading the position history for fills failed")
+            return {}, (
+                "the position history could not be read, so no lot is priced "
+                f"from its fill: {type(exc).__name__}: {exc}"
+            )
+        return {
+            fill.position_id: OpeningFill(
+                position_id=fill.position_id,
+                price_per_share=fill.price_per_share,
+                session=fill.trade_date,
+            )
+            for fill in fills
+            if fill.kind is FillKind.OPEN and fill.price_per_share is not None
+        }, None
+
     def _rebuild_view(self) -> None:
-        """Re-resolve the inputs and rebuild the priced view. Never raises.
+        """Re-resolve the inputs and rebuild the priced book. Never raises.
 
         Called once at construction and at the tail of every change to the
-        typed book. The feed is **not** read again: a re-resolution after
-        an edit uses the readings the process took at start, so a page can
-        never see two chains. A failure anywhere in resolving leaves the
-        typed book as the view and says why in :attr:`resolution`.
+        record. The feed is **not** read again: a re-resolution after an
+        edit uses the readings the process took at start, so a page can
+        never see two chains. A resolver fault is retried on the recorded
+        history alone; if nothing can price the book there is no priced book,
+        and :attr:`resolution` says why.
         """
         with self._lock:
-            entered = EnteredInputs.from_portfolio(self._portfolio)
-            try:
-                if self._resolution_error is not None:
-                    raise RuntimeError(self._resolution_error)
-                policy = (
-                    self._ips_config.pricing_feed
-                    if self._ips_config is not None
-                    else None
-                )
-                resolution = resolve_pricing_inputs(
-                    entered=entered,
-                    legs=leg_terms(self._portfolio),
-                    policy=policy,
-                    feed=self._feed,
-                    program_date=self._portfolio.valuation_date.date(),
-                    resolved_at=self._resolved_at,
-                )
-                view = (
-                    self._portfolio
-                    if resolution.is_identity
-                    else self._portfolio.priced_view(resolution)
-                )
-            except Exception as exc:  # pylint: disable=broad-exception-caught  # contained: pricing falls back to typed values
-                if self._resolution_error is None:
-                    _logger.exception(
-                        "resolving the pricing inputs failed; pricing on "
-                        "the typed values",
-                    )
-                resolution = ResolvedInputs.all_entered(
-                    entered,
-                    resolved_at=self._resolved_at,
-                    error=str(exc),
-                    adopting=bool(
-                        self._ips_config is not None
-                        and self._ips_config.pricing_feed is not None
-                        and self._ips_config.pricing_feed.adopt
-                    ),
-                )
-                view = self._portfolio
-            view.vol_source, surface_error = self._candidate_vol_source(
-                resolution,
-                view,
+            record = self._record
+            policy = (
+                self._ips_config.pricing_feed
+                if self._ips_config is not None
+                else None
             )
-            if surface_error is not None:
-                resolution = replace(resolution, surface_error=surface_error)
+            fills, history_error = self._opening_fills()
+            book = BookInputs.from_record(record)
+            legs = leg_terms(record)
+            resolution, fault = resolve_safely(
+                book=book,
+                legs=legs,
+                fills=fills,
+                policy=policy,
+                feed=self._feed,
+                program_date=self._valuation_date.date(),
+                resolved_at=self._resolved_at,
+            )
+            if fault is not None:
+                _logger.error(
+                    "resolving the pricing inputs failed",
+                    exc_info=fault,
+                )
+            for extra in (self._feed_error, history_error):
+                if extra is not None:
+                    resolution = replace(
+                        resolution,
+                        error=(
+                            extra
+                            if resolution.error is None
+                            else f"{resolution.error}; {extra}"
+                        ),
+                    )
+            try:
+                view = price_book(
+                    record,
+                    resolution,
+                    valuation_date=self._valuation_date,
+                    default_exercise_style=self._default_exercise_style,
+                )
+            except Exception as exc:  # pylint: disable=broad-exception-caught  # contained: reported as unpriced
+                _logger.exception("building the priced book failed")
+                resolution = ResolvedInputs.unpriced(
+                    book,
+                    resolved_at=self._resolved_at,
+                    error=f"{type(exc).__name__}: {exc}",
+                    legs=legs,
+                )
+                view = None
+            if view is not None:
+                view.vol_source, surface_error = self._candidate_vol_source(
+                    view,
+                )
+                if surface_error is not None:
+                    resolution = replace(
+                        resolution,
+                        surface_error=surface_error,
+                    )
             self._resolution = resolution
             self._view = view
 
     def _candidate_vol_source(
         self,
-        resolution: ResolvedInputs,
         view: OptionPortfolio,
     ) -> tuple[ChainVolSource | None, str | None]:
         """Build where candidates get their volatility, or ``None`` (D3).
 
-        The fetched chain's smile, at the rate and yield the book is
-        *effectively* priced at, when the policy adopts volatility and the
-        chain is usable. Otherwise ``None``: a candidate is priced at the
-        book's flat volatility, as before the feed. Never raises. A failure
-        is logged **and returned as a message**: without it candidates would
-        silently revert to the flat volatility while the held legs are priced
-        on the chain, and nothing but the log would say so.
+        The newest **cached** chain's smile, at the rate and yield the book
+        is priced on, so a candidate at a held strike and expiry gets exactly
+        the held leg's IV. With no cached chain, candidates are unmeasured.
+        Never raises: a failure is logged **and returned as a message**, so
+        the pages say why candidates are not priced.
 
         Returns:
             ``(surface, error)``: the surface or ``None``, and why it could
@@ -891,16 +937,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             else None
         )
         chain = self._feed.chain
-        chain_usable = any(
-            use.name == "chain" and use.quality is not DataQuality.UNAVAILABLE
-            for use in resolution.series
-        )
-        if (
-            policy is None
-            or "volatility" not in policy.adopt
-            or chain is None
-            or not chain_usable
-        ):
+        if policy is None or chain is None:
             return None, None
         try:
             return (
@@ -910,14 +947,12 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                     dividend_yield=view.dividend_yield,
                     feed=policy,
                     now=self._resolved_at,
-                    book_vol=view.volatility,
                 ),
                 None,
             )
-        except Exception as exc:  # pylint: disable=broad-exception-caught  # contained: candidates fall back to the flat vol
+        except Exception as exc:  # pylint: disable=broad-exception-caught  # contained: candidates are unmeasured
             _logger.exception(
-                "building the candidate volatility surface failed; "
-                "candidates are priced on the book's flat volatility",
+                "building the candidate volatility surface failed"
             )
             return None, f"{type(exc).__name__}: {exc}"
 
@@ -939,7 +974,12 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         if self._history is not None:
             self._history.load()
 
-    def _journal_and_save(self, records: Sequence[Fill | BookEdit]) -> None:
+    def _journal_and_save(
+        self,
+        records: Sequence[Fill | BookEdit],
+        *,
+        previous: BookRecord,
+    ) -> None:
         """Journal *records* for a mutation already applied, then save.
 
         Called under the lock, after the in-memory book has changed. See
@@ -951,26 +991,23 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             try:
                 self._history.append_events(records)
             except Exception:
-                self._revert_unjournaled_change()
+                self._revert_unjournaled_change(previous)
                 raise
         self._mutate_and_save()
 
-    def _revert_unjournaled_change(self) -> None:
+    def _revert_unjournaled_change(self, previous: BookRecord) -> None:
         """Put the book back to its last save after a failed journal write.
 
         Only when the state file on disk is exactly what this instance
-        last wrote or loaded, and nothing was unsaved before: then that
-        file *is* the book before the mutation, and reloading it undoes
-        the change cleanly. Otherwise reloading would lose something, so
-        the change is kept, marked unsaved, and left for
-        ``reconcile_book`` to report.
+        last wrote or loaded, and nothing was unsaved before: then
+        *previous* **is** that save, and restoring it undoes the change
+        cleanly. Otherwise restoring would lose something, so the change is
+        kept, marked unsaved, and left for ``reconcile_book`` to report.
 
         **Never raises.** This runs inside the caller's ``except``, so a
         raise here would replace the journal error the operator needs to see
-        with a reload error, and — worse — skip the ``dirty`` flag below,
-        leaving ``/health`` reporting "no unsaved changes" over a book that
-        holds one. Any failure to revert falls through to the same
-        keep-and-flag path as a revert that was never safe.
+        — and skip the ``dirty`` flag below, leaving ``/health`` reporting
+        "no unsaved changes" over a book that holds one.
         """
         try:
             on_disk: float | None = self._state_path.stat().st_mtime
@@ -981,25 +1018,13 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             and on_disk is not None
             and on_disk == self._own_mtime
         ):
-            try:
-                result = self._serializer.import_from_json(
-                    self._state_path,
-                    default_exercise_style=self._default_exercise_style,
-                    valuation_date=self._portfolio.valuation_date,
-                )
-            except Exception:  # pylint: disable=broad-exception-caught
-                _logger.exception(
-                    "Reloading the last save to undo an unjournaled change "
-                    "failed",
-                )
-            else:
-                self._portfolio = result["portfolio"]
-                self._rebuild_view()
-                _logger.error(
-                    "Position history write failed; the book was reverted "
-                    "to its last save so the two still agree",
-                )
-                return
+            self._record = previous
+            self._rebuild_view()
+            _logger.error(
+                "Position history write failed; the book was reverted to "
+                "its last save so the two still agree",
+            )
+            return
         self._dirty = True
         self._rebuild_view()
         _logger.error(
@@ -1007,12 +1032,6 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             "reverted safely; the change is unsaved and the history does "
             "not record it",
         )
-
-    def _find_position(self, position_id: str) -> tuple[int, OptionPosition]:
-        for index, position in enumerate(self._portfolio.positions):
-            if position.position_id == position_id:
-                return index, position
-        raise KeyError(f"no position with id {position_id!r}")
 
     def _edit(  # pylint: disable=too-many-arguments
         self,
@@ -1040,7 +1059,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
     def _fill(  # pylint: disable=too-many-arguments
         self,
         kind: FillKind,
-        position: OptionPosition,
+        leg: LegRecord,
         *,
         quantity: int,
         price_per_share: float | None,
@@ -1056,8 +1075,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             trade_date=trade_date,
             recorded_at=program_now(self._timezone()),
             written_by=self._serializer.writer_label,
-            position_id=position.position_id,
-            terms=ContractTerms.from_position(position),
+            position_id=leg.position_id,
+            terms=ContractTerms.from_leg(leg),
             quantity=quantity,
             price_per_share=price_per_share,
             fees=fees,
@@ -1067,8 +1086,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         )
 
     @staticmethod
-    def _lot(position: OptionPosition) -> tuple[ContractTerms, int]:
-        return ContractTerms.from_position(position), int(position.quantity)
+    def _lot(leg: LegRecord) -> tuple[ContractTerms, int]:
+        return ContractTerms.from_leg(leg), int(leg.quantity)
 
     @staticmethod
     def _describe_lot(lot: tuple[ContractTerms, int]) -> str:
@@ -1077,191 +1096,57 @@ class ProgramState:  # pylint: disable=too-many-public-methods
 
     # ── Mutators ────────────────────────────────────────────────────────
 
-    def add_position(  # pylint: disable=too-many-arguments
-        self,
-        strike_price: float,
-        maturity_date: datetime,
-        quantity: int,
-        option_type: OptionType = OptionType.CALL,
-        contract_size: int | None = None,
-        volatility: float | None = None,
-        exercise_style: ExerciseStyle | None = None,
-        entry_spot: float | None = None,
-        entry_date: datetime | None = None,
-        entry_premium: float | None = None,
-        structure_id: str | None = None,
-    ) -> OptionPosition:
-        """Add a position. See ``OptionPortfolio.add_position``.
-
-        Journaled as an ``OPEN`` fill at ``entry_premium``, dated
-        ``entry_date`` (or today), with fees *not captured*. ``/design``'s
-        Add form no longer calls this (#446): it records a trade, so it
-        goes through :meth:`open_position` with its fees.
-        """
-        with self._lock:
-            self._check_history_readable()
-            position = self._portfolio.add_position(
-                strike_price=strike_price,
-                maturity_date=maturity_date,
-                quantity=quantity,
-                option_type=option_type,
-                contract_size=contract_size,
-                volatility=volatility,
-                exercise_style=exercise_style,
-                entry_spot=(
-                    entry_spot
-                    if entry_spot is not None
-                    else self._view.spot_price
-                ),
-                entry_date=entry_date,
-                entry_premium=entry_premium,
-                structure_id=structure_id,
-            )
-            self._journal_and_save(
-                [
-                    self._fill(
-                        FillKind.OPEN,
-                        position,
-                        quantity=int(quantity),
-                        price_per_share=entry_premium,
-                        fees=None,
-                        trade_date=self._program_date(entry_date),
-                        note="entered through add_position",
-                    ),
-                ],
-            )
-            return position
-
-    def update_position(  # pylint: disable=too-many-arguments
-        self,
-        index: int,
-        quantity: int | None = None,
-        strike: float | None = None,
-        expiry: datetime | None = None,
-        option_type: OptionType | None = None,
-        contract_size: int | None = None,
-        volatility: float | None = None,
-        exercise_style: ExerciseStyle | None = None,
-        *,
-        stamp_as_of: datetime | None = None,
-    ) -> None:
-        """Update a position by index.
-
-        See ``OptionPortfolio.update_position``.
-
-        The lock makes this operation atomic, but note what it cannot fix:
-        *index* was chosen in the browser before the request, so a
-        concurrent ``remove_position`` that shifts the list still leaves
-        this editing a different leg than the operator picked. That needs
-        stable position IDs, not a lock.
-
-        A change to the lot's contract or quantity is journaled as an
-        ``AMEND`` book edit, a change with no fill. A volatility-only
-        edit changes the marks, not the book, and is not journaled.
-        """
-        with self._lock:
-            self._check_history_readable()
-            positions = self._portfolio.positions
-            target = positions[index] if 0 <= index < len(positions) else None
-            before = self._lot(target) if target is not None else None
-            self._portfolio.update_position(
-                index,
-                quantity=quantity,
-                strike=strike,
-                expiry=expiry,
-                option_type=option_type,
-                contract_size=contract_size,
-                volatility=volatility,
-                exercise_style=exercise_style,
-                stamp_as_of=stamp_as_of,
-            )
-            records: list[Fill | BookEdit] = []
-            if target is not None and before is not None:
-                after = self._lot(target)
-                if after != before:
-                    records.append(
-                        self._edit(
-                            EditKind.AMEND,
-                            position_id=target.position_id,
-                            before=before,
-                            after=after,
-                            detail=(
-                                f"{self._describe_lot(before)} edited to "
-                                f"{self._describe_lot(after)}"
-                            ),
-                        ),
-                    )
-            self._journal_and_save(records)
-
-    def set_volatility(
-        self,
-        volatility: float,
-        *,
-        stamp_as_of: datetime | None = None,
-    ) -> None:
-        """Set portfolio volatility. See ``OptionPortfolio.set_volatility``."""
-        with self._lock:
-            self._portfolio.set_volatility(
-                volatility,
-                stamp_as_of=stamp_as_of,
-            )
-            self._mutate_and_save()
-
     def set_underlying_quantity(self, underlying_quantity: float) -> None:
-        """Set underlying quantity.
-
-        See ``OptionPortfolio.set_underlying_quantity``.
-        """
+        """Record the underlying notional position being hedged."""
         with self._lock:
-            self._portfolio.set_underlying_quantity(underlying_quantity)
-            self._mutate_and_save()
-
-    def update_market_conditions(  # pylint: disable=too-many-arguments
-        self,
-        spot_price: float | None = None,
-        volatility: float | None = None,
-        risk_free_rate: float | None = None,
-        dividend_yield: float | None = None,
-        valuation_date: datetime | None = None,
-        override_custom_volatility: bool = False,
-        *,
-        stamp_as_of: datetime | None = None,
-    ) -> None:
-        """Update market conditions.
-
-        See ``OptionPortfolio.update_market_conditions``.
-        """
-        with self._lock:
-            self._portfolio.update_market_conditions(
-                spot_price=spot_price,
-                volatility=volatility,
-                risk_free_rate=risk_free_rate,
-                dividend_yield=dividend_yield,
-                valuation_date=valuation_date,
-                override_custom_volatility=override_custom_volatility,
-                stamp_as_of=stamp_as_of,
+            self._record = replace(
+                self._record,
+                underlying_quantity=underlying_quantity,
             )
             self._mutate_and_save()
 
-    def mark_inputs_reviewed(
+    def set_dividend_yield(
         self,
+        value: float,
         *,
-        as_of: datetime | None = None,
         confirm: bool = False,
     ) -> None:
-        """Assert every hand-entered pricing input is current as of now.
+        """Set the typed dividend yield, and record it as confirmed now.
 
-        See ``OptionPortfolio.confirm_current_inputs``. Confirm-gated
-        like the destructive mutators below, but for the opposite
-        reason: this doesn't destroy data, it *erases a staleness
-        signal* — every existing AGING/UNKNOWN entry in the provenance
-        ledger (#367) reads FRESH immediately afterward, so it must be a
-        deliberate operator act, not a side effect of an unrelated call.
+        The one pricing input a person types. Confirm-gated: it changes what
+        every number on every page is priced on. Not journaled: it moves the
+        marks, not the book.
 
         Args:
-            as_of: When this confirmation is deemed to have happened.
-                Defaults to ``program_now()``.
+            value: The continuous yield, as a fraction.
             confirm: Must be ``True``.
+
+        Raises:
+            ConfirmationRequiredError: If not ``confirm``.
+            ValueError: If *value* is not a finite number.
+
+        """
+        if not confirm:
+            raise ConfirmationRequiredError(
+                "the dividend yield changes what the book is priced on; pass "
+                "confirm=True",
+            )
+        with self._lock:
+            self._record = replace(
+                self._record,
+                dividend_yield=DividendYield(
+                    value,
+                    confirmed_at=program_now(self._timezone()),
+                ),
+            )
+            self._mutate_and_save()
+
+    def confirm_dividend_yield(self, *, confirm: bool = False) -> None:
+        """Record that the dividend yield was checked and still holds.
+
+        Confirm-gated like the destructive mutators, for the opposite
+        reason: it erases a "due for review" signal, so it must be a
+        deliberate act.
 
         Raises:
             ConfirmationRequiredError: If not ``confirm``.
@@ -1269,17 +1154,14 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         """
         if not confirm:
             raise ConfirmationRequiredError(
-                "mark_inputs_reviewed asserts every pricing input is "
-                "current; pass confirm=True",
+                "confirming the dividend yield says it was checked; pass "
+                "confirm=True",
             )
         with self._lock:
-            # Only the typed values that price the book: confirming one the
-            # feed is hiding would launder it into looking freshly checked.
-            self._portfolio.confirm_current_inputs(
-                as_of=as_of,
-                only=self._resolution.typed_in_use(),
+            self.set_dividend_yield(
+                self._record.dividend_yield.value,
+                confirm=True,
             )
-            self._mutate_and_save()
 
     def set_input_override(
         self,
@@ -1291,11 +1173,10 @@ class ProgramState:  # pylint: disable=too-many-public-methods
     ) -> None:
         """Pin your own spot or one option's IV above the feed (9b, D7).
 
-        The typed value is stored and stamped as confirmed now (choosing to
-        override is a human confirming that number), and pinned: the feed's
-        value stops pricing it until :meth:`clear_input_override`. Lasts
-        until cleared; nothing expires it. Not journaled: it moves the marks,
-        not the book.
+        An emergency tool, for when the feed's number is wrong. The feed's
+        value stops pricing that input until :meth:`clear_input_override`.
+        Lasts until cleared; every surface lists it while it does. Not
+        journaled: it moves the marks, not the book.
 
         Args:
             kind: ``SPOT``, or ``VOLATILITY`` for one option.
@@ -1303,13 +1184,12 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             position_id: The option, for ``VOLATILITY``.
             confirm: Must be ``True``. An override changes what every
                 number on every page is priced on, so it is a deliberate act
-                (the page asks first), like :meth:`mark_inputs_reviewed`.
+                (the page asks first).
 
         Raises:
             ConfirmationRequiredError: If not ``confirm``.
-            ValueError: If the policy does not adopt that input (there is
-                nothing to override: edit the value), the value is not
-                sensible, or *position_id* is missing or unknown.
+            ValueError: If the value is not sensible, or *position_id* is
+                missing or unknown.
 
         """
         if not confirm:
@@ -1317,21 +1197,14 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 "an override changes what the book is priced on; pass "
                 "confirm=True",
             )
-        self._require_adopted(kind)
-        if not math.isfinite(value) or value <= 0.0:
-            raise ValueError("an override must be a positive number")
         with self._lock:
+            pin = Override(value, set_at=program_now(self._timezone()))
             if kind is OverrideKind.SPOT:
-                self._portfolio.pin_spot(value)
+                self._record = replace(self._record, spot_override=pin)
             else:
-                if value > MAX_OVERRIDE_VOLATILITY:
-                    raise ValueError(
-                        "an IV override is a fraction (0.25 for 25%), not "
-                        "a percentage",
-                    )
-                self._portfolio.pin_volatility(
-                    self._require_leg(position_id),
-                    value,
+                leg = self._require_leg(position_id)
+                self._record = self._record.replace_leg(
+                    replace(leg, volatility_override=pin),
                 )
             self._mutate_and_save()
 
@@ -1343,8 +1216,6 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         confirm: bool = False,
     ) -> None:
         """Let the feed price this input again (9b, D7).
-
-        Your typed value stays, as the fallback, with the stamp it had.
 
         Raises:
             ConfirmationRequiredError: If not ``confirm``.
@@ -1358,68 +1229,27 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             )
         with self._lock:
             if kind is OverrideKind.SPOT:
-                self._portfolio.unpin_spot()
+                self._record = replace(self._record, spot_override=None)
             else:
-                self._portfolio.unpin_volatility(
-                    self._require_leg(position_id),
+                leg = self._require_leg(position_id)
+                self._record = self._record.replace_leg(
+                    replace(leg, volatility_override=None),
                 )
             self._mutate_and_save()
 
-    def _require_adopted(self, kind: OverrideKind) -> None:
-        """Refuse an override of an input the policy does not adopt."""
-        policy = (
-            self._ips_config.pricing_feed
-            if self._ips_config is not None
-            else None
-        )
-        if policy is None or kind.value not in policy.adopt:
-            raise ValueError(
-                f"{kind.value} is not adopted from the feed "
-                "(pricing_feed.adopt), so there is nothing to override: "
-                "edit the value instead",
-            )
-
-    def _require_leg(self, position_id: str | None) -> str:
-        """Return *position_id* if it names a held leg, else raise."""
+    def _require_leg(self, position_id: str | None) -> LegRecord:
+        """Return the held lot *position_id* names, else raise."""
         if position_id is None:
             raise ValueError("an IV override names the option it is for")
-        if all(
-            position.position_id != position_id
-            for position in self._portfolio.positions
-        ):
+        try:
+            return self._record.leg(position_id)
+        except KeyError:
             raise ValueError(
                 "that option is no longer in the book; pick it again",
-            )
-        return position_id
-
-    def record_liquidity(  # pylint: disable=too-many-arguments
-        self,
-        position_id: str,
-        *,
-        bid: float,
-        ask: float,
-        open_interest: int | None,
-        observed_at: datetime | None = None,
-    ) -> None:
-        """Record the operator's quote for one leg (8c, N10).
-
-        See ``OptionPortfolio.record_liquidity``. Not confirm-gated,
-        unlike :meth:`mark_inputs_reviewed`: this records new data the
-        operator just read; it erases no staleness signal it has not
-        replaced with a real observation.
-        """
-        with self._lock:
-            self._portfolio.record_liquidity(
-                position_id,
-                bid=bid,
-                ask=ask,
-                open_interest=open_interest,
-                observed_at=observed_at,
-            )
-            self._mutate_and_save()
+            ) from None
 
     def remove_position(self, index: int, *, confirm: bool = False) -> None:
-        """Remove a position by index. Destructive — requires confirm=True.
+        """Remove a lot by its place in the book. Destructive: confirm=True.
 
         Journaled as a ``DELETE`` book edit: the lot leaves with no
         proceeds recorded. To record the cash, use :meth:`close_position`
@@ -1431,13 +1261,14 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             )
         with self._lock:
             self._check_history_readable()
-            positions = self._portfolio.positions
-            target = positions[index] if 0 <= index < len(positions) else None
-            self._portfolio.remove_position(index)
-            records: list[Fill | BookEdit] = []
-            if target is not None:
-                lot = self._lot(target)
-                records.append(
+            previous = self._record
+            if not 0 <= index < len(previous.legs):
+                raise IndexError("Position index out of range")
+            target = previous.legs[index]
+            lot = self._lot(target)
+            self._record = previous.without_leg(target.position_id)
+            self._journal_and_save(
+                [
                     self._edit(
                         EditKind.DELETE,
                         position_id=target.position_id,
@@ -1448,11 +1279,12 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                             "proceeds recorded"
                         ),
                     ),
-                )
-            self._journal_and_save(records)
+                ],
+                previous=previous,
+            )
 
     def clear_positions(self, *, confirm: bool = False) -> None:
-        """Remove every position. Destructive — requires confirm=True.
+        """Remove every lot. Destructive — requires confirm=True.
 
         Journaled as one ``DELETE`` book edit per lot.
         """
@@ -1462,11 +1294,9 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             )
         with self._lock:
             self._check_history_readable()
-            lots = [
-                (position.position_id, self._lot(position))
-                for position in self._portfolio.positions
-            ]
-            self._portfolio.clear_positions()
+            previous = self._record
+            lots = [(leg.position_id, self._lot(leg)) for leg in previous.legs]
+            self._record = replace(previous, legs=())
             self._journal_and_save(
                 [
                     self._edit(
@@ -1481,6 +1311,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                     )
                     for position_id, lot in lots
                 ],
+                previous=previous,
             )
 
     def import_portfolio(
@@ -1490,7 +1321,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         default_exercise_style: ExerciseStyle | None = None,
         confirm: bool = False,
     ) -> None:
-        """Replace the live portfolio from *filepath*.
+        """Replace the saved book from *filepath*.
 
         Refuses when there are unsaved changes unless ``confirm=True`` — an
         import would otherwise silently discard whatever hasn't been
@@ -1498,7 +1329,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
 
         The lock is held across the whole method, the parse of *filepath*
         included (#299). That is deliberate rather than merely simple: the
-        ``dirty`` check and the portfolio replacement have to be one atomic
+        ``dirty`` check and the book replacement have to be one atomic
         unit or another thread can dirty the book in the gap, and an import
         in flight *should* block concurrent edits — those edits are about to
         be discarded anyway. The cost is that a large or slow source file
@@ -1509,7 +1340,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         mark.
 
         Args:
-            filepath: Path to a JSON or YAML portfolio export.
+            filepath: Path to a JSON or YAML book.
             default_exercise_style: Exercise style applied to positions with
                 no explicit ``exercise_style``. Defaults to the style this
                 ``ProgramState`` was loaded with.
@@ -1534,8 +1365,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 filepath,
                 default_exercise_style=style,
             )
-            lots_before = len(self._portfolio.positions)
-            self._portfolio = result["portfolio"]
+            previous = self._record
+            self._record = result["record"]
             self._journal_and_save(
                 [
                     self._edit(
@@ -1545,11 +1376,12 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                         after=None,
                         detail=(
                             f"book replaced from {Path(filepath).name}: "
-                            f"{lots_before} lots before, "
-                            f"{len(self._portfolio.positions)} after"
+                            f"{len(previous.legs)} lots before, "
+                            f"{len(self._record.legs)} after"
                         ),
                     ),
                 ],
+                previous=previous,
             )
 
     # ── Trades, recorded with their cash (#313) ─────────────────────────
@@ -1561,8 +1393,11 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         trade_date: date | None = None,
         roll_id: str | None = None,
         note: str | None = None,
-    ) -> OptionPosition:
+    ) -> LegRecord:
         """Open a lot and record the trade as an ``OPEN`` fill.
+
+        Until the chain quotes the contract, the lot is priced at the IV
+        this fill's price implies.
 
         Args:
             order: The contract, quantity, fill price and fees.
@@ -1571,26 +1406,27 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             note: Free text kept with the fill.
 
         Returns:
-            The new position.
+            The new lot.
+
+        Raises:
+            ValueError: The order names no contract this book can hold, e.g.
+                an expired maturity. Nothing has changed.
 
         """
         with self._lock:
             self._check_history_readable()
-            (position,), fills = self._add_then_build(
-                [order],
+            previous = self._record
+            leg = self._leg_from_order(order, trade_date=trade_date)
+            fill = self._open_fill(
+                leg,
+                order,
                 trade_date=trade_date,
-                build=lambda lots: [
-                    self._open_fill(
-                        lots[0],
-                        order,
-                        trade_date=trade_date,
-                        roll_id=roll_id,
-                        note=note,
-                    ),
-                ],
+                roll_id=roll_id,
+                note=note,
             )
-            self._journal_and_save(fills)
-            return position
+            self._record = previous.with_leg(leg)
+            self._journal_and_save([fill], previous=previous)
+            return leg
 
     def close_position(  # pylint: disable=too-many-arguments
         self,
@@ -1631,8 +1467,9 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             )
         with self._lock:
             self._check_history_readable()
-            index, position = self._find_position(position_id)
-            held = int(position.quantity)
+            previous = self._record
+            leg = previous.leg(position_id)
+            held = int(leg.quantity)
             if not 0 < contracts <= abs(held):
                 raise ValueError(
                     f"cannot close {contracts} of a {abs(held)}-contract lot",
@@ -1640,7 +1477,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             direction = 1 if held > 0 else -1
             fill = self._fill(
                 FillKind.CLOSE,
-                position,
+                leg,
                 quantity=-direction * contracts,
                 price_per_share=price_per_share,
                 fees=fees,
@@ -1648,14 +1485,14 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 reason=reason,
                 note=note,
             )
-            if contracts == abs(held):
-                self._portfolio.remove_position(index)
-            else:
-                self._portfolio.update_position(
-                    index,
-                    quantity=held - direction * contracts,
+            self._record = (
+                previous.without_leg(position_id)
+                if contracts == abs(held)
+                else previous.replace_leg(
+                    replace(leg, quantity=held - direction * contracts),
                 )
-            self._journal_and_save([fill])
+            )
+            self._journal_and_save([fill], previous=previous)
 
     def settle_position(  # pylint: disable=too-many-arguments
         self,
@@ -1695,25 +1532,26 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             )
         with self._lock:
             self._check_history_readable()
-            index, position = self._find_position(position_id)
+            previous = self._record
+            leg = previous.leg(position_id)
             settled_on = trade_date or self._program_date()
-            expiry = position.option.maturity_date.date()
-            if settled_on < expiry:
+            if settled_on < leg.expiry:
                 raise ValueError(
-                    f"lot expires {expiry}; it cannot settle on {settled_on}",
+                    f"lot expires {leg.expiry}; it cannot settle on "
+                    f"{settled_on}",
                 )
             fill = self._fill(
                 FillKind.SETTLE,
-                position,
-                quantity=-int(position.quantity),
+                leg,
+                quantity=-int(leg.quantity),
                 price_per_share=settlement_per_share,
                 fees=fees,
                 trade_date=settled_on,
                 reason=CloseReason.ROUTINE,
                 note=note,
             )
-            self._portfolio.remove_position(index)
-            self._journal_and_save([fill])
+            self._record = previous.without_leg(position_id)
+            self._journal_and_save([fill], previous=previous)
 
     def roll_position(  # pylint: disable=too-many-arguments
         self,
@@ -1726,7 +1564,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         trade_date: date | None = None,
         note: str | None = None,
         confirm: bool = False,
-    ) -> OptionPosition:
+    ) -> LegRecord:
         """Close a whole lot and open its replacement, as two linked fills.
 
         The handbook records a roll as two events, each at its own fill
@@ -1745,7 +1583,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             confirm: Must be ``True``; this removes the old lot.
 
         Returns:
-            The new position.
+            The new lot.
 
         Raises:
             ConfirmationRequiredError: If not ``confirm``.
@@ -1758,7 +1596,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             )
         with self._lock:
             self._check_history_readable()
-            index, old = self._find_position(position_id)
+            previous = self._record
+            old = previous.leg(position_id)
             roll_id = new_event_id()
             traded = trade_date or self._program_date()
             close_fill = self._fill(
@@ -1772,23 +1611,18 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 roll_id=roll_id,
                 note=note,
             )
-            # Add before removing: if the new lot is refused (an expired
-            # maturity, say), nothing has changed yet. Appending leaves
-            # the old lot's index where it was.
-            new = self._add_from_order(into, trade_date=traded)
-            self._portfolio.remove_position(index)
-            self._journal_and_save(
-                [
-                    close_fill,
-                    self._open_fill(
-                        new,
-                        into,
-                        trade_date=traded,
-                        roll_id=roll_id,
-                        note=note,
-                    ),
-                ],
+            # Built before anything changes: if the new lot is refused (an
+            # expired maturity, say), nothing has changed.
+            new = self._leg_from_order(into, trade_date=traded)
+            opened = self._open_fill(
+                new,
+                into,
+                trade_date=traded,
+                roll_id=roll_id,
+                note=note,
             )
+            self._record = previous.without_leg(position_id).with_leg(new)
+            self._journal_and_save([close_fill, opened], previous=previous)
             return new
 
     def roll_structure(  # pylint: disable=too-many-arguments,too-many-locals
@@ -1799,13 +1633,13 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         trade_date: date | None = None,
         note: str | None = None,
         confirm: bool = False,
-    ) -> tuple[OptionPosition, ...]:
+    ) -> tuple[LegRecord, ...]:
         """Roll several lots as one decision, each leg as two linked fills.
 
         A put spread is rolled as one package, and a half-rolled spread is
         not a book anyone holds: the roll plan would group the new long
-        leg with the old short one. So every leg is validated, every new
-        lot added and every old lot removed under one lock, and the
+        leg with the old short one. So every leg is validated and every new
+        lot and fill built before the book changes, under one lock, and the
         ``2 x len(legs)`` fills are journaled in one write, or none of it
         happens.
 
@@ -1825,7 +1659,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             confirm: Must be ``True``; this removes the old lots.
 
         Returns:
-            The new positions, in the order of *legs*.
+            The new lots, in the order of *legs*.
 
         Raises:
             ConfirmationRequiredError: If not ``confirm``.
@@ -1846,7 +1680,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             raise ValueError("a lot can be rolled once in one action")
         with self._lock:
             self._check_history_readable()
-            olds = [self._find_position(position_id)[1] for position_id in ids]
+            previous = self._record
+            olds = [previous.leg(position_id) for position_id in ids]
             traded = trade_date or self._program_date()
             roll_ids = [new_event_id() for _ in legs]
             closes = [
@@ -1863,103 +1698,74 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 )
                 for leg, old, roll_id in zip(legs, olds, roll_ids, strict=True)
             ]
-            # Add and build every fill before removing anything, so a
-            # refusal (or a fill that cannot be built) leaves the book as it
-            # was; only the removal below, which cannot fail, is left.
-            news, opens = self._add_then_build(
-                [leg.into for leg in legs],
-                trade_date=traded,
-                build=lambda lots: [
-                    self._open_fill(
-                        new,
-                        leg.into,
-                        trade_date=traded,
-                        roll_id=roll_id,
-                        note=note,
-                    )
-                    for leg, new, roll_id in zip(
-                        legs,
-                        lots,
-                        roll_ids,
-                        strict=True,
-                    )
-                ],
-            )
+            news = [
+                self._leg_from_order(leg.into, trade_date=traded)
+                for leg in legs
+            ]
+            opens = [
+                self._open_fill(
+                    new,
+                    leg.into,
+                    trade_date=traded,
+                    roll_id=roll_id,
+                    note=note,
+                )
+                for leg, new, roll_id in zip(legs, news, roll_ids, strict=True)
+            ]
+            record = previous
             for old in olds:
-                index, _ = self._find_position(old.position_id)
-                self._portfolio.remove_position(index)
+                record = record.without_leg(old.position_id)
+            for new in news:
+                record = record.with_leg(new)
+            self._record = record
             # Each leg's open follows its own close.
             records: list[Fill | BookEdit] = []
             for close, opened in zip(closes, opens, strict=True):
                 records.extend((close, opened))
-            self._journal_and_save(records)
+            self._journal_and_save(records, previous=previous)
             return tuple(news)
 
-    def _add_then_build(
-        self,
-        orders: Sequence[OpenOrder],
-        *,
-        trade_date: date | None,
-        build: Callable[[list[OptionPosition]], list[Fill]],
-    ) -> tuple[list[OptionPosition], list[Fill]]:
-        """Add every order's lot and build their fills, or change nothing.
-
-        ``_add_from_order`` appends, and a later order can be refused after
-        an earlier one was added, or a fill can fail to build once the lots
-        exist. Either way the lots already added are popped back off before
-        the error is re-raised, so the book is as it was and nothing is left
-        for ``_journal_and_save``'s revert to find: that only covers a
-        failure *inside* the journal write.
-
-        Args:
-            orders: The lots to open.
-            trade_date: When they traded; today's program date if ``None``.
-            build: Builds the fills from the new lots, in order.
-
-        Returns:
-            The new lots and their fills.
-
-        """
-        added: list[OptionPosition] = []
-        try:
-            for order in orders:
-                # Not a comprehension: the rollback below needs the lots
-                # added so far when a later order is refused.
-                added.append(  # ruff: ignore[manual-list-comprehension]
-                    self._add_from_order(order, trade_date=trade_date),
-                )
-            fills = build(added)
-        except Exception:
-            for _ in added:
-                self._portfolio.remove_position(
-                    len(self._portfolio.positions) - 1,
-                )
-            raise
-        return added, fills
-
-    def _add_from_order(
+    def _leg_from_order(
         self,
         order: OpenOrder,
         *,
         trade_date: date | None,
-    ) -> OptionPosition:
+    ) -> LegRecord:
+        """Build the lot an order opens, refusing an expired contract."""
         today = self._program_date()
         traded = trade_date or today
         entry_date = program_trading_date(
             self._timezone(),
         ).replace(year=traded.year, month=traded.month, day=traded.day)
-        return self._portfolio.add_position(
+        style = order.exercise_style or self._default_exercise_style
+        if style is None:
+            raise ValueError(
+                "exercise_style cannot be resolved: neither the order nor "
+                "ips.yaml's pricing.exercise_style sets one",
+            )
+        if order.maturity_date.date() <= self._valuation_date.date():
+            raise ValueError(
+                f"maturity {order.maturity_date.date()} is at or before the "
+                f"book's valuation date {self._valuation_date.date()} — "
+                "refusing to add an already-expired position",
+            )
+        view = self._view
+        return LegRecord(
+            position_id=new_position_id(),
+            option_type=order.option_type,
             strike_price=order.strike_price,
             maturity_date=order.maturity_date,
             quantity=order.quantity,
-            option_type=order.option_type,
-            contract_size=order.contract_size,
-            volatility=order.volatility,
-            exercise_style=order.exercise_style,
-            # The effective spot, not the typed one: a lot opened while the
-            # feed prices the book must plant the spot it was opened at in
-            # the rally trigger's baseline, not a stale typed number.
-            entry_spot=self._view.spot_price,
+            contract_size=(
+                order.contract_size
+                if order.contract_size is not None
+                else self._record.contract_size
+            ),
+            exercise_style=style,
+            # The spot the book is priced on: a lot's rally trigger is
+            # measured from the spot it was opened at. Unknown when the book
+            # is not priced.
+            entry_spot=None if view is None else view.spot_price,
             entry_date=entry_date,
             entry_premium=order.price_per_share,
             structure_id=order.structure_id,
@@ -1967,7 +1773,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
 
     def _open_fill(
         self,
-        position: OptionPosition,
+        leg: LegRecord,
         order: OpenOrder,
         *,
         trade_date: date | None,
@@ -1976,7 +1782,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
     ) -> Fill:
         return self._fill(
             FillKind.OPEN,
-            position,
+            leg,
             quantity=order.quantity,
             price_per_share=order.price_per_share,
             fees=order.fees,

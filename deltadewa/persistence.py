@@ -1,24 +1,36 @@
-"""Portfolio persistence module for import/export operations.
+"""Save and load the book: the record of what a human holds (9c.3).
 
-This module provides utilities for saving and loading portfolio state
-in multiple formats (JSON, CSV, YAML).
+The saved book is a
+:class:`~deltadewa.portfolio.book_record.BookRecord`: contracts and trades,
+the underlying holding, the typed dividend yield with its confirmation, and
+any override. **It carries no market input** (spot, rate, an option's IV)
+and nothing priced from one: the feed supplies those, and a file that names
+one is refused by name rather than read and ignored.
+
+JSON is the program's own format (``exports/program_state.json`` and its
+exports). YAML is the same shape, for hand-written and example books, with
+the conveniences a person needs: optional ids and entry data, and a relative
+``maturity_days``.
 """
+
+from __future__ import annotations
 
 import datetime
 import json
 from datetime import datetime as dt
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
-
-import pandas as pd
+from typing import Any, Final
 
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.liquidity import LiquidityObservation
-from deltadewa.portfolio.stamps import MarketParameterStamps
-from deltadewa.reporting import PortfolioLogger
+from deltadewa.portfolio.book_record import (
+    BookRecord,
+    DividendYield,
+    LegRecord,
+    Override,
+    new_position_id,
+)
 
 try:
     import yaml
@@ -28,40 +40,117 @@ except ImportError:
     YAML_AVAILABLE = False
 
 
+#: The saved format's version, in ``metadata.version``.
+FORMAT_VERSION: Final = "3.0"
+
 #: The keys :meth:`PortfolioSerializer.export_to_json` always writes under
-#: ``market_parameters``, and on each position, that its reader needs. A JSON
-#: book is read only in this format (#527). ``exercise_style`` is not here:
-#: a position without one takes the program's style (the YAML format
-#: documents it as optional).
-JSON_MARKET_KEYS: tuple[str, ...] = (
-    "spot_price",
-    "volatility",
-    "risk_free_rate",
-    "dividend_yield",
+#: ``book``, and on each position, that its reader needs.
+JSON_BOOK_KEYS: Final[tuple[str, ...]] = (
     "underlying_quantity",
     "symbol",
     "contract_size",
-    "spot_as_of",
-    "risk_free_rate_as_of",
-    "dividend_yield_as_of",
+    "dividend_yield",
     "spot_override",
 )
-JSON_POSITION_KEYS: tuple[str, ...] = (
+JSON_POSITION_KEYS: Final[tuple[str, ...]] = (
     "position_id",
     "option_type",
     "strike_price",
     "maturity_date",
     "quantity",
-    "volatility",
-    "custom_volatility",
+    "contract_size",
+    "exercise_style",
     "volatility_override",
-    "volatility_as_of",
-    "liquidity",
     "entry_spot",
     "entry_date",
     "entry_premium",
     "structure_id",
 )
+
+#: Keys of the pre-3.0.0 formats, refused by name wherever they appear.
+_MARKET_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "spot_price",
+        "volatility",
+        "risk_free_rate",
+        "spot_as_of",
+        "risk_free_rate_as_of",
+        "dividend_yield_as_of",
+        "custom_volatility",
+        "volatility_as_of",
+        "liquidity",
+    },
+)
+
+_UPGRADE_HINT: Final = (
+    "A book saved by 2.x is converted with "
+    "`python -m deltadewa.upgrade_to_3` (docs/RUNBOOK.md §9); one saved by "
+    "1.x is converted first with the script in tag v2.0.1 (§7)."
+)
+
+
+def _require_portfolio_shape(
+    data: object,
+    filepath: str | Path,
+) -> dict[str, Any]:
+    """Confirm *data* looks like a saved book before reading it.
+
+    #325's acceptance criterion #4: a malformed or non-portfolio file must
+    fail with a legible message, not a bare ``KeyError``/``TypeError``.
+
+    Returns:
+        *data*, narrowed to ``dict[str, Any]``.
+
+    Raises:
+        ValueError: If *data* is not a mapping, or lacks ``book`` or
+            ``positions``.
+
+    """
+    if not isinstance(data, dict):
+        raise ValueError(
+            f"Not a portfolio file: {filepath} does not contain a mapping "
+            "at the top level",
+        )
+    if "market_parameters" in data:
+        raise ValueError(
+            f"{filepath} has a 'market_parameters' section: the feed supplies "
+            f"market inputs, so a saved book carries none. {_UPGRADE_HINT}",
+        )
+    for required in ("book", "positions"):
+        if required not in data:
+            raise ValueError(
+                f"Not a portfolio file: {filepath} has no '{required}' section",
+            )
+    if not isinstance(data["book"], dict) or not isinstance(
+        data["positions"],
+        list,
+    ):
+        raise ValueError(
+            f"Not a portfolio file: {filepath} needs a 'book' mapping and a "
+            "'positions' list",
+        )
+    return data
+
+
+def _refuse_market_keys(data: dict[str, Any], filepath: str | Path) -> None:
+    """Refuse, naming them, market inputs a saved book may not carry.
+
+    Raises:
+        ValueError: If any is present.
+
+    """
+    found = sorted(f"book.{key}" for key in set(data["book"]) & _MARKET_KEYS)
+    for index, position in enumerate(data["positions"]):
+        if isinstance(position, dict):
+            found.extend(
+                f"positions[{index}].{key}"
+                for key in sorted(set(position) & _MARKET_KEYS)
+            )
+    if found:
+        raise ValueError(
+            f"{filepath} carries market inputs a saved book may not: "
+            f"{', '.join(found)}. The feed supplies them. {_UPGRADE_HINT}",
+        )
 
 
 def _require_written_keys(data: dict[str, Any], filepath: str | Path) -> None:
@@ -71,16 +160,13 @@ def _require_written_keys(data: dict[str, Any], filepath: str | Path) -> None:
     what is wrong rather than "Unexpected error".
 
     Raises:
-        ValueError: If ``metadata`` or any of :data:`JSON_MARKET_KEYS` or
+        ValueError: If ``metadata`` or any of :data:`JSON_BOOK_KEYS` or
             :data:`JSON_POSITION_KEYS` is missing.
 
     """
     missing = [] if "metadata" in data else ["metadata"]
-    market = data["market_parameters"]
     missing.extend(
-        f"market_parameters.{key}"
-        for key in JSON_MARKET_KEYS
-        if not isinstance(market, dict) or key not in market
+        f"book.{key}" for key in JSON_BOOK_KEYS if key not in data["book"]
     )
     for index, position in enumerate(data["positions"]):
         missing.extend(
@@ -91,118 +177,126 @@ def _require_written_keys(data: dict[str, Any], filepath: str | Path) -> None:
     if missing:
         raise ValueError(
             f"{filepath} is not a book this version saved: it has no "
-            f"{', '.join(missing)}. A book saved by 1.x is converted with "
-            "the script in tag v2.0.1 (docs/RUNBOOK.md §7).",
+            f"{', '.join(missing)}. {_UPGRADE_HINT}",
         )
 
 
-def _require_portfolio_shape(
-    data: object,
-    filepath: str | Path,
-) -> dict[str, Any]:
-    """Confirm *data* looks like a portfolio export before reading it.
-
-    #325's acceptance criterion #4: a malformed or non-portfolio file must
-    fail with a legible message, not a bare ``KeyError``/``TypeError`` from
-    subscripting whatever ``yaml.safe_load``/``json.load`` happened to
-    return. Both importers route their parsed top-level object through
-    this before touching ``market_parameters``/``positions``.
-
-    Returns:
-        *data*, narrowed to ``dict[str, Any]``, once it passes.
-
-    Raises:
-        ValueError: If *data* isn't a mapping, or is missing either of the
-            two sections every importer reads.
-
-    """
-    if not isinstance(data, dict):
-        raise ValueError(
-            f"Not a portfolio file: {filepath} does not contain a mapping "
-            "at the top level",
-        )
-    for required in ("market_parameters", "positions"):
-        if required not in data:
-            raise ValueError(
-                f"Not a portfolio file: {filepath} has no '{required}' section",
-            )
-    return data
+def _iso(value: dt | None) -> str | None:
+    return None if value is None else value.isoformat()
 
 
-def _stamps_from_market_params(
-    market_params: dict[str, Any],
-) -> MarketParameterStamps:
-    """Restore ``MarketParameterStamps`` from a parsed ``market_parameters``.
-
-    A file predating #367 carries none of the three ``*_as_of`` keys;
-    ``.get`` returning ``None`` for each is correct here, not a fallback —
-    those inputs were never confirmed under this feature, so they must
-    report ``None`` (later graded ``Freshness.UNKNOWN``), not "now".
-    """
-    return MarketParameterStamps(
-        spot_as_of=(
-            dt.fromisoformat(raw)
-            if (raw := market_params.get("spot_as_of"))
-            else None
-        ),
-        risk_free_rate_as_of=(
-            dt.fromisoformat(raw)
-            if (raw := market_params.get("risk_free_rate_as_of"))
-            else None
-        ),
-        dividend_yield_as_of=(
-            dt.fromisoformat(raw)
-            if (raw := market_params.get("dividend_yield_as_of"))
-            else None
-        ),
-    )
+def _when(raw: object) -> dt | None:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, dt):
+        return raw
+    return dt.fromisoformat(str(raw))
 
 
-def _liquidity_to_dict(
-    observation: LiquidityObservation | None,
-) -> dict[str, Any] | None:
-    """Serialize a leg's liquidity observation (8c, N10), or ``None``."""
-    if observation is None:
+def _override_to_dict(override: Override | None) -> dict[str, Any] | None:
+    if override is None:
         return None
     return {
-        "bid": observation.bid,
-        "ask": observation.ask,
-        "open_interest": observation.open_interest,
-        "observed_at": observation.observed_at.isoformat(),
+        "value": override.value,
+        "set_at": override.set_at.isoformat(),
+        "reviewed_at": _iso(override.reviewed_at),
     }
 
 
-def _liquidity_from_dict(raw: Any) -> LiquidityObservation | None:  # ruff: ignore[any-type]  # parsed JSON/YAML
-    """Restore a leg's liquidity observation verbatim, or ``None``.
-
-    A file predating 8c has no ``liquidity`` key: that leg was never
-    checked, and ``None`` says so. Restored as written — never re-stamped
-    — so a re-import cannot make an old quote look freshly read (the same
-    rule ``deltadewa.portfolio.stamps`` sets for confirmation stamps).
-
-    Raises:
-        ValueError: If the stored quote is malformed — the same checks
-            :class:`~deltadewa.portfolio.liquidity.LiquidityObservation`
-            applies when the quote is first recorded.
-
-    """
-    if not raw:
+def _override_from_dict(raw: object, where: str) -> Override | None:
+    if raw is None:
         return None
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or "value" not in raw or "set_at" not in raw:
         raise ValueError(
-            f"position 'liquidity' must be a mapping, got {type(raw).__name__}",
+            f"{where} must be null or a mapping with 'value' and 'set_at', "
+            f"got {raw!r}",
         )
-    open_interest = raw.get("open_interest")
-    return LiquidityObservation(
-        bid=float(raw["bid"]),
-        ask=float(raw["ask"]),
-        open_interest=int(open_interest) if open_interest is not None else None,
-        observed_at=dt.fromisoformat(str(raw["observed_at"])),
+    set_at = _when(raw["set_at"])
+    if set_at is None:
+        raise ValueError(f"{where}.set_at must be a timestamp")
+    return Override(
+        value=float(raw["value"]),
+        set_at=set_at,
+        reviewed_at=_when(raw.get("reviewed_at")),
     )
 
 
+def _dividend_from_dict(raw: object) -> DividendYield:
+    if not isinstance(raw, dict) or "value" not in raw:
+        raise ValueError(
+            "book.dividend_yield must be a mapping {value, confirmed_at}, "
+            f"got {raw!r}",
+        )
+    return DividendYield(
+        value=float(raw["value"]),
+        confirmed_at=_when(raw.get("confirmed_at")),
+    )
+
+
+def record_to_dict(record: BookRecord) -> dict[str, Any]:
+    """Return *record* as the saved format's ``book`` and ``positions``."""
+    return {
+        "book": {
+            "underlying_quantity": record.underlying_quantity,
+            "symbol": record.symbol,
+            "contract_size": record.contract_size,
+            "dividend_yield": {
+                "value": record.dividend_yield.value,
+                "confirmed_at": _iso(record.dividend_yield.confirmed_at),
+            },
+            "spot_override": _override_to_dict(record.spot_override),
+        },
+        "positions": [
+            {
+                "position_id": leg.position_id,
+                "option_type": leg.option_type.value,
+                "strike_price": leg.strike_price,
+                "maturity_date": leg.maturity_date.isoformat(),
+                "quantity": leg.quantity,
+                "contract_size": leg.contract_size,
+                "exercise_style": leg.exercise_style.value,
+                "volatility_override": _override_to_dict(
+                    leg.volatility_override,
+                ),
+                "entry_spot": leg.entry_spot,
+                "entry_date": _iso(leg.entry_date),
+                "entry_premium": leg.entry_premium,
+                "structure_id": leg.structure_id,
+            }
+            for leg in record.legs
+        ],
+    }
+
+
+def _exercise_style(
+    raw: object,
+    default: ExerciseStyle | None,
+    where: str,
+) -> ExerciseStyle:
+    if raw is not None:
+        try:
+            return ExerciseStyle(str(raw).upper())
+        except ValueError:
+            raise ValueError(
+                f"{where}: unknown exercise style {raw!r}"
+            ) from None
+    if default is None:
+        raise ValueError(
+            f"{where}: no exercise_style, and no default to take it from "
+            "(ips.yaml's pricing.exercise_style)",
+        )
+    return default
+
+
+def _option_type(raw: object, where: str) -> OptionType:
+    try:
+        return OptionType(str(raw).upper())
+    except ValueError:
+        raise ValueError(f"{where}: unknown option type {raw!r}") from None
+
+
 class PortfolioSerializer:
-    """Handle portfolio export/import in multiple formats."""
+    """Handle the saved book's export and import."""
 
     def __init__(
         self,
@@ -289,139 +383,33 @@ class PortfolioSerializer:
 
     # ========== Export Functions ==========
 
-    def _build_export_data(
-        self,
-        portfolio: OptionPortfolio,
-        changelog: PortfolioLogger,
-    ) -> dict[str, Any]:
-        """Build a comprehensive data structure.
-
-        Build a comprehensive data structure representing the portfolio state,
-        including market parameters, positions, and risk metrics.
-
-        Args:
-            portfolio: OptionPortfolio instance
-            changelog: PortfolioLogger instance
-        Returns:
-            dict with complete portfolio data for export
-
-        """
-        data: dict[str, Any] = {
+    def _build_export_data(self, record: BookRecord) -> dict[str, Any]:
+        """Return the whole saved document for *record*."""
+        return {
             "metadata": {
                 "exported_at": dt.now(tz=datetime.UTC).isoformat(),
-                "version": "1.0",
+                "version": FORMAT_VERSION,
                 "written_by": self.writer_label,
             },
-            "market_parameters": {
-                "spot_price": portfolio.spot_price,
-                "volatility": portfolio.volatility,
-                "risk_free_rate": portfolio.risk_free_rate,
-                "dividend_yield": portfolio.dividend_yield,
-                "underlying_quantity": portfolio.underlying_quantity,
-                "symbol": portfolio.get_symbol(),
-                "contract_size": portfolio.contract_size,
-                # #367: when each hand-entered book-level input was last
-                # confirmed. None (rather than the export instant) for a
-                # value never explicitly (re-)confirmed — see
-                # deltadewa.portfolio.stamps.
-                "spot_as_of": (
-                    portfolio.stamps.spot_as_of.isoformat()
-                    if portfolio.stamps.spot_as_of
-                    else None
-                ),
-                "risk_free_rate_as_of": (
-                    portfolio.stamps.risk_free_rate_as_of.isoformat()
-                    if portfolio.stamps.risk_free_rate_as_of
-                    else None
-                ),
-                "dividend_yield_as_of": (
-                    portfolio.stamps.dividend_yield_as_of.isoformat()
-                    if portfolio.stamps.dividend_yield_as_of
-                    else None
-                ),
-                # 9b / D7: the operator pinned the typed spot above a
-                # fetched one. The pin is the only thing saved about it;
-                # a fetched value is never written to the book.
-                "spot_override": portfolio.spot_override,
-            },
-            "positions": [],
-            "risk_metrics": portfolio.summary_stats(),
-            "session_changelog": [],
+            **record_to_dict(record),
         }
-
-        for pos in portfolio.positions:
-            position_data = {
-                "position_id": pos.position_id,
-                "option_type": pos.option.option_type.value,
-                "strike_price": pos.option.strike_price,
-                "maturity_date": pos.option.maturity_date.isoformat(),
-                "quantity": pos.quantity,
-                "contract_size": pos.contract_size,
-                "exercise_style": pos.exercise_style.value,
-                "volatility": pos.option.volatility,
-                "custom_volatility": pos.custom_volatility,
-                "volatility_as_of": (
-                    pos.volatility_as_of.isoformat()
-                    if pos.volatility_as_of
-                    else None
-                ),
-                "volatility_override": pos.volatility_override,
-                "liquidity": _liquidity_to_dict(pos.liquidity),
-                "greeks": {
-                    "delta": pos.option.delta(),
-                    "gamma": pos.option.gamma(),
-                    "theta": pos.option.theta(),
-                    "vega": pos.option.vega(),
-                    "rho": pos.option.rho(),
-                },
-                "price": pos.option.price(),
-                "position_value": pos.option.price()
-                * pos.quantity
-                * pos.contract_size,
-                "entry_spot": pos.entry_spot,
-                "entry_date": (
-                    pos.entry_date.isoformat() if pos.entry_date else None
-                ),
-                "entry_premium": pos.entry_premium,
-                # #333: legs that trade as one structure. None for a
-                # standalone leg, which is every leg in a book written
-                # before this field existed.
-                "structure_id": pos.structure_id,
-            }
-            data["positions"].append(position_data)
-
-        for entry in changelog.get_all_portfolio_snapshots():
-            data["session_changelog"].append(
-                {
-                    "timestamp": entry["timestamp"].isoformat(),
-                    "action": entry["action"].value,
-                    "details": entry["details"],
-                    "impact_delta": entry["impact_delta"],
-                    "impact_cost": entry["impact_cost"],
-                    "portfolio_snapshot": entry["portfolio_snapshot"],
-                },
-            )
-
-        return data
 
     def export_to_json(
         self,
-        portfolio: OptionPortfolio,
-        changelog: PortfolioLogger,
+        record: BookRecord,
         filename: str = "portfolio_book.json",
     ) -> Path:
-        """Export complete portfolio state to JSON format.
+        """Write *record* to a JSON file in the export directory.
 
         Args:
-            portfolio: OptionPortfolio instance
-            changelog: PortfolioLogger instance
+            record: The book.
             filename: output filename
 
         Returns:
             Path to saved file
 
         """
-        portfolio_data = self._build_export_data(portfolio, changelog)
+        data = self._build_export_data(record)
 
         # Write to a temp file and rename onto the destination, so a
         # concurrent reader (or a crash mid-write) never observes a
@@ -430,7 +418,7 @@ class PortfolioSerializer:
         tmp_path = output_path.with_suffix(output_path.suffix + ".tmp")
         try:
             with tmp_path.open("w", encoding="utf-8") as f:
-                json.dump(portfolio_data, f, indent=2)
+                json.dump(data, f, indent=2)
             tmp_path.replace(output_path)
         except BaseException:
             tmp_path.unlink(missing_ok=True)
@@ -438,118 +426,16 @@ class PortfolioSerializer:
 
         return output_path
 
-    def export_to_csv(
-        self,
-        portfolio: OptionPortfolio,
-        changelog: PortfolioLogger,
-        filename: str = "portfolio.csv",
-    ) -> dict[str, Path]:
-        """Export portfolio to CSV files (positions and risk).
-
-        Args:
-            portfolio: OptionPortfolio instance
-            changelog: PortfolioLogger instance
-            filename: output filename
-
-        Returns:
-            dict with paths to saved files
-
-        Note:
-            No caller since #279 retired the Jupyter export controls. The
-            live export path is ``export_to_json`` / ``import_from_json``
-            (see ``state.py``); this is kept as a tested serializer with an
-            obvious future "export" consumer on the Dash side.
-
-        """
-        filename_prefix = Path(filename).stem
-
-        # Export positions
-        positions_data = []
-        for i, pos in enumerate(portfolio.positions):
-            positions_data.append(
-                {
-                    "position_id": i,
-                    "option_type": pos.option.option_type.value,
-                    "strike": pos.option.strike_price,
-                    "maturity": pos.option.maturity_date.isoformat(),
-                    "quantity": pos.quantity,
-                    "contract_size": pos.contract_size,
-                    "volatility": pos.option.volatility,
-                    "custom_volatility": pos.custom_volatility,
-                    "price": pos.option.price(),
-                    "value": pos.option.price()
-                    * pos.quantity
-                    * pos.contract_size,
-                    "delta": pos.option.delta(),
-                    "gamma": pos.option.gamma(),
-                    "theta": pos.option.theta(),
-                    "vega": pos.option.vega(),
-                    "rho": pos.option.rho(),
-                    "position_delta": pos.position_delta(),
-                    "position_gamma": pos.position_gamma(),
-                    "position_theta": pos.position_theta(),
-                    "position_vega": pos.position_vega(),
-                },
-            )
-
-        changelog_df = pd.DataFrame(
-            [
-                {
-                    "timestamp": entry["timestamp"].isoformat(),
-                    "action": entry["action"],
-                    "details": entry["details"],
-                    "impact_delta": entry["impact_delta"],
-                    "impact_cost": entry["impact_cost"],
-                    "resulting_positions": entry["portfolio_snapshot"][
-                        "total_positions"
-                    ],
-                    "resulting_net_delta": entry["portfolio_snapshot"][
-                        "net_delta"
-                    ],
-                }
-                for entry in changelog.get_all_portfolio_snapshots()
-            ],
-        )
-
-        df_positions_export = pd.DataFrame(positions_data)
-        positions_file = self.export_dir / f"{filename_prefix}_positions.csv"
-        df_positions_export.to_csv(positions_file, index=False)
-
-        # Export risk metrics
-        risk_stats = portfolio.summary_stats()
-        risk_data = []
-        for metric, value in risk_stats.items():
-            risk_data.append({"metric": metric, "value": value})
-
-        df_risk = pd.DataFrame(risk_data)
-        risk_file = self.export_dir / f"{filename_prefix}_risk.csv"
-        df_risk.to_csv(risk_file, index=False)
-
-        changelog_path = self.export_dir / f"{filename_prefix}_changelog.csv"
-        changelog_df.to_csv(changelog_path, index=False)
-
-        return {"positions": positions_file, "risk": risk_file}
-
     def export_to_yaml(
         self,
-        portfolio: OptionPortfolio,
-        changelog: PortfolioLogger,
+        record: BookRecord,
         filename: str = "portfolio_export.yaml",
     ) -> Path | None:
-        """Export portfolio configuration to YAML format.
-
-        The saved structure contains 'market_parameters' and a list of
-        'positions' with option_type, strike_price, maturity_date (ISO
-        YYYY-MM-DD), quantity and symbol.
+        """Write *record* to a YAML file in the export directory.
 
         Args:
-            portfolio: OptionPortfolio instance
-            changelog: PortfolioLogger instance
+            record: The book.
             filename: output filename
-
-        Note:
-            No caller since #279 retired the Jupyter export controls; kept
-            alongside ``export_to_csv`` for the same reason.
 
         Returns:
             Path to saved file, or None if YAML not available
@@ -559,17 +445,14 @@ class PortfolioSerializer:
             print("⚠️  PyYAML not installed. Cannot export to YAML.")
             return None
 
-        portfolio_data = self._build_export_data(portfolio, changelog)
-
         output_path = self.export_dir / filename
         with Path.open(output_path, "w", encoding="utf-8") as f:
             yaml.dump(
-                portfolio_data,
+                self._build_export_data(record),
                 f,
                 default_flow_style=False,
                 sort_keys=False,
             )
-
         return Path(output_path)
 
     # ========== Import Functions ==========
@@ -577,128 +460,39 @@ class PortfolioSerializer:
     def import_from_json(
         self,
         filepath: str | Path,
-        create_portfolio: bool = True,
         default_exercise_style: ExerciseStyle | None = None,
-        valuation_date: dt | None = None,
     ) -> dict[str, Any]:
-        """Import a portfolio from a JSON file this version saved.
+        """Import a book from a JSON file this version saved.
 
         Every key :meth:`export_to_json` writes must be present
-        (:data:`JSON_MARKET_KEYS`, :data:`JSON_POSITION_KEYS`); a value may
+        (:data:`JSON_BOOK_KEYS`, :data:`JSON_POSITION_KEYS`); a value may
         be null where the writer writes null.
 
         Args:
             filepath: path to JSON file
-            create_portfolio: if True, creates and returns portfolio object
-            default_exercise_style: exercise style applied to positions whose
-            entry has no ``exercise_style``.  Callers should pass the program's
-            IPS style (``ips_config.pricing.exercise_style``). When None,
-            the portfolio will have default_exercise_style=None and
-            add_position() will raise ValueError for positions without an
-            explicit style.
-            valuation_date: as-of date for the load, mirroring
-            ``import_from_yaml``.  Callers holding an ``IpsConfig`` should
-            pass the program's trading date so the book is priced against
-            the market's day rather than the server's (#182).  Defaults to
-            the program trading date in the default timezone.
+            default_exercise_style: exercise style for a position whose
+                ``exercise_style`` is null.
 
         Returns:
-            dict with portfolio data (and 'portfolio' key if
-            create_portfolio=True)
+            dict with 'record' and 'metadata' keys
 
         Raises:
-            ValueError: If the file is not a portfolio, or lacks a key this
-                version writes.
+            ValueError: If the file is not a book, carries a market input,
+                or lacks a key this version writes.
 
         """
         with Path.open(Path(filepath), encoding="utf-8") as f:
             data = json.load(f)
         data = _require_portfolio_shape(data, filepath)
+        _refuse_market_keys(data, filepath)
         _require_written_keys(data, filepath)
-
-        if not create_portfolio:
-            return dict(data)
-
-        # Extract market parameters
-        market_params = data["market_parameters"]
-
-        # Create new portfolio
-        imported_portfolio = OptionPortfolio(
-            underlying_quantity=market_params["underlying_quantity"],
-            spot_price=market_params["spot_price"],
-            volatility=market_params["volatility"],
-            risk_free_rate=market_params["risk_free_rate"],
-            dividend_yield=market_params["dividend_yield"],
-            valuation_date=valuation_date or program_trading_date(),
-            symbol=market_params["symbol"],
-            default_exercise_style=default_exercise_style,
-            contract_size=market_params["contract_size"],
-            stamps=_stamps_from_market_params(market_params),
-        )
-        imported_portfolio.spot_override = bool(market_params["spot_override"])
-
-        for pos_data in data["positions"]:
-            maturity = dt.fromisoformat(pos_data["maturity_date"])
-            # Coerce to the enum — a round-tripped file stores option_type as
-            # its plain string .value, and a bare str compares equal to the
-            # StrEnum member but lacks .value, which breaks a later re-export.
-            option_type = OptionType(pos_data["option_type"])
-
-            # Honor a serialized exercise_style; when absent (legacy files),
-            # add_position falls back to the portfolio's default style.
-            raw_style = pos_data.get("exercise_style")
-            exercise_style: ExerciseStyle | None = None
-            if raw_style is not None:
-                try:
-                    exercise_style = ExerciseStyle(str(raw_style).upper())
-                except ValueError:
-                    exercise_style = None
-
-            imported_portfolio.add_position(
-                strike_price=pos_data["strike_price"],
-                maturity_date=maturity,
-                option_type=option_type,
-                quantity=pos_data["quantity"],
-                # Every saved leg carries its volatility, and is restored at
-                # it (``custom_volatility`` is written but not read here).
-                volatility=pos_data["volatility"],
-                exercise_style=exercise_style,
-                # #365: a real historical or autosaved book can
-                # legitimately hold a leg that expired after being
-                # added — refusing the whole file over one such leg is
-                # the wrong failure mode here. add_position()'s default
-                # guard is for new entry (the /design form), not restore.
-                reject_expired=False,
-            )
-
-            # Set entry tracking directly (not via add_position's kwargs), so
-            # a null is restored as null rather than back-filled with the
-            # import-time spot/date.
-            new_position = imported_portfolio.positions[-1]
-            new_position.entry_spot = pos_data["entry_spot"]
-            raw_entry_date = pos_data["entry_date"]
-            new_position.entry_date = (
-                dt.fromisoformat(raw_entry_date) if raw_entry_date else None
-            )
-            new_position.entry_premium = pos_data["entry_premium"]
-            new_position.structure_id = pos_data["structure_id"]
-            new_position.position_id = pos_data["position_id"]
-            raw_volatility_as_of = pos_data["volatility_as_of"]
-            new_position.volatility_as_of = (
-                dt.fromisoformat(raw_volatility_as_of)
-                if raw_volatility_as_of
-                else None
-            )
-            new_position.liquidity = _liquidity_from_dict(
-                pos_data["liquidity"],
-            )
-            new_position.volatility_override = bool(
-                pos_data["volatility_override"],
-            )
-
         return {
-            "portfolio": imported_portfolio,
-            "market_params": market_params,
+            "record": self._read_record(
+                data,
+                filepath,
+                default_exercise_style=default_exercise_style,
+                as_of=None,
+            ),
             "metadata": data["metadata"],
         }
 
@@ -709,25 +503,19 @@ class PortfolioSerializer:
         *,
         valuation_date: dt | None = None,
     ) -> dict[str, Any]:
-        """Import portfolio from YAML configuration file.
+        """Import a book from a hand-written or exported YAML file.
 
         Args:
             filepath: path to YAML file
             default_exercise_style: exercise style applied to positions whose
-            config has no explicit ``exercise_style``.  Callers should pass the
-            program's IPS style (``ips_config.pricing.exercise_style``).
-            When None, the portfolio will have default_exercise_style=None and
-            add_position() will raise ValueError for positions without an
-            explicit style.
-            valuation_date: as-of date for the load.  Sets the portfolio's
-            ``valuation_date`` *and* anchors any relative ``maturity_days``
-            entries, so a pinned load is reproducible in both.  Defaults to
-            now, which is what production wants; tests asserting values that
-            depend on time-to-expiry should pass an explicit date, or they
-            will drift as the calendar moves.
+                config has no ``exercise_style``. Callers should pass the
+                program's IPS style (``ips_config.pricing.exercise_style``).
+            valuation_date: Anchors any relative ``maturity_days`` entry.
+                Defaults to the program trading date; tests asserting values
+                that depend on time to expiry pass a pinned date.
 
         Returns:
-            dict with 'portfolio', 'market_params', and 'metadata' keys
+            dict with 'record' and 'metadata' keys
 
         """
         if not YAML_AVAILABLE:
@@ -743,129 +531,106 @@ class PortfolioSerializer:
                     f"Malformed YAML in {filepath}: {exc}",
                 ) from exc
         config = _require_portfolio_shape(config, filepath)
-
-        # Extract market parameters
-        market_params = config["market_parameters"]
-
-        # Determine underlying quantity
-        underlying_qty = market_params.get("underlying_quantity", 0.0)
-
-        # One as-of for the whole load: the portfolio's valuation date and the
-        # anchor for relative maturities must agree, or a load straddling
-        # midnight would price a 548-day tenor as 549/365. Since #182 this is
-        # the program's trading date (midnight in the program timezone), which
-        # removes the straddle entirely rather than just making it consistent.
-        as_of = valuation_date or program_trading_date()
-
-        # Create new portfolio
-        imported_portfolio = OptionPortfolio(
-            underlying_quantity=underlying_qty,
-            spot_price=market_params["spot_price"],
-            volatility=market_params["volatility"],
-            risk_free_rate=market_params["risk_free_rate"],
-            dividend_yield=market_params["dividend_yield"],
-            valuation_date=as_of,
-            symbol=market_params.get("symbol", "UNKNOWN"),
-            default_exercise_style=default_exercise_style,
-            contract_size=market_params["contract_size"],
-            stamps=_stamps_from_market_params(market_params),
-        )
-        imported_portfolio.spot_override = bool(
-            market_params.get("spot_override", False),
-        )
-
-        # Add positions
-        for pos_config in config["positions"]:
-            # Determine maturity date
-            if "maturity_date" in pos_config:
-                maturity = dt.fromisoformat(pos_config["maturity_date"])
-            elif "maturity_days" in pos_config:
-                maturity = as_of + timedelta(days=pos_config["maturity_days"])
-            else:
-                continue
-
-            # Ensure maturity is timezone-aware. If the parsed datetime is
-            # naive, assume UTC to avoid downstream timezone-related bugs.
-            if maturity.tzinfo is None:
-                maturity = maturity.replace(tzinfo=datetime.UTC)
-
-            # Get optional position-specific volatility
-            position_volatility = pos_config.get("volatility", None)
-
-            raw_style = pos_config.get("exercise_style")
-            exercise_style: ExerciseStyle | None = None
-            if raw_style is not None:
-                try:
-                    exercise_style = ExerciseStyle(str(raw_style).upper())
-                except ValueError:
-                    exercise_style = None
-
-            imported_portfolio.add_position(
-                strike_price=pos_config["strike_price"],
-                maturity_date=maturity,
-                quantity=pos_config["quantity"],
-                option_type=(
-                    OptionType.CALL
-                    if pos_config["option_type"].upper()
-                    == OptionType.CALL.value
-                    else OptionType.PUT
-                ),
-                volatility=position_volatility,
-                exercise_style=exercise_style,
-                # #365: see import_from_json's matching comment — a
-                # restored book may legitimately hold an already-expired
-                # leg, and refusing the whole file over one is wrong.
-                reject_expired=False,
-            )
-
-            # See import_from_json for why this is set directly rather than
-            # passed as an add_position kwarg.
-            new_position = imported_portfolio.positions[-1]
-            new_position.entry_spot = pos_config.get("entry_spot")
-            raw_entry_date = pos_config.get("entry_date")
-            new_position.entry_date = (
-                dt.fromisoformat(raw_entry_date) if raw_entry_date else None
-            )
-            new_position.entry_premium = pos_config.get("entry_premium")
-            new_position.structure_id = pos_config.get("structure_id")
-            if pid := pos_config.get("position_id"):
-                new_position.position_id = pid
-            raw_volatility_as_of = pos_config.get("volatility_as_of")
-            new_position.volatility_as_of = (
-                dt.fromisoformat(raw_volatility_as_of)
-                if raw_volatility_as_of
-                else None
-            )
-            new_position.liquidity = _liquidity_from_dict(
-                pos_config.get("liquidity"),
-            )
-            new_position.volatility_override = bool(
-                pos_config.get("volatility_override", False),
-            )
-
+        _refuse_market_keys(config, filepath)
         return {
-            "portfolio": imported_portfolio,
-            "market_params": market_params,
+            "record": self._read_record(
+                config,
+                filepath,
+                default_exercise_style=default_exercise_style,
+                # One anchor for the whole load, so a load straddling
+                # midnight cannot price a 548-day tenor as 549/365 (#182).
+                as_of=valuation_date or program_trading_date(),
+            ),
             "metadata": {"source": "yaml", "filepath": str(filepath)},
         }
+
+    def _read_record(
+        self,
+        data: dict[str, Any],
+        filepath: str | Path,
+        *,
+        default_exercise_style: ExerciseStyle | None,
+        as_of: dt | None,
+    ) -> BookRecord:
+        """Build the record from a shape-checked document.
+
+        *as_of* is set for YAML only, where ``maturity_days`` is allowed.
+        """
+        book = data["book"]
+        contract_size = int(book.get("contract_size", 100))
+        legs: list[LegRecord] = []
+        for index, raw in enumerate(data["positions"]):
+            where = f"{filepath}: positions[{index}]"
+            if not isinstance(raw, dict):
+                raise ValueError(f"{where} must be a mapping")
+            for required in ("option_type", "strike_price", "quantity"):
+                if required not in raw:
+                    raise ValueError(f"{where} has no '{required}'")
+            if "maturity_date" in raw:
+                maturity = _when(raw["maturity_date"])
+            elif "maturity_days" in raw and as_of is not None:
+                maturity = as_of + timedelta(days=raw["maturity_days"])
+            else:
+                maturity = None
+            if maturity is None:
+                raise ValueError(f"{where} has no 'maturity_date'")
+            # A naive datetime is read as UTC, so no later comparison with an
+            # aware one can raise.
+            if maturity.tzinfo is None:
+                maturity = maturity.replace(tzinfo=datetime.UTC)
+            legs.append(
+                LegRecord(
+                    position_id=str(
+                        raw.get("position_id") or new_position_id(),
+                    ),
+                    option_type=_option_type(raw["option_type"], where),
+                    strike_price=float(raw["strike_price"]),
+                    maturity_date=maturity,
+                    quantity=int(raw["quantity"]),
+                    contract_size=int(
+                        raw.get("contract_size") or contract_size,
+                    ),
+                    exercise_style=_exercise_style(
+                        raw.get("exercise_style"),
+                        default_exercise_style,
+                        where,
+                    ),
+                    entry_spot=raw.get("entry_spot"),
+                    entry_date=_when(raw.get("entry_date")),
+                    entry_premium=raw.get("entry_premium"),
+                    structure_id=raw.get("structure_id"),
+                    volatility_override=_override_from_dict(
+                        raw.get("volatility_override"),
+                        f"{where}.volatility_override",
+                    ),
+                ),
+            )
+        return BookRecord(
+            legs=tuple(legs),
+            underlying_quantity=float(book.get("underlying_quantity", 0.0)),
+            symbol=str(book.get("symbol", "UNKNOWN")),
+            contract_size=contract_size,
+            dividend_yield=_dividend_from_dict(book.get("dividend_yield")),
+            spot_override=_override_from_dict(
+                book.get("spot_override"),
+                "book.spot_override",
+            ),
+        )
 
     def import_portfolio(
         self,
         filepath: str | Path,
         default_exercise_style: ExerciseStyle | None = None,
     ) -> dict[str, Any]:
-        """Universal import function - auto-detects file format.
+        """Import a book, choosing the reader by the file's extension.
 
         Args:
             filepath: path to JSON or YAML file
             default_exercise_style: exercise style applied to positions with no
-            explicit ``exercise_style``; forwarded to the format-specific
-            importer.  Callers should pass the IPS style
-            (``ips_config.pricing.exercise_style``). When None, the portfolio
-            will have default_exercise_style=None.
+                ``exercise_style``.
 
         Returns:
-            dict with 'portfolio', 'market_params', and 'metadata' keys
+            dict with 'record' and 'metadata' keys
 
         """
         file_format = self.detect_file_format(filepath)
@@ -878,7 +643,6 @@ class PortfolioSerializer:
         if file_format == "json":
             return self.import_from_json(
                 filepath,
-                create_portfolio=True,
                 default_exercise_style=default_exercise_style,
             )
         raise ValueError(f"Unsupported file format: {filepath}")
