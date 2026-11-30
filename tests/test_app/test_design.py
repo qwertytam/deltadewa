@@ -806,7 +806,7 @@ class TestImportSourcesAndExportFormat:
 
         assert version is no_update
         assert "positions[0].volatility_override" in status.children
-        assert "upgrade_to_2" in status.children
+        assert "tag v2.0.1" in status.children
         assert "something went wrong" not in status.children.lower()
         assert pending is no_update
         assert hidden is True

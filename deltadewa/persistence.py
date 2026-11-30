@@ -30,10 +30,9 @@ except ImportError:
 
 #: The keys :meth:`PortfolioSerializer.export_to_json` always writes under
 #: ``market_parameters``, and on each position, that its reader needs. A JSON
-#: book is read only in this format (#527); a 1.x file is converted once by
-#: ``deltadewa.upgrade_to_2``. ``exercise_style`` is not here: a position
-#: without one takes the program's style (the YAML format documents it as
-#: optional).
+#: book is read only in this format (#527). ``exercise_style`` is not here:
+#: a position without one takes the program's style (the YAML format
+#: documents it as optional).
 JSON_MARKET_KEYS: tuple[str, ...] = (
     "spot_price",
     "volatility",
@@ -92,8 +91,8 @@ def _require_written_keys(data: dict[str, Any], filepath: str | Path) -> None:
     if missing:
         raise ValueError(
             f"{filepath} is not a book this version saved: it has no "
-            f"{', '.join(missing)}. A book saved by 1.x is converted once "
-            "with `python -m deltadewa.upgrade_to_2`.",
+            f"{', '.join(missing)}. A book saved by 1.x is converted with "
+            "the script in tag v2.0.1 (docs/RUNBOOK.md §7).",
         )
 
 

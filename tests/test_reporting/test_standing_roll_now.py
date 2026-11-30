@@ -370,8 +370,8 @@ class TestTheWeekCount:
 class TestWeeksWithNoActionRecorded:
     """A week that recorded no action at all (#472).
 
-    A snapshot from before 0.10.0 recorded none, and converts to this
-    (``deltadewa.upgrade_to_2``): the standing run reads the verdict instead.
+    A snapshot from before 0.10.0 recorded none, and its conversion from 1.x
+    kept it so: the standing run reads the verdict instead.
     """
 
     @staticmethod

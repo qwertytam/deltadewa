@@ -497,7 +497,7 @@ class TestOnlyTheCurrentJsonFormatLoads:
 
         with pytest.raises(ValueError, match=re.escape(named)) as raised:
             PortfolioSerializer(tmp_path).import_from_json(path)
-        assert "upgrade_to_2" in str(raised.value)
+        assert "tag v2.0.1" in str(raised.value)
 
     def test_the_writer_writes_every_required_key(
         self,

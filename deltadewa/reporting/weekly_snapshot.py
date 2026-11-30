@@ -98,9 +98,9 @@ class WeeklySnapshot:
         roll_now_legs: Every leg whose roll plan action is ROLL NOW, by label
             (``("PUT 5,300",)``); ``()`` when none is; ``None`` when no
             action was recorded (a digest assembled without the IPS, which
-            decides none, or a snapshot from before 0.10.0, converted by
-            ``deltadewa.upgrade_to_2``). The worst leg alone cannot say
-            this: it is chosen by verdict first, so a short or non-put leg
+            decides none, or a snapshot from before 0.10.0, converted from
+            1.x). The worst leg alone cannot say this: it is chosen by
+            verdict first, so a short or non-put leg
             graded ROLL (which has no action) can outrank a long put at ROLL
             NOW, and the standing run (#472) would miss the leg the roll
             table shows.
@@ -203,8 +203,8 @@ class WeeklySnapshot:
     def from_json_dict(cls, data: dict[str, Any]) -> WeeklySnapshot:
         """Deserialize from ``to_json_dict``'s output.
 
-        Every key is required: a file missing one raises ``KeyError``. A file
-        saved by 1.x is converted once by ``deltadewa.upgrade_to_2``.
+        Every key is required: a file missing one raises ``KeyError``.
+        There is no reader for a file 1.x saved.
         """
         roll_now_legs = data["roll_now_legs"]
         return cls(

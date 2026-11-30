@@ -824,9 +824,26 @@ backup." Recreate it from the private ops doc's own copy (kept current
 there per §14's quarterly review) before the jobs service can send email
 or the backup cron can run on this new droplet.
 
-A backup taken under 1.x and restored onto 2.0.0 needs the same
-conversion: run step 4 of "Upgrading 1.x to 2.0.0" (§9) before starting
-the app.
+**A backup taken under 1.x needs converting first.** This version cannot
+read a book or weekly snapshot that 1.x saved. The converter was removed
+after 2.0.1, so run it from that tag, with the app stopped
+(`docker compose stop app`). The `jobs` container needs `.env`'s SMTP
+block (§10). The first run is a dry run, which writes nothing:
+
+```bash
+git fetch --tags && git checkout v2.0.1
+docker compose build jobs
+docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_2
+docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_2 --write
+```
+
+`--write` copies the files it will change into
+`exports/upgrade-backup-2.0.0/`, converts them, and checks that every one
+loads. Expect exit 0; a file it cannot read is named, and nothing is
+written. If it exits 1 with "Converted, but some files do not load", do
+not start the app: copy the backed-up files over the converted ones and
+keep the names it printed. Otherwise, check out the tag you are deploying
+again, then `docker compose build app jobs` and `docker compose up -d`.
 
 ### 7.1. Recovery drill — run this before you need it
 
@@ -1228,68 +1245,6 @@ Option A, an empty `sudo crontab -l | grep BACKUP_` is expected. A manual
 run differs between the two options (§11). The offsite backup does not
 carry `backup.env`, so a new droplet needs the values set again, from the
 private ops doc.
-
-**Upgrading 1.x to 2.0.0 (once).** 2.0.0 keeps no reader for a 1.x file
-format and no default for a policy key 1.x filled in, so the steps go in
-this order, in one sitting:
-
-1. **When:** after a Sunday digest has run and the Monday 15:30 UTC after it
-   has passed, and before the next Sunday 03:00 UTC (the digest move below
-   needs this window, and the files must be converted before 2.0.0's first
-   digest).
-2. Copy `config/ips.yaml` to a backup outside the checkout (for example
-   `cp config/ips.yaml ~/ips.yaml.pre-2.0.0`). Then edit
-   `config/ips.yaml` itself, which is what the build bakes in:
-   - Add every key of `market_environment`, `sizing`, `vega`,
-     `pricing_inputs`, `maturity_buckets` and `maturity_selection` that it
-     lacks (#527). Keep any value you already set. For a key you lack, the
-     number it ran on before 2.0.0 is the template's
-     (`config/ips.example.yaml`), except
-     `market_environment.data_ttl_minutes`, which ran on 15 minutes. A key
-     the template marks EXAMPLE VALUE is yours to choose (§7.2);
-     `data_ttl_minutes` must be longer than the time between refreshes.
-   - Replace `pricing_feed.max_quote_age_days` with
-     `max_quote_age_sessions` (#519).
-   - If `pricing_feed.chain_source` is `cboe`, set `marketdata` or `none`
-     (#523).
-3. `git fetch --tags && git checkout v2.0.0`, then `docker compose build app
-   jobs`, then `docker compose run --rm app python -m deltadewa.ips_config
-   --check config/ips.yaml`. A missing key fails here and is named, one
-   section at a time: fix it, rebuild and rerun until it loads. Do not
-   start the app yet.
-4. Stop the 1.x app, so it cannot save a book in the old format after it is
-   converted: `docker compose stop app`. Then convert the saved files with
-   the new image (the `jobs` container needs `.env`'s SMTP block, §10).
-   First a dry run, then `--write`:
-
-   ```bash
-   docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_2
-   docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_2 --write
-   ```
-
-   The dry run counts the weekly snapshots by kind and the books not yet in
-   the 2.0.0 format, and writes nothing. `--write` copies those files into
-   `exports/upgrade-backup-2.0.0/`, converts them so each reads as 1.x read
-   it, then loads every one with 2.0.0's readers. Expect exit 0 and the same
-   number of snapshots as before. A file it cannot read stops it before any
-   write, and is named. A second run changes nothing. Skipping this step
-   matters: 2.0.0's app does not start on a book missing a key, and its
-   digest skips every 1.x snapshot with only a warning in its log, which
-   shortens its week counts without saying so.
-
-   If `--write` exits 1 with "Converted, but some files do not load", do
-   not start 2.0.0: copy the files in `exports/upgrade-backup-2.0.0/` back
-   over the converted ones, go back to the 1.x tag (§4, and the
-   `ips.yaml` backup), and report the files it named. Otherwise, `docker
-   compose up -d`.
-5. Move the digest's crontab line and heartbeat schedule (below), and
-   delete `cache/chain_SPX.json` and `cache/chain_SPX.prev.json` if they
-   exist (#523).
-6. Check `/health` (if the app does not come up, `docker compose logs
-   app`). Rerun the dry run: it should say `would convert: 0 file(s)` and
-   name no problem. After the first Monday digest, which covers 8 days,
-   `grep "Skipping unreadable snapshot" logs/weekly_report.log` should find
-   nothing. Then `exports/upgrade-backup-2.0.0/` can be deleted.
 
 **Moving the digest from Sunday to Monday (once, upgrading from 1.x).**
 Time the edit, or one week comes out wrong:

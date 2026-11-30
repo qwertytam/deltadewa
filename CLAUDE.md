@@ -114,9 +114,9 @@ with a test — not in a page callback.
   retained option, or default that exists only so an older file loads. A key whose meaning changes gets a new,
   **required** name. A saved record is never just discarded: back it up and
   convert it once. What counts as breaking, and the version number it takes,
-  is in `docs/RELEASING.md`. #527 removed the compatibility code there was;
-  `deltadewa/upgrade_to_2.py` converts a 1.x host's files once and is
-  deleted after the host is converted.
+  is in `docs/RELEASING.md`. #527 removed the compatibility code there was.
+  Its one-time 1.x converter is deleted too, now that the host is converted;
+  the `v2.0.1` tag still holds it (RUNBOOK §7).
 - **Line length 80**, target `py311`.
 - **Docstrings required** (`pydocstyle`/`D`) on modules, classes, and public functions.
 - **Type annotations required** (`ANN`) on all new code; keep `mypy` clean.

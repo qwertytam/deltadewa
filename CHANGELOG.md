@@ -17,7 +17,13 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Removed
+
+- **The one-time 1.x converter, `deltadewa.upgrade_to_2`** (#527). The host
+  is converted. Its steps, RUNBOOK §9 "Upgrading 1.x to 2.0.0", go with it.
+  The 2.0.0 entry below names both, and the `v2.0.1` tag still holds them.
+  To convert a 1.x backup, run the script from that tag (RUNBOOK §7); the
+  message that refuses a 1.x book now says so.
 
 ## [2.0.1] - 2026-11-30
 
