@@ -27,7 +27,7 @@ The gate a change must pass, all via `poetry run`:
 poetry run pytest                # every test green
 poetry run mypy deltadewa        # strict mode — pyproject.toml's [tool.mypy]
 poetry run ruff check .          # lint
-poetry run ruff format .         # line length 80
+poetry run ruff format --check . # line length 80; drop --check to rewrite
 poetry run pylint deltadewa      # must score 10.00/10, not just "no errors"
 ```
 
