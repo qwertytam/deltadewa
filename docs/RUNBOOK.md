@@ -1088,6 +1088,10 @@ one problem per run; work through it rather than guessing:
   close, settle, each with its price and fees — and every book edit that
   had no fill) and `marks.jsonl` (one mark of the whole book per date it
   was marked, weekly). Append-only and never pruned: about 200 KB a year.
+  A third file, `.lock`, is empty: each write holds a lock on it so two
+  writers cannot both append (#496). A write that waits 30 seconds for it
+  fails with `filelock`'s `Timeout` and writes nothing; run it again once
+  the other writer has finished.
   It is **the one file in `exports/` that cannot be rebuilt**, since a
   past fill or mark cannot be recovered after the fact. It rides the
   nightly encrypted backup with everything else. Never edit a line in

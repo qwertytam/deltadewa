@@ -2480,7 +2480,9 @@ readings, per series.
 ### Batch 8c — skew window, liquidity checklist, skew beta
 
 **Status: done** — PR #430 (`0efe0dd`), merged 2026-11-09; first tag
-`v0.9.3`. #317 and review findings N5 and N9 to N11.
+`v0.9.3`. The code half of #317 (the issue stays open for its handbook half)
+and review findings N5 and N9 to N11. N11 left forward variance unbanded, so
+#417 is still open.
 
 ### Batch 8d — a ladder, as an object (#410)
 

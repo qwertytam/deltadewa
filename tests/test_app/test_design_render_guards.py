@@ -19,7 +19,11 @@ from deltadewa.app.pages import design
 from deltadewa.app.pages.design import book, page
 from deltadewa.app.pages.design.exploration import spot_vol, vega_term
 from deltadewa.app.pages.design.planning import compliance as compliance_panel
-from deltadewa.app.pages.design.planning import liquidity, monetization
+from deltadewa.app.pages.design.planning import (
+    ladder_composer,
+    liquidity,
+    monetization,
+)
 from deltadewa.app.pages.design.planning import market_env as market_env_panel
 from deltadewa.state import ProgramState
 
@@ -213,6 +217,23 @@ class TestOneRaiseDegradesOnlyWhatItFeeds:
         assert slider.max == spot_vol._FALLBACK_MAX_DAYS
         assert healthy_ids - _ids(layout) == set()
 
+    def test_a_rung_parser_failure_costs_only_the_composer(
+        self,
+        app: ProgramDashApp,
+        healthy_ids: set[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        healthy = design.render(app)
+        inside = _ids(_by_id(healthy, ladder_composer._PANEL_ID))
+        monkeypatch.setattr(ladder_composer, "_parse_rungs", _boom)
+
+        layout = design.render(app)
+
+        assert len(_error_notices(layout)) == 1
+        panel = _by_id(layout, ladder_composer._PANEL_ID)
+        assert len(_error_notices(panel)) == 1
+        assert healthy_ids - _ids(layout) <= inside
+
     def test_bad_maturity_buckets_cost_only_the_vega_term_panel(
         self,
         app: ProgramDashApp,
@@ -304,6 +325,35 @@ class TestRefreshCallbacksReplaceStaleMarkup:
 
         assert status == 200
         assert _ERROR_CLASS in body
+
+
+class TestTheLegDropdownRefresh:
+    def test_a_failed_refresh_empties_the_options(
+        self,
+        app: ProgramDashApp,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Old options would let a quote be recorded against a gone leg."""
+        monkeypatch.setattr(liquidity, "_leg_options", _boom)
+        response = app.server.test_client().post(
+            "/_dash-update-component",
+            json={
+                "output": f"{liquidity._LEG_INPUT}.options",
+                "outputs": {"id": liquidity._LEG_INPUT, "property": "options"},
+                "inputs": [
+                    {
+                        "id": book.BOOK_VERSION_STORE,
+                        "property": "data",
+                        "value": 1,
+                    },
+                ],
+                "changedPropIds": [f"{book.BOOK_VERSION_STORE}.data"],
+            },
+        )
+
+        assert response.status_code == 200
+        body = response.get_json()["response"]
+        assert body[liquidity._LEG_INPUT]["options"] == []
 
 
 class TestThePageBackstop:

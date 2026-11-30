@@ -492,7 +492,15 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Input(BOOK_VERSION_STORE, "data"),
     )
     def _refresh_leg_options(_version: int) -> list[dict[str, str]]:
-        return _leg_options(app.program_state.portfolio)
+        # No room for a notice in an options list: a failed refresh empties
+        # it, so a quote can never be recorded against the old legs (#489).
+        unlisted: list[dict[str, str]] = []
+        options, _notice = safe_value(
+            lambda: _leg_options(app.program_state.portfolio),
+            unlisted,
+            failed="The held legs could not be listed.",
+        )
+        return options
 
     @app.callback(
         Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),
