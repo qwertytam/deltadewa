@@ -284,6 +284,39 @@ class TestTheRateRow:
             "observed": SESSION.isoformat(),
         }
 
+    def test_a_recorded_session_with_no_rate_gets_the_one_row(
+        self,
+        snapshot,
+        tmp_path: Path,
+    ) -> None:
+        """A 2.x refresh, or a failed rate fetch, left the session without."""
+        written = append_daily_record(snapshot, [_HELD], tmp_path)
+        path = tmp_path / "SPX-2026.jsonl"
+        before = _rows(path)
+
+        assert written > 0
+        again = append_daily_record(
+            snapshot,
+            [_HELD],
+            tmp_path,
+            rate=_rate(4.1, SESSION),
+            rate_series="DGS1",
+        )
+        third = append_daily_record(
+            snapshot,
+            [_HELD],
+            tmp_path,
+            rate=_rate(4.1, SESSION),
+            rate_series="DGS1",
+        )
+
+        assert (again, third) == (1, 0)
+        *kept, added = _rows(path)
+        assert kept == before
+        assert added["kind"] == "rate"
+        (session,) = read_recent_sessions(tmp_path)
+        assert session.rate == RecordedRate("DGS1", 4.1, SESSION)
+
     def test_no_rate_writes_no_rate_row(
         self,
         snapshot,
@@ -357,6 +390,31 @@ class TestReadRecentSessions:
 
         assert session.session == SESSION
         assert session.quotes
+
+    def test_an_undecodable_byte_costs_only_its_row(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        _record(tmp_path, SESSION, 4.1)
+        path = tmp_path / "SPX-2026.jsonl"
+        path.write_bytes(path.read_bytes() + b"\xff\xfe not text\n")
+
+        (session,) = read_recent_sessions(tmp_path)
+
+        assert session.session == SESSION
+        assert session.quotes
+
+    def test_a_file_that_cannot_be_opened_costs_only_itself(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A directory under the year's file name stands in for it."""
+        _record(tmp_path, SESSION, 4.1)
+        (tmp_path / "SPX-2027.jsonl").mkdir()
+
+        (session,) = read_recent_sessions(tmp_path)
+
+        assert session.session == SESSION
 
     def test_a_session_with_only_a_rate_has_no_spot_and_is_left_out(
         self,

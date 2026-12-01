@@ -28,7 +28,9 @@ quotes are read together, so an IV is solved at the spot and rate of its
 own session.
 
 Idempotent per session: a second run for a session already recorded writes
-nothing. A book that cannot be read costs only the ``held`` rows.
+nothing, except the ``rate`` row if the session has none (one recorded before
+9c.3, or on a run whose rate fetch failed). A book that cannot be read costs
+only the ``held`` rows, and a row that cannot be read back costs only itself.
 """
 
 from __future__ import annotations
@@ -245,16 +247,59 @@ def _row(
     }
 
 
+def _read_text(path: Path) -> str:
+    """Read *path*; an undecodable byte spoils its own row, not the file."""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def _last_session(path: Path) -> str | None:
     """Return the session of the file's last readable row, or ``None``."""
     if not path.exists():
         return None
-    for line in reversed(path.read_text(encoding="utf-8").splitlines()):
+    for line in reversed(_read_text(path).splitlines()):
         try:
             return str(json.loads(line)["session"])
         except (ValueError, KeyError, TypeError):
             continue
     return None
+
+
+def _has_rate_row(path: Path, session: str) -> bool:
+    """Whether *path* records a rate for *session*."""
+    for line in _read_text(path).splitlines():
+        try:
+            row = json.loads(line)
+            if row["session"] == session and row["kind"] == "rate":
+                return True
+        except (ValueError, KeyError, TypeError):
+            continue
+    return False
+
+
+def _rate_row(
+    session: str,
+    rate: Observation[float],
+    series: str,
+) -> dict[str, Any]:
+    return {
+        "session": session,
+        "kind": "rate",
+        "series": series,
+        "value": rate.value,
+        "observed": (
+            None if rate.as_of is None else rate.as_of.date().isoformat()
+        ),
+    }
+
+
+def _append_rows(path: Path, rows: Sequence[dict[str, Any]]) -> None:
+    payload = "".join(json.dumps(row) + "\n" for row in rows)
+    if path.exists() and not _read_text(path).endswith("\n"):
+        # A torn final row (a crash mid-append): start on a fresh line so
+        # the first new row is not glued onto the corrupt one.
+        payload = "\n" + payload
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(payload)
 
 
 def append_daily_record(
@@ -277,14 +322,23 @@ def append_daily_record(
 
     Returns:
         The number of rows written; ``0`` when this session is already
-        recorded.
+        recorded, rate included. A recorded session with no rate row gets
+        that one row.
 
     """
     history_dir.mkdir(parents=True, exist_ok=True)
     path = history_dir / f"SPX-{snapshot.session_date.year}.jsonl"
     session = snapshot.session_date.isoformat()
+    rate_rows = (
+        []
+        if rate is None or rate_series is None
+        else [_rate_row(session, rate, rate_series)]
+    )
     if _last_session(path) == session:
-        return 0
+        if not rate_rows or _has_rate_row(path, session):
+            return 0
+        _append_rows(path, rate_rows)
+        return len(rate_rows)
     rows: list[dict[str, Any]] = []
     for contract in held or ():
         quote = snapshot.match(
@@ -302,27 +356,8 @@ def append_daily_record(
     rows.extend(
         _row("market", quote, snapshot) for quote in market_quotes(snapshot)
     )
-    if rate is not None and rate_series is not None:
-        rows.append(
-            {
-                "session": session,
-                "kind": "rate",
-                "series": rate_series,
-                "value": rate.value,
-                "observed": (
-                    None
-                    if rate.as_of is None
-                    else rate.as_of.date().isoformat()
-                ),
-            },
-        )
-    payload = "".join(json.dumps(row) + "\n" for row in rows)
-    if path.exists() and not path.read_text(encoding="utf-8").endswith("\n"):
-        # A torn final row (a crash mid-append): start on a fresh line so
-        # the new session's first row is not glued onto the corrupt one.
-        payload = "\n" + payload
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(payload)
+    rows.extend(rate_rows)
+    _append_rows(path, rows)
     return len(rows)
 
 
@@ -385,7 +420,8 @@ def read_recent_sessions(
     """Read the newest recorded sessions back, newest first.
 
     A row that cannot be read is skipped with a warning, never fatal: one
-    torn line must not leave the book unpriced.
+    torn line must not leave the book unpriced. Neither must a file that
+    cannot be opened, which is skipped the same way.
 
     Args:
         history_dir: ``exports/chain-history``. Missing reads as empty.
@@ -402,7 +438,16 @@ def read_recent_sessions(
     found: dict[date, _Building] = {}
     skipped = 0
     for path in sorted(history_dir.glob("SPX-*.jsonl"), reverse=True):
-        for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            lines = _read_text(path).splitlines()
+        except OSError:
+            _logger.warning(
+                "chain history: %s could not be read and is skipped",
+                path.name,
+                exc_info=True,
+            )
+            continue
+        for line in lines:
             if not line.strip():
                 continue
             try:
