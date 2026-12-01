@@ -35,6 +35,7 @@ from deltadewa.app.chrome import (
 )
 from deltadewa.app.health_checks import run_checks, summarize
 from deltadewa.app.pages import design, monitor
+from deltadewa.app.pages.design.book import BOOK_VERSION_STORE
 from deltadewa.app.panel_guard import safe_chrome, safe_page
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.marketdata import MarketDataError, default_cache_dir
@@ -298,6 +299,10 @@ def _feed_payload(
     return payload
 
 
+#: The element the shared header is drawn into, so an edit can redraw it.
+_CHROME_SLOT: Final = "chrome-slot"
+
+
 class FetchCapableProviderError(RuntimeError):
     """Raised when ``create_app`` is given a provider that can live-fetch.
 
@@ -428,7 +433,7 @@ def create_app(
                 html.Div(
                     [
                         build_page_nav(_NAV_ITEMS, current=None),
-                        safe_chrome(_chrome),
+                        html.Div(safe_chrome(_chrome), id=_CHROME_SLOT),
                     ],
                     className="chrome-shell",
                 ),
@@ -440,6 +445,17 @@ def create_app(
     app.layout = _serve_layout
     design.register_callbacks(app)
     monitor.register_callbacks(app)
+
+    @app.callback(
+        Output(_CHROME_SLOT, "children"),
+        Input(BOOK_VERSION_STORE, "data"),
+        prevent_initial_call=True,
+    )
+    def _refresh_chrome(_version: int) -> Component:
+        # The header lists overrides, unpriced lots and a due dividend, all
+        # of which a /design edit changes without a page load. The store
+        # exists only on /design, so no other page fires this.
+        return safe_chrome(_chrome)
 
     @app.callback(Output(NAV_ID, "children"), Input("url", "pathname"))
     def _render_nav(pathname: str | None) -> list[Component]:

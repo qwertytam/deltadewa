@@ -90,6 +90,10 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   it and the pages did not.
 - **A digest with no sections no longer explains section numbers**: the
   build-failure alert's footer pointed readers at sections it did not have.
+- **The header follows an edit on `/design`.** It is redrawn after a change,
+  so a new override, an unpriced lot or a confirmed dividend shows without a
+  page load. A change that makes the book priced or unpriced loads the page
+  again.
 
 ### Removed
 

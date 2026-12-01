@@ -11,6 +11,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
+from dash import no_update
 
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import OverrideKind
@@ -311,18 +312,30 @@ class TestTheReloadHint:
     _CLEAR: ClassVar = {"target": "spot", "action": "clear", "value": None}
 
     @staticmethod
-    def _confirm(state: ProgramState, raw: dict[str, Any]) -> str:
-        _, status, recorded = panel.confirm_override(raw, 0, state)
+    def _confirm(state: ProgramState, raw: dict[str, Any]) -> tuple:
+        version, status, recorded, reload_to = panel.confirm_override(
+            raw,
+            7,
+            state,
+        )
         assert recorded
-        return collect_text(status)
+        return version, collect_text(status), reload_to
 
-    def test_each_way_across_is_said(self, tmp_path: Path) -> None:
+    def test_each_way_across_reloads_and_redraws_nothing(
+        self,
+        tmp_path: Path,
+    ) -> None:
         """A rate but no chain: your spot is all that can price the book."""
         state = _state(tmp_path, FedProvider(chains={}, rates={"DGS1": 4.5}))
         assert not state.priced
 
-        assert "priced now: reload" in self._confirm(state, self._SET)
-        assert "no longer priced" in self._confirm(state, self._CLEAR)
+        version, said, reload_to = self._confirm(state, self._SET)
+        assert (version, reload_to) == (no_update, "/design")
+        assert "priced now: reloading" in said
+
+        version, said, reload_to = self._confirm(state, self._CLEAR)
+        assert (version, reload_to) == (no_update, "/design")
+        assert "no longer priced: reloading" in said
 
     def test_the_review_does_not_claim_a_chain_it_has_not_got(
         self,
@@ -344,10 +357,13 @@ class TestTheReloadHint:
 
         assert "the IVs read from the chain" in collect_text(review)
 
-    def test_staying_priced_says_nothing(self, tmp_path: Path) -> None:
+    def test_staying_priced_redraws_in_place(self, tmp_path: Path) -> None:
         state = _state(tmp_path)
 
-        assert "reload" not in self._confirm(state, self._SET)
+        version, said, reload_to = self._confirm(state, self._SET)
+
+        assert (version, reload_to) == (8, no_update)
+        assert "reload" not in said
 
     def test_staying_unpriced_does_not_say_no_longer(
         self,
@@ -355,7 +371,10 @@ class TestTheReloadHint:
     ) -> None:
         state = _state(tmp_path, FedProvider(chains={}, rates={}))
 
-        assert "reload" not in self._confirm(state, self._SET)
+        version, said, reload_to = self._confirm(state, self._SET)
+
+        assert (version, reload_to) == (8, no_update)
+        assert "reload" not in said
 
 
 class TestTheOverrideDisclosure:

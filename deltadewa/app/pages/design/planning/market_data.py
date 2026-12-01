@@ -69,12 +69,14 @@ _CONFIRM_ROW = "market-data-confirm-row"
 _CONFIRM_BUTTON = "market-data-apply"
 _CANCEL_BUTTON = "market-data-cancel"
 _PENDING = "market-data-pending"
+_RELOAD = "market-data-reload"
+_PAGE_PATH: Final = "/design"
 
 _UNEXPECTED = "Something went wrong — see the server log."
 #: The page's layout differs between a priced and an unpriced book, so a
 #: change that moves between them is only shown by a reload.
-_NOW_UNPRICED: Final = " The book is no longer priced: reload the page."
-_NOW_PRICED: Final = " The book is priced now: reload the page."
+_NOW_UNPRICED: Final = " The book is no longer priced: reloading the page."
+_NOW_PRICED: Final = " The book is priced now: reloading the page."
 
 
 def _view(app: ProgramDashApp, ips_config: IpsConfig) -> Component:
@@ -177,12 +179,16 @@ def confirm_override(
     pending: dict[str, Any] | None,
     version: int,
     state: ProgramState,
-) -> tuple[Any, Component, bool]:
+) -> tuple[Any, Component, bool, Any]:
     """Record the reviewed change.
 
     Returns:
-        ``(book_version, status, recorded)``. The version is ``no_update``
-        unless it was recorded: a refused write never bumps it.
+        ``(book_version, status, recorded, reload_to)``. The version is
+        ``no_update`` unless it was recorded: a refused write never bumps it.
+        When the change moves the book between priced and unpriced, the
+        page's layout is the wrong one, so ``reload_to`` is the page to load
+        and the version is left alone: redrawing the open panels would ask
+        them for a book that is not there.
 
     """
     if not pending:
@@ -190,6 +196,7 @@ def confirm_override(
             no_update,
             _status("Review the change first, then confirm it.", error=True),
             False,
+            no_update,
         )
     said: list[str] = []
     was_priced = state.priced
@@ -201,11 +208,12 @@ def confirm_override(
 
     error = _guarded_mutation(_record)
     if error is not None:
-        return no_update, _status(error, error=True), False
+        return no_update, _status(error, error=True), False, no_update
     message = f"Done: {said[0]}"
     if state.priced != was_priced:
         message += _NOW_PRICED if state.priced else _NOW_UNPRICED
-    return version + 1, _status(message, error=False), True
+        return no_update, _status(message, error=False), True, _PAGE_PATH
+    return version + 1, _status(message, error=False), True, no_update
 
 
 def confirm_dividend(
@@ -343,6 +351,7 @@ def _controls() -> html.Div:
                 hidden=True,
             ),
             dcc.Store(id=_PENDING, data=None),
+            dcc.Location(id=_RELOAD, refresh=True),
         ],
         className="pricing-controls",
     )
@@ -422,6 +431,7 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Output(_PENDING, "data", allow_duplicate=True),
         Output(_CONFIRM_ROW, "hidden", allow_duplicate=True),
         Output(_REVIEW_TEXT, "children", allow_duplicate=True),
+        Output(_RELOAD, "href"),
         Input(_CONFIRM_BUTTON, "n_clicks"),
         State(_PENDING, "data"),
         State(BOOK_VERSION_STORE, "data"),
@@ -433,15 +443,15 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         version: int,
     ) -> tuple[Any, ...]:
         if not n_clicks:
-            return (no_update,) * 5
-        new_version, status, recorded = confirm_override(
+            return (no_update,) * 6
+        new_version, status, recorded, reload_to = confirm_override(
             pending,
             version,
             app.program_state,
         )
         if not recorded:
-            return new_version, status, no_update, no_update, no_update
-        return new_version, status, None, True, []
+            return (new_version, status, *(no_update,) * 4)
+        return new_version, status, None, True, [], reload_to
 
     @app.callback(
         Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),
