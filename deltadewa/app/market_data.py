@@ -329,7 +329,7 @@ def _book_rows(
                     html.Td(f"{dividend.value:.2%}"),
                     html.Td(
                         "Your value",
-                        className="origin origin--override"
+                        className="origin origin--due"
                         if dividend.due
                         else "origin",
                     ),

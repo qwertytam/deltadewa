@@ -2465,7 +2465,7 @@ class TestMarketEnvironmentPanel:
         # N5: the reason is stated in operator words, not as the internal
         # token and attribute name it used to render verbatim.
         assert "INSUFFICIENT DATA" in text
-        assert "Market data is STATIC" in text
+        assert "Market readings are STATIC" in text
         assert "INSUFFICIENT_DATA" not in text
         assert "data_quality" not in text
 

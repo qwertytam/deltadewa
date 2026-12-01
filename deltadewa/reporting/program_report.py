@@ -2010,7 +2010,7 @@ def render_markdown(report: ProgramReport) -> str:
         ]
         if d.data_quality_note is not None:
             lines += [
-                f"> withheld: data quality — {d.data_quality_note}",
+                f"> withheld: market readings — {d.data_quality_note}",
                 "",
             ]
 
@@ -2164,7 +2164,7 @@ def render_html_body(report: ProgramReport) -> str:
     if report.decision is not None:
         d = report.decision
         note_html = (
-            f'<p class="note">withheld: data quality &mdash; '
+            f'<p class="note">withheld: market readings &mdash; '
             f"{escape(d.data_quality_note)}</p>"
             if d.data_quality_note is not None
             else ""

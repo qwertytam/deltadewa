@@ -71,7 +71,10 @@ _CANCEL_BUTTON = "market-data-cancel"
 _PENDING = "market-data-pending"
 
 _UNEXPECTED = "Something went wrong — see the server log."
-_RELOAD = " The book is no longer priced: reload the page."
+#: The page's layout differs between a priced and an unpriced book, so a
+#: change that moves between them is only shown by a reload.
+_NOW_UNPRICED: Final = " The book is no longer priced: reload the page."
+_NOW_PRICED: Final = " The book is priced now: reload the page."
 
 
 def _view(app: ProgramDashApp, ips_config: IpsConfig) -> Component:
@@ -189,6 +192,7 @@ def confirm_override(
             False,
         )
     said: list[str] = []
+    was_priced = state.priced
 
     def _record() -> None:
         entry = io.parse_entry(pending, state)
@@ -199,8 +203,8 @@ def confirm_override(
     if error is not None:
         return no_update, _status(error, error=True), False
     message = f"Done: {said[0]}"
-    if not state.priced:
-        message += _RELOAD
+    if state.priced != was_priced:
+        message += _NOW_PRICED if state.priced else _NOW_UNPRICED
     return version + 1, _status(message, error=False), True
 
 

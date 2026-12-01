@@ -302,7 +302,7 @@ class FetchCapableProviderError(RuntimeError):
     """Raised when ``create_app`` is given a provider that can live-fetch.
 
     The app runs unattended and must never depend on network reachability —
-    a feed outage should degrade the chrome to STALE, not take the app
+    a feed outage should raise the header's alarm, not take the app
     down. Checked structurally via ``MarketDataProvider.is_read_only``
     rather than trusted from a docstring.
     """
@@ -336,8 +336,8 @@ def create_app(
         market_data: Market data provider. Must never perform a live
             fetch — pass a read-only provider (e.g.
             ``CboeFredProvider(read_only=True)``); this app only reads
-            cached/last-good values, so a feed outage degrades the chrome
-            to STALE rather than taking the app down. Enforced at
+            cached/last-good values, so a feed outage raises the header's
+            alarm rather than taking the app down. Enforced at
             construction via ``market_data.is_read_only``.
         ips_config: Hedge program policy, used to classify market
             conditions and to age the prices for the header. ``None`` (no
@@ -377,7 +377,7 @@ def create_app(
         MarketEnvironment, ProvenanceLedger | None
     ]:
         # Re-assessed per request (not baked in once at startup) so a feed
-        # outage that starts mid-session still shows STALE on the next
+        # outage that starts mid-session still shows its age on the next
         # page load. Cheap: market_data is expected to be read-only, i.e.
         # a local cache read, never a network call.
         #

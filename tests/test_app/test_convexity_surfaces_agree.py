@@ -585,6 +585,28 @@ class TestAZeroBookIsUnmeasuredEverywhere:
         )
         assert "compliance-verdict--incomplete" in verdict.className
 
+    def test_with_nothing_graded_it_does_not_say_all_is_in_policy(
+        self,
+    ) -> None:
+        rows = tuple(
+            IpsComplianceRow(
+                metric=metric,
+                target="a band",
+                actual="\u2014",
+                passes=None,
+            )
+            for metric in ("Annual carry cost", "Vega sufficiency")
+        )
+        compliance = IpsComplianceSection(rows=rows, all_pass=False)
+
+        verdict = compliance_strip(compliance, stale_mark=None).children[0]
+
+        assert verdict.children == (
+            "IPS compliance: INCOMPLETE \u2014 nothing could be checked: "
+            "Annual carry cost, Vega sufficiency could not be measured."
+        )
+        assert "compliance-verdict--incomplete" in verdict.className
+
     def test_a_real_breach_is_still_a_fail_and_names_the_gap(self) -> None:
         """The zero book's vega is out of band: FAIL, and says what is open."""
         compliance = build_ips_compliance(

@@ -1313,7 +1313,7 @@ class TestAnUnmeasuredConvexityRendersAsUnmeasured:
         assert decision is not None
         assert decision.verdict == "INSUFFICIENT_DATA"
         assert "could not be measured" in decision.rationale
-        # Not labelled "withheld: data quality": the market data is fine.
+        # Not labelled "withheld: market readings": the readings are fine.
         assert decision.data_quality_note is None
 
     def test_a_breach_still_outranks_it(self) -> None:

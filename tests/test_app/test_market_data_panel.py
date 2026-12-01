@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
@@ -302,6 +302,40 @@ class TestAnActiveOverride:
         line = find_by_class(view, "market-data-override")
         assert line is not None
         assert "40.00%" in collect_text(line)
+
+
+class TestTheReloadHint:
+    """The page's layout differs between a priced and an unpriced book."""
+
+    _SET: ClassVar = {"target": "spot", "action": "set", "value": "4900"}
+    _CLEAR: ClassVar = {"target": "spot", "action": "clear", "value": None}
+
+    @staticmethod
+    def _confirm(state: ProgramState, raw: dict[str, Any]) -> str:
+        _, status, recorded = panel.confirm_override(raw, 0, state)
+        assert recorded
+        return collect_text(status)
+
+    def test_each_way_across_is_said(self, tmp_path: Path) -> None:
+        """A rate but no chain: your spot is all that can price the book."""
+        state = _state(tmp_path, FedProvider(chains={}, rates={"DGS1": 4.5}))
+        assert not state.priced
+
+        assert "priced now: reload" in self._confirm(state, self._SET)
+        assert "no longer priced" in self._confirm(state, self._CLEAR)
+
+    def test_staying_priced_says_nothing(self, tmp_path: Path) -> None:
+        state = _state(tmp_path)
+
+        assert "reload" not in self._confirm(state, self._SET)
+
+    def test_staying_unpriced_does_not_say_no_longer(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path, FedProvider(chains={}, rates={}))
+
+        assert "reload" not in self._confirm(state, self._SET)
 
 
 class TestTheOverrideDisclosure:

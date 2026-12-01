@@ -233,10 +233,17 @@ def compliance_strip(
         modifier = "pass"
     elif standing is ComplianceStanding.INCOMPLETE:
         # Nothing is breached, but a banded metric could not be read: not a
-        # PASS (it was not checked) and not a FAIL (nothing breached).
+        # PASS (it was not checked) and not a FAIL (nothing breached). With
+        # every row unmeasured, as with one lot unpriced, "nothing is out of
+        # policy" would reassure about a book nothing graded.
+        unmeasured = compliance.unmeasured_metrics
+        found = (
+            "nothing could be checked:"
+            if len(unmeasured) == len(compliance.rows)
+            else "nothing is out of policy, but"
+        )
         text = (
-            f"{lead}: INCOMPLETE — nothing is out of policy, but "
-            f"{', '.join(compliance.unmeasured_metrics)} "
+            f"{lead}: INCOMPLETE — {found} {', '.join(unmeasured)} "
             f"{COULD_NOT_BE_MEASURED}."
         )
         modifier = "incomplete"

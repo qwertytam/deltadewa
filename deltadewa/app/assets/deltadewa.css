@@ -1311,7 +1311,8 @@ fieldset.trade-leg {
 }
 
 .origin--last-good,
-.origin--fill {
+.origin--fill,
+.origin--due {
   color: #7a3e00;
   font-weight: 600;
 }
