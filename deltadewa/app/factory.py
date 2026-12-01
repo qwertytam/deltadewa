@@ -19,7 +19,10 @@ from flask import jsonify
 
 from deltadewa.analysis.cache import ScenarioGridCache
 from deltadewa.analysis.market_environment import assess_market_environment
-from deltadewa.analysis.pricing_resolution import newer_cached_session
+from deltadewa.analysis.pricing_resolution import (
+    newer_cached_session,
+    origin_at,
+)
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.spot_reading import check_spot
 from deltadewa.app.chrome import (
@@ -113,6 +116,8 @@ def _pricing_payload(
     provider: MarketDataProvider,
     ips_config: IpsConfig | None,
     ledger: ProvenanceLedger,
+    *,
+    now: datetime,
 ) -> dict[str, Any]:
     """Build ``/health``'s ``pricing`` object: what prices the book (A3).
 
@@ -131,7 +136,8 @@ def _pricing_payload(
         resolution = state.resolution
         legs: dict[str, int] = {}
         for value in resolution.legs.values():
-            legs[value.origin.value] = legs.get(value.origin.value, 0) + 1
+            origin = origin_at(value, now=now).value
+            legs[origin] = legs.get(origin, 0) + 1
         try:
             newer = newer_cached_session(provider, ips_config, resolution)
         except Exception:  # pylint: disable=broad-exception-caught
@@ -494,6 +500,7 @@ def create_app(
                     market_data,
                     ips_config,
                     ledger,
+                    now=program_now(),
                 )
                 # The one feed alarm, graded at this request (A3). Only
                 # reachable on this branch: a raise above leaves nothing to

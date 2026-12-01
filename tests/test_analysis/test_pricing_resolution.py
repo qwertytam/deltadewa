@@ -21,7 +21,10 @@ from deltadewa.analysis.pricing_resolution import (
     LegTerms,
     OpeningFill,
     ResolvedInputs,
+    aged_origin,
     feed_alarm,
+    lagging_rate,
+    origin_at,
     resolve_pricing_inputs,
     resolve_safely,
     sessions_behind,
@@ -376,6 +379,75 @@ class TestTheAge:
         assert alarm is not None
         assert alarm.headline == "PRICING FEED DOWN (not priced)"
         assert alarm.stale_mark is None
+
+
+class TestAgesAreSaidAsOfTheReader:
+    """Nothing fixed when the feed was read carries an age (9c.3, A3)."""
+
+    def test_no_label_states_an_age(self) -> None:
+        """Resolved a week late, so every fed value is already behind."""
+        resolved = _resolve(now=_A_WEEK_ON)
+
+        assert resolved.spot is not None
+        assert resolved.risk_free_rate is not None
+        details = [
+            resolved.spot.detail,
+            resolved.risk_free_rate.detail,
+            *(value.detail for value in resolved.legs.values()),
+            *(use.detail for use in resolved.series),
+        ]
+        assert not [d for d in details if "behind" in d or " old" in d]
+
+    def test_a_fetched_value_reads_last_good_once_a_session_passes(
+        self,
+    ) -> None:
+        resolved = _resolve(now=_NEXT_DAY)
+        spot = resolved.spot
+        assert spot is not None
+        assert spot.origin is InputOrigin.FETCHED
+
+        assert origin_at(spot, now=_NEXT_DAY) is InputOrigin.FETCHED
+        assert origin_at(spot, now=_A_WEEK_ON) is InputOrigin.LAST_GOOD
+
+    @pytest.mark.parametrize(
+        "origin",
+        [o for o in InputOrigin if o is not InputOrigin.FETCHED],
+    )
+    def test_no_other_origin_changes_name_with_age(
+        self,
+        origin: InputOrigin,
+    ) -> None:
+        assert aged_origin(origin, 9) is origin
+
+
+class TestTheAlarmNamesWhatIsOld:
+    def test_an_old_close_is_said_of_the_close(self) -> None:
+        resolved = _resolve()
+
+        alarm = feed_alarm(resolved, now=_A_WEEK_ON)
+
+        assert alarm is not None
+        assert alarm.rate_session is None
+        assert f"prices from the {SESSION} close" in alarm.sentence
+
+    def test_an_old_rate_is_never_said_of_a_current_close(self) -> None:
+        observed = date(2026, 11, 6)
+        feed = FeedInputs(
+            chain=_feed().chain,
+            rate=_observed(_FRED_PCT, observed),
+        )
+        resolved = _resolve(feed=feed)
+
+        alarm = feed_alarm(resolved, now=_NEXT_DAY)
+
+        assert alarm is not None
+        assert lagging_rate(resolved, now=_NEXT_DAY) == observed
+        assert alarm.sentence.startswith(
+            f"PRICING FEED DOWN: the rate, observed {observed}, is "
+            f"{alarm.sessions} sessions old; spot and quotes are from the "
+            f"{SESSION} close.",
+        )
+        assert alarm.stale_mark == f"on a rate {alarm.sessions} sessions old"
 
 
 class TestAFault:

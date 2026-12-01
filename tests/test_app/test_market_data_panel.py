@@ -7,6 +7,7 @@ a figure the book is not priced on.
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -182,6 +183,47 @@ class TestTheLotColumns:
         assert row["From"].startswith("Last good, ")
         assert "sessions old)" in row["From"]
         assert row["Flags"] == "quote past the feed-down limit"
+
+
+class TestAProcessNotRestarted:
+    """The prices are read once; their age is said when the page is built."""
+
+    def test_the_colour_ages_with_the_words(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        state = _state(tmp_path)
+        later = program_now() + timedelta(days=10)
+        monkeypatch.setattr(
+            "tests.test_app.test_market_data_panel.program_now",
+            lambda *_args: later,
+        )
+
+        view = _view(state)
+
+        origins = [
+            cell
+            for cell in _walk(view, "Td")
+            if "origin--" in str(getattr(cell, "className", ""))
+        ]
+        assert origins
+        assert not [
+            cell for cell in origins if "origin--fetched" in cell.className
+        ]
+        assert all("sessions old)" in collect_text(cell) for cell in origins)
+        # No string fixed at start says an age of its own beside these.
+        assert "sessions behind" not in collect_text(view)
+        assert "session behind" not in collect_text(view)
+
+    def test_current_prices_read_fetched(self, tmp_path: Path) -> None:
+        view = _view(_state(tmp_path))
+
+        classes = {
+            str(getattr(cell, "className", "")) for cell in _walk(view, "Td")
+        }
+        assert "origin origin--fetched" in classes
+        assert "origin origin--last-good" not in classes
 
 
 class TestTheLiquidityGrades:

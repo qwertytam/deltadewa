@@ -196,6 +196,25 @@ def _chain_provider(program_day: datetime) -> FedProvider:
     )
 
 
+class TestLegOriginsAreCountedAsOfTheRequest:
+    def test_fetched_lots_read_last_good_once_sessions_pass(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        app = _app(tmp_path, make_provider())
+        assert _health(app)["pricing"]["legs_by_origin"] == {"FETCHED": 2}
+        later = program_now() + timedelta(days=10)
+        monkeypatch.setattr(
+            "deltadewa.app.factory.program_now",
+            lambda *_args: later,
+        )
+
+        pricing = _health(app)["pricing"]
+
+        assert pricing["legs_by_origin"] == {"LAST_GOOD": 2}
+
+
 class TestANewerCachedClose:
     """The prices are read once; a later close waits for a restart."""
 

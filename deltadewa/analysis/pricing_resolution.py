@@ -69,7 +69,6 @@ from deltadewa.marketdata.chain import MatchFlag
 from deltadewa.marketdata.chain_history import read_recent_sessions
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
-    describe_sessions_behind,
     rate_sessions_behind,
 )
 
@@ -147,6 +146,18 @@ class OverrideKind(StrEnum):
 
 #: Origins that are the feed's own number.
 FEED_ORIGINS: Final = frozenset({InputOrigin.FETCHED, InputOrigin.LAST_GOOD})
+
+
+def aged_origin(origin: InputOrigin, behind: int | None) -> InputOrigin:
+    """Return *origin* as it reads once its value is *behind* sessions old.
+
+    A value that was fetched when the process read the feed is last good as
+    soon as a later session has been released. Every other origin keeps its
+    name: a fill, an override or an expired lot is not a feed reading.
+    """
+    if origin is InputOrigin.FETCHED and behind:
+        return InputOrigin.LAST_GOOD
+    return origin
 
 
 def describe_flags(flags: frozenset[MatchFlag]) -> str:
@@ -301,7 +312,8 @@ class ResolvedValue:
             ``UNMEASURED`` option.
         origin: Where it came from.
         detail: The label shown beside it ("chain index level, 2026-11-16
-            close").
+            close"). It names the source and never an age: it is fixed when
+            the feed is read, and an age is said as of the reader's instant.
         session: The session a fed or fill value is from, else ``None``.
         fetched: The feed's own figure when an override prices instead, so a
             reader sees both.
@@ -323,6 +335,19 @@ class ResolvedValue:
     def from_feed(self) -> bool:
         """Whether the feed's own number prices this input."""
         return self.origin in FEED_ORIGINS
+
+
+def origin_at(value: ResolvedValue, *, now: datetime) -> InputOrigin:
+    """Return the origin of a spot or a lot's IV as of *now*.
+
+    Not for the rate, which ages on the bond market's calendar.
+    """
+    behind = (
+        None
+        if value.session is None
+        else chain_sessions_behind(value.session, now=now)
+    )
+    return aged_origin(value.origin, behind)
 
 
 @dataclass(frozen=True)
@@ -452,6 +477,25 @@ def sessions_behind(
     return max(ages) if ages else None
 
 
+def lagging_rate(resolution: ResolvedInputs, *, now: datetime) -> date | None:
+    """Return the rate's observation date when the rate is the older input.
+
+    ``None`` when the rate is no older than the priced close, so the age
+    :func:`sessions_behind` reports is the close's. With no chain close, the
+    only age there is is the rate's.
+    """
+    rate = resolution.rate_session
+    if rate is None:
+        return None
+    close = resolution.priced_session
+    if close is not None and rate_sessions_behind(
+        rate,
+        now=now,
+    ) <= chain_sessions_behind(close, now=now):
+        return None
+    return rate
+
+
 @dataclass(frozen=True)
 class FeedAlarm:
     """The one freshness alarm: PRICING FEED DOWN.
@@ -461,12 +505,15 @@ class FeedAlarm:
         sessions: How many sessions old the prices are, or ``None`` when
             nothing is priced.
         session: The close the prices are from, if any.
+        rate_session: The rate's observation date when it, not the close, is
+            what is *sessions* old; else ``None``.
 
     """
 
     priced: bool
     sessions: int | None
     session: date | None
+    rate_session: date | None = None
 
     @property
     def headline(self) -> str:
@@ -482,7 +529,8 @@ class FeedAlarm:
         if not self.priced or self.sessions is None:
             return None
         unit = "session" if self.sessions == 1 else "sessions"
-        return f"on prices {self.sessions} {unit} old"
+        what = "on prices" if self.rate_session is None else "on a rate"
+        return f"{what} {self.sessions} {unit} old"
 
     @property
     def sentence(self) -> str:
@@ -494,10 +542,17 @@ class FeedAlarm:
                 "(docs/RUNBOOK.md §9)."
             )
         unit = "session" if self.sessions == 1 else "sessions"
-        return (
-            f"PRICING FEED DOWN: prices from the {self.session} close, "
-            f"{self.sessions} {unit} old. Verdicts on it are marked stale."
-        )
+        age = f"{self.sessions} {unit} old"
+        if self.rate_session is None:
+            cause = f"prices from the {self.session} close, {age}"
+        else:
+            rest = (
+                "there is no chain close"
+                if self.session is None
+                else f"spot and quotes are from the {self.session} close"
+            )
+            cause = f"the rate, observed {self.rate_session}, is {age}; {rest}"
+        return f"PRICING FEED DOWN: {cause}. Verdicts on it are marked stale."
 
 
 def feed_alarm(
@@ -520,6 +575,7 @@ def feed_alarm(
         priced=True,
         sessions=behind,
         session=resolution.priced_session,
+        rate_session=lagging_rate(resolution, now=now),
     )
 
 
@@ -599,13 +655,7 @@ def _sessions(feed: FeedInputs, program_date: date) -> list[_Session]:
 
 
 def _age_origin(behind: int) -> InputOrigin:
-    return InputOrigin.FETCHED if behind == 0 else InputOrigin.LAST_GOOD
-
-
-def _age_note(behind: int) -> str:
-    if behind == 0:
-        return ""
-    return f", {describe_sessions_behind(behind)}"
+    return aged_origin(InputOrigin.FETCHED, behind)
 
 
 def _resolve_rate(
@@ -650,7 +700,7 @@ def _resolve_rate(
     observed = max(candidates)
     value_pct, source, fetched_at = candidates[observed]
     behind = rate_sessions_behind(observed, now=now)
-    detail = f"FRED {policy.rate_series}, {observed}{_age_note(behind)}"
+    detail = f"FRED {policy.rate_series}, {observed}"
     return (
         ResolvedValue(
             cmt_to_continuous(value_pct),
@@ -688,7 +738,7 @@ def _chain_series(sessions: Sequence[_Session], now: datetime) -> SeriesUse:
         data_quality_of(newest.source),
         newest.snapshot.session_close,
         newest.fetched_at,
-        f"{newest.session} session{_age_note(behind)}",
+        f"{newest.session} session",
         sessions_behind=behind,
     )
 
@@ -715,7 +765,7 @@ def _resolve_spot(
     return ResolvedValue(
         newest.snapshot.spot,
         _age_origin(behind),
-        f"chain index level, {newest.session} close{_age_note(behind)}",
+        f"chain index level, {newest.session} close",
         session=newest.session,
         quality=data_quality_of(newest.source),
         sessions_behind=behind,
@@ -780,8 +830,7 @@ def _quoted_iv(
                 ResolvedValue(
                     reading.solved_iv,
                     _age_origin(behind),
-                    f"solved from the {held.session} close mid"
-                    f"{_age_note(behind)}",
+                    f"solved from the {held.session} close mid",
                     session=held.session,
                     quality=data_quality_of(held.source),
                     sessions_behind=behind,

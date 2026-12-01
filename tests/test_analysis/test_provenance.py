@@ -7,6 +7,7 @@ priced. Everything else it states without alarming.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -150,6 +151,29 @@ class TestTheFreshnessLine:
 
         assert ledger.alarm is None
         assert "(1 session behind)" in ledger.freshness_sentence
+
+    def test_a_lagging_rate_is_named_not_blamed_on_the_close(self) -> None:
+        resolution = replace(_resolution(), rate_session=date(2026, 11, 12))
+
+        ledger = _ledger(resolution=resolution)
+
+        assert ledger.alarm is None
+        assert ledger.freshness_sentence.startswith(
+            f"Prices from the {_SESSION} close; the rate, observed "
+            "2026-11-12, is ",
+        )
+        assert ledger.freshness_sentence.endswith(" behind.")
+
+    def test_priced_with_no_chain_close_names_no_date(self) -> None:
+        """An override spot and a cached rate price a book with no chain."""
+        resolution = replace(_resolution(), priced_session=None)
+
+        sentence = _ledger(resolution=resolution).freshness_sentence
+
+        assert "None" not in sentence
+        assert sentence.startswith(
+            "Priced with no chain close cached or recorded",
+        )
 
     def test_past_the_limit_it_is_the_alarm(self) -> None:
         ledger = _ledger(now=_A_WEEK_ON)

@@ -35,6 +35,7 @@ from deltadewa.analysis.pricing_resolution import (
     InputOrigin,
     SeriesUse,
     feed_alarm,
+    lagging_rate,
     sessions_behind,
 )
 
@@ -164,6 +165,8 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
         sessions_behind: How old the prices are now, in sessions.
         feed_down_after_sessions: The policy limit.
         alarm: PRICING FEED DOWN, or ``None``.
+        lagging_rate: The rate's observation date when its age is what
+            ``sessions_behind`` reports, else ``None``.
         overrides: Every active override.
         dividend: The dividend yield's confirmation.
         unmeasured: One line per lot nothing prices, which every total
@@ -184,6 +187,7 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
     sessions_behind: int | None
     feed_down_after_sessions: int | None
     alarm: FeedAlarm | None
+    lagging_rate: date | None = None
     overrides: tuple[OverrideNote, ...] = ()
     dividend: DividendReview | None = None
     unmeasured: tuple[str, ...] = ()
@@ -195,10 +199,19 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
         """The one line every surface opens with: what prices the book."""
         if self.alarm is not None:
             return self.alarm.sentence
-        sentence = f"Prices from the {self.priced_session} close"
+        sentence = (
+            "Priced with no chain close cached or recorded"
+            if self.priced_session is None
+            else f"Prices from the {self.priced_session} close"
+        )
         if self.sessions_behind:
             unit = "session" if self.sessions_behind == 1 else "sessions"
-            sentence += f" ({self.sessions_behind} {unit} behind)"
+            age = f"{self.sessions_behind} {unit} behind"
+            sentence += (
+                f" ({age})"
+                if self.lagging_rate is None
+                else f"; the rate, observed {self.lagging_rate}, is {age}"
+            )
         return sentence + "."
 
     @property
@@ -326,6 +339,7 @@ def build_provenance_ledger(
         sessions_behind=sessions_behind(resolution, now=now),
         feed_down_after_sessions=resolution.feed_down_after_sessions,
         alarm=feed_alarm(resolution, now=now),
+        lagging_rate=lagging_rate(resolution, now=now),
         overrides=_override_notes(resolution, record, as_of),
         dividend=DividendReview(
             value=dividend.value,

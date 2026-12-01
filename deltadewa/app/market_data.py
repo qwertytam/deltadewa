@@ -29,7 +29,9 @@ from deltadewa.analysis.liquidity import (
 )
 from deltadewa.analysis.pricing_resolution import (
     InputOrigin,
+    aged_origin,
     describe_flags,
+    origin_at,
 )
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -129,6 +131,18 @@ def rate_words(value: ResolvedValue, *, now: datetime) -> str:
     return f"Last good, observed {value.session} ({behind} {unit} old)"
 
 
+def _rate_class(rate: ResolvedValue | None, *, now: datetime) -> str:
+    """Return the rate cell's class, aged on the bond-market calendar."""
+    if rate is None:
+        return "origin"
+    behind = (
+        None
+        if rate.session is None
+        else rate_sessions_behind(rate.session, now=now)
+    )
+    return f"origin {ORIGIN_CLASS[aged_origin(rate.origin, behind)]}"
+
+
 def _origin_cell(
     value: ResolvedValue | None,
     *,
@@ -143,7 +157,8 @@ def _origin_cell(
         if override is not None and value.origin is InputOrigin.OVERRIDE
         else origin_words(value, now=now)
     )
-    return html.Td(text, className=f"origin {ORIGIN_CLASS[value.origin]}")
+    shown = origin_at(value, now=now)
+    return html.Td(text, className=f"origin {ORIGIN_CLASS[shown]}")
 
 
 def _iv_text(value: ResolvedValue | None) -> str:
@@ -295,11 +310,7 @@ def _book_rows(
                 ),
                 html.Td(
                     _DASH if rate is None else rate_words(rate, now=now),
-                    className=(
-                        "origin"
-                        if rate is None
-                        else f"origin {ORIGIN_CLASS[rate.origin]}"
-                    ),
+                    className=_rate_class(rate, now=now),
                 ),
                 html.Td(
                     "no rate cached or recorded"
