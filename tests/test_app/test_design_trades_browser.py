@@ -158,6 +158,11 @@ def _status(page: Page) -> str:
     return page.inner_text("#mutation-status")
 
 
+def _held_quantity(trade_app: TradeApp) -> int:
+    """Return the held lot's saved quantity (each edit rebuilds the book)."""
+    return trade_app.state.record.leg(trade_app.held.position_id).quantity
+
+
 def _fills(trade_app: TradeApp) -> list[FillKind]:
     assert trade_app.state.history is not None
     return [f.kind for f in trade_app.state.history.load().fills]
@@ -186,7 +191,7 @@ class TestClose:
         assert "Close 4 of 10 contracts of PUT 4500" in review
         assert "6 remain" in review
         # Nothing is written until the confirm.
-        assert int(trade_app.held.quantity) == 10
+        assert _held_quantity(trade_app) == 10
         assert _fills(trade_app) == []
 
         page.click("#close-confirm")
@@ -194,7 +199,7 @@ class TestClose:
             "document.getElementById('close-confirm-row').hidden === true",
         )
 
-        assert int(trade_app.held.quantity) == 6
+        assert _held_quantity(trade_app) == 6
         assert _fills(trade_app) == [FillKind.CLOSE]
         assert "Recorded: Close 4 of 10" in _status(page)
         assert page.input_value("#close-fees") == ""
@@ -256,7 +261,7 @@ class TestClose:
                 "document.getElementById('close-confirm-row').hidden === true",
             )
 
-        assert int(trade_app.held.quantity) == 6
+        assert _held_quantity(trade_app) == 6
         assert _fills(trade_app) == [FillKind.CLOSE, FillKind.CLOSE]
 
     def test_a_double_click_on_confirm_records_one_close(
@@ -289,7 +294,7 @@ class TestClose:
             timeout=8_000,
         )
 
-        assert int(trade_app.held.quantity) == 6
+        assert _held_quantity(trade_app) == 6
         assert _fills(trade_app) == [FillKind.CLOSE]
 
 
@@ -322,7 +327,9 @@ class TestSettle:
             "document.getElementById('settle-confirm-row').hidden === true",
         )
 
-        assert trade_app.expired not in trade_app.state.record.legs
+        assert trade_app.expired.position_id not in [
+            leg.position_id for leg in trade_app.state.record.legs
+        ]
         assert _fills(trade_app) == [FillKind.SETTLE]
         # The prompt goes with the lot it was about.
         page.wait_for_function(
@@ -428,7 +435,7 @@ class TestRoll:
         strikes = sorted(p.strike_price for p in held)
         assert strikes == [3500.0, 4000.0, 4400.0, 4500.0]
         rolled = [p for p in held if p.structure_id == _TAG]
-        assert sorted(p.option.strike_price for p in rolled) == [4000.0, 4400.0]
+        assert sorted(p.strike_price for p in rolled) == [4000.0, 4400.0]
         assert trade_app.state.history is not None
         fills = trade_app.state.history.load().fills
         assert [f.kind for f in fills] == [
