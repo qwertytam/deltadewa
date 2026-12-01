@@ -333,6 +333,7 @@ def build_market_data(
     *,
     now: datetime,
     priced_session: date | None = None,
+    heading: bool = True,
 ) -> html.Div:
     """Build the read-only Market data view.
 
@@ -344,15 +345,20 @@ def build_market_data(
         now: The instant ages are shown at (aware).
         priced_session: Overrides the ledger's session in the lot table's
             caption; ``None`` uses the ledger's.
+        heading: Whether the view starts with :func:`heading_sentence`.
+            ``False`` where the caller already shows it, as ``/monitor``
+            does in its collapsed summary.
 
     Returns:
         The view.
 
     """
     session = priced_session or ledger.priced_session
-    children: list[Component] = [
-        html.P(heading_sentence(ledger), className="market-data-heading"),
-    ]
+    children: list[Component] = []
+    if heading:
+        children.append(
+            html.P(heading_sentence(ledger), className="market-data-heading"),
+        )
     children.extend(
         html.P(line, className="env-verdict env-verdict--warn")
         for line in (*ledger.faults, *ledger.unmeasured)

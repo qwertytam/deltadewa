@@ -60,7 +60,7 @@ from deltadewa.app.compliance import (
     feed_stale_mark,
 )
 from deltadewa.app.ips_notice import build_no_ips_layout
-from deltadewa.app.market_data import build_market_data
+from deltadewa.app.market_data import build_market_data, heading_sentence
 from deltadewa.app.panel_guard import safe_render
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
@@ -1091,15 +1091,18 @@ def _build_market_data_panel(
             as_of=program_trading_date(ips_config.program.timezone).date(),
             now=now,
         )
+        # The summary is the answer itself, so a reader gets it without
+        # opening the section.
         return html.Details(
             [
-                html.Summary("What is the book priced on?"),
+                html.Summary(heading_sentence(ledger)),
                 build_market_data(
                     state.record,
                     state.resolution,
                     ledger,
                     ips_config,
                     now=now,
+                    heading=False,
                 ),
             ],
             className="market-data-details",
