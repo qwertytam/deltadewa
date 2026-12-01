@@ -1462,7 +1462,7 @@ def _stale_end_mark_notes(
     if limit is None or behind is None or behind <= limit:
         return []
     return [
-        f"The {period.end} mark was marked on prices {behind} sessions old.",
+        f"On {period.end} the book was marked on prices {behind} sessions old.",
     ]
 
 

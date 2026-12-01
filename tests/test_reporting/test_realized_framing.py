@@ -63,6 +63,42 @@ def _three_marks(*, fees: float | None = 0.0) -> PositionHistory:
     )
 
 
+class TestAStaleEndMark:
+    """A6: a mark on last good prices is a mark, and the reader is told."""
+
+    @staticmethod
+    def _notes(sessions_behind: int, *, limit: int | None) -> list[str]:
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0),), is_opening=True),
+                mark(
+                    D1,
+                    (leg("a", 10, 9.5),),
+                    sessions_behind=sessions_behind,
+                ),
+            ),
+        )
+        section = build_realized_carry_section(
+            history,
+            feed_down_after_sessions=limit,
+        )
+        _, notes = realized_framing_rows(_framing(section))
+        return [note for note in notes if "marked on prices" in note]
+
+    def test_past_the_limit_it_is_said(self) -> None:
+        assert self._notes(5, limit=3) == [
+            f"On {D1} the book was marked on prices 5 sessions old.",
+        ]
+
+    @pytest.mark.parametrize(("behind", "limit"), [(3, 3), (0, 3), (5, None)])
+    def test_within_the_limit_or_without_one_it_is_not(
+        self,
+        behind: int,
+        limit: int | None,
+    ) -> None:
+        assert self._notes(behind, limit=limit) == []
+
+
 class TestSection:
     """Which spans are shown, and when there is nothing to show."""
 
