@@ -87,8 +87,8 @@ feed. For the feed there is **one rule** (A3, replacing #398's two
 channels): ``status`` degrades iff the feed alarm fires, graded at the
 time of the request by ``analysis.pricing_resolution.feed_alarm``, the
 rule the pages' header and the digest read. It fires when the priced
-session is more than ``pricing_feed.feed_down_after_sessions`` behind, or
-nothing is priced.
+session is more than ``pricing_feed.feed_down_after_sessions`` behind,
+there is no chain close at all, or nothing is priced.
 
 Deliberately quiet, because each is either normal or a scheduled review
 rather than a stopped machine, and a permanently degraded dead-man's

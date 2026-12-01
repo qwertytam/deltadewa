@@ -53,7 +53,8 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   its days to expiry. The hedge triggers panel no longer says every trigger
   is inside its band when one could not be read.
 - **One freshness alarm: PRICING FEED DOWN.** It fires when the prices are
-  more than `feed_down_after_sessions` sessions old, or nothing is priced. It
+  more than `feed_down_after_sessions` sessions old, there is no chain close
+  at all, or nothing is priced. It
   is worked out when a page or `/health` is asked, so a refresh that stops
   shows without a restart. Past the limit the book is still priced on the
   last good close, verdicts say how old it is, and the digest headline starts

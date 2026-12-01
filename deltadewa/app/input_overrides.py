@@ -236,13 +236,22 @@ def _review_override_spot(
 ) -> Review:
     value = _set_value(entry)
     ips = state.ips_config
+    ivs = (
+        (
+            "It does not re-solve the IVs read from the chain: they stay "
+            "solved at that close's own index level. A lot priced from its "
+            "opening fill, with no record of that day, is solved at your spot."
+        )
+        if state.resolution.priced_session is not None
+        else (
+            "There is no chain, so only a lot with an opening fill can be "
+            "priced; with no record of that day, its IV is solved at your spot."
+        )
+    )
     lines = [
         "Your spot prices every number on every page until you clear it.",
         _LISTED,
-        (
-            "It does not re-solve the options' IVs: they stay solved at the "
-            "chain's own index level."
-        ),
+        ivs,
     ]
     warnings: list[str] = []
     if fed is not None and fed > 0.0:

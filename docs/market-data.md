@@ -311,7 +311,8 @@ confirmation, unmeasured and fill- or last-good-priced lots, and any fault.
 `freshness_sentence` is the line every surface opens with.
 
 **The alarm fires when, and only when,** the priced close is more than
-`pricing_feed.feed_down_after_sessions` behind, or nothing is priced. That
+`pricing_feed.feed_down_after_sessions` behind, there is no chain close at
+all (only an override spot can price a book then), or nothing is priced. That
 replaced #398's two-channel rule, which graded a hand-entered channel that no
 longer exists. A permanently red dead-man's switch is a false green from the
 other side, so the following are said but never raise it: stale

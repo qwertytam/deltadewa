@@ -360,8 +360,8 @@ A quote is unusable if it has no bid or no ask, is crossed, is wider than
 `max_spread_pct`, or has no IV that reproduces its mid.
 
 **There is one alarm: PRICING FEED DOWN.** It fires when the prices are more
-than `pricing_feed.feed_down_after_sessions` sessions behind, or nothing is
-priced. Age is counted in **sessions** the source could have released, never
+than `pricing_feed.feed_down_after_sessions` sessions behind, there is no
+chain close at all, or nothing is priced. Age is counted in **sessions** the source could have released, never
 in days: a weekend, a holiday and the hours before a release add nothing. It
 is worked out when a page or `/health` is asked, so a refresh that stops
 shows without a restart. The rule for each series is in
@@ -371,8 +371,9 @@ shows without a restart. The rule for each series is in
 |---|---|---|
 |Normal|Last night's close|"Prices from the <session> close." in the header|
 |A night or two missed, within the limit|The newest session held|The same line with "(n sessions behind)". Nothing alarms|
-|Past `feed_down_after_sessions`|**Still** the last good close|The red PRICING FEED DOWN banner; `/health` `degraded`; the digest headline starts `PRICING FEED DOWN (n sessions)`; verdicts say "on prices n sessions old"|
-|Nothing priced|Nothing|Both pages say so; `/health` `degraded`. The digest still sends a short notice and pings, and writes no snapshot|
+|Past `feed_down_after_sessions`|**Still** the last good close|The amber PRICING FEED DOWN banner; `/health` `degraded`; the digest headline starts `PRICING FEED DOWN (n sessions)`; the compliance strip and digest §6 and §7 say "on prices n sessions old". When only the rate lags, the banner names it and they say "on a rate n sessions old"|
+|No chain cached or recorded, and a spot override pricing the book|Your spot, the rate, and any lot's opening fill|`PRICING FEED DOWN (no chain)`; `/health` `degraded`; the same places say "with no chain close"|
+|Nothing priced|Nothing|Both pages say so under a red banner; `/health` `degraded`. The digest still sends a short notice and pings, and writes no snapshot|
 |One contract has no usable quote|That lot: `LAST_GOOD`, else `FILL`, else `UNMEASURED`|The Market data panel names the reason. An unmeasured lot leaves every whole-book verdict unmeasured|
 |The resolving code raises|The recorded history alone; if that raises too, nothing|`/health` `resolution_error` and `degraded`; the header says so; **the app still boots and the weekly email still sends and pings**|
 |The candidate surface cannot be built|Held lots are priced; candidates are not|`/health` `surface_error` and `degraded`|

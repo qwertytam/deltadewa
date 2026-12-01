@@ -324,6 +324,26 @@ class TestTheReloadHint:
         assert "priced now: reload" in self._confirm(state, self._SET)
         assert "no longer priced" in self._confirm(state, self._CLEAR)
 
+    def test_the_review_does_not_claim_a_chain_it_has_not_got(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path, FedProvider(chains={}, rates={"DGS1": 4.5}))
+
+        _, _, review, _ = panel.review_override(self._SET, state)
+
+        text = collect_text(review)
+        assert "There is no chain" in text
+        assert "own index level" not in text
+
+    def test_with_a_chain_the_review_says_which_ivs_hold(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        _, _, review, _ = panel.review_override(self._SET, _state(tmp_path))
+
+        assert "the IVs read from the chain" in collect_text(review)
+
     def test_staying_priced_says_nothing(self, tmp_path: Path) -> None:
         state = _state(tmp_path)
 

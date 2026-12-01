@@ -4,7 +4,8 @@ Since 9c.3 the feed prices spot, the rate and every held option, so there is
 one freshness question, "how many sessions old are the prices?", with one
 alarm (:func:`~deltadewa.analysis.pricing_resolution.feed_alarm`): PRICING
 FEED DOWN, when and only when the priced close is more than
-``pricing_feed.feed_down_after_sessions`` old, or nothing is priced. It
+``pricing_feed.feed_down_after_sessions`` old, there is no chain close at
+all, or nothing is priced. It
 replaces #398's two-channel rule, which graded a hand-entered channel that no
 longer exists.
 
@@ -199,11 +200,7 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
         """The one line every surface opens with: what prices the book."""
         if self.alarm is not None:
             return self.alarm.sentence
-        sentence = (
-            "Priced with no chain close cached or recorded"
-            if self.priced_session is None
-            else f"Prices from the {self.priced_session} close"
-        )
+        sentence = f"Prices from the {self.priced_session} close"
         if self.sessions_behind:
             unit = "session" if self.sessions_behind == 1 else "sessions"
             age = f"{self.sessions_behind} {unit} behind"

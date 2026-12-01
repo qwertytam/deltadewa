@@ -9,6 +9,7 @@ labelled stand-in.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from typing import NoReturn
 
 import pytest
 
@@ -29,6 +30,7 @@ from deltadewa.app.pages.design.planning import (
 from deltadewa.constants import OptionType
 from deltadewa.marketdata import StaticProvider
 from deltadewa.portfolio.vol_quote import (
+    ChainGapError,
     UnmeasuredVolError,
     VolOrigin,
     VolQuote,
@@ -171,6 +173,35 @@ class TestMonteCarloSaysWhatItDiffuses:
         assert vol == pytest.approx(0.22)
         assert label.startswith("VIX as a 30-day proxy")
         assert "chain is unavailable" in label
+
+    def test_a_chain_that_cannot_price_there_is_not_called_unavailable(
+        self,
+    ) -> None:
+        class _Gap:
+            def vol_for(
+                self,
+                *,
+                strike: float,
+                maturity: date,
+                **_kwargs: object,
+            ) -> NoReturn:
+                raise ChainGapError(strike, maturity)
+
+        book = _portfolio(100.0)
+        book.vol_source = _Gap()
+        market = StaticProvider(spot_prices={"SPX": 5000.0}, vix=22.0)
+
+        vol, label = monte_carlo._diffusion_vol(
+            book,
+            90,
+            market_data=market,
+            chain_session=date(2026, 11, 16),
+        )
+
+        assert vol == pytest.approx(0.22)
+        assert label.startswith("VIX as a 30-day proxy")
+        assert label.endswith("the chain cannot price at the money 90 days out")
+        assert "unavailable" not in label
 
     def test_with_neither_it_is_unmeasured(self) -> None:
         book = _portfolio(100.0)

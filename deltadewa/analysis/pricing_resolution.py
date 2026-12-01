@@ -481,17 +481,17 @@ def lagging_rate(resolution: ResolvedInputs, *, now: datetime) -> date | None:
     """Return the rate's observation date when the rate is the older input.
 
     ``None`` when the rate is no older than the priced close, so the age
-    :func:`sessions_behind` reports is the close's. With no chain close, the
-    only age there is is the rate's.
+    :func:`sessions_behind` reports is the close's, and ``None`` with no
+    chain close to be older than.
     """
     rate = resolution.rate_session
-    if rate is None:
-        return None
     close = resolution.priced_session
-    if close is not None and rate_sessions_behind(
-        rate,
+    if rate is None or close is None:
+        return None
+    if rate_sessions_behind(rate, now=now) <= chain_sessions_behind(
+        close,
         now=now,
-    ) <= chain_sessions_behind(close, now=now):
+    ):
         return None
     return rate
 
@@ -503,7 +503,7 @@ class FeedAlarm:
     Attributes:
         priced: Whether anything is priced.
         sessions: How many sessions old the prices are, or ``None`` when
-            nothing is priced.
+            nothing is priced or there is no chain close at all.
         session: The close the prices are from, if any.
         rate_session: The rate's observation date when it, not the close, is
             what is *sessions* old; else ``None``.
@@ -517,17 +517,21 @@ class FeedAlarm:
 
     @property
     def headline(self) -> str:
-        """``PRICING FEED DOWN (n sessions)``, or that nothing is priced."""
-        if not self.priced or self.sessions is None:
+        """``PRICING FEED DOWN (n sessions)``, or what there is none of."""
+        if not self.priced:
             return "PRICING FEED DOWN (not priced)"
+        if self.sessions is None:
+            return "PRICING FEED DOWN (no chain)"
         unit = "session" if self.sessions == 1 else "sessions"
         return f"PRICING FEED DOWN ({self.sessions} {unit})"
 
     @property
     def stale_mark(self) -> str | None:
         """What a verdict computed on these prices says beside itself."""
-        if not self.priced or self.sessions is None:
+        if not self.priced:
             return None
+        if self.sessions is None:
+            return "with no chain close"
         unit = "session" if self.sessions == 1 else "sessions"
         what = "on prices" if self.rate_session is None else "on a rate"
         return f"{what} {self.sessions} {unit} old"
@@ -543,15 +547,17 @@ class FeedAlarm:
             )
         unit = "session" if self.sessions == 1 else "sessions"
         age = f"{self.sessions} {unit} old"
-        if self.rate_session is None:
+        if self.sessions is None:
+            cause = (
+                "no option chain is cached or recorded; spot is your override"
+            )
+        elif self.rate_session is None:
             cause = f"prices from the {self.session} close, {age}"
         else:
-            rest = (
-                "there is no chain close"
-                if self.session is None
-                else f"spot and quotes are from the {self.session} close"
+            cause = (
+                f"the rate, observed {self.rate_session}, is {age}; spot and "
+                f"quotes are from the {self.session} close"
             )
-            cause = f"the rate, observed {self.rate_session}, is {age}; {rest}"
         return f"PRICING FEED DOWN: {cause}. Verdicts on it are marked stale."
 
 
@@ -563,10 +569,15 @@ def feed_alarm(
     """Return the feed alarm, or ``None``: the one rule (A3).
 
     It fires when, and only when, the prices are more than
-    ``feed_down_after_sessions`` old at *now*, or nothing is priced.
+    ``feed_down_after_sessions`` old at *now*, there is no chain close at
+    all, or nothing is priced.
     """
     if not resolution.priced:
         return FeedAlarm(priced=False, sessions=None, session=None)
+    if resolution.priced_session is None:
+        # Only an override spot prices a book with no chain: no age to
+        # grade, and nothing from the feed to be inside the limit.
+        return FeedAlarm(priced=True, sessions=None, session=None)
     behind = sessions_behind(resolution, now=now)
     limit = resolution.feed_down_after_sessions
     if behind is None or limit is None or behind <= limit:

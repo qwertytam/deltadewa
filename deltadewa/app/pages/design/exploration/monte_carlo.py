@@ -27,7 +27,10 @@ from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import empty_book_message
 from deltadewa.marketdata import MarketDataError
 from deltadewa.portfolio.monte_carlo import drift_measure_label
-from deltadewa.portfolio.vol_quote import UnmeasuredVolError
+from deltadewa.portfolio.vol_quote import (
+    NoSurfaceError,
+    UnmeasuredVolError,
+)
 from deltadewa.visualization.distribution_charts_plotly import (
     plot_pnl_distribution,
 )
@@ -111,6 +114,11 @@ def _diffusion_vol(
         )
     except UnmeasuredVolError as exc:
         reason = str(exc)
+        gap = (
+            "the chain is unavailable"
+            if isinstance(exc, NoSurfaceError)
+            else f"the chain cannot price at the money {horizon_days} days out"
+        )
     else:
         close = (
             "" if chain_session is None else f", from the {chain_session} close"
@@ -125,9 +133,7 @@ def _diffusion_vol(
             f"{reason}; and no VIX reading: {exc}",
         ) from exc
     observed = "" if vix.as_of is None else f" (VIXCLS, {vix.as_of:%Y-%m-%d})"
-    return vix.value / 100.0, (
-        f"VIX as a 30-day proxy{observed}; the chain is unavailable"
-    )
+    return vix.value / 100.0, f"VIX as a 30-day proxy{observed}; {gap}"
 
 
 def _diffusion_note(volatility: float, label: str) -> Component:

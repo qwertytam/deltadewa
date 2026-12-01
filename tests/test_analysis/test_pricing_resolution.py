@@ -420,6 +420,28 @@ class TestAgesAreSaidAsOfTheReader:
         assert aged_origin(origin, 9) is origin
 
 
+class TestNoChainAtAll:
+    """Only an override spot can price a book that has no chain anywhere."""
+
+    def test_the_feed_is_down_however_fresh_the_rate(self) -> None:
+        resolved = _resolve(
+            feed=_feed(chain=False),
+            book=BookInputs(
+                dividend_yield=DIVIDEND,
+                spot_override=Override(5000.0, _PINNED_AT),
+            ),
+        )
+        assert resolved.priced
+
+        alarm = feed_alarm(resolved, now=_NEXT_DAY)
+
+        assert alarm is not None
+        assert alarm.headline == "PRICING FEED DOWN (no chain)"
+        assert alarm.stale_mark == "with no chain close"
+        assert "spot is your override" in alarm.sentence
+        assert "None" not in alarm.sentence
+
+
 class TestTheAlarmNamesWhatIsOld:
     def test_an_old_close_is_said_of_the_close(self) -> None:
         resolved = _resolve()

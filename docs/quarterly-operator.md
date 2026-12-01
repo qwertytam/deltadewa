@@ -493,6 +493,11 @@ a decision.
   and the verdict mark name it ("on a rate n sessions old"): A3 worded only
   the close.
 - With no compliance row measured, the strip says nothing could be checked.
+- With no chain cached or recorded at all, so that only an override spot
+  prices the book, the alarm fires: "PRICING FEED DOWN (no chain)". A3 gave
+  no rule for a book with no priced session.
+- Monte Carlo's VIX label says whether the chain is missing or only cannot
+  price at the money at that horizon.
 - A1's "every book-level graded row reads unmeasured" covers the net delta,
   theta and gamma triggers and the monetization schedule too. Expiry, rally
   since entry and the convexity cliff need no price and count the unpriced

@@ -164,15 +164,18 @@ class TestTheFreshnessLine:
         )
         assert ledger.freshness_sentence.endswith(" behind.")
 
-    def test_priced_with_no_chain_close_names_no_date(self) -> None:
+    def test_priced_with_no_chain_close_is_the_alarm(self) -> None:
         """An override spot and a cached rate price a book with no chain."""
         resolution = replace(_resolution(), priced_session=None)
 
-        sentence = _ledger(resolution=resolution).freshness_sentence
+        ledger = _ledger(resolution=resolution)
 
-        assert "None" not in sentence
-        assert sentence.startswith(
-            "Priced with no chain close cached or recorded",
+        assert ledger.alarm is not None
+        assert ledger.alarm.headline == "PRICING FEED DOWN (no chain)"
+        assert ledger.alarm.stale_mark == "with no chain close"
+        assert ledger.freshness_sentence == (
+            "PRICING FEED DOWN: no option chain is cached or recorded; spot "
+            "is your override. Verdicts on it are marked stale."
         )
 
     def test_past_the_limit_it_is_the_alarm(self) -> None:
