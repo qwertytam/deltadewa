@@ -158,7 +158,7 @@ class TestHealthGuard:
         payload = client.get("/health").get_json()
 
         assert payload["market_data"] is None
-        assert payload["pricing_inputs"] is None
+        assert payload["pricing"] is None
 
     def test_boot_wiring_still_reports_when_provenance_fails(
         self,
