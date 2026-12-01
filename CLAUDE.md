@@ -58,22 +58,26 @@ The package is layered. Put logic in the lower layers; keep the UI dumb.
   `carry.py`, `volatility.py`. **New metric/decision code goes here, UI-free.**
 - `app/` — the Dash app (Phase 2 rebuild). `factory.py` builds the two-page
   (`/monitor`, `/design`) app over the shared `state.ProgramState`; `chrome.py`
-  is the provenance banner shared by both pages; `pages/` holds page layouts.
+  is the freshness header shared by both pages; `pages/` holds page layouts.
 - `state.py` — `ProgramState`, the single shared server-side portfolio + IPS
   state backing the Dash app (dirty-flag autosave to `exports/`, confirm-gated
   destructive ops/import). Not per-session — one hedge program, one instance.
-  It holds **two books**: the typed one (what a human typed, the only one
-  saved) and the priced view (`state.portfolio`, a copy priced on the inputs
-  a `pricing_feed` adopts, read once at start; the typed book itself when
-  nothing is adopted). See its module docstring and `docs/market-data.md`,
-  "Fetched pricing inputs".
+  It holds the **saved record** (`portfolio/book_record.py`: contracts,
+  trades, the dividend yield and any override; **no market input**; the only
+  thing saved) and the **priced book** every reader sees (`state.portfolio`,
+  built from the record and the feed by `analysis/pricing_resolution.py` and
+  `analysis/priced_book.py`, read once at start, rebuilt on each edit, never
+  saved; `UnpricedBookError` when nothing prices it, see `state.priced`).
+  See its module docstring and `docs/market-data.md`, "Pricing inputs".
 - `visualization/` — chart builders.
 - `persistence.py` — portfolio load/save (YAML/JSON). Round-trip new fields here.
 - Position history (#313) — `portfolio/history.py` (records: `Fill`,
   `BookEdit`, `BookMark`; pure), `history_store.py` (append-only
   `exports/history/*.jsonl`), `analysis/realized_carry.py` (the identity),
   `history_cli.py` (`init`/`mark`/`status`). Every `ProgramState` mutator
-  journals to it; **a new mutator must too**.
+  that changes what is held journals to it; **a new one must too**.
+  Overrides and the dividend yield move the marks, not the book, and are
+  not journaled.
 - `reporting/` — console/text output.
 
 Rule of thumb: if it has a number in it, it belongs in `analysis/` or `portfolio/`
@@ -87,6 +91,12 @@ with a test — not in a page callback.
   own default; select the style upstream (config / portfolio).
 - Program thresholds (carry budget, convexity targets, drawdown tolerance, roll and
   monetization triggers) are policy — they belong in `ips.yaml`, not hardcoded.
+- **The feed prices the book (9c.3).** Spot, the rate and every held option's
+  IV come from the feed and nowhere else: **never add a typed one, or a
+  fallback to one.** The dividend yield is the only typed pricing input; an
+  override is an emergency tool. A value nothing can supply is unmeasured,
+  never a stand-in (the one proxy is VIX in the exploration-only Monte Carlo,
+  labelled).
 - **The program's day comes from `deltadewa/clock.py`, never from `datetime.now()`.**
   `program_trading_date()` is midnight in `ips.yaml`'s `program.timezone`
   (default `America/New_York`) and seeds every default valuation date;
@@ -287,10 +297,10 @@ Two follow-ups came out of it, both now resolved:
   See `docs/part-x-coverage.md`, "The matplotlib half of `visualization/` —
   retired (#312)".
 
-**#12 Liquidity Risk** is a per-held-leg checklist: 8c gave it a
-hand-entered one, and 9b fills it from the nightly option-chain fetch
-(depth, volume and stress-time widening stay unmeasurable on the free
-feed). **#9**'s skew-beta scalar, never built before, was built in 8c.
+**#12 Liquidity Risk** is each held lot's close quote, graded against
+the IPS, on the Market data panel (depth and stress-time widening stay
+unmeasurable on the free feed). 8c's hand-entered broker quote was retired
+in 9c.3. **#9**'s skew-beta scalar, never built before, was built in 8c.
 
 **8c has shipped** (#317, N5/#411, N9/#415, N10/#416, N11/#417), from
 review #3's market-environment and Part X findings:
@@ -318,41 +328,21 @@ review #3's market-environment and Part X findings:
 - **N9 — skew beta** (`analysis/skew_beta.py`): ∂V/∂Skew by composition
   of `hedge_value` and `crash_skew_vol` at +1 vol point on the IPS wing,
   on its own `/design` panel. **Ungraded** — the handbook gives no band.
-- **N10 — Part X #12 as a checklist.** Operator-recorded
-  `LiquidityObservation`s per leg (`portfolio/liquidity.py`), graded by
-  `analysis/liquidity.py` against an optional `liquidity:` IPS section
-  with **no code defaults** (the handbook gives no number), aged by
-  `provenance.grade_hand_entered` (now public), and **kept out of the
-  provenance ledger and its alarm** on purpose. `/design` only.
+- **N10 — Part X #12 as a checklist** of operator-recorded quotes.
+  **Retired in 9c.3**: quotes now come from the chain alone; the optional
+  `liquidity:` section (no code defaults) still grades them
+  (`analysis/liquidity.py`).
 - **N11 — forward variance stays unbanded** and now says exactly what
   stands in: the term shape, which is what the hedge-cost verdict
   actually reads.
 
-**Batch 3d has shipped**, closing #367 (the banner graded only the six
-*fetched* market readings, never the four hand-entered pricing inputs a
-book is actually priced on) and #368 (the combination rule's single
-oldest-`as_of`/weakest-`Source` reduction made a routinely-lagged VIX
-reading indistinguishable from a dead pipeline — a 2026-08-25 field test
-hit exactly this). New `analysis/provenance.py` builds one
-`ProvenanceLedger` grading both fetched market data and every
-hand-entered input (per-leg IV, book-level spot/rate/dividend, each
-stamped via `deltadewa.portfolio.stamps.MarketParameterStamps` /
-`OptionPosition.volatility_as_of` and graded against a review-cadence
-policy, `ips_config.pricing_inputs`) side by side, with one worst-of for
-the banner and the digest and a never-merged breakdown for `/health` and
-a new provenance panel (`/monitor`, `/design`). `MarketEnvironment` keeps
-its per-series provenance (`series`/`fetched_at`/`oldest_series`) instead
-of discarding it once combined — the combine rule itself is unchanged
-and pinned by test. A pre-existing book or position reports its
-hand-entered inputs as `UNKNOWN`, never silently fresh; a confirm-gated
-`ProgramState.mark_inputs_reviewed` (a `/design` control) is the only way
-to clear that. See `docs/market-data.md` for the full model and
-`analysis/provenance.py`'s module docstring for the alarm-fatigue
-argument behind the banner's actionability rule. Two follow-on findings
-from the same review — the refresh job's heartbeat has no read-back
-verification, and nothing asserts `app`/`jobs` resolve the same
-`DELTADEWA_CACHE_DIR` — are filed as #377/#378, both write-side
-counterparts of this same provenance question, not acted on here.
+**Batch 3d** (#367/#368) built a two-channel provenance model, grading
+fetched readings and hand-entered inputs side by side. **9c.3 replaced it**
+with one channel and one alarm (below): there are no hand-entered pricing
+inputs left to grade. What survives is `analysis/provenance.py`'s ledger and
+`MarketEnvironment`'s per-series provenance. #377/#378 (the refresh job's
+read-back and `app`/`jobs` resolving one `DELTADEWA_CACHE_DIR`) came from the
+same review and are built.
 
 **4.2 (`chore/one-canon`) has shipped**, closing the handbook staleness
 sweep's two live-code items (#294): the handbook settled crash-convexity
@@ -492,44 +482,11 @@ book" and "This ladder" are not like-for-like when the book holds shorts/calls o
 per-leg vols (the panel says so). Filed from the same audits: #431-#435. See
 `docs/part-x-coverage.md`, "The ladder, as an object (8d)".
 
-**Batch 8b has shipped**, closing #398 and confirming #399 and an N8e
-review finding. #398: the digest's `"STALE DATA — "` headline (and the
-embedded program report's own §3 "⚠ Data quality" caveat) gated on
-`ProvenanceLedger.combined_quality`, the same worst-of merge across the
-fetched and hand-entered channels #393/PR #397 already refused for
-`/health`'s `status` for exactly this reason — a hand-entered input that
-is merely `AGING` (routine under `spot_max_age_days: 1`; a book confirmed
-Friday is `AGING` by Sunday) maps onto `DataQuality.STALE` through that
-merge, so the digest cried wolf on a healthy feed every ordinary week.
-Rather than writing the digest a second, textually-identical copy of
-`/health`'s two-channel rule, `assess_freshness` (plus its
-`STALE_OR_WORSE`/`UNCONFIRMED_OR_WORSE` threshold sets) moved out of
-`app/health_checks.py` into `analysis/provenance.py` as its natural,
-UI-free home; `health_checks.py` now just re-exports it, so `/health`'s
-own callers and tests are unchanged. The rule now drives one new field
-threaded through, computed once where the ledger is already built and
-never re-derived downstream: `MarketContextSection.needs_alarm` →
-`WeeklySnapshot.data_quality_alarm`, read by both of `program_report.py`'s
-renderers, `weekly_report.py`'s headline and caveats, and
-`weekly_snapshot.py`'s week-over-week "Data quality" crossing (which had
-the identical defect — a `combined_quality` string flip across the old
-membership boundary, not the real two-channel one). `data_quality` itself
-is unchanged and still always shown verbatim (`combined_quality`'s value
-stays informative even when it isn't alarm-worthy) — except a
-false-green-auditor pass on this batch found that a bare `"STALE"` table
-cell reads as an alarm word on its own with no caveat above it to explain
-why it's quiet; `program_report.py`'s new `_data_quality_cell` helper
-appends a one-line qualifier ("hand-entered input overdue for review —
-not a live-feed problem") for exactly that one reachable combination.
-**#399** was re-checked against this codebase and found **already fully
-shipped** by #396 (`5902eb8`) — `_footer_facts()` already carries the
-`/monitor` link, the "no digest for two weeks" dead-man's-switch line,
-and the three-term glossary, all under existing test coverage; no code
-changed for it here. The N8e review finding — whether the digest's
-entry-timing verdict still renders now that data quality reads `CACHED`
-— is confirmed fine on inspection of a real built digest:
-`decision_matrix`/`entry_timing_tree` gate on `market_env.data_quality`
-directly, never on `combined_quality`, so this bug never reached them.
+**Batch 8b** (#398) made the digest alarm on the same two-channel rule as
+`/health`. **9c.3 replaced that rule** with the one feed alarm, which every
+surface reads from the ledger (`ProvenanceLedger.alarm`), never re-derived.
+#399's digest footer (the `/monitor` link, the dead-man's-switch line, the
+glossary) shipped in #396.
 
 **8e.1 has shipped** (#313, absorbing #70, closed as its duplicate): the
 position history, and digest §4 without `PENDING`. The handbook's
@@ -564,35 +521,28 @@ since inception, and the hedge-success gauge rebuilt on realized carry. See
 `docs/part-x-coverage.md`, "The position history (8e.1)", and RUNBOOK §5.1
 (run `history_cli init` once) and §6.1 (recording a roll).
 
-**9b has shipped (1.0.0): the book is priced on a nightly feed, and what you
-type is the override and the fallback.** A `pricing_feed:` section in
-`ips.yaml` (every key required, no code defaults; absent or `adopt: []` means
-everything stays typed) makes the refresh job fetch the SPX option chain and a
-FRED Treasury yield. `adopt` names what is priced on them: `spot` (the
-chain's index level, the index close as backup), `risk_free_rate` (the one
-`rate_series`), and `volatility` (each held option's IV, solved by this
-program's own European engine from the close mid at the effective rate and
-dividend yield). The dividend yield is never fetched and stays typed.
-`chain_source` (`none` or `marketdata`; required, no default) picks the
-chain: `marketdata` (MarketData.app, a licensed API; token in `.env` as
-`MARKETDATA_TOKEN`, read by the refresh job alone) fetches the last fully
-closed session and the book is priced on the previous close. (Cboe's
-delayed-quote file, once selectable, is retired, #523.) The
-mechanism: the typed book is the only thing saved; `ProgramState` derives a
-**priced view** from it (`analysis/pricing_resolution.py`, one origin per
-input: FETCHED, LAST_GOOD, OVERRIDE, FALLBACK, ENTERED), read **once, at
-start**: the refresh is followed by `docker compose restart app` (with
-`marketdata`, run both in the morning, `0 15 * * *` UTC, RUNBOOK §9), and
-both pages say a reload does not update prices. Candidates the book does not
-hold are priced on the same smile (`analysis/vol_source.py`: exact contract,
-between strikes, between expiries, else the book's flat vol, labelled; past
-the chain's last expiry it is unmeasured, #521).
-Overrides (spot, one option's IV) and the dividend-yield edit are
-review-then-confirm on `/design`'s **Pricing inputs** panel, and are listed on
-`/monitor` and in the digest. A fetched value is never saved to the book,
-stamped as confirmed, or journaled as a trade; realized carry names an option
-whose IV changed source. #413 closed on root cause, #510 superseded. See
-`docs/market-data.md`, "Fetched pricing inputs".
+**9b** (1.0.0) priced the book on a nightly feed with typed values as the
+override and the fallback. **9c.3 made it feed-only** (merged for 3.0.0, which
+is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
+"As built" notes record where the build differs). The rules:
+- **One ladder per input** (`analysis/pricing_resolution.py`): OVERRIDE,
+  FETCHED, LAST_GOOD (from `exports/chain-history/`, which is backed up and
+  also records the rate), FILL (a never-quoted lot, solved from its opening
+  fill), EXPIRED, else UNMEASURED. With no spot or no rate the book is
+  unpriced and every page and the digest say so.
+- **A lot nothing prices is left out of the priced book and every whole-book
+  verdict reads unmeasured.** Candidates the chain cannot price are unmeasured.
+- **One alarm, PRICING FEED DOWN** (`feed_alarm`), graded when asked, past
+  `pricing_feed.feed_down_after_sessions` or with nothing priced. The book is
+  still priced on the last good close. Stale market readings, an active
+  override and a due dividend are said, never alarmed.
+- Prices are read **once, at start**: the 15:00 UTC refresh is followed by
+  `docker compose restart app` (RUNBOOK §9). The chain is MarketData.app
+  (`MARKETDATA_TOKEN`, read by the refresh job alone; one IP at a time, so
+  never fetch it on a dev machine). Cboe's delayed-quote chain is retired
+  (#523).
+- 2.x files are converted once by `deltadewa/upgrade_to_3.py` (RUNBOOK §9);
+  delete it when the host is converted.
 
 **Read `docs/part-x-coverage.md` before adding or moving a dashboard panel**
 — it is the current handbook-item → surface map (mapping into the public

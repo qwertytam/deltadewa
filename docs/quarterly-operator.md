@@ -1,7 +1,9 @@
 # Feed-only pricing and the quarterly operator (Batch 9c design note)
 
-**Status: approved design (9c.2, 2026-11-30).** Nothing here is built yet. It
-sets how 9c.3 to 9c.6 change the program. Line numbers are at `69947bd`.
+**Status: approved design (9c.2, 2026-11-30).** Part A is built (9c.3);
+[As built (9c.3)](#as-built-9c3) records where the build differs. Part B is not
+built yet. It sets how 9c.3 to 9c.6 change the program. Line numbers are at
+`69947bd`.
 
 **Inputs.** The 9c.1 orient report (typed-input inventory, seams, vocabulary,
 action signals, reductions, and a cold-reader baseline on an invented book);
@@ -455,6 +457,52 @@ better than an empty chart there, and it is the one place a proxy is allowed.
 | #474 | no | B8 disposes of each row |
 | Provenance code | mostly | A3: what remains is the feed series, the dividend and overrides |
 | IPS | partly | `pricing_inputs:` and four keys go, one is renamed (B8) |
+
+---
+
+# As built (9c.3)
+
+Where Part A was built differently from the text above. Nothing here reopens
+a decision.
+
+**Added**
+
+- `InputOrigin.EXPIRED`: a lot at or past expiry is priced at intrinsic
+  value, which no volatility changes, so it is neither unmeasured nor fetched.
+- A change is repriced before it is saved, so a failed save cannot leave the
+  record and the pages naming different lots.
+- `strike_for_delta` searches only the strikes the candidate surface can
+  price. Its old bracket reached past a typical chain, which would have left
+  the whole strike grid unmeasured on real data.
+
+**Changed**
+
+- The weekly snapshot's keys are renamed, not reused: `data_quality` to
+  `market_readings_quality` and `data_quality_alarm` to `feed_alarm` (a
+  changed meaning takes a new name). The converter writes both as null.
+  `within_budget` may be unmeasured.
+- Digest §3 has "Data quality" (the freshness line) and a "Market readings"
+  row; its caveat shows only on the alarm.
+- `ResolvedInputs.dividend_yield` is a plain number: it has no origin to
+  carry.
+- An active override is said in its own Market data row. The list under the
+  tables keeps only an override no row can show.
+- `/monitor`'s collapsed Market data summary is the panel's heading line.
+
+**Removed earlier or in addition**
+
+- The sizing workbench's volatility dial and the `vol=` parameters (B5 placed
+  this with #440 in 9c.5). `strike_for_delta` keeps `vol` as a held lot's
+  reference.
+- The strike candidates' rung quote table, the CSV export, the compliance
+  strip's market-data caveat (the `/design` compliance panel no longer reads
+  the market environment) and the ladder composer's per-leg volatility
+  warning (its basis note is now unconditional).
+
+**Not yet there**
+
+- The action queue is 9c.4. Until then an unpriced page shows the Market data
+  panel and one instruction, and the unpriced digest sends a short notice.
 
 ---
 
