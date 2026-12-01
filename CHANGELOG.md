@@ -53,7 +53,10 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   its days to expiry. The hedge triggers panel no longer says every trigger
   is inside its band when one could not be read. Week over week, a change
   in the worst roll verdict says when either week left a lot out, and a ROLL
-  NOW count that stops at such a week says it may be longer.
+  NOW count that stops at such a week says it may be longer. Totals are
+  still shown for the priced lots, and each panel and digest section that
+  shows one names or counts what it leaves out. A running carry total that
+  includes such a week says it is short.
 - **One freshness alarm: PRICING FEED DOWN.** It fires when the prices are
   more than `feed_down_after_sessions` sessions old, there is no chain close
   at all, or nothing is priced. It

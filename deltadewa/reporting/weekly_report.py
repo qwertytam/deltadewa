@@ -637,6 +637,11 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         abs(report.cost.total_theta_annual) / 365.0 * elapsed_days
     )
     cumulative_carry_cost = prior_cumulative + weekly_carry_cost
+    # The running total is integrated week by week from the priced lots, so
+    # one week with a lot left out leaves it short from then on.
+    cumulative_short = bool(report.cost.unpriced_lots) or any(
+        snap.unpriced_lots for snap in history if snap.as_of >= first_as_of
+    )
 
     enriched_report = replace(
         report,
@@ -647,6 +652,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
             cumulative_carry_cost=cumulative_carry_cost,
             cumulative_since=first_as_of,
             premium_paid_point_in_time=report.protection.premium_paid,
+            cumulative_short=cumulative_short,
             realized=realized,
         ),
     )

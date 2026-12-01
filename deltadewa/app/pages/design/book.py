@@ -40,6 +40,7 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.panel_guard import status_message as _status
 from deltadewa.app.section_nav import SectionSpec, back_to_top_link
+from deltadewa.app.unpriced import names_unpriced_in_totals
 from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.persistence import PortfolioSerializer
@@ -163,7 +164,8 @@ def _position_row(
     )
 
 
-def _net_delta_readout(portfolio: OptionPortfolio) -> Component:
+@names_unpriced_in_totals
+def _net_delta_readout(*, portfolio: OptionPortfolio) -> Component:
     """Render Part X #10's scalar: net delta, right now.
 
     The grid form survived the Dash rebuild (``net_delta`` is one of the
@@ -767,7 +769,9 @@ def layout(
                 className="editor-field",
             ),
             html.Div(
-                _safe_render(lambda: _net_delta_readout(portfolio)),
+                _safe_render(
+                    lambda: _net_delta_readout(portfolio=portfolio),
+                ),
                 id="net-delta-readout",
             ),
             html.Div(
@@ -1070,7 +1074,9 @@ def register(app: ProgramDashApp) -> None:
     )
     def _render_net_delta(_version: int) -> Component:
         portfolio = app.program_state.portfolio
-        return _safe_render(lambda: _net_delta_readout(portfolio))
+        return _safe_render(
+            lambda: _net_delta_readout(portfolio=portfolio),
+        )
 
     @app.callback(
         Output("book-total-underlying-value", "children"),

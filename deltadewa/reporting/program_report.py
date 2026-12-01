@@ -395,6 +395,9 @@ class ReturnFramingSection:
             snapshot, not summed across weeks — equal to
             ``ProtectionSection.premium_paid``). ``None`` outside the
             weekly digest.
+        cumulative_short: ``True`` when a week counted in
+            ``cumulative_carry_cost`` left a lot unpriced, so the running
+            total is short by that lot's share.
         realized: Realized carry and before/after-hedge return from the
             position history (#313). ``None`` when the report was built
             without the history (a standalone report); the renderers then
@@ -410,6 +413,7 @@ class ReturnFramingSection:
     cumulative_carry_cost: float | None = None
     cumulative_since: datetime.date | None = None
     premium_paid_point_in_time: float | None = None
+    cumulative_short: bool = False
     realized: RealizedCarrySection | None = None
 
 
@@ -1619,6 +1623,34 @@ def _stale_suffix(mc: MarketContextSection) -> str:
     return f" ({mc.alarm.stale_mark})"
 
 
+def _section_leaves_out_note(count: int) -> str:
+    """Say that a section's own figures leave the unpriced lots out."""
+    them = "it" if count == 1 else "them"
+    return f"{lots_not_priced(count)}: the figures here leave {them} out."
+
+
+_SHORT_RUNNING_TOTAL: Final[str] = (
+    "The running carry total is short: at least one week counted in it had a "
+    "lot not priced."
+)
+
+
+def _return_framing_notes(report: ProgramReport) -> list[str]:
+    """List what §4 must say about lots its figures could not include."""
+    notes = []
+    if report.cost.unpriced_lots:
+        notes.append(_section_leaves_out_note(report.cost.unpriced_lots))
+    # Both layouts of §4 print the running theta total.
+    if report.return_framing.cumulative_short:
+        notes.append(_SHORT_RUNNING_TOTAL)
+    return notes
+
+
+def _notes_html(notes: list[str]) -> str:
+    """Render section notes as paragraphs, or nothing."""
+    return "".join(f'<p class="note">{escape(note)}</p>' for note in notes)
+
+
 def _unpriced_cost_note(count: int) -> str:
     """Say what the cost figures leave out."""
     them = "it" if count == 1 else "them"
@@ -1874,6 +1906,8 @@ def render_markdown(report: ProgramReport) -> str:
     expired_caveat = expired_legs_caveat(p.excluded_expired_legs)
     if expired_caveat is not None:
         lines += [f"> {expired_caveat}", ""]
+    if c.unpriced_lots:
+        lines += [f"> {_section_leaves_out_note(c.unpriced_lots)}", ""]
 
     # ── 3. Market Context ───────────────────────────────────────────
     lines += _market_context_markdown(report.market_context)
@@ -1933,6 +1967,9 @@ def render_markdown(report: ProgramReport) -> str:
             f"> {_PENDING_NOTE}",
             "",
         ]
+
+    for note in _return_framing_notes(report):
+        lines += [f"> {note}", ""]
 
     # ── 5. Monetization Realized ─────────────────────────────────────────
     m = report.monetization
@@ -2141,6 +2178,12 @@ def render_html_body(report: ProgramReport) -> str:
         if c.unpriced_lots
         else ""
     )
+    protection_left_out_html = (
+        _notes_html([_section_leaves_out_note(c.unpriced_lots)])
+        if c.unpriced_lots
+        else ""
+    )
+    return_notes_html = _notes_html(_return_framing_notes(report))
 
     ratio_str = (
         f"{p.payoff_vs_premium:.1f}&times;"
@@ -2295,11 +2338,13 @@ distinct from the Offset Ratio (payoff per dollar of underlying loss \
 offset) shown on <code>/monitor</code>. See the handbook's \
 <a href="{_RATIO_DISAMBIGUATION_URL}">Ratio Disambiguation</a> page.</p>
 {expired_caveat_html}
+{protection_left_out_html}
 
 {_market_context_html(mc)}
 
 <h2>4. Return Framing</h2>
 {return_framing_html}
+{return_notes_html}
 
 <h2>5. Monetization Realized</h2>
 <p>Realized gains: <strong>{escape(m.realized_label)}</strong></p>

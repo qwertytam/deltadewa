@@ -22,7 +22,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
-from deltadewa.app.unpriced import empty_book_message
+from deltadewa.app.unpriced import names_unpriced_in_totals
 
 from ..book import BOOK_VERSION_STORE
 from ..dials import _EXPLORATION_EMPTY_BOOK_MSG
@@ -104,15 +104,14 @@ def _volatility_profile_panel_view(
     )
 
 
+@names_unpriced_in_totals
 def _render_volatility_profile_panel_logic(
     *,
     portfolio: OptionPortfolio,
 ) -> Component:
     """Render the volatility profile panel for the current book."""
     if not portfolio.positions:
-        return _incomplete(
-            empty_book_message(portfolio, _EXPLORATION_EMPTY_BOOK_MSG),
-        )
+        return _incomplete(_EXPLORATION_EMPTY_BOOK_MSG)
 
     def _build() -> Component:
         profile = build_volatility_profile(portfolio)

@@ -9,6 +9,7 @@ skipped it would come out comfortably inside its band.
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING
@@ -28,20 +29,25 @@ from deltadewa.analysis.monetization import (
 )
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages import monitor
+from deltadewa.app.pages.design import book as design_book
 from deltadewa.app.pages.design.exploration import (
     monte_carlo,
     spot_vol,
     time_price,
+    vega_term,
     volatility_profile,
 )
 from deltadewa.app.pages.design.planning import (
+    delta_drift,
     hedge_triggers,
     monetization,
     position_aging,
     roll_plan,
     roll_status,
+    skew_beta,
 )
 from deltadewa.clock import program_trading_date
+from deltadewa.ips_config import load_ips_config
 from deltadewa.reporting.weekly_report import build_and_render
 from deltadewa.reporting.weekly_snapshot import (
     WeeklySnapshot,
@@ -59,11 +65,15 @@ from tests.feed_fixtures import (
     write_book,
 )
 from tests.layout_helpers import collect_text
+from tests.test_app.conftest import EXAMPLE_IPS
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from dash.development.base_component import Component
+
     from deltadewa.ips_config import IpsConfig
+    from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.state import ProgramState
 
 #: A strike the standard chain does not list, with no fill recorded.
@@ -231,47 +241,87 @@ class TestThePanelsThatListLots:
         assert "No positions in the book yet" not in text
         assert "Add a position" not in text
 
-    def test_exploration_does_not_ask_for_a_position_that_is_held(
+
+def _totals_panels(book: OptionPortfolio) -> dict[str, Component]:
+    """Render every /design panel that totals or averages the priced lots."""
+    cache = ScenarioGridCache()
+    return {
+        "net delta": design_book._net_delta_readout(portfolio=book),
+        "delta drift": delta_drift._render_delta_drift_panel_logic(
+            portfolio=book,
+        ),
+        "skew exposure": skew_beta._render_skew_beta_panel_logic(
+            portfolio=book,
+            ips_config=load_ips_config(EXAMPLE_IPS),
+        ),
+        "vega term": vega_term._render_vega_term_panel_logic(
+            portfolio=book,
+            ips_config=load_ips_config(EXAMPLE_IPS),
+        ),
+        "volatility profile": (
+            volatility_profile._render_volatility_profile_panel_logic(
+                portfolio=book,
+            )
+        ),
+        "monte carlo": monte_carlo._render_mc_panel_logic(
+            portfolio=book,
+            num_paths=200,
+            horizon_days=None,
+            expected_return_pct=None,
+            seed=1,
+        ),
+        "spot x vol": spot_vol._render_spot_vol_panel_logic(
+            portfolio=book,
+            cache=cache,
+            spot_pct=10,
+            vol_pct=10,
+            resolution=3,
+            days_forward=0,
+            metric="pnl",
+        ),
+        "time x price": time_price._render_time_price_panel_logic(
+            portfolio=book,
+            cache=cache,
+            spot_pct=10,
+            num_time_steps=3,
+            num_price_steps=3,
+            metric="pnl",
+        ),
+    }
+
+
+class TestThePanelsThatTotalTheBook:
+    """A total over the priced lots says which it leaves out, where it is."""
+
+    def test_each_names_what_it_leaves_out(self, tmp_path: Path) -> None:
+        panels = _totals_panels(_state(tmp_path).portfolio)
+
+        for name, panel in panels.items():
+            text = collect_text(panel)
+            assert "These figures leave out" in text, name
+            assert f"({_DAYS_LEFT}d to expiry)" in text, name
+
+    def test_with_nothing_priced_there_is_the_note_and_no_figure(
         self,
         tmp_path: Path,
     ) -> None:
-        book = _state(tmp_path, priced=False).portfolio
-        cache = ScenarioGridCache()
+        panels = _totals_panels(_state(tmp_path, priced=False).portfolio)
 
-        panels = [
-            volatility_profile._render_volatility_profile_panel_logic(
-                portfolio=book,
-            ),
-            monte_carlo._render_mc_panel_logic(
-                portfolio=book,
-                num_paths=100,
-                horizon_days=None,
-                expected_return_pct=None,
-                seed=1,
-            ),
-            spot_vol._render_spot_vol_panel_logic(
-                portfolio=book,
-                cache=cache,
-                spot_pct=10,
-                vol_pct=10,
-                resolution=3,
-                days_forward=0,
-                metric=None,
-            ),
-            time_price._render_time_price_panel_logic(
-                portfolio=book,
-                cache=cache,
-                spot_pct=10,
-                num_time_steps=3,
-                num_price_steps=3,
-                metric=None,
-            ),
-        ]
-
-        for panel in panels:
+        for name, panel in panels.items():
             text = collect_text(panel)
-            assert "No held lot is priced" in text
-            assert "Add a position" not in text
+            assert text.startswith("These figures leave out"), name
+            assert text.endswith("Market data says why."), name
+
+    def test_a_fully_priced_book_says_nothing(self, tmp_path: Path) -> None:
+        write_book(tmp_path)
+        book = load_state(
+            tmp_path,
+            feed_ips(tmp_path),
+            make_provider(),
+        ).portfolio
+
+        for name, panel in _totals_panels(book).items():
+            assert "leave out" not in collect_text(panel), name
 
 
 class TestMonitorAndDigest:
@@ -290,6 +340,50 @@ class TestMonitorAndDigest:
 
         assert "convexity not measured — 1 lot is not priced" in text
         assert "no underlying position" not in text
+
+    def test_the_crash_sentence_says_a_hedge_part_is_left_out(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path)
+        app = create_app(
+            state=state,
+            market_data=make_provider(),
+            ips_config=state.ips_config,
+        )
+
+        text = collect_text(monitor.render(app))
+
+        assert (
+            "The hedge figures leave a part out: 1 lot is not priced." in text
+        )
+        assert f"({_DAYS_LEFT}d to expiry): not priced. Check" in text
+
+    def test_the_digest_labels_the_sections_with_partial_figures(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path)
+        ips = _ips(state)
+
+        rendered = build_and_render(
+            state=state,
+            ips_config=ips,
+            as_of=program_trading_date(ips.program.timezone).date(),
+            period_label="unpriced",
+            export_dir=tmp_path,
+        )
+
+        note = "1 lot is not priced: the figures here leave it out."
+        for body, heading in (
+            (rendered.markdown, "## {}. "),
+            (rendered.html, "<h2>{}. "),
+        ):
+            for number in (2, 4):
+                section = body.split(heading.format(number))[1]
+                section = section.split(heading.format(number + 1))[0]
+                assert note in section, number
+            assert "running carry total is short" in body
 
     def test_the_digest_gives_no_advisory_and_says_why(
         self,
@@ -314,6 +408,43 @@ class TestMonitorAndDigest:
 
 class TestWeekOverWeek:
     """A lot that stops being priced must not read as a roll resolved."""
+
+    def test_the_running_total_stays_short_after_the_lot_prices(
+        self,
+        week: WeeklySnapshot,
+        tmp_path: Path,
+    ) -> None:
+        """The week that left a lot out is still inside the total."""
+        write_book(tmp_path)
+        state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
+        ips = _ips(state)
+        earlier = replace(
+            week,
+            as_of=week.as_of - timedelta(days=7),
+            first_as_of=week.as_of - timedelta(days=7),
+        )
+        today = program_trading_date(ips.program.timezone).date()
+        (tmp_path / "reports" / "weekly").mkdir(parents=True, exist_ok=True)
+        for old in (tmp_path / "reports" / "weekly").glob("snapshot-*.json"):
+            old.unlink()
+        (
+            tmp_path
+            / "reports"
+            / "weekly"
+            / f"snapshot-{earlier.as_of.isoformat()}.json"
+        ).write_text(json.dumps(earlier.to_json_dict()), encoding="utf-8")
+
+        rendered = build_and_render(
+            state=state,
+            ips_config=ips,
+            as_of=today,
+            period_label="priced again",
+            export_dir=tmp_path,
+        )
+
+        assert rendered.digest.snapshot.unpriced_lots == 0
+        assert "running carry total is short" in rendered.markdown
+        assert "the figures here leave" not in rendered.markdown
 
     @pytest.fixture
     def week(self, tmp_path: Path) -> WeeklySnapshot:

@@ -70,7 +70,7 @@ from deltadewa.app.section_nav import (
     section_wrapper,
 )
 from deltadewa.app.shape_notice import shape_notice_text
-from deltadewa.app.unpriced import build_unpriced_layout
+from deltadewa.app.unpriced import build_unpriced_layout, name_with_days
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.visualization.crash_charts_plotly import plot_scenario_curve
@@ -507,6 +507,12 @@ def _cost_panel(
 
 def _headline_sentence(result: ScenarioResult) -> html.P:
     """Build the always-visible headline scenario sentence."""
+    left_out = (
+        f" The hedge figures leave a part out: "
+        f"{lots_not_priced(result.unpriced_lots)}."
+        if result.unpriced_lots
+        else ""
+    )
     return html.P(
         f"A {fmt.signed_percent(result.spot_pct)} spot move with a "
         f"{result.vol_points:+.2f} vol-point shock nets "
@@ -514,7 +520,7 @@ def _headline_sentence(result: ScenarioResult) -> html.P:
         f"{fmt.signed_compact_currency(result.hedge_gain)} against an "
         "underlying loss of "
         f"{fmt.signed_compact_currency(result.underlying_loss)} "
-        f"on {result.quantity:,.0f} shares.",
+        f"on {result.quantity:,.0f} shares.{left_out}",
         className="plain-language plain-language--headline",
     )
 
@@ -606,7 +612,7 @@ def _unpriced_decisions_note(portfolio: OptionPortfolio) -> list[Component]:
     """Say which lots have no roll verdict because nothing prices them."""
     if not portfolio.unpriced_legs:
         return []
-    names = "; ".join(leg.label() for leg in portfolio.unpriced_legs)
+    names = name_with_days(portfolio)
     return [
         html.P(
             f"No roll verdict for {names}: not priced. Check its roll date "

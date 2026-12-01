@@ -8,7 +8,8 @@ priced**. Never a table of figures computed on a stand-in number.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from functools import wraps
+from typing import TYPE_CHECKING, Final, ParamSpec, cast
 
 from dash import html
 
@@ -23,18 +24,21 @@ if TYPE_CHECKING:
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.state import ProgramState
 
-#: What an exploration panel says when lots are held and none is priced.
-_NOTHING_PRICED_LOT: str = (
-    "No held lot is priced, so there is nothing to show. Market data says why."
-)
+#: How a panel of totals or averages opens its note: its figures are real,
+#: and are not the whole book's.
+TOTALS_LEAD: Final = "These figures leave out"
+
+_P = ParamSpec("_P")
 
 
-def empty_book_message(portfolio: OptionPortfolio, no_lots: str) -> str:
-    """Say why a panel has no priced lot to show.
-
-    *no_lots* ("add a position") is only true of a book that holds none.
-    """
-    return _NOTHING_PRICED_LOT if portfolio.unpriced_legs else no_lots
+def name_with_days(portfolio: OptionPortfolio) -> str:
+    """Name the unpriced lots, each with how long it has to run."""
+    return "; ".join(
+        f"{leg.label()} "
+        f"({days_between(portfolio.valuation_date, leg.maturity_date)}d to "
+        "expiry)"
+        for leg in portfolio.unpriced_legs
+    )
 
 
 def with_unpriced_note(
@@ -60,17 +64,33 @@ def with_unpriced_note(
     """
     if not portfolio.unpriced_legs:
         return view()
-    names = "; ".join(
-        f"{leg.label()} "
-        f"({days_between(portfolio.valuation_date, leg.maturity_date)}d to "
-        "expiry)"
-        for leg in portfolio.unpriced_legs
-    )
     note = html.P(
-        f"{lead} {names}: not priced. Market data says why.",
+        f"{lead} {name_with_days(portfolio)}: not priced. "
+        "Market data says why.",
         className="env-verdict env-verdict--warn unpriced-note",
     )
     return html.Div([note, view()] if portfolio.positions else [note])
+
+
+def names_unpriced_in_totals(
+    render: Callable[_P, Component],
+) -> Callable[_P, Component]:
+    """Name, on a panel of totals, the lots its totals leave out.
+
+    For a panel renderer that takes its priced book as the keyword
+    ``portfolio``. The page's header says totals leave a lot out, and a
+    reader far down a long page does not have it in view.
+    """
+
+    @wraps(render)
+    def _render(*args: _P.args, **kwargs: _P.kwargs) -> Component:
+        return with_unpriced_note(
+            cast("OptionPortfolio", kwargs["portfolio"]),
+            TOTALS_LEAD,
+            lambda: render(*args, **kwargs),
+        )
+
+    return _render
 
 
 def build_unpriced_layout(

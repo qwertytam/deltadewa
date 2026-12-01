@@ -503,7 +503,8 @@ a decision.
   since entry and the convexity cliff need no price and count the unpriced
   lot; the per-lot panels name it. The weekly snapshot gains
   `unpriced_lots`, so that a week-over-week change can say a lot was left
-  out.
+  out. Ungraded totals are kept, and labelled where they appear: the header
+  is out of view on a long page.
 
 **Kept, and worth knowing**
 

@@ -24,7 +24,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
-from deltadewa.app.unpriced import empty_book_message
+from deltadewa.app.unpriced import names_unpriced_in_totals
 from deltadewa.marketdata import MarketDataError
 from deltadewa.portfolio.monte_carlo import drift_measure_label
 from deltadewa.portfolio.vol_quote import (
@@ -146,6 +146,7 @@ def _diffusion_note(volatility: float, label: str) -> Component:
     )
 
 
+@names_unpriced_in_totals
 def _render_mc_panel_logic(
     *,
     portfolio: OptionPortfolio,
@@ -167,9 +168,7 @@ def _render_mc_panel_logic(
     drift, true randomness), not to a fabricated zero.
     """
     if not portfolio.positions:
-        return _incomplete(
-            empty_book_message(portfolio, _EXPLORATION_EMPTY_BOOK_MSG),
-        )
+        return _incomplete(_EXPLORATION_EMPTY_BOOK_MSG)
     if num_paths is None:
         return _incomplete("Number of paths is required.")
 

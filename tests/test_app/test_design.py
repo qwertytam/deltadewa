@@ -3101,7 +3101,9 @@ class TestNetDeltaReadout:
         app = _app_with_ips(tmp_path)
         _add_starter_position(app.program_state)
 
-        readout = design._net_delta_readout(app.program_state.portfolio)
+        readout = design._net_delta_readout(
+            portfolio=app.program_state.portfolio
+        )
         text = _collect_text(readout)
 
         assert "Net delta" in text
@@ -3115,7 +3117,7 @@ class TestNetDeltaReadout:
         app = _app_with_ips(tmp_path)
         _add_starter_position(app.program_state)
         before = _collect_text(
-            design._net_delta_readout(app.program_state.portfolio),
+            design._net_delta_readout(portfolio=app.program_state.portfolio),
         )
 
         app.program_state.add_position(
@@ -3125,7 +3127,7 @@ class TestNetDeltaReadout:
             option_type=OptionType.PUT,
         )
         after = _collect_text(
-            design._net_delta_readout(app.program_state.portfolio),
+            design._net_delta_readout(portfolio=app.program_state.portfolio),
         )
 
         assert after != before
