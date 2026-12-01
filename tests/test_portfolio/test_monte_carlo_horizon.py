@@ -48,8 +48,8 @@ class TestHorizonRepricing:
     def test_live_legs_carry_time_value_not_intrinsic(self) -> None:
         """18m/24m legs repriced at -30%/12m are six figures, not $0.
 
-        Pins the ~$457k order-of-magnitude acceptance from the plan (the
-        exact figure is book-dependent; this book prices to ~$0.7M).
+        Pins the order-of-magnitude acceptance from the plan (the exact
+        figure is book-dependent; this invented book prices to ~$0.7M).
         """
         pf = _laddered_book()
         horizon = _VAL + timedelta(days=_HORIZON_DAYS)

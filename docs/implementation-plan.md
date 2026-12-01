@@ -131,7 +131,7 @@ trigger stops firing spuriously. The §4 book ships as a loadable example
   already downloads, or relabel honestly as min-max normalization
   (`health.py:155-183`).
 
-**Acceptance:** a laddered −30% @ 12m book shows the ~$457k of live 18m/24m value
+**Acceptance:** a laddered −30% @ 12m book shows the live 18m/24m value
 (not $0) in both MC and crash; delta-drift reads sanely against target on the
 conformant book; the regime figure is a real percentile or honestly named.
 
@@ -1442,8 +1442,8 @@ new build, not a stale image, was actually running): both `/monitor` and
 traceback; `/design` shows all three zones (`.zone-book`, `.zone-planning`,
 `.zone-exploration`) and 9 basis chips (1 PLANNING header, 4 PLANNING panels,
 1 EXPLORATION header, 3 EXPLORATION panels); the MC panel's Plotly graph
-renders. Against the box's live 5-position book, `/monitor` and `/design`'s
-monetization panels agree on the current hedge gain (**−88.1%**) to one
+renders. Against the live book, `/monitor` and `/design`'s
+monetization panels agree on the current hedge gain to one
 decimal place — the crash-skew single-source claim (finding (c)), confirmed
 live, not just in `TestPlanningZoneAgreesWithMonitor`.
 
