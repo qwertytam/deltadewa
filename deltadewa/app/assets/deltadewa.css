@@ -24,7 +24,7 @@ body {
   padding: 16px 24px 48px;
 }
 
-/* Chrome shell: cross-page nav + chrome (as-of stamp/provenance banner),
+/* Chrome shell: cross-page nav + chrome (the freshness header),
  * shared by both pages (#323). The sticky/shadow treatment lives on the
  * shell, not on .chrome itself — two sticky siblings both pinned to
  * top: 0 would overlap. */
@@ -62,7 +62,8 @@ body {
   font-weight: 600;
 }
 
-/* Chrome: as-of stamp + provenance banner (shared by both pages) */
+/* Chrome: the one freshness header and what must not hide beside it
+   (shared by both pages) */
 
 .chrome {
   background: #fafafa;
@@ -90,11 +91,6 @@ body {
   font-size: 0.85rem;
 }
 
-.chrome-banner--static {
-  background: #fff3cd;
-  color: #7a5b00;
-}
-
 .chrome-banner--stale {
   background: #ffe0b2;
   color: #7a3e00;
@@ -113,6 +109,32 @@ body {
   background: #ffcdd2;
   color: #7a0000;
   border-bottom: 3px solid #7a0000;
+}
+
+/* One line per thing a reader must not miss beside the freshness line: a lot
+   nothing prices, an active override, a fault, stale market readings, the
+   dividend due for review. */
+
+.chrome-notice {
+  font-size: 0.8rem;
+  padding: 4px 24px;
+  border-left: 4px solid #b7791f;
+  background: #fffbea;
+  color: #7a5b00;
+}
+
+.chrome-notice--unmeasured,
+.chrome-notice--fault {
+  border-left-color: #7a0000;
+  background: #ffcdd2;
+  color: #7a0000;
+  font-weight: 600;
+}
+
+.chrome-notice--override {
+  border-left-color: #7a0000;
+  color: #7a0000;
+  font-weight: 600;
 }
 
 /* Portfolio-shape notice: quiet unless the book is non-conforming (#261) */
@@ -169,7 +191,7 @@ body {
 .scenario-explorer,
 .decisions-section,
 .position-detail,
-.provenance-panel {
+.market-data-details {
   background: #fff;
   border: 1px solid #e3e3e3;
   border-radius: 10px;
@@ -250,6 +272,11 @@ body {
 
 .cost-verdict--over {
   color: #b02a2a;
+}
+
+.cost-verdict--unmeasured {
+  color: #7a3e00;
+  font-weight: 600;
 }
 
 .plain-language {
@@ -372,38 +399,6 @@ body {
 
 .compliance-strip:has(.compliance-verdict--incomplete) {
   border-left-color: #55606b;
-}
-
-/* Spot cross-check: book spot vs. the observed market reading (#336) */
-
-.spot-headline {
-  margin-bottom: 8px;
-}
-
-.spot-crosscheck {
-  font-size: 0.85rem;
-  margin: 4px 0 0;
-}
-
-.spot-crosscheck--cached,
-.spot-crosscheck--live {
-  color: #555;
-}
-
-.spot-crosscheck--stale {
-  color: #7a3e00;
-}
-
-.spot-crosscheck--static {
-  color: #7a5b00;
-}
-
-.spot-crosscheck--unavailable {
-  color: #7a0000;
-}
-
-.spot-crosscheck--diverged {
-  font-weight: 700;
 }
 
 /* Decisions section */
@@ -643,63 +638,52 @@ body {
   background: #f7f7f7;
 }
 
-/* Provenance panel (#367/#368): summary line + collapsed detail table,
- * same card treatment as .position-detail above (added to that shared
- * selector) so it sits on a white card rather than the page background. */
+/* Market data view: what the book is priced on, lot by lot. The
+ * /monitor copy sits collapsed on the same white card as .position-detail
+ * above (added to that shared selector). */
 
-.provenance-summary {
-  font-weight: 600;
-}
-
-.provenance-nudge {
-  margin-top: 8px;
-  padding: 8px 12px;
-  border-left: 3px solid #b7791f;
-  background: #fffbea;
-}
-
-.provenance-detail {
-  margin-top: 12px;
-}
-
-.provenance-detail summary {
+.market-data-details summary,
+.market-data-override-controls summary {
   cursor: pointer;
   font-weight: 600;
   padding: 8px 0;
 }
 
-.provenance-table {
+.market-data {
+  overflow-x: auto;
+}
+
+.market-data-heading {
+  font-weight: 600;
+}
+
+.market-data-table {
   border-collapse: collapse;
   width: 100%;
   font-size: 0.85rem;
   margin-top: 8px;
 }
 
-.provenance-table th,
-.provenance-table td {
+.market-data-table th,
+.market-data-table td {
   border: 1px solid #ddd;
   padding: 6px 10px;
   text-align: left;
+  vertical-align: top;
 }
 
-.provenance-table th {
+.market-data-table th {
   background: #f0f0f0;
 }
 
-.provenance-freshness--fresh {
-  color: #1a7a1a;
-  font-weight: 600;
-}
-
-.provenance-freshness--aging {
-  color: #7a5b00;
-  font-weight: 600;
-}
-
-.provenance-freshness--unknown,
-.provenance-freshness--missing {
+.market-data-override {
   color: #7a0000;
   font-weight: 600;
+}
+
+.market-data-note {
+  font-size: 0.85rem;
+  color: #555;
 }
 
 /* Band bar: "is this in range" horizontal indicator, labelled at the
@@ -1168,7 +1152,7 @@ fieldset.editor-form {
   .decisions-section,
   .position-detail,
   .compliance-strip,
-  .provenance-panel {
+  .market-data-details {
     page-break-inside: avoid;
     break-inside: avoid;
   }
@@ -1178,7 +1162,7 @@ fieldset.editor-form {
   .planning-table tr,
   .position-table tr,
   .position-detail-table tr,
-  .provenance-table tr {
+  .market-data-table tr {
     page-break-inside: avoid;
     break-inside: avoid;
   }
@@ -1201,7 +1185,7 @@ fieldset.editor-form {
   .planning-table thead,
   .position-table thead,
   .position-detail-table thead,
-  .provenance-table thead {
+  .market-data-table thead {
     display: table-header-group;
   }
 
@@ -1319,22 +1303,28 @@ fieldset.trade-leg {
   color: #7a5b00;
 }
 
-/* 9b: the Pricing inputs panel. Origin says where a priced number came from;
-   an override or a fallback is a typed value, so it reads as one. */
+/* Where a priced number came from. Anything that is not a fetched close from
+   the newest session reads as one that needs a second look. */
 
 .origin--fetched {
   color: #1b5e20;
 }
 
 .origin--last-good,
-.origin--fallback {
+.origin--fill,
+.origin--due {
   color: #7a3e00;
   font-weight: 600;
 }
 
-.origin--override {
+.origin--override,
+.origin--unmeasured {
   color: #7a0000;
   font-weight: 600;
+}
+
+.origin--expired {
+  color: #555;
 }
 
 .env-verdict--warn {

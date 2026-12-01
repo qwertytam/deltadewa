@@ -83,15 +83,15 @@ this job ran — a Saturday run fetching Friday's close reports
 out here because once this job runs daily, "the banner's as_of is a day or
 more behind fetched_at" becomes the routine case rather than a rare one.
 
-**The pricing feed (9b).** When ``ips.yaml`` has a ``pricing_feed`` section,
-``rate`` (the FRED series the policy names) joins the run, and ``chain``
-too unless ``pricing_feed.chain_source`` is ``none`` (the raw payload, a
-few megabytes, is cached in the cache folder).
-With no section neither is fetched and the run, its total and its exit
-code are exactly what they were. After a live chain
+**The pricing feed (9b, 9c.3).** With a loaded ``ips.yaml``, ``rate`` (the
+FRED series ``pricing_feed.rate_series`` names) and ``chain`` (the SPX
+option chain; the raw payload, a few megabytes, is cached in the cache
+folder) join the run. Without one neither is fetched. After a live chain
 fetch the job also appends a small daily record to
-``<exports-dir>/chain-history/`` (``deltadewa.marketdata.chain_history``);
-that step is logged and never changes the exit code.
+``<exports-dir>/chain-history/`` (``deltadewa.marketdata.chain_history``):
+the held contracts' quotes, fixed market points and the rate. The app reads
+it back as its last good prices, so it is what survives a restore. That
+step is logged and never changes the exit code.
 """
 
 from __future__ import annotations
@@ -107,7 +107,6 @@ from typing import TYPE_CHECKING, Any, Final
 from deltadewa.heartbeat import ping
 from deltadewa.ips_config import (
     NO_POLICY_MARKET_ENVIRONMENT,
-    ChainSource,
     IpsConfigError,
     load_ips_config,
 )
@@ -153,7 +152,6 @@ def _series(
     *,
     skew_lookback_days: int,
     rate_series: str | None = None,
-    fetch_chain: bool = False,
 ) -> list[tuple[str, Callable[[], Observation[Any]]]]:
     """List the (name, fetch) pairs the app depends on, in fetch order.
 
@@ -169,20 +167,17 @@ def _series(
     ``skew_percentile``) plus ``vix_history`` (``analysis.health``).
 
     *rate_series* is the ``pricing_feed.rate_series`` policy value, or
-    ``None`` when ips.yaml has no ``pricing_feed`` section. Only when it is
-    set does ``rate`` join the list (9b), and ``chain`` only when
-    *fetch_chain* is also set (``pricing_feed.chain_source`` is not
-    ``none``): without the section nothing is fetched beyond the six
-    readings below.
+    ``None`` when no ``ips.yaml`` loaded. Only when it is set do ``rate``
+    and ``chain`` join the list: without a policy nothing is fetched beyond
+    the six readings below.
 
     ``spot`` was the exception until #336: fetched here since before #279,
     but read by nothing once #279 deleted its old consumer,
     ``dashboard.session``, with the rest of the Jupyter layer. #322 decided
-    to wire it rather than retire the fetch; #336 did so —
-    ``analysis.spot_reading.observe_spot`` reads this cache key and
-    ``/monitor`` renders it as a labelled cross-check beside the book's
-    hand-entered ``portfolio.spot_price``. See ``docs/market-data.md`` for
-    the full reading-by-reading map.
+    to wire it rather than retire the fetch; #336 did so. Since 9c.3 it is
+    ``/health``'s cross-check of the chain's own index level, the spot the
+    book is priced on. See ``docs/market-data.md`` for the full
+    reading-by-reading map.
 
     One pair listed separately here shares a single disk-cache key —
     ``vix``/``vix_history`` both write ``"vix_fred"`` (see
@@ -212,10 +207,7 @@ def _series(
         ("spot", lambda: provider.get_spot(symbol)),
     ]
     if rate_series is not None:
-        if fetch_chain:
-            series.append(
-                ("chain", lambda: provider.get_option_chain(symbol)),
-            )
+        series.append(("chain", lambda: provider.get_option_chain(symbol)))
         series.append(("rate", lambda: provider.get_rate(rate_series)))
     return series
 
@@ -226,7 +218,6 @@ def refresh_all(
     *,
     skew_lookback_days: int,
     rate_series: str | None = None,
-    fetch_chain: bool = False,
 ) -> tuple[dict[str, datetime], int]:
     """Refresh every series the app depends on, independently.
 
@@ -247,8 +238,6 @@ def refresh_all(
             ``_series``.
         rate_series: The ``pricing_feed.rate_series`` policy value, or
             ``None`` for no pricing feed; see ``_series``.
-        fetch_chain: Whether a chain source is configured; see
-            ``_series``.
 
     Returns:
         ``(live, total)`` — ``live`` maps each series name that fetched
@@ -261,7 +250,6 @@ def refresh_all(
         symbol,
         skew_lookback_days=skew_lookback_days,
         rate_series=rate_series,
-        fetch_chain=fetch_chain,
     )
     live: dict[str, datetime] = {}
     for name, fetch in series:
@@ -305,8 +293,6 @@ def verify_read_back(
     *,
     skew_lookback_days: int,
     rate_series: str | None = None,
-    fetch_chain: bool = False,
-    chain_source: ChainSource,
 ) -> tuple[str, ...]:
     """Confirm each just-refreshed series reads back through the app's own path.
 
@@ -338,10 +324,6 @@ def verify_read_back(
             ``_series``.
         rate_series: The ``pricing_feed.rate_series`` policy value, or
             ``None``; see ``_series``.
-        fetch_chain: Whether a chain source is configured; see
-            ``_series``.
-        chain_source: Which source's cache entry the chain is read back
-            from (the writer's own).
         live: The series names and ``fetched_at`` timestamps
             ``refresh_all`` reported as freshly written.
 
@@ -353,18 +335,13 @@ def verify_read_back(
     if not live:
         return ()
 
-    reader = CboeFredProvider(
-        cache_dir=cache_dir,
-        read_only=True,
-        chain_source=chain_source,
-    )
+    reader = CboeFredProvider(cache_dir=cache_dir, read_only=True)
     fetch_by_name = dict(
         _series(
             reader,
             symbol,
             skew_lookback_days=skew_lookback_days,
             rate_series=rate_series,
-            fetch_chain=fetch_chain,
         ),
     )
 
@@ -466,7 +443,7 @@ def record_chain_history(
     symbol: str,
     exports_dir: Path,
     *,
-    chain_source: ChainSource,
+    rate_series: str | None = None,
 ) -> int:
     """Append the day's chain record; never raises and never fails the run.
 
@@ -479,7 +456,8 @@ def record_chain_history(
         cache_dir: The resolved cache directory the writer just used.
         symbol: The underlying whose chain was fetched.
         exports_dir: The exports directory.
-        chain_source: Which source's cache entry holds the chain.
+        rate_series: The FRED series to record beside the chain, or
+            ``None`` for none.
 
     Returns:
         The number of rows written (``0`` if already recorded, or on any
@@ -487,15 +465,18 @@ def record_chain_history(
 
     """
     try:
-        snapshot = (
-            CboeFredProvider(
-                cache_dir=cache_dir,
-                read_only=True,
-                chain_source=chain_source,
-            )
-            .get_option_chain(symbol)
-            .value
-        )
+        reader = CboeFredProvider(cache_dir=cache_dir, read_only=True)
+        snapshot = reader.get_option_chain(symbol).value
+        rate: Observation[float] | None = None
+        if rate_series is not None:
+            try:
+                rate = reader.get_rate(rate_series)
+            except MarketDataError as exc:
+                _logger.warning(
+                    "chain history: no %s to record beside the chain: %s",
+                    rate_series,
+                    exc,
+                )
         held: tuple[HeldContract, ...] | None
         try:
             held = read_held_contracts(exports_dir / _BOOK_FILENAME)
@@ -510,6 +491,8 @@ def record_chain_history(
             snapshot,
             held,
             exports_dir / _CHAIN_HISTORY_DIRNAME,
+            rate=rate,
+            rate_series=rate_series,
         )
     except Exception:  # pylint: disable=broad-exception-caught
         # Same contain-everything contract as main()'s own guard: this is a
@@ -563,8 +546,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     feed = ips_config.pricing_feed if ips_config is not None else None
     rate_series = feed.rate_series if feed is not None else None
-    fetch_chain = feed is not None and feed.fetches_chain
-    chain_source = feed.chain_source if feed is not None else ChainSource.NONE
 
     try:
         provider = CboeFredProvider(
@@ -577,7 +558,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             ttl=resolve_data_ttl(ips_config),
             read_only=False,
             force_fetch=True,
-            chain_source=chain_source,
             # Read here, at the one place that fetches; never logged.
             marketdata_token=os.environ.get(MARKETDATA_TOKEN_ENV) or None,
             refetch_chain=args.refetch_chain,
@@ -593,7 +573,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             symbol,
             skew_lookback_days=skew_lookback_days,
             rate_series=rate_series,
-            fetch_chain=fetch_chain,
         )
         _logger.info("Fetched %d/%d series live", len(live), total)
 
@@ -603,8 +582,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             live,
             skew_lookback_days=skew_lookback_days,
             rate_series=rate_series,
-            fetch_chain=fetch_chain,
-            chain_source=chain_source,
         )
         _logger.info(
             "Verified %d/%d fetched series read back through the app's "
@@ -635,7 +612,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cache_dir,
             symbol,
             args.exports_dir,
-            chain_source=chain_source,
+            rate_series=rate_series,
         )
 
     try:

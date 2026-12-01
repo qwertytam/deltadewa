@@ -33,6 +33,7 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import load_ips_config
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 
 ET = ZoneInfo("America/New_York")
 EXAMPLE_IPS_YAML = Path("config/ips.example.yaml")
@@ -143,7 +144,7 @@ class TestTheFixReachesTheDecisions:
     @staticmethod
     def _book_with_tenor(days: int, as_of: dt) -> OptionPortfolio:
         """A one-leg SPX put book with an exact *days* calendar tenor."""
-        book = OptionPortfolio(
+        book = FlatVolPortfolio(
             spot_price=5000.0,
             volatility=0.20,
             risk_free_rate=0.04,

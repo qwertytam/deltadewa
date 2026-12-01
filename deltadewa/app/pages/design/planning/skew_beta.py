@@ -21,6 +21,7 @@ from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import names_unpriced_in_totals
 
 from ..book import BOOK_VERSION_STORE
 
@@ -96,6 +97,7 @@ def _skew_beta_view(beta: SkewBeta | None) -> Component:
     )
 
 
+@names_unpriced_in_totals
 def _render_skew_beta_panel_logic(
     *,
     portfolio: OptionPortfolio,

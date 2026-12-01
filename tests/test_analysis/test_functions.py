@@ -18,8 +18,8 @@ from deltadewa.analysis.functions import (
 )
 from deltadewa.analysis.repricing import proportional_vol
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.spot_utils import generate_spot_range
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestGenerateSpotRange:
@@ -172,7 +172,7 @@ class TestGenerateSpotRange:
         _get_spot_range().
         """
         # Create a portfolio with RiskMixin
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -216,7 +216,7 @@ class TestModuleLevelFunctions:
 
     def test_quick_carry_analysis(self) -> None:
         """Test quick_carry_analysis function."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -238,7 +238,7 @@ class TestModuleLevelFunctions:
 
     def test_quick_risk_concentration(self) -> None:
         """Test quick_risk_concentration function."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -260,7 +260,7 @@ class TestModuleLevelFunctions:
 
     def test_quick_risk_concentration_custom_metrics(self) -> None:
         """Test quick_risk_concentration with custom metrics."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -320,7 +320,7 @@ class TestCachingFunctions:
 
     def test_get_portfolio_state_hash(self) -> None:
         """Test portfolio state hash generation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -358,7 +358,7 @@ class TestScenarioGridCache:
 
     def test_get_or_calculate_first_call(self) -> None:
         """Test first call to get_or_calculate calculates."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -391,7 +391,7 @@ class TestScenarioGridCache:
 
     def test_get_or_calculate_second_call_cached(self) -> None:
         """Test second call returns cached result."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -433,7 +433,7 @@ class TestScenarioGridCache:
 
     def test_get_or_calculate_spot_vol(self) -> None:
         """Test get_or_calculate_spot_vol method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -467,7 +467,7 @@ class TestScenarioGridCache:
 
     def test_clear_cache(self) -> None:
         """Test cache clearing."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -502,7 +502,7 @@ class TestScenarioGridCache:
 
     def test_cache_max_size(self) -> None:
         """Test cache respects max_size with LRU eviction."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,

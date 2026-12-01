@@ -1,1443 +1,417 @@
-"""Tests for deltadewa.persistence module - portfolio save/load operations."""
+"""Tests for deltadewa.persistence: the saved book's save and load (9c.3).
+
+The saved book is a record of contracts and trades with no market input. Every
+book here is invented.
+"""
 
 # pylint: disable=redefined-outer-name
 
+from __future__ import annotations
+
 import json
-import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import pandas as pd
 import pytest
 import yaml
 
-from deltadewa import OptionPortfolio
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.persistence import (
-    JSON_MARKET_KEYS,
+    FORMAT_VERSION,
+    JSON_BOOK_KEYS,
     JSON_POSITION_KEYS,
-    YAML_AVAILABLE,
     PortfolioSerializer,
 )
-from deltadewa.reporting.audit import PortfolioLogger
+from deltadewa.portfolio.book_record import (
+    BookRecord,
+    DividendYield,
+    LegRecord,
+    Override,
+)
+from tests.clock_helpers import days_from_today
 
-# ========== Fixtures ==========
-
-
-@pytest.fixture
-def sample_portfolio() -> OptionPortfolio:
-    """Create a test portfolio with 2 positions (call + put)."""
-    portfolio = OptionPortfolio(
-        spot_price=100.0,
-        volatility=0.3,
-        risk_free_rate=0.05,
-        dividend_yield=0.02,
-        underlying_quantity=100.0,
-        symbol="TEST",
-        default_exercise_style=ExerciseStyle.AMERICAN,
-    )
-    maturity = datetime.now(tz=UTC) + timedelta(days=30)
-    portfolio.add_position(
-        strike_price=100.0,
-        maturity_date=maturity,
-        quantity=1,
-        option_type=OptionType.CALL,
-    )
-    portfolio.add_position(
-        strike_price=95.0,
-        maturity_date=maturity,
-        quantity=-1,
-        option_type=OptionType.PUT,
-    )
-    return portfolio
+_STAMP = datetime(2026, 11, 16, 17, tzinfo=UTC)
+_MATURITY = days_from_today(365)
+_EXPIRED = days_from_today(-5)
 
 
-@pytest.fixture
-def market_params() -> dict:
-    """Create test market parameters dict."""
-    return {
-        "spot_price": 100.0,
-        "volatility": 0.3,
-        "risk_free_rate": 0.05,
-        "dividend_yield": 0.02,
-        "underlying_quantity": 100.0,
+def _lot(position_id: str, **changes: object) -> LegRecord:
+    fields: dict[str, object] = {
+        "position_id": position_id,
+        "option_type": OptionType.PUT,
+        "strike_price": 4150.0,
+        "maturity_date": _MATURITY,
+        "quantity": 10,
+        "contract_size": 100,
+        "exercise_style": ExerciseStyle.EUROPEAN,
     }
+    fields.update(changes)
+    return LegRecord(**fields)  # type: ignore[arg-type]
 
 
-# ========== PortfolioSerializer Tests ==========
+@pytest.fixture
+def record() -> BookRecord:
+    """A book using every field it can save."""
+    return BookRecord(
+        legs=(
+            _lot(
+                "long",
+                entry_spot=5000.0,
+                entry_date=_STAMP,
+                entry_premium=48.5,
+                structure_id="spread-1",
+                volatility_override=Override(0.27, _STAMP, reviewed_at=_STAMP),
+            ),
+            _lot(
+                "short",
+                option_type=OptionType.CALL,
+                quantity=-4,
+                contract_size=50,
+                exercise_style=ExerciseStyle.AMERICAN,
+                maturity_date=_EXPIRED,
+            ),
+        ),
+        underlying_quantity=1500.0,
+        symbol="SPX",
+        contract_size=100,
+        dividend_yield=DividendYield(0.013, confirmed_at=_STAMP),
+        spot_override=Override(5050.0, _STAMP),
+    )
 
 
-class TestPortfolioSerializer:
-    """Tests for PortfolioSerializer class."""
+def _written(tmp_path: Path, record: BookRecord) -> dict:
+    path = PortfolioSerializer(tmp_path).export_to_json(record, "book.json")
+    return json.loads(path.read_text(encoding="utf-8"))
 
-    def test_init_creates_export_dir(self, tmp_path) -> None:
-        """Test that __init__ creates the export directory."""
-        export_dir = tmp_path / "test_exports"
-        assert not export_dir.exists()
+
+def _load_text(tmp_path: Path, data: dict) -> BookRecord:
+    path = tmp_path / "edited.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return PortfolioSerializer(tmp_path).import_from_json(path)["record"]
+
+
+class TestFilesAndFormats:
+    def test_init_creates_export_dir(self, tmp_path: Path) -> None:
+        export_dir = tmp_path / "exports"
 
         serializer = PortfolioSerializer(export_dir)
 
         assert export_dir.exists()
         assert serializer.export_dir == export_dir
 
-    def test_detect_file_format_json(self) -> None:
-        """Test format detection for .json files."""
-        assert PortfolioSerializer.detect_file_format("test.json") == "json"
-        assert (
-            PortfolioSerializer.detect_file_format("/path/to/file.json")
-            == "json"
-        )
-        assert (
-            PortfolioSerializer.detect_file_format(Path("test.json")) == "json"
-        )
-
-    def test_detect_file_format_yaml(self) -> None:
-        """Test format detection for .yaml and .yml files."""
-        assert PortfolioSerializer.detect_file_format("test.yaml") == "yaml"
-        assert PortfolioSerializer.detect_file_format("test.yml") == "yaml"
-        assert (
-            PortfolioSerializer.detect_file_format(Path("config.yaml"))
-            == "yaml"
-        )
-
-    def test_detect_file_format_unsupported(self) -> None:
-        """Test format detection returns None for unsupported extensions."""
-        assert PortfolioSerializer.detect_file_format("test.txt") is None
-        assert PortfolioSerializer.detect_file_format("test.csv") is None
-        assert PortfolioSerializer.detect_file_format("test.pdf") is None
-        assert PortfolioSerializer.detect_file_format("test") is None
-
-    def test_list_available_files_empty(self, tmp_path) -> None:
-        """Test listing files in empty directory."""
-        serializer = PortfolioSerializer(tmp_path / "empty")
-        files = serializer.list_available_files(serializer.export_dir)
-
-        assert "json" in files
-        assert "yaml" in files
-        assert len(files["json"]) == 0
-        assert len(files["yaml"]) == 0
-
-    def test_list_available_files_with_files(self, tmp_path) -> None:
-        """Test listing files when JSON and YAML files exist."""
-        export_dir = tmp_path / "exports"
-        export_dir.mkdir()
-
-        # Create test files
-        (export_dir / "portfolio1.json").write_text("{}")
-        (export_dir / "portfolio2.json").write_text("{}")
-        (export_dir / "config.yaml").write_text("")
-        (export_dir / "config.yml").write_text("")
-        (export_dir / "ignored.txt").write_text("")
-
-        serializer = PortfolioSerializer(export_dir)
-        files = serializer.list_available_files(export_dir)
-
-        assert len(files["json"]) == 2
-        assert len(files["yaml"]) == 2
-        assert all(f.suffix == ".json" for f in files["json"])
-        assert all(f.suffix in [".yaml", ".yml"] for f in files["yaml"])
-
-
-# ========== JSON Roundtrip Tests ==========
-
-
-class TestJsonRoundtrip:
-    """Test JSON export/import roundtrip."""
-
-    def test_export_to_json_creates_file(
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("a.json", "json"),
+            ("a.yaml", "yaml"),
+            (Path("a.yml"), "yaml"),
+            ("a.csv", None),
+            ("a", None),
+        ],
+    )
+    def test_detect_file_format(
         self,
-        tmp_path,
-        sample_portfolio,
+        name: str,
+        expected: str | None,
     ) -> None:
-        """Test that export_to_json creates the file."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        output_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            "test.json",
+        assert PortfolioSerializer.detect_file_format(name) == expected
+
+    def test_list_available_files(self, tmp_path: Path) -> None:
+        for name in ("a.json", "b.yaml", "c.yml", "d.txt"):
+            (tmp_path / name).write_text("")
+
+        files = PortfolioSerializer(tmp_path).list_available_files(tmp_path)
+
+        assert [p.name for p in files["json"]] == ["a.json"]
+        assert sorted(p.name for p in files["yaml"]) == ["b.yaml", "c.yml"]
+
+
+class TestJsonRoundTrip:
+    def test_every_field_comes_back(
+        self,
+        tmp_path: Path,
+        record: BookRecord,
+    ) -> None:
+        path = PortfolioSerializer(tmp_path).export_to_json(
+            record,
+            "book.json",
         )
 
-        assert output_path.exists()
-        assert output_path.suffix == ".json"
-        assert output_path.name == "test.json"
+        loaded = PortfolioSerializer(tmp_path).import_from_json(path)
 
-    def test_export_to_json_leaves_no_partial_file_on_interruption(
+        assert loaded["record"] == record
+        assert loaded["metadata"]["version"] == FORMAT_VERSION
+
+    def test_it_saves_no_market_input(
         self,
-        tmp_path,
-        sample_portfolio,
-        monkeypatch,
+        tmp_path: Path,
+        record: BookRecord,
     ) -> None:
-        """A write interrupted mid-dump must not corrupt or half-write.
+        data = _written(tmp_path, record)
 
-        Simulates a crash inside ``json.dump`` — the destination must be
-        left exactly as it was (absent, on a first write), and no stray
-        temp file should remain.
-        """
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        output_path = tmp_path / "test.json"
+        assert "market_parameters" not in data
+        assert "spot_price" not in data["book"]
+        for position in data["positions"]:
+            assert "volatility" not in position
+            assert "price" not in position
 
+    def test_the_writer_writes_every_required_key(
+        self,
+        tmp_path: Path,
+        record: BookRecord,
+    ) -> None:
+        data = _written(tmp_path, record)
+
+        assert set(JSON_BOOK_KEYS) <= set(data["book"])
+        for position in data["positions"]:
+            assert set(JSON_POSITION_KEYS) <= set(position)
+
+    def test_an_interrupted_write_leaves_nothing_behind(
+        self,
+        tmp_path: Path,
+        record: BookRecord,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         def _boom(*_args: object, **_kwargs: object) -> None:
             raise RuntimeError("simulated crash mid-write")
 
         monkeypatch.setattr(json, "dump", _boom)
 
         with pytest.raises(RuntimeError, match="simulated crash"):
-            serializer.export_to_json(sample_portfolio, changelog, "test.json")
+            PortfolioSerializer(tmp_path).export_to_json(record, "book.json")
 
-        assert not output_path.exists()
-        assert not output_path.with_suffix(".json.tmp").exists()
+        assert not (tmp_path / "book.json").exists()
+        assert not (tmp_path / "book.json.tmp").exists()
 
-    def test_json_roundtrip_preserves_market_params(
+    def test_a_null_exercise_style_takes_the_programs(
         self,
-        tmp_path,
-        sample_portfolio,
+        tmp_path: Path,
+        record: BookRecord,
     ) -> None:
-        """Export then import JSON — market params should match."""
+        data = _written(tmp_path, record)
+        data["positions"][0]["exercise_style"] = None
+        path = tmp_path / "nostyle.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
         serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
 
-        # Export
-        output_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            "test.json",
-        )
-
-        # Import
-        result = serializer.import_from_json(output_path, create_portfolio=True)
-        imported_params = result["market_params"]
-
-        # Compare market parameters
-        assert imported_params["spot_price"] == pytest.approx(
-            sample_portfolio.spot_price,
-        )
-        assert imported_params["volatility"] == pytest.approx(
-            sample_portfolio.volatility,
-        )
-        assert imported_params["risk_free_rate"] == pytest.approx(
-            sample_portfolio.risk_free_rate,
-        )
-        assert imported_params["dividend_yield"] == pytest.approx(
-            sample_portfolio.dividend_yield,
-        )
-        assert imported_params["symbol"] == sample_portfolio.symbol
-
-    def test_json_roundtrip_preserves_positions(
-        self,
-        tmp_path,
-        sample_portfolio,
-    ) -> None:
-        """Export then import JSON.
-
-        Export/import — position count, strikes, types, quantities should match
-        """
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-
-        # Export
-        output_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            "test.json",
-        )
-
-        # Import
-        result = serializer.import_from_json(output_path, create_portfolio=True)
-        imported_portfolio = result["portfolio"]
-
-        # Compare positions
-        assert len(imported_portfolio.positions) == len(
-            sample_portfolio.positions,
-        )
-
-        for orig_pos, imported_pos in zip(
-            sample_portfolio.positions,
-            imported_portfolio.positions,
-            strict=False,
-        ):
-            assert imported_pos.option.strike_price == pytest.approx(
-                orig_pos.option.strike_price,
-            )
-            assert (
-                imported_pos.option.option_type == orig_pos.option.option_type
-            )
-            assert imported_pos.quantity == orig_pos.quantity
-
-    def test_json_roundtrip_preserves_custom_volatility(self, tmp_path) -> None:
-        """Export/import with custom per-position volatility."""
-        # Create portfolio with custom volatility position
-        portfolio = OptionPortfolio(
-            spot_price=100.0,
-            volatility=0.3,
-            risk_free_rate=0.05,
-            dividend_yield=0.02,
-            default_exercise_style=ExerciseStyle.AMERICAN,
-        )
-        maturity = datetime.now(tz=UTC) + timedelta(days=30)
-        portfolio.add_position(
-            strike_price=100.0,
-            maturity_date=maturity,
-            quantity=1,
-            option_type=OptionType.CALL,
-            volatility=0.5,  # Custom volatility
-        )
-
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-
-        # Export
-        output_path = serializer.export_to_json(
-            portfolio,
-            changelog,
-            "test.json",
-        )
-
-        # Import
-        result = serializer.import_from_json(output_path, create_portfolio=True)
-        imported_portfolio = result["portfolio"]
-
-        # Check custom volatility preserved
-        assert len(imported_portfolio.positions) == 1
-        assert imported_portfolio.positions[
-            0
-        ].option.volatility == pytest.approx(0.5)
-
-    def test_json_roundtrip_preserves_entry_spot_and_date(
-        self,
-        tmp_path,
-        sample_portfolio,
-    ) -> None:
-        """Export/import preserves each position's entry_spot/entry_date."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-
-        output_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            "test.json",
-        )
-
-        result = serializer.import_from_json(output_path, create_portfolio=True)
-        imported_portfolio = result["portfolio"]
-
-        for orig_pos, imported_pos in zip(
-            sample_portfolio.positions,
-            imported_portfolio.positions,
-            strict=False,
-        ):
-            assert orig_pos.entry_spot is not None
-            assert imported_pos.entry_spot == pytest.approx(orig_pos.entry_spot)
-            assert imported_pos.entry_date == orig_pos.entry_date
-
-    def test_json_roundtrip_preserves_exercise_style(self, tmp_path) -> None:
-        """Regression (C2): a European book must reload European via JSON.
-
-        The old export never wrote exercise_style and the import never read
-        it, so a European (SPX) leg silently re-marked to American on reload.
-        """
-        portfolio = OptionPortfolio(
-            spot_price=100.0,
-            volatility=0.2,
-            default_exercise_style=ExerciseStyle.AMERICAN,
-        )
-        portfolio.add_position(
-            strike_price=90.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=365),
-            quantity=1,
-            option_type=OptionType.PUT,
-            exercise_style=ExerciseStyle.EUROPEAN,
-        )
-        # Capture the European mark; an American re-mark would move the price
-        # by the early-exercise premium, so this pins the style end-to-end.
-        original_price = portfolio.positions[0].option.price()
-
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        output_path = serializer.export_to_json(portfolio, changelog, "eu.json")
-        imported = serializer.import_from_json(output_path)["portfolio"]
-
-        pos = imported.positions[0]
-        assert pos.exercise_style == ExerciseStyle.EUROPEAN
-        assert pos.option.exercise_style == ExerciseStyle.EUROPEAN
-        assert pos.option.price() == pytest.approx(original_price)
-
-    def test_json_import_defaults_missing_exercise_style_from_arg(
-        self,
-        tmp_path,
-        sample_portfolio,
-    ) -> None:
-        """Regression (C2): a leg with no style takes the import default.
-
-        ``exercise_style`` is the one position key a book may omit: such a
-        leg adopts the caller's default (the program's IPS style) instead of
-        the hardcoded American.
-        """
-        serializer = PortfolioSerializer(tmp_path)
-        saved = serializer.export_to_json(
-            sample_portfolio,
-            PortfolioLogger(name="t"),
-            filename="saved.json",
-        )
-        legacy_data = json.loads(saved.read_text())
-        for position in legacy_data["positions"]:
-            del position["exercise_style"]
-        legacy_path = tmp_path / "legacy_spx.json"
-        legacy_path.write_text(json.dumps(legacy_data))
-
-        result = serializer.import_from_json(
-            legacy_path,
+        loaded = serializer.import_from_json(
+            path,
             default_exercise_style=ExerciseStyle.EUROPEAN,
-        )
-        pos = result["portfolio"].positions[0]
-        assert pos.exercise_style == ExerciseStyle.EUROPEAN
-        assert pos.option.exercise_style == ExerciseStyle.EUROPEAN
+        )["record"]
 
-    def test_import_from_json_without_portfolio_creation(
+        assert loaded.legs[0].exercise_style is ExerciseStyle.EUROPEAN
+        with pytest.raises(ValueError, match="no exercise_style"):
+            serializer.import_from_json(path)
+
+
+class TestOnlyTheCurrentFormatLoads:
+    """No reader for an older file: it is refused, by name."""
+
+    @pytest.mark.parametrize("key", JSON_BOOK_KEYS)
+    def test_a_missing_book_key_is_named(
         self,
-        tmp_path,
-        sample_portfolio,
+        tmp_path: Path,
+        record: BookRecord,
+        key: str,
     ) -> None:
-        """Test import_from_json with create_portfolio=False returns raw dict.
+        data = _written(tmp_path, record)
+        del data["book"][key]
 
-        Export a portfolio, then import with create_portfolio=False. Should
-        return raw data dict without 'portfolio' key.
-        """
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
+        with pytest.raises(ValueError, match=rf"book\.{key}"):
+            _load_text(tmp_path, data)
 
-        # Export
-        output_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            "test.json",
-        )
-
-        # Import without creating portfolio
-        result = serializer.import_from_json(
-            output_path,
-            create_portfolio=False,
-        )
-
-        # Should return raw data dict without 'portfolio' key
-        assert "portfolio" not in result
-        assert "market_parameters" in result
-        assert "positions" in result
-        assert isinstance(result, dict)
-        assert "symbol" in result["market_parameters"]
-
-    def test_json_roundtrip_preserves_position_id(
+    @pytest.mark.parametrize("key", JSON_POSITION_KEYS)
+    def test_a_missing_lot_key_is_named(
         self,
-        tmp_path,
-        sample_portfolio,
+        tmp_path: Path,
+        record: BookRecord,
+        key: str,
     ) -> None:
-        """Export then import JSON — position_id must survive the round-trip."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
+        data = _written(tmp_path, record)
+        del data["positions"][1][key]
 
-        original_ids = [p.position_id for p in sample_portfolio.positions]
+        with pytest.raises(ValueError, match=rf"positions\[1\]\.{key}"):
+            _load_text(tmp_path, data)
 
-        output_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            "test.json",
-        )
-        result = serializer.import_from_json(output_path, create_portfolio=True)
-        imported_portfolio = result["portfolio"]
+    def test_a_2x_book_is_refused_and_points_at_the_converter(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        old = {"market_parameters": {"spot_price": 5000.0}, "positions": []}
 
-        imported_ids = [p.position_id for p in imported_portfolio.positions]
-        assert imported_ids == original_ids
+        with pytest.raises(ValueError, match="market_parameters") as raised:
+            _load_text(tmp_path, old)
 
-
-# ========== YAML Roundtrip Tests ==========
-
-
-@pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
-class TestOnlyTheCurrentJsonFormatLoads:
-    """A JSON book needs every key this version writes (#527)."""
-
-    @staticmethod
-    def _saved(tmp_path: Path, portfolio: OptionPortfolio) -> dict:
-        path = PortfolioSerializer(tmp_path).export_to_json(
-            portfolio,
-            PortfolioLogger(name="t"),
-            filename="saved.json",
-        )
-        return json.loads(path.read_text())
+        assert "upgrade_to_3" in str(raised.value)
 
     @pytest.mark.parametrize(
-        "where",
+        ("section", "key"),
         [
-            "metadata",
-            *(f"market_parameters.{key}" for key in JSON_MARKET_KEYS),
-            *(f"positions.{key}" for key in JSON_POSITION_KEYS),
+            ("book", "spot_price"),
+            ("book", "risk_free_rate"),
+            ("positions", "volatility"),
+            ("positions", "liquidity"),
         ],
     )
-    def test_a_missing_key_is_named(
+    def test_a_market_input_is_refused_by_name(
         self,
         tmp_path: Path,
-        sample_portfolio: OptionPortfolio,
-        where: str,
+        record: BookRecord,
+        section: str,
+        key: str,
     ) -> None:
-        data = self._saved(tmp_path, sample_portfolio)
-        section, _, key = where.partition(".")
-        if section == "metadata":
-            del data["metadata"]
-            named = "metadata"
-        elif section == "market_parameters":
-            del data["market_parameters"][key]
-            named = where
-        else:
-            del data["positions"][1][key]
-            named = f"positions[1].{key}"
-        path = tmp_path / "old.json"
-        path.write_text(json.dumps(data))
+        data = _written(tmp_path, record)
+        target = data["book"] if section == "book" else data["positions"][0]
+        target[key] = 0.2
+        where = "book" if section == "book" else r"positions\[0\]"
 
-        with pytest.raises(ValueError, match=re.escape(named)) as raised:
-            PortfolioSerializer(tmp_path).import_from_json(path)
-        assert "upgrade_to_2" in str(raised.value)
+        with pytest.raises(ValueError, match=rf"{where}\.{key}"):
+            _load_text(tmp_path, data)
 
-    def test_the_writer_writes_every_required_key(
+
+def _yaml_book(*positions: dict) -> dict:
+    return {
+        "book": {
+            "underlying_quantity": 100.0,
+            "symbol": "TEST",
+            "contract_size": 100,
+            "dividend_yield": {"value": 0.02, "confirmed_at": None},
+            "spot_override": None,
+        },
+        "positions": [
+            {
+                "option_type": "put",
+                "strike_price": 90.0,
+                "quantity": 1,
+                "exercise_style": "european",
+                **position,
+            }
+            for position in positions
+        ],
+    }
+
+
+def _write_yaml(tmp_path: Path, config: object) -> Path:
+    path = tmp_path / "book.yaml"
+    path.write_text(yaml.dump(config), encoding="utf-8")
+    return path
+
+
+class TestYaml:
+    def test_round_trip(self, tmp_path: Path, record: BookRecord) -> None:
+        serializer = PortfolioSerializer(tmp_path)
+        path = serializer.export_to_yaml(record, "book.yaml")
+        assert path is not None
+
+        assert serializer.import_from_yaml(path)["record"] == record
+
+    def test_the_pin_anchors_relative_maturities_only(
         self,
         tmp_path: Path,
-        sample_portfolio: OptionPortfolio,
     ) -> None:
-        data = self._saved(tmp_path, sample_portfolio)
-
-        assert set(JSON_MARKET_KEYS) <= set(data["market_parameters"])
-        for position in data["positions"]:
-            assert set(JSON_POSITION_KEYS) <= set(position)
-
-
-class TestYamlRoundtrip:
-    """Test YAML export/import roundtrip."""
-
-    def test_export_to_yaml_creates_file(
-        self,
-        tmp_path,
-        sample_portfolio,
-    ) -> None:
-        """Test that export_to_yaml creates the file."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        output_path = serializer.export_to_yaml(
-            sample_portfolio,
-            changelog,
-            "test.yaml",
-        )
-
-        assert output_path is not None
-        assert output_path.exists()
-        assert output_path.suffix == ".yaml"
-        assert output_path.name == "test.yaml"
-
-    def test_yaml_roundtrip_preserves_market_params(
-        self,
-        tmp_path,
-        sample_portfolio,
-    ) -> None:
-        """Export then import YAML — market params should match."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-
-        # Export
-        output_path = serializer.export_to_yaml(
-            sample_portfolio,
-            changelog,
-            "test.yaml",
-        )
-
-        # Import
-        assert output_path is not None
-        result = serializer.import_from_yaml(output_path)
-        imported_params = result["market_params"]
-
-        # Compare market parameters
-        assert imported_params["spot_price"] == pytest.approx(
-            sample_portfolio.spot_price,
-        )
-        assert imported_params["volatility"] == pytest.approx(
-            sample_portfolio.volatility,
-        )
-        assert imported_params["risk_free_rate"] == pytest.approx(
-            sample_portfolio.risk_free_rate,
-        )
-        assert imported_params["dividend_yield"] == pytest.approx(
-            sample_portfolio.dividend_yield,
-        )
-        assert imported_params["symbol"] == sample_portfolio.symbol
-
-    def test_yaml_roundtrip_preserves_positions(
-        self,
-        tmp_path,
-        sample_portfolio,
-    ) -> None:
-        """Export then import YAML — positions should match."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-
-        # Export
-        output_path = serializer.export_to_yaml(
-            sample_portfolio,
-            changelog,
-            "test.yaml",
-        )
-
-        # Import
-        assert output_path is not None
-        result = serializer.import_from_yaml(output_path)
-        imported_portfolio = result["portfolio"]
-
-        # Compare positions
-        assert len(imported_portfolio.positions) == len(
-            sample_portfolio.positions,
-        )
-
-        for orig_pos, imported_pos in zip(
-            sample_portfolio.positions,
-            imported_portfolio.positions,
-            strict=False,
-        ):
-            assert imported_pos.option.strike_price == pytest.approx(
-                orig_pos.option.strike_price,
-            )
-            assert (
-                imported_pos.option.option_type == orig_pos.option.option_type
-            )
-            assert imported_pos.quantity == orig_pos.quantity
-
-    def test_yaml_roundtrip_preserves_exercise_style(self, tmp_path) -> None:
-        """Regression (C2): European legs must reload European via YAML.
-
-        YAML import already parsed exercise_style, but the shared export
-        builder never wrote it, so the round-trip still lost the style.
-        """
-        portfolio = OptionPortfolio(
-            spot_price=100.0,
-            volatility=0.2,
-            default_exercise_style=ExerciseStyle.AMERICAN,
-        )
-        portfolio.add_position(
-            strike_price=90.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=365),
-            quantity=1,
-            option_type=OptionType.PUT,
-            exercise_style=ExerciseStyle.EUROPEAN,
-        )
-        # Capture the European mark; an American re-mark would move the price
-        # by the early-exercise premium, so this pins the style end-to-end.
-        original_price = portfolio.positions[0].option.price()
-
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        output_path = serializer.export_to_yaml(portfolio, changelog, "eu.yaml")
-
-        assert output_path is not None
-        imported = serializer.import_from_yaml(output_path)["portfolio"]
-
-        pos = imported.positions[0]
-        assert pos.exercise_style == ExerciseStyle.EUROPEAN
-        assert pos.option.exercise_style == ExerciseStyle.EUROPEAN
-        assert pos.option.price() == pytest.approx(original_price)
-
-    def test_yaml_roundtrip_with_maturity_days(self, tmp_path) -> None:
-        """Test YAML import with maturity_days instead of maturity_date."""
-        # Create YAML with maturity_days
-        config = {
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.3,
-                "risk_free_rate": 0.05,
-                "dividend_yield": 0.02,
-                "underlying_quantity": 100.0,
-                "symbol": "TEST",
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": OptionType.CALL.value,
-                    "strike_price": 100.0,
-                    "maturity_days": 30,
-                    "quantity": 1,
-                    "exercise_style": "european",
-                },
-            ],
-        }
-
-        yaml_path = tmp_path / "maturity_days.yaml"
-        with Path.open(yaml_path, "w", encoding="utf-8") as f:
-            yaml.dump(config, f)
-
-        serializer = PortfolioSerializer(tmp_path)
-        result = serializer.import_from_yaml(yaml_path)
-        imported_portfolio = result["portfolio"]
-
-        # Verify portfolio created with correct maturity
-        assert len(imported_portfolio.positions) == 1
-        position = imported_portfolio.positions[0]
-
-        # Check that maturity is approximately 30 days from now
-        time_to_maturity = (
-            position.option.maturity_date - datetime.now(tz=UTC)
-        ).total_seconds() / 86400
-        assert time_to_maturity == pytest.approx(30, abs=1)
-
-    def test_yaml_valuation_date_pins_portfolio_and_relative_maturity(
-        self,
-        tmp_path,
-    ) -> None:
-        """An explicit as-of sets the valuation date *and* anchors maturities.
-
-        Both halves matter: pinning only the portfolio's valuation date would
-        leave ``maturity_days`` anchored on wall-clock now, so a fixture's
-        time-to-expiry would still stretch by a day per day.
-        """
+        """``maturity_days`` is anchored on the pin; a date is untouched."""
         as_of = datetime(2026, 7, 26, tzinfo=UTC)
-        config = {
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.3,
-                "risk_free_rate": 0.05,
-                "dividend_yield": 0.02,
-                "underlying_quantity": 100.0,
-                "symbol": "TEST",
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": OptionType.PUT.value,
-                    "strike_price": 90.0,
-                    "maturity_days": 548,
-                    "quantity": 1,
-                    "exercise_style": "european",
-                },
-                {
-                    "option_type": OptionType.PUT.value,
-                    "strike_price": 80.0,
-                    "maturity_date": "2027-06-17",
-                    "quantity": 1,
-                    "exercise_style": "european",
-                },
-            ],
-        }
-        yaml_path = tmp_path / "pinned.yaml"
-        with Path.open(yaml_path, "w", encoding="utf-8") as f:
-            yaml.dump(config, f)
-
-        portfolio = PortfolioSerializer(tmp_path).import_from_yaml(
-            yaml_path,
-            valuation_date=as_of,
-        )["portfolio"]
-
-        assert portfolio.valuation_date == as_of
-        relative, absolute = portfolio.positions
-        # Relative maturity is anchored on the pin, not on today.
-        assert relative.option.maturity_date == as_of + timedelta(days=548)
-        # Absolute maturities are untouched by the pin.
-        assert absolute.option.maturity_date == datetime(
-            2027,
-            6,
-            17,
-            tzinfo=UTC,
+        path = _write_yaml(
+            tmp_path,
+            _yaml_book(
+                {"maturity_days": 548},
+                {"maturity_date": "2027-06-17"},
+            ),
         )
 
-    def test_yaml_valuation_date_defaults_to_program_date(
+        relative, absolute = (
+            PortfolioSerializer(tmp_path)
+            .import_from_yaml(path, valuation_date=as_of)["record"]
+            .legs
+        )
+
+        assert relative.maturity_date == as_of + timedelta(days=548)
+        assert absolute.maturity_date == datetime(2027, 6, 17, tzinfo=UTC)
+
+    def test_unpinned_relative_maturity_uses_the_program_date(
         self,
-        tmp_path,
+        tmp_path: Path,
     ) -> None:
-        """Omitting the as-of loads as of the program's trading date.
+        """The program's trading date, never the server's UTC day (#182)."""
+        path = _write_yaml(tmp_path, _yaml_book({"maturity_days": 30}))
 
-        Was ``datetime.now(tz=UTC)`` before #182, asserted to within 60
-        seconds. The default is now midnight in the program timezone, so
-        the assertion is on the date rather than the instant — a load at
-        21:00 New York must still be the New York trading day, not the
-        UTC one that has already rolled over.
-        """
-        config = {
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.3,
-                "risk_free_rate": 0.05,
-                "dividend_yield": 0.02,
-                "underlying_quantity": 100.0,
-                "symbol": "TEST",
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": OptionType.PUT.value,
-                    "strike_price": 90.0,
-                    "maturity_days": 30,
-                    "quantity": 1,
-                    "exercise_style": "european",
-                },
-            ],
-        }
-        yaml_path = tmp_path / "unpinned.yaml"
-        with Path.open(yaml_path, "w", encoding="utf-8") as f:
-            yaml.dump(config, f)
+        (lot,) = (
+            PortfolioSerializer(tmp_path).import_from_yaml(path)["record"].legs
+        )
 
-        portfolio = PortfolioSerializer(tmp_path).import_from_yaml(yaml_path)[
-            "portfolio"
-        ]
+        assert lot.maturity_date == program_trading_date() + timedelta(
+            days=30,
+        )
 
-        assert portfolio.valuation_date == program_trading_date()
-        # And the relative maturity is anchored on that same as-of.
-        assert portfolio.positions[
-            0
-        ].option.maturity_date == portfolio.valuation_date + timedelta(days=30)
+    def test_a_lot_without_an_id_gets_one(self, tmp_path: Path) -> None:
+        path = _write_yaml(
+            tmp_path,
+            _yaml_book({"maturity_days": 30}, {"maturity_days": 60}),
+        )
 
-    def test_yaml_import_without_position_id_gets_fresh_uuid(
-        self,
-        tmp_path,
-    ) -> None:
-        """Hand-authored YAML without position_id → auto-generated UUID."""
-        config = {
-            "market_parameters": {
-                "spot_price": 100.0,
-                "volatility": 0.3,
-                "risk_free_rate": 0.05,
-                "dividend_yield": 0.02,
-                "underlying_quantity": 0.0,
-                "symbol": "TEST",
-                "contract_size": 100,
-            },
-            "positions": [
-                {
-                    "option_type": OptionType.CALL.value,
-                    "strike_price": 100.0,
-                    "maturity_days": 30,
-                    "quantity": 1,
-                    "exercise_style": "european",
-                    # deliberately no position_id key
-                },
-            ],
-        }
-        yaml_path = tmp_path / "no_id.yaml"
-        with Path.open(yaml_path, "w", encoding="utf-8") as f:
-            yaml.dump(config, f)
+        first, second = (
+            PortfolioSerializer(tmp_path).import_from_yaml(path)["record"].legs
+        )
 
-        serializer = PortfolioSerializer(tmp_path)
-        result = serializer.import_from_yaml(yaml_path)
-        pos = result["portfolio"].positions[0]
-        assert isinstance(pos.position_id, str)
-        assert pos.position_id != ""
-
-
-# ========== CSV Export Tests ==========
-
-
-class TestCsvExport:
-    """Test CSV export functionality."""
-
-    def test_export_to_csv_creates_files(
-        self,
-        tmp_path,
-        sample_portfolio,
-    ) -> None:
-        """Test that export creates both positions and risk CSV files."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        result = serializer.export_to_csv(sample_portfolio, changelog, "test")
-
-        assert "positions" in result
-        assert "risk" in result
-        assert result["positions"].exists()
-        assert result["risk"].exists()
-        assert result["positions"].suffix == ".csv"
-        assert result["risk"].suffix == ".csv"
-
-    def test_csv_positions_content(self, tmp_path, sample_portfolio) -> None:
-        """Test that positions CSV contains correct columns and data."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        result = serializer.export_to_csv(sample_portfolio, changelog, "test")
-
-        # Read positions CSV
-        df = pd.read_csv(result["positions"])
-
-        # Check columns exist
-        expected_columns = [
-            "position_id",
-            "option_type",
-            "strike",
-            "maturity",
-            "quantity",
-            "price",
-            "delta",
-            "gamma",
-        ]
-        for col in expected_columns:
-            assert col in df.columns
-
-        # Check row count matches positions
-        assert len(df) == len(sample_portfolio.positions)
-
-        # Check data types
-        assert df["option_type"].iloc[0] in [OptionType.CALL, OptionType.PUT]
-        assert df["quantity"].iloc[0] in [1, -1]
-
-    def test_csv_risk_content(self, tmp_path, sample_portfolio) -> None:
-        """Test that risk CSV contains summary stats."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        result = serializer.export_to_csv(sample_portfolio, changelog, "test")
-
-        # Read risk CSV
-        df = pd.read_csv(result["risk"])
-
-        # Check structure
-        assert "metric" in df.columns
-        assert "value" in df.columns
-        assert len(df) > 0
-
-        # Check that common metrics are present
-        metrics = df["metric"].tolist()
-        assert "total_delta" in metrics or "portfolio_delta" in metrics
-
-
-# ========== Universal Import Tests ==========
+        assert first.position_id
+        assert first.position_id != second.position_id
 
 
 class TestUniversalImport:
-    """Test import_portfolio auto-detection."""
-
-    def test_import_portfolio_json(self, tmp_path, sample_portfolio) -> None:
-        """Test auto-detection for JSON files."""
+    @pytest.mark.parametrize("fmt", ["json", "yaml"])
+    def test_the_extension_chooses_the_reader(
+        self,
+        tmp_path: Path,
+        record: BookRecord,
+        fmt: str,
+    ) -> None:
         serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-
-        # Export as JSON
-        json_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            "test.json",
+        write = (
+            serializer.export_to_json
+            if fmt == "json"
+            else serializer.export_to_yaml
         )
+        path = write(record, f"book.{fmt}")
+        assert path is not None
 
-        # Import using universal function
-        result = serializer.import_portfolio(json_path)
+        assert serializer.import_portfolio(path)["record"] == record
 
-        assert "portfolio" in result
-        assert isinstance(result["portfolio"], OptionPortfolio)
-
-    @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
-    def test_import_portfolio_yaml(self, tmp_path, sample_portfolio) -> None:
-        """Test auto-detection for YAML files."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-
-        # Export as YAML
-        yaml_path = serializer.export_to_yaml(
-            sample_portfolio,
-            changelog,
-            "test.yaml",
-        )
-
-        # Import using universal function
-        assert yaml_path is not None
-        result = serializer.import_portfolio(yaml_path)
-
-        assert "portfolio" in result
-        assert isinstance(result["portfolio"], OptionPortfolio)
-
-    def test_import_portfolio_unsupported_raises(self, tmp_path) -> None:
-        """Test that unsupported format raises ValueError."""
-        serializer = PortfolioSerializer(tmp_path)
-
-        # Create a .txt file
-        txt_path = tmp_path / "test.txt"
-        txt_path.write_text("not a portfolio")
-
+    def test_an_unknown_extension_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="Unsupported file format"):
-            serializer.import_portfolio(txt_path)
+            PortfolioSerializer(tmp_path).import_portfolio(tmp_path / "a.txt")
 
 
-class TestMalformedImportErrors:
-    """#325 acceptance criterion #4: a malformed file fails legibly.
+class TestMalformedFilesSayWhy:
+    """#325: a bad file fails legibly, never a bare ``KeyError``."""
 
-    Before this, a non-portfolio or syntactically broken file surfaced as
-    a bare ``KeyError``/``yaml.YAMLError`` — caught only by book.py's
-    generic "something went wrong" branch, not the specific message these
-    exercise.
-    """
-
-    @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
-    def test_malformed_yaml_syntax_raises_legible_value_error(
-        self,
-        tmp_path,
-    ) -> None:
-        yaml_path = tmp_path / "broken.yaml"
-        yaml_path.write_text("market_parameters: [unclosed\n")
-
-        serializer = PortfolioSerializer(tmp_path)
-        with pytest.raises(ValueError, match="Malformed YAML"):
-            serializer.import_from_yaml(yaml_path)
-
-    def test_yaml_list_not_mapping_raises_legible_value_error(
-        self,
-        tmp_path,
-    ) -> None:
-        yaml_path = tmp_path / "list.yaml"
-        yaml_path.write_text("- one\n- two\n")
-
-        serializer = PortfolioSerializer(tmp_path)
-        with pytest.raises(ValueError, match="Not a portfolio file"):
-            serializer.import_from_yaml(yaml_path)
-
-    def test_json_list_not_mapping_raises_legible_value_error(
-        self,
-        tmp_path,
-    ) -> None:
-        json_path = tmp_path / "list.json"
-        json_path.write_text("[1, 2, 3]")
-
-        serializer = PortfolioSerializer(tmp_path)
-        with pytest.raises(ValueError, match="Not a portfolio file"):
-            serializer.import_from_json(json_path)
-
-    def test_yaml_missing_market_parameters_raises_legible_value_error(
-        self,
-        tmp_path,
-    ) -> None:
-        yaml_path = tmp_path / "no_market_params.yaml"
-        yaml_path.write_text("positions: []\n")
-
-        serializer = PortfolioSerializer(tmp_path)
-        with pytest.raises(ValueError, match="market_parameters"):
-            serializer.import_from_yaml(yaml_path)
-
-    def test_json_missing_positions_raises_legible_value_error(
-        self,
-        tmp_path,
-    ) -> None:
-        json_path = tmp_path / "no_positions.json"
-        json_path.write_text(
-            json.dumps({"market_parameters": {"spot_price": 100.0}}),
-        )
-
-        serializer = PortfolioSerializer(tmp_path)
-        with pytest.raises(ValueError, match="positions"):
-            serializer.import_from_json(json_path)
-
-
-# ========== Convenience Function Tests ==========
-
-
-class TestConvenienceFunctions:
-    """Test module-level convenience functions."""
-
-    def test_export_portfolio_to_json(self, tmp_path, sample_portfolio) -> None:
-        """Test the convenience wrapper for JSON export."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        output_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            filename="convenience.json",
-        )
-
-        assert output_path.exists()
-        assert output_path.name == "convenience.json"
-
-    def test_export_portfolio_to_csv(self, tmp_path, sample_portfolio) -> None:
-        """Test the convenience wrapper for CSV export."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        result = serializer.export_to_csv(
-            sample_portfolio,
-            changelog,
-            filename="convenience.csv",
-        )
-
-        assert result["positions"].exists()
-        assert result["risk"].exists()
-
-    @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
-    def test_export_portfolio_to_yaml(self, tmp_path, sample_portfolio) -> None:
-        """Test the convenience wrapper for YAML export."""
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        output_path = serializer.export_to_yaml(
-            sample_portfolio,
-            changelog,
-            filename="convenience.yaml",
-        )
-
-        assert output_path is not None
-        assert output_path.exists()
-        assert output_path.name == "convenience.yaml"
-
-    def test_import_portfolio_from_json(
-        self,
-        tmp_path,
-        sample_portfolio,
-    ) -> None:
-        """Test the convenience wrapper for JSON import."""
-        # First export
-        serializer = PortfolioSerializer(tmp_path)
-        changelog = PortfolioLogger()
-        json_path = serializer.export_to_json(
-            sample_portfolio,
-            changelog,
-            "test.json",
-        )
-
-        # Import using convenience function
-        result = serializer.import_from_json(
-            json_path,
-            create_portfolio=True,
-        )
-
-        assert "portfolio" in result
-        assert isinstance(result["portfolio"], OptionPortfolio)
-
-
-# ========== entry_premium Round-Trip Tests ==========
-
-
-class TestEntryPremiumPersistence:
-    """entry_premium survives JSON and YAML export/import round-trips."""
-
-    def _make_portfolio_with_entry_premium(
-        self,
-        entry_premium: float | None = 3.75,
-    ) -> OptionPortfolio:
-        from datetime import UTC, datetime, timedelta
-
-        from deltadewa.constants import ExerciseStyle, OptionType
-
-        portfolio = OptionPortfolio(
-            spot_price=100.0,
-            volatility=0.2,
-            risk_free_rate=0.04,
-            dividend_yield=0.0,
-            default_exercise_style=ExerciseStyle.EUROPEAN,
-        )
-        portfolio.add_position(
-            strike_price=100.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=60),
-            quantity=5,
-            option_type=OptionType.PUT,
-        )
-        portfolio.positions[-1].entry_premium = entry_premium
-        return portfolio
-
-    def test_json_export_includes_entry_premium(
+    @pytest.mark.parametrize(
+        ("name", "text", "match"),
+        [
+            ("broken.yaml", "book: [unclosed", "Malformed YAML"),
+            ("list.yaml", "- a\n- b\n", "does not contain a mapping"),
+            ("list.json", "[1, 2]", "does not contain a mapping"),
+            ("nobook.yaml", "positions: []\n", "no 'book' section"),
+            ("noposs.json", '{"book": {}}', "no 'positions' section"),
+        ],
+    )
+    def test_the_message_names_the_problem(
         self,
         tmp_path: Path,
+        name: str,
+        text: str,
+        match: str,
     ) -> None:
-        """entry_premium appears in the JSON output."""
-        portfolio = self._make_portfolio_with_entry_premium(3.75)
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(
-            portfolio,
-            PortfolioLogger(),
-            "ep.json",
-        )
-        data = json.loads(path.read_text())
-        assert data["positions"][0]["entry_premium"] == pytest.approx(3.75)
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
 
-    def test_json_export_entry_premium_null_for_legacy(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """entry_premium exports as null when not set."""
-        portfolio = self._make_portfolio_with_entry_premium(None)
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(
-            portfolio,
-            PortfolioLogger(),
-            "ep_null.json",
-        )
-        data = json.loads(path.read_text())
-        assert data["positions"][0]["entry_premium"] is None
+        with pytest.raises(ValueError, match=match):
+            PortfolioSerializer(tmp_path).import_portfolio(path)
 
-    def test_json_import_restores_entry_premium(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """Import restores entry_premium from JSON."""
-        portfolio = self._make_portfolio_with_entry_premium(3.75)
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(
-            portfolio,
-            PortfolioLogger(),
-            "ep_rt.json",
-        )
-        result = serializer.import_from_json(path)
-        assert result["portfolio"].positions[0].entry_premium == pytest.approx(
-            3.75,
-        )
+    def test_a_lot_without_a_maturity_is_named(self, tmp_path: Path) -> None:
+        path = _write_yaml(tmp_path, _yaml_book({}))
 
-    @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
-    def test_yaml_round_trip_entry_premium(self, tmp_path: Path) -> None:
-        """entry_premium survives a YAML export/import round-trip."""
-        portfolio = self._make_portfolio_with_entry_premium(2.10)
-        serializer = PortfolioSerializer(tmp_path)
-        yaml_path = serializer.export_to_yaml(
-            portfolio,
-            PortfolioLogger(),
-            "ep_yaml.yaml",
-        )
-        assert yaml_path is not None
-        result = serializer.import_from_yaml(yaml_path)
-        assert result["portfolio"].positions[0].entry_premium == pytest.approx(
-            2.10,
-        )
-
-
-class TestProvenanceStampsPersistence:
-    """Batch 3d / #367: pricing-input confirmation stamps round-trip.
-
-    ``MarketParameterStamps`` (book-level spot/rate/dividend) and
-    ``OptionPosition.volatility_as_of`` (per-leg) must survive JSON and
-    YAML export/import — and, critically, a file written before this
-    feature existed must import with every stamp ``None``, never
-    silently back-filled to the import instant. ``None`` is what
-    ``analysis.provenance`` grades ``Freshness.UNKNOWN``, a distinct and
-    worse grade than a stamped-but-old value; defaulting to "now" would
-    launder every pre-existing stale input into looking freshly
-    confirmed (the exact bug #367 is about).
-    """
-
-    def _make_stamped_portfolio(self) -> OptionPortfolio:
-        from datetime import UTC, datetime, timedelta
-
-        from deltadewa.constants import ExerciseStyle, OptionType
-
-        portfolio = OptionPortfolio(
-            spot_price=100.0,
-            volatility=0.2,
-            risk_free_rate=0.04,
-            dividend_yield=0.0,
-            default_exercise_style=ExerciseStyle.EUROPEAN,
-        )
-        portfolio.add_position(
-            strike_price=100.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=60),
-            quantity=5,
-            option_type=OptionType.PUT,
-        )
-        # add_position stamps volatility_as_of to "now" by default; the
-        # book-level stamps only get set by a mutator that actually
-        # changes a value, so drive them through update_market_conditions
-        # rather than poking .stamps directly.
-        portfolio.update_market_conditions(
-            spot_price=101.0,
-            risk_free_rate=0.05,
-            dividend_yield=0.01,
-        )
-        return portfolio
-
-    def test_json_export_includes_book_level_stamps(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        portfolio = self._make_stamped_portfolio()
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(
-            portfolio,
-            PortfolioLogger(),
-            "stamps.json",
-        )
-        params = json.loads(path.read_text())["market_parameters"]
-        assert params["spot_as_of"] is not None
-        assert params["risk_free_rate_as_of"] is not None
-        assert params["dividend_yield_as_of"] is not None
-
-    def test_json_export_includes_position_stamp(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        portfolio = self._make_stamped_portfolio()
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(
-            portfolio,
-            PortfolioLogger(),
-            "stamps_pos.json",
-        )
-        data = json.loads(path.read_text())
-        assert data["positions"][0]["volatility_as_of"] is not None
-
-    def test_json_round_trip_restores_stamps(self, tmp_path: Path) -> None:
-        portfolio = self._make_stamped_portfolio()
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(
-            portfolio,
-            PortfolioLogger(),
-            "stamps_rt.json",
-        )
-        restored = serializer.import_from_json(path)["portfolio"]
-
-        assert restored.stamps.spot_as_of == portfolio.stamps.spot_as_of
-        assert (
-            restored.stamps.risk_free_rate_as_of
-            == portfolio.stamps.risk_free_rate_as_of
-        )
-        assert (
-            restored.stamps.dividend_yield_as_of
-            == portfolio.stamps.dividend_yield_as_of
-        )
-        assert (
-            restored.positions[0].volatility_as_of
-            == portfolio.positions[0].volatility_as_of
-        )
-
-    @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
-    def test_yaml_round_trip_restores_stamps(self, tmp_path: Path) -> None:
-        portfolio = self._make_stamped_portfolio()
-        serializer = PortfolioSerializer(tmp_path)
-        yaml_path = serializer.export_to_yaml(
-            portfolio,
-            PortfolioLogger(),
-            "stamps_rt.yaml",
-        )
-        assert yaml_path is not None
-        restored = serializer.import_from_yaml(yaml_path)["portfolio"]
-
-        assert restored.stamps.spot_as_of == portfolio.stamps.spot_as_of
-        assert (
-            restored.positions[0].volatility_as_of
-            == portfolio.positions[0].volatility_as_of
-        )
-
-
-# ========== contract_size round-trip ==========
-
-
-class TestContractSizeRoundtrip:
-    """contract_size is a required market_parameters field and survives I/O."""
-
-    def _make_portfolio(self, contract_size: int) -> OptionPortfolio:
-        maturity = datetime.now(tz=UTC) + timedelta(days=30)
-        p = OptionPortfolio(
-            spot_price=100.0,
-            volatility=0.3,
-            risk_free_rate=0.05,
-            dividend_yield=0.0,
-            symbol="TEST",
-            contract_size=contract_size,
-            default_exercise_style=ExerciseStyle.EUROPEAN,
-        )
-        p.add_position(
-            strike_price=100.0,
-            maturity_date=maturity,
-            quantity=1,
-            option_type=OptionType.CALL,
-        )
-        # Position with explicit override
-        p.add_position(
-            strike_price=90.0,
-            maturity_date=maturity,
-            quantity=-1,
-            option_type=OptionType.PUT,
-            contract_size=200,
-        )
-        return p
-
-    def test_json_roundtrip_preserves_contract_size(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """JSON export/import preserves portfolio-level contract_size."""
-        p = self._make_portfolio(50)
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(p, PortfolioLogger(), "cs.json")
-        result = serializer.import_from_json(path)
-        imported = result["portfolio"]
-        assert imported.contract_size == 50
-        # Position added without explicit cs inherits portfolio default
-        assert imported.positions[0].contract_size == 50
-
-    def test_json_explicit_position_contract_size_honoured(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """A per-position contract_size overriding the portfolio default.
-
-        The override is written and read back correctly in per-position data.
-        """
-        p = self._make_portfolio(50)
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(p, PortfolioLogger(), "cs2.json")
-        with Path.open(path, encoding="utf-8") as f:
-            raw = json.load(f)
-        # The per-position export should record 200 for the second position
-        assert raw["positions"][1]["contract_size"] == 200
-
-    @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
-    def test_yaml_roundtrip_preserves_contract_size(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """YAML export/import preserves portfolio-level contract_size."""
-        p = self._make_portfolio(50)
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_yaml(p, PortfolioLogger(), "cs.yaml")
-        assert path is not None
-        result = serializer.import_from_yaml(path)
-        imported = result["portfolio"]
-        assert imported.contract_size == 50
-        assert imported.positions[0].contract_size == 50
-
-
-class TestExpiredLegRoundtrip:
-    """#365: a book holding an already-expired leg round-trips cleanly.
-
-    ``add_position()`` refuses an expired maturity by default; the two
-    importers pass ``reject_expired=False`` deliberately, since a real
-    historical or autosaved book can legitimately hold a leg that expired
-    after being added — refusing the whole file over one leg would be the
-    wrong failure mode.
-    """
-
-    def _make_portfolio_with_expired_leg(self) -> OptionPortfolio:
-        maturity = datetime.now(tz=UTC) + timedelta(days=30)
-        expired_maturity = datetime.now(tz=UTC) - timedelta(days=5)
-        p = OptionPortfolio(
-            spot_price=100.0,
-            volatility=0.3,
-            risk_free_rate=0.05,
-            dividend_yield=0.0,
-            symbol="TEST",
-            default_exercise_style=ExerciseStyle.EUROPEAN,
-        )
-        p.add_position(
-            strike_price=100.0,
-            maturity_date=maturity,
-            quantity=1,
-            option_type=OptionType.CALL,
-        )
-        p.add_position(
-            strike_price=90.0,
-            maturity_date=expired_maturity,
-            quantity=1,
-            option_type=OptionType.PUT,
-            # This fixture deliberately wants an already-expired leg.
-            reject_expired=False,
-        )
-        return p
-
-    def test_json_roundtrip_does_not_raise(self, tmp_path: Path) -> None:
-        """import_from_json succeeds on a book with an expired leg."""
-        p = self._make_portfolio_with_expired_leg()
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_json(p, PortfolioLogger(), "expired.json")
-
-        result = serializer.import_from_json(path)
-
-        assert len(result["portfolio"].positions) == 2
-
-    @pytest.mark.skipif(not YAML_AVAILABLE, reason="PyYAML not installed")
-    def test_yaml_roundtrip_does_not_raise(self, tmp_path: Path) -> None:
-        """import_from_yaml succeeds on a book with an expired leg."""
-        p = self._make_portfolio_with_expired_leg()
-        serializer = PortfolioSerializer(tmp_path)
-        path = serializer.export_to_yaml(p, PortfolioLogger(), "expired.yaml")
-        assert path is not None
-
-        result = serializer.import_from_yaml(path)
-
-        assert len(result["portfolio"].positions) == 2
+        with pytest.raises(ValueError, match=r"positions\[0\].*maturity_date"):
+            PortfolioSerializer(tmp_path).import_portfolio(
+                path,
+            )

@@ -136,9 +136,6 @@ _RUNG_PATTERN: Final = re.compile(
     r"\s*(?::\s*(?P<weight>\d+(?:\.\d+)?))?\s*$",
 )
 
-# Two volatilities closer than this are the same basis (float noise, not a
-# difference a reader could act on).
-_VOL_BASIS_TOLERANCE: Final[float] = 1e-9
 
 _RUNGS_INPUT_ID: Final[str] = "ladder-composer-rungs"
 _LOAD_IPS_ID: Final[str] = "ladder-composer-load-ips"
@@ -673,7 +670,7 @@ def _comparability_notes(
     """Say where "Current book" and "This ladder" are not like-for-like.
 
     The ladder column is the ladder *in place of* the book's option legs:
-    long puts only, priced at the book's volatility. "Current book" is the
+    long puts only, priced off the fetched chain. "Current book" is the
     book as held. Where those differ the reader is told, rather than left
     to read two columns as one measuring stick.
     """
@@ -685,50 +682,26 @@ def _comparability_notes(
             '(short, call or expired). "Current book" includes them; '
             '"This ladder" cannot.'
         )
-    if portfolio.vol_source is not None:
-        # 9b: with a fetched smile the rungs are priced on the chain, not
-        # the book's flat volatility, so the old "own entered volatility"
-        # wording would be wrong. A held leg is on the chain's basis where
-        # the feed prices it and on your typed IV where it does not (an
-        # override, or a quote the chain could not use).
-        notes.append(
-            "Current legs are priced at their own IV (the chain's where the "
-            "feed prices them, yours where it does not); rungs are priced "
-            "from the fetched chain, so the two columns are on one "
-            "volatility basis only for legs the chain prices.",
-        )
-        return notes
-    # Compared by value, not by the custom_volatility flag: a leg entered
-    # explicitly at the book's own volatility (the golden book does this)
-    # shares the basis, and warning there would cry wolf.
-    if any(
-        abs(p.option.volatility - portfolio.volatility) > _VOL_BASIS_TOLERANCE
-        for p in portfolio.positions
-    ):
-        notes.append(
-            "Some current legs are priced at their own entered volatility; "
-            "every rung of the ladder is priced at the book's "
-            f"{fmt.percent(portfolio.volatility * 100.0)}, so the two "
-            "columns are not on one volatility basis."
-        )
+    # 9b: a held leg is on the chain's basis where the feed prices it, and
+    # not where an override or its fill price does; rungs are always read
+    # off the fetched chain.
+    notes.append(
+        "Current legs are priced at their own IV (the chain's where the feed "
+        "prices them, yours or the fill's where it does not); rungs are "
+        "priced from the fetched chain, so the two columns are on one "
+        "volatility basis only for legs the chain prices.",
+    )
     return notes
 
 
-def _rung_vol_text(portfolio: OptionPortfolio, sized: SizedLadder) -> str:
-    """Say what the rungs were priced on: the chain's smile, or the book's vol.
+def _rung_vol_text(sized: SizedLadder) -> str:
+    """Say what the rungs were priced on: the chain's smile.
 
     Names each rung's origin (a listed contract, between strikes, between
-    expiries, the flat fallback) so a reader knows how far each rung's IV is
-    the market's and how far a placeholder; the old flat sentence when no
-    feed prices volatility.
+    expiries) so a reader knows how far each rung's IV is the market's.
     """
     note = vol_basis_note(rung.metrics.vol_quote for rung in sized.rungs)
-    if note is not None:
-        return note
-    return (
-        "Rungs are priced at the book's volatility "
-        f"({fmt.percent(portfolio.volatility * 100.0)})."
-    )
+    return note if note is not None else "No rung is priced."
 
 
 def _unmeasured_ladder_view(
@@ -812,7 +785,7 @@ def _composer_view(
             f"against a {fmt.currency(basis.carry_budget)} budget. Each "
             "rung rounds up to whole contracts, so the share held can "
             "differ a little from the weight asked for. "
-            + _rung_vol_text(portfolio, sized)
+            + _rung_vol_text(sized)
             + " "
             + GROSS_SIZING_NOTE,
             className="plain-language",

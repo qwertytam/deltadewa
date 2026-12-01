@@ -105,7 +105,9 @@ class MarketState:
             risk_free_rate=portfolio.risk_free_rate,
             dividend_yield=portfolio.dividend_yield,
             valuation_date=portfolio.valuation_date,
-            avg_volatility=calculate_portfolio_avg_volatility(portfolio),
+            # An empty book has nothing to reprice; zero is its own
+            # degenerate case in proportional_vol.
+            avg_volatility=calculate_portfolio_avg_volatility(portfolio) or 0.0,
         )
 
 

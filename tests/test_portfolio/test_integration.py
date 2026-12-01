@@ -13,6 +13,7 @@ from deltadewa.portfolio.factory import (
     create_empty_portfolio,
 )
 from deltadewa.portfolio.position import OptionPosition
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestPortfolioIntegration:
@@ -28,7 +29,7 @@ class TestPortfolioIntegration:
     def test_full_workflow(self) -> None:
         """Test a complete portfolio workflow."""
         # Create portfolio
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.2,
@@ -87,7 +88,7 @@ class TestPortfolioIntegration:
 
     def test_complex_strategy(self) -> None:
         """Test a complex options strategy (iron condor)."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -172,45 +173,6 @@ class TestPortfolioIntegration:
         assert portfolio.spot_price == pytest.approx(110.0, rel=1e-5)
         assert portfolio.spot_price != original_spot
 
-    def test_custom_volatility_positions(self) -> None:
-        """Test portfolio with custom volatility positions."""
-        portfolio = OptionPortfolio(
-            spot_price=100.0,
-            volatility=0.2,
-            default_exercise_style=ExerciseStyle.AMERICAN,
-        )
-
-        # Add position with portfolio volatility
-        portfolio.add_position(
-            strike_price=100.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=30),
-            quantity=1,
-            option_type=OptionType.CALL,
-        )
-
-        # Add position with custom volatility
-        portfolio.add_position(
-            strike_price=105.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=30),
-            quantity=1,
-            option_type=OptionType.CALL,
-            volatility=0.3,
-        )
-
-        assert not portfolio.positions[0].custom_volatility
-        assert portfolio.positions[1].custom_volatility
-
-        # Update portfolio volatility
-        portfolio.set_volatility(0.25)
-
-        # First position should update, second shouldn't
-        assert portfolio.positions[0].option.volatility == pytest.approx(
-            0.25, rel=1e-4
-        )
-        assert portfolio.positions[1].option.volatility == pytest.approx(
-            0.3, rel=1e-4
-        )
-
     def test_dataframe_export(self) -> None:
         """Test exporting portfolio to DataFrame."""
         portfolio = create_demo_portfolio()
@@ -243,7 +205,7 @@ class TestPortfolioIntegration:
 
     def test_risk_reward_full_analysis(self) -> None:
         """Test complete risk/reward analysis using PortfolioAnalyzer."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )

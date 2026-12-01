@@ -18,7 +18,6 @@ import dataclasses
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
@@ -53,7 +52,7 @@ _SECTIONS_WITHOUT_CODE_DEFAULTS: Final[frozenset[str]] = frozenset(
         "market_environment",
         "sizing",
         "vega",
-        "pricing_inputs",
+        "review",
         "maturity_buckets",
         "maturity_selection",
     },
@@ -208,11 +207,11 @@ class IpsMarketEnvironment:
         not a provider detail (#317). The handbook ranks over a trailing five
         years and allows any window the surfaces state beside the
         percentile, which they do.
-        ``spot_divergence_warn_pct`` is a percent (e.g. ``2.0`` for 2%): how
-        far the observed market spot may diverge from the book's
-        hand-entered spot before ``/monitor``'s cross-check flags it — see
-        :func:`~deltadewa.analysis.spot_reading.observe_spot` (#336). Display
-        policy only; the observed reading never feeds a calculation.
+        ``index_spot_divergence_warn_pct`` is a percent (e.g. ``2.0`` for
+        2%): how far the CBOE index close may diverge from the chain's own
+        index level, the spot the book is priced on, before ``/health``'s
+        cross-check flags it (9c.3, A2). A check only; the index close
+        never feeds a calculation.
     """
 
     vol_regime_low: float
@@ -224,7 +223,7 @@ class IpsMarketEnvironment:
     vix_very_high: float
     vix_caution: float
     vix_low: float
-    spot_divergence_warn_pct: float
+    index_spot_divergence_warn_pct: float
     skew_lookback_days: int
 
 
@@ -418,31 +417,22 @@ class IpsVega:
 
 
 @dataclass(frozen=True)
-class IpsPricingInputs:
-    """Review-cadence policy for hand-entered pricing inputs.
+class IpsReview:
+    """How often the operator confirms what no feed can supply.
 
-    The four inputs a book is actually priced on that the program never
-    fetches — per-leg implied volatility, spot, the risk-free rate, and
-    the dividend yield (#367) — have no ``as_of`` unless a human confirms
-    one at entry, and no feed to grade staleness against. So "stale" here
-    is a maximum unconfirmed age, in days, one per input class because
-    the honest review cadence genuinely differs: spot should be re-eyed
-    every session, a dividend-yield assumption not nearly as often.
-
-    Each field is compared against ``clock.days_between(as_of, stamp)``,
-    never wall-clock subtraction, per ``deltadewa/clock.py``'s rule.
-    ``analysis.provenance.build_provenance_ledger`` is the only consumer.
+    The dividend yield is the one pricing input a human types
+    (9b.0: put-call parity cannot isolate it), so it is the one value
+    with a confirmation age. ``dividend_yield_max_age_days`` is the
+    longest it may go unconfirmed, compared in whole program days
+    (``deltadewa.clock``).
     """
 
-    spot_max_age_days: int
-    volatility_max_age_days: int
-    risk_free_rate_max_age_days: int
     dividend_yield_max_age_days: int
 
 
-#: What the program grades fetched market data and hand-entered inputs on when
-#: **no** ips.yaml loads: a broken deploy still shows its banner, and the
-#: refresh job still fetches. Never used to fill a key in a loaded file: the
+#: What the program grades fetched market data on when **no** ips.yaml loads:
+#: a broken deploy still shows its banner, and the refresh job still fetches
+#: the market readings. Never used to fill a key in a loaded file: the
 #: sections are required (#527).
 NO_POLICY_MARKET_ENVIRONMENT: Final = IpsMarketEnvironment(
     vol_regime_low=0.15,
@@ -454,102 +444,63 @@ NO_POLICY_MARKET_ENVIRONMENT: Final = IpsMarketEnvironment(
     vix_very_high=40.0,
     vix_caution=25.0,
     vix_low=15.0,
-    spot_divergence_warn_pct=2.0,
+    index_spot_divergence_warn_pct=2.0,
     skew_lookback_days=1260,
-)
-NO_POLICY_PRICING_INPUTS: Final = IpsPricingInputs(
-    spot_max_age_days=1,
-    volatility_max_age_days=7,
-    risk_free_rate_max_age_days=30,
-    dividend_yield_max_age_days=90,
 )
 
 
 @dataclass(frozen=True)
 class IpsLiquidity:
-    """Policy for grading hand-entered liquidity quotes (8c, N10).
+    """Policy for grading each held leg's chain quote (8c, N10; 9c.3).
 
     Optional, and deliberately **without code defaults**: the handbook
     names "wide bid-ask spreads" and "low open interest" as warning signs
     (Part X §12) but gives no number for either, so a built-in default
     would be invented policy. When the ``liquidity:`` section is absent,
-    ``IpsConfig.liquidity`` is ``None`` and recorded quotes render
-    ungraded. When it is present, ``spread_warn_pct`` and
-    ``observation_max_age_days`` are required.
+    ``IpsConfig.liquidity`` is ``None`` and quotes render ungraded. When
+    it is present, ``spread_warn_pct`` is required.
 
     Units:
         ``spread_warn_pct`` is a percent of mid (``10.0`` = 10%) — the
-        handbook's ``Spread % = (Ask - Bid) / Mid``; a recorded spread
+        handbook's ``Spread % = (Ask - Bid) / Mid``; a quoted spread
         above it grades WIDE.
-        ``observation_max_age_days`` is the review cadence for a recorded
-        quote, graded by the same rule as every other hand-entered input
-        (``analysis.provenance.grade_hand_entered``, #367).
-        ``open_interest_min`` is contracts; ``None`` records open interest
+        ``open_interest_min`` is contracts; ``None`` shows open interest
         without grading it.
     """
 
     spread_warn_pct: float
-    observation_max_age_days: int
     open_interest_min: int | None = None
-
-
-class ChainSource(StrEnum):
-    """Where the nightly refresh fetches the option chain from (9b).
-
-    ``none`` fetches no chain: the rate can still be adopted, and spot from
-    the index close, but no option is priced on a fetched IV.
-    ``marketdata`` is MarketData.app's option-chain API (a licensed,
-    paid-for source; ``MARKETDATA_TOKEN`` in the jobs container's ``.env``),
-    fetched for the last fully closed session.
-    """
-
-    NONE = "none"
-    MARKETDATA = "marketdata"
 
 
 @dataclass(frozen=True)
 class IpsPricingFeed:
-    """Policy for pricing the book from fetched market data (9b).
+    """Policy for pricing the book from fetched market data (9b, 9c.3).
 
-    Optional, and deliberately **without code defaults** (#474): which
-    inputs a program lets a feed price, which Treasury series stands for
-    its one book rate, and how wide a spread or how old a quote it will
-    trust are program decisions. Absent, ``IpsConfig.pricing_feed`` is
-    ``None``: nothing is fetched and every pricing input stays hand-entered
-    exactly as before. Present, every key is required.
+    **Required**, with **no code defaults** (#474): the feed is what prices
+    the book (spot, the rate and every held option's IV), so a program
+    without this section cannot price. Which Treasury series stands for
+    its one book rate, and how wide a spread or how old a close it will
+    accept before saying so, are program decisions.
 
     Units:
-        ``adopt`` names the inputs a feed may price: any of ``spot``,
-        ``risk_free_rate``, ``volatility``. ``dividend_yield`` is refused:
-        put-call parity measures the dividend, funding and timing together
-        and cannot isolate the yield (9b.0, ``docs/market-data.md``).
         ``rate_series`` is the FRED constant-maturity series whose yield is
         the book's single rate.
-        ``chain_source`` is where the option chain comes from, or ``none``
-        for no chain at all (then ``volatility`` cannot be adopted, and an
-        adopted spot is the index close).
-        ``max_quote_age_sessions`` is how many sessions behind the newest
-        one its source could have released a fetched value may be and still
-        price the book: the option chain, the index close and the rate
-        alike (``deltadewa.marketdata.releases``). A weekend, a holiday and
-        the hours before a release add nothing.
+        ``feed_down_after_sessions`` is how many sessions behind the newest
+        one its source could have released the priced close may be before
+        the program says PRICING FEED DOWN and marks verdicts stale
+        (``deltadewa.marketdata.releases``). Past it the book is **still**
+        priced on the last good close. A weekend, a holiday and the hours
+        before a release add nothing.
         ``max_spread_pct`` is a percent of mid; a quote wider than this
         yields no IV.
         ``override_warn_vol_points`` is the gap, in vol points, between an
         overridden IV and the fetched one past which ``/design`` warns.
     """
 
-    adopt: tuple[str, ...]
     rate_series: str
-    chain_source: ChainSource
-    max_quote_age_sessions: int
+    feed_down_after_sessions: int
     max_spread_pct: float
     override_warn_vol_points: float
-
-    @property
-    def fetches_chain(self) -> bool:
-        """Whether a chain source is configured, so a chain is read at all."""
-        return self.chain_source is not ChainSource.NONE
 
 
 @dataclass(frozen=True)
@@ -716,17 +667,15 @@ class IpsConfig:
     sizing: IpsSizing
     vega: IpsVega
     maturity_buckets: IpsMaturityBuckets
-    pricing_inputs: IpsPricingInputs
+    review: IpsReview
     maturity_selection: IpsMaturitySelection
+    pricing_feed: IpsPricingFeed
     # 8c / N10: None when ips.yaml has no `liquidity:` section — recorded
     # quotes then render ungraded. No code default.
     liquidity: IpsLiquidity | None = None
     # 8d / #410: None when ips.yaml has no `strike_ladder:` section -- the
     # ladder composer then seeds from the live book. No code default.
     strike_ladder: IpsStrikeLadder | None = None
-    # 9b: None when ips.yaml has no `pricing_feed:` section -- nothing is
-    # fetched and every pricing input stays hand-entered. No code default.
-    pricing_feed: IpsPricingFeed | None = None
 
 
 def _require_section(config: dict[str, Any], name: str) -> dict[str, Any]:
@@ -1054,7 +1003,7 @@ def _parse_market_environment(config: dict[str, Any]) -> IpsMarketEnvironment:
     vix_very_high = section["vix_very_high"]
     vix_caution = section["vix_caution"]
     vix_low = section["vix_low"]
-    spot_divergence_warn_pct = section["spot_divergence_warn_pct"]
+    divergence_warn_pct = section["index_spot_divergence_warn_pct"]
     skew_lookback_days = section["skew_lookback_days"]
 
     if vol_low >= vol_high:
@@ -1084,8 +1033,8 @@ def _parse_market_environment(config: dict[str, Any]) -> IpsMarketEnvironment:
             f"{vix_low}, {vix_caution}, {vix_very_high}",
         )
     _require_non_negative(
-        spot_divergence_warn_pct,
-        "market_environment.spot_divergence_warn_pct",
+        divergence_warn_pct,
+        "market_environment.index_spot_divergence_warn_pct",
     )
     # bool is an int subclass; a YAML `true` is not a window.
     if (
@@ -1109,7 +1058,7 @@ def _parse_market_environment(config: dict[str, Any]) -> IpsMarketEnvironment:
         vix_very_high=vix_very_high,
         vix_caution=vix_caution,
         vix_low=vix_low,
-        spot_divergence_warn_pct=spot_divergence_warn_pct,
+        index_spot_divergence_warn_pct=divergence_warn_pct,
         skew_lookback_days=skew_lookback_days,
     )
 
@@ -1247,21 +1196,20 @@ def _parse_vega(config: dict[str, Any]) -> IpsVega:
     )
 
 
-def _parse_pricing_inputs(config: dict[str, Any]) -> IpsPricingInputs:
-    """Parse the required ``pricing_inputs`` section (#367, every key)."""
-    names = tuple(f.name for f in dataclasses.fields(IpsPricingInputs))
-    section = _required_policy_section(config, "pricing_inputs", names)
-
-    resolved: dict[str, int] = {}
-    for name in names:
-        value = section[name]
-        if value <= 0:
-            raise IpsConfigError(
-                f"pricing_inputs.{name} must be > 0, got {value}",
-            )
-        resolved[name] = value
-
-    return IpsPricingInputs(**resolved)
+def _parse_review(config: dict[str, Any]) -> IpsReview:
+    """Parse the required ``review`` section (9c.3)."""
+    section = _required_policy_section(
+        config,
+        "review",
+        ("dividend_yield_max_age_days",),
+    )
+    max_age = section["dividend_yield_max_age_days"]
+    if not _is_int(max_age) or max_age <= 0:
+        raise IpsConfigError(
+            "review.dividend_yield_max_age_days must be an integer > 0, "
+            f"got {max_age!r}",
+        )
+    return IpsReview(dividend_yield_max_age_days=max_age)
 
 
 def _is_int(value: object) -> bool:
@@ -1272,8 +1220,8 @@ def _is_int(value: object) -> bool:
 def _parse_liquidity(config: dict[str, Any]) -> IpsLiquidity | None:
     """Parse the optional ``liquidity`` policy section (8c, N10).
 
-    Absent → ``None`` (recorded quotes render ungraded). Present → its
-    two grading keys are required: there is no handbook number to fall
+    Absent → ``None`` (quotes render ungraded). Present →
+    ``spread_warn_pct`` is required: there is no handbook number to fall
     back to, so a partial section is an error rather than a silent
     default.
     """
@@ -1293,12 +1241,6 @@ def _parse_liquidity(config: dict[str, Any]) -> IpsLiquidity | None:
             "liquidity.spread_warn_pct must be a number > 0 (percent of "
             f"mid), got {spread_warn_pct!r}",
         )
-    max_age = _require_field(section, "liquidity", "observation_max_age_days")
-    if not _is_int(max_age) or max_age <= 0:
-        raise IpsConfigError(
-            "liquidity.observation_max_age_days must be an integer > 0, "
-            f"got {max_age!r}",
-        )
     open_interest_min = section.get("open_interest_min")
     if open_interest_min is not None and (
         not _is_int(open_interest_min) or open_interest_min < 0
@@ -1310,17 +1252,9 @@ def _parse_liquidity(config: dict[str, Any]) -> IpsLiquidity | None:
 
     return IpsLiquidity(
         spread_warn_pct=float(spread_warn_pct),
-        observation_max_age_days=max_age,
         open_interest_min=open_interest_min,
     )
 
-
-#: Pricing inputs a feed may price. ``dividend_yield`` is absent on purpose.
-_ADOPTABLE_INPUTS: Final[tuple[str, ...]] = (
-    "spot",
-    "risk_free_rate",
-    "volatility",
-)
 
 #: FRED constant-maturity series that exist (9b.0 measured them).
 _FRED_RATE_SERIES: Final[frozenset[str]] = frozenset(
@@ -1354,76 +1288,81 @@ def _positive_number(section: dict[str, Any], key: str) -> float:
     return float(value)
 
 
-def _parse_pricing_feed(config: dict[str, Any]) -> IpsPricingFeed | None:
-    """Parse the optional ``pricing_feed`` policy section (9b).
+def _parse_pricing_feed(config: dict[str, Any]) -> IpsPricingFeed:
+    """Parse the required ``pricing_feed`` section (9b, 9c.3).
 
-    Absent -> ``None`` (nothing is fetched; every input stays hand-entered).
-    Present -> every key is required: there is no handbook number to fall
-    back to, so a partial section is an error rather than a silent default.
+    The feed prices the book, so the section is required, and every key in
+    it: there is no handbook number to fall back to.
     """
-    if "pricing_feed" not in config:
-        return None
-    section = config["pricing_feed"]
-    if not isinstance(section, dict):
-        raise IpsConfigError(
-            "ips.yaml 'pricing_feed' section must be a mapping",
-        )
-    raw_adopt = _require_field(section, "pricing_feed", "adopt")
-    if not isinstance(raw_adopt, list):
-        raise IpsConfigError(
-            "pricing_feed.adopt must be a list (possibly empty) drawn from "
-            f"{list(_ADOPTABLE_INPUTS)}, got {raw_adopt!r}",
-        )
-    if "dividend_yield" in raw_adopt:
-        raise IpsConfigError(
-            "pricing_feed.adopt cannot name dividend_yield: put-call parity "
-            "measures the dividend, funding and timing together and cannot "
-            "isolate the yield (9b.0, docs/market-data.md, 2d). Keep it "
-            "hand-entered and confirm it quarterly.",
-        )
-    unknown = [name for name in raw_adopt if name not in _ADOPTABLE_INPUTS]
-    if unknown or len(set(raw_adopt)) != len(raw_adopt):
-        raise IpsConfigError(
-            "pricing_feed.adopt must list each of "
-            f"{list(_ADOPTABLE_INPUTS)} at most once, got {raw_adopt!r}",
-        )
-    series = _require_field(section, "pricing_feed", "rate_series")
+    section = _required_policy_section(
+        config,
+        "pricing_feed",
+        tuple(f.name for f in dataclasses.fields(IpsPricingFeed)),
+    )
+    series = section["rate_series"]
     if series not in _FRED_RATE_SERIES:
         raise IpsConfigError(
             "pricing_feed.rate_series must be one of "
             f"{sorted(_FRED_RATE_SERIES)}, got {series!r}",
         )
-    raw_source = _require_field(section, "pricing_feed", "chain_source")
-    try:
-        source = ChainSource(raw_source)
-    except ValueError:
+    limit = section["feed_down_after_sessions"]
+    if not _is_int(limit) or limit <= 0:
         raise IpsConfigError(
-            "pricing_feed.chain_source must be one of "
-            f"{[s.value for s in ChainSource]}, got {raw_source!r}",
-        ) from None
-    if source is ChainSource.NONE and "volatility" in raw_adopt:
-        raise IpsConfigError(
-            "pricing_feed.adopt names volatility but chain_source is none: "
-            "an option's IV is solved from the fetched chain, so with no "
-            "chain there is nothing to adopt. Set a chain_source or take "
-            "volatility out of adopt.",
-        )
-    max_age = _require_field(section, "pricing_feed", "max_quote_age_sessions")
-    if not _is_int(max_age) or max_age <= 0:
-        raise IpsConfigError(
-            "pricing_feed.max_quote_age_sessions must be an integer > 0, "
-            f"got {max_age!r}",
+            "pricing_feed.feed_down_after_sessions must be an integer > 0, "
+            f"got {limit!r}",
         )
     return IpsPricingFeed(
-        adopt=tuple(raw_adopt),
         rate_series=series,
-        chain_source=source,
-        max_quote_age_sessions=max_age,
+        feed_down_after_sessions=limit,
         max_spread_pct=_positive_number(section, "max_spread_pct"),
         override_warn_vol_points=_positive_number(
             section,
             "override_warn_vol_points",
         ),
+    )
+
+
+#: Keys feed-only removed or renamed (9c.3). A file that still carries one is
+#: refused by name, so a key that reads as policy cannot be silently ignored.
+REMOVED_KEYS: Final[dict[str, str]] = {
+    "pricing_inputs": (
+        "pricing inputs are no longer typed; the dividend yield's review age "
+        "is review.dividend_yield_max_age_days"
+    ),
+    "pricing_feed.adopt": "the feed prices every input; delete the key",
+    "pricing_feed.chain_source": (
+        "MarketData.app is the chain source; delete the key"
+    ),
+    "pricing_feed.max_quote_age_sessions": (
+        "renamed pricing_feed.feed_down_after_sessions: past it the book is "
+        "still priced on the last good close, and every page says the feed "
+        "is down"
+    ),
+    "liquidity.observation_max_age_days": (
+        "there are no hand-entered quotes; delete the key"
+    ),
+    "market_environment.spot_divergence_warn_pct": (
+        "renamed market_environment.index_spot_divergence_warn_pct: it now "
+        "compares the index close with the chain's spot, on /health only"
+    ),
+}
+
+
+def _refuse_removed_keys(config: dict[str, Any]) -> None:
+    """Raise, naming every removed key the file still carries.
+
+    Raises:
+        IpsConfigError: If any key in :data:`REMOVED_KEYS` is present.
+
+    """
+    present = _flatten_keys(config)
+    found = [key for key in REMOVED_KEYS if key in present]
+    if not found:
+        return
+    lines = "; ".join(f"{key} ({REMOVED_KEYS[key]})" for key in found)
+    raise IpsConfigError(
+        f"ips.yaml carries keys feed-only pricing removed: {lines}. See "
+        "docs/RUNBOOK.md §9, the 3.0.0 migration step.",
     )
 
 
@@ -1614,6 +1553,8 @@ def load_ips_config(path: str | Path) -> IpsConfig:
     if not isinstance(config, dict):
         raise IpsConfigError("ips.yaml root must be a mapping/object")
 
+    _refuse_removed_keys(config)
+
     # Parsed ahead of the IpsConfig(...) call: the strike ladder resolves an
     # omitted rung tenor against it.
     maturity_selection = _parse_maturity_selection(config)
@@ -1630,7 +1571,7 @@ def load_ips_config(path: str | Path) -> IpsConfig:
         sizing=_parse_sizing(config),
         vega=_parse_vega(config),
         maturity_buckets=_parse_maturity_buckets(config),
-        pricing_inputs=_parse_pricing_inputs(config),
+        review=_parse_review(config),
         maturity_selection=maturity_selection,
         liquidity=_parse_liquidity(config),
         strike_ladder=_parse_strike_ladder(

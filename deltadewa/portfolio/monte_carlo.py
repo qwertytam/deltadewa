@@ -55,6 +55,13 @@ class MonteCarloMixin:
         dict[str, float | int | np.ndarray[Any, np.dtype[Any]]] | None
     )
 
+    def default_horizon_days(self: "_PortfolioProtocol") -> int:
+        """Return the horizon used when none is given: the nearest expiry."""
+        if not self.positions:
+            return const.CALENDAR_DAYS_PER_MONTH
+        nearest = min(pos.option.maturity_date for pos in self.positions)
+        return max(1, days_between(self.valuation_date, nearest))
+
     def _calculate_theoretical_max_loss(
         self: "_PortfolioProtocol",
     ) -> float | None:
@@ -244,6 +251,7 @@ class MonteCarloMixin:
         days_to_expiry: int | None = None,
         expected_return: float | None = None,
         persist_cache: bool = True,
+        volatility: float | None = None,
     ) -> dict[str, Any]:
         """Run Monte Carlo simulation and store results on portfolio object.
 
@@ -265,6 +273,8 @@ class MonteCarloMixin:
                 by ``results["drift_measure"] == "risk_neutral"``. Supplying a
                 value makes the results real-world (P-measure), flagged
                 ``"real_world"``.
+            volatility: The annualised diffusion volatility. ``None`` (default)
+                reads the chain's at-the-money volatility at the horizon.
             persist_cache: When ``True`` (default), caches the result on
                 ``self.monte_carlo_results`` as before. Since #312 nothing
                 reads that cache back (its last reader, the retired
@@ -280,24 +290,21 @@ class MonteCarloMixin:
 
         """
         # 1. Determine time horizon (days to expiry)
-        min_time_horizon = 1
         if days_to_expiry is None:
-            if len(self.positions) > 0:
-                min_maturity = min(
-                    pos.option.maturity_date for pos in self.positions
-                )
-                days_to_expiry = max(
-                    min_time_horizon,
-                    days_between(self.valuation_date, min_maturity),
-                )
-            else:
-                days_to_expiry = const.CALENDAR_DAYS_PER_MONTH  # Default
+            days_to_expiry = self.default_horizon_days()
 
         year_frac_to_expiry = days_to_expiry / const.DAYS_PER_YEAR
 
         # 2. Setup market parameters
         spot_price = self.spot_price
-        volatility = self.volatility
+        if volatility is None:
+            # 9c.3: the market's at-the-money volatility at the horizon.
+            # Raises UnmeasuredVolError when the chain cannot give one; a
+            # caller with a labelled stand-in passes it as *volatility*.
+            volatility = self.candidate_vol(
+                strike=spot_price,
+                maturity=self.valuation_date + timedelta(days=days_to_expiry),
+            ).vol
         risk_free_rate = self.risk_free_rate
         dividend_yield = self.dividend_yield
 

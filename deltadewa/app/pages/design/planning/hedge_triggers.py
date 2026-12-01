@@ -21,6 +21,7 @@ from dash import Input, Output, html
 
 from deltadewa.analysis.hedge_triggers import (
     HedgeTriggerThresholds,
+    TriggerStatus,
     evaluate_hedge_trigger_set,
 )
 from deltadewa.app.basis_chip import basis_chip
@@ -107,6 +108,14 @@ def _hedge_triggers_panel_view(triggers: HedgeTriggerSet) -> Component:
                     for priority, description in triggers.actions
                 ],
                 className="trigger-actions",
+            ),
+        )
+    elif any(t.status is TriggerStatus.UNAVAILABLE for t in triggers):
+        children.append(
+            html.P(
+                "No action from the triggers that could be read. The ones "
+                "marked unavailable were not checked.",
+                className="plain-language",
             ),
         )
     else:

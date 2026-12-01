@@ -14,7 +14,9 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
 from deltadewa.analysis.market_environment import RegimeLabel
+from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.constants import OptionType
 
 if TYPE_CHECKING:
@@ -77,7 +79,8 @@ class MonetizationPlan:
         remaining_sell_capacity: Sum of sell_pct for untriggered steps;
             headroom still available in the IPS schedule.
         gain_basis: ``"paid"`` when all relevant legs have entry_premium;
-            ``"unknown"`` when cost basis is missing for one or more legs.
+            ``"unknown"`` when cost basis is missing for one or more legs;
+            ``"unpriced"`` when a held long put is not priced.
         vol_spike_context: Optional note added when market_env.regime_label
             is HIGH, flagging that elevated vol may argue for harvesting
             sooner.
@@ -89,8 +92,28 @@ class MonetizationPlan:
     recommended_cumulative_sell_pct: float
     value_to_harvest: float
     remaining_sell_capacity: float
-    gain_basis: Literal["paid", "unknown"]
+    gain_basis: Literal["paid", "unknown", "unpriced"]
     vol_spike_context: str | None
+    unpriced_long_puts: int = 0
+
+    @property
+    def unevaluated_reason(self) -> str | None:
+        """Why the gain and schedule are not evaluated, or ``None``."""
+        if self.gain_basis == "unpriced":
+            count = self.unpriced_long_puts
+            held = "a held long put" if count == 1 else "held long puts"
+            return (
+                f"{lots_not_priced(count)} ({held}), so hedge gain over the "
+                "rest is not the hedge's, and this monetization schedule is "
+                f"not evaluated. {UNMEASURED_NOT_BREACHING}"
+            )
+        if self.gain_basis == "unknown":
+            return (
+                "No entry price is recorded for the protective puts, so "
+                "hedge gain — and this monetization schedule — can't be "
+                "evaluated."
+            )
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -105,6 +128,15 @@ def _long_protective_puts(portfolio: OptionPortfolio) -> list[OptionPosition]:
         for p in portfolio.positions
         if p.quantity > 0 and p.option.option_type == OptionType.PUT
     ]
+
+
+def _unpriced_long_puts(portfolio: OptionPortfolio) -> int:
+    """Count the held long puts nothing prices."""
+    return sum(
+        1
+        for leg in portfolio.unpriced_legs
+        if leg.quantity > 0 and leg.option_type == OptionType.PUT
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +161,7 @@ def compute_hedge_gain_pct(portfolio: OptionPortfolio) -> float | None:
 
     """
     legs = _long_protective_puts(portfolio)
-    if not legs:
+    if not legs or _unpriced_long_puts(portfolio):
         return None
     if any(p.entry_premium is None for p in legs):
         return None
@@ -170,11 +202,12 @@ def build_monetization_plan(
 
     """
     legs = _long_protective_puts(portfolio)
-    gain_basis: Literal["paid", "unknown"] = (
-        "paid"
-        if legs and all(p.entry_premium is not None for p in legs)
-        else "unknown"
-    )
+    unpriced = _unpriced_long_puts(portfolio)
+    gain_basis: Literal["paid", "unknown", "unpriced"] = "unknown"
+    if unpriced:
+        gain_basis = "unpriced"
+    elif legs and all(p.entry_premium is not None for p in legs):
+        gain_basis = "paid"
     current_gain_pct = compute_hedge_gain_pct(portfolio)
     current_hedge_mark = sum(p.position_value() for p in legs)
 
@@ -228,5 +261,6 @@ def build_monetization_plan(
         value_to_harvest=value_to_harvest,
         remaining_sell_capacity=remaining_sell_capacity,
         gain_basis=gain_basis,
+        unpriced_long_puts=unpriced,
         vol_spike_context=vol_spike_context,
     )

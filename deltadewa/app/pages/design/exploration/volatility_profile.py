@@ -22,6 +22,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import names_unpriced_in_totals
 
 from ..book import BOOK_VERSION_STORE
 from ..dials import _EXPLORATION_EMPTY_BOOK_MSG
@@ -36,11 +37,10 @@ if TYPE_CHECKING:
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.portfolio.core import OptionPortfolio
 
-# Nor does the volatility profile panel: it reads each leg's own stored
-# volatility and vega-weights them, but shocks nothing -- a structural
-# read of today's book, like the vega term exposure panel, not a stress
-# scenario.
-_BASIS_BOOK_VOLATILITY = "basis: each leg's stored volatility (nothing shocked)"
+# Nor does the volatility profile panel: it reads each leg's priced IV
+# and vega-weights them, but shocks nothing -- a structural read of today's
+# book, like the vega term exposure panel, not a stress scenario.
+_BASIS_BOOK_VOLATILITY = "basis: each leg's priced IV (nothing shocked)"
 
 #: #357: this panel's TOC entry and heading id, from one source.
 SECTION: Final[SectionSpec] = SectionSpec(
@@ -54,8 +54,6 @@ def _volatility_profile_row(
 ) -> html.Tr:
     """One position's volatility and its ratio to the book's average."""
     label = f"{detail.option_type.value} {detail.strike_price:,.0f}"
-    if detail.is_custom:
-        label += " (custom)"
     return html.Tr(
         [
             html.Td(label),
@@ -106,6 +104,7 @@ def _volatility_profile_panel_view(
     )
 
 
+@names_unpriced_in_totals
 def _render_volatility_profile_panel_logic(
     *,
     portfolio: OptionPortfolio,

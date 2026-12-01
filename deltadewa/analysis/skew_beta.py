@@ -28,9 +28,9 @@ handbook also warns it is a different dimension from skew *level* (the
 skew percentile): "a hedge may have strong skew beta even when skew is
 expensive."
 
-**Not gated on fetched data quality.** Unlike the skew percentile, this
-reads no market feed: its inputs are the book's own hand-entered leg
-vols, already graded by the provenance ledger (#367).
+**Not gated on the market-readings quality.** Unlike the skew percentile,
+this reads no market series: its inputs are the priced book's own leg
+vols, whose source and age the freshness header and Market data show.
 """
 
 from __future__ import annotations

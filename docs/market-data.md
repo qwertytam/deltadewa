@@ -1,26 +1,20 @@
 # Market data — what is connected, and what is not
 
 The one place that answers *"what market data are we looking to connect
-up?"*. Read it before assuming a number on either page is observed: most
-of the pricing inputs are not.
+up?"*.
 
 Two things are true at once and are easy to conflate:
 
-- The app **observes** six index-level readings, refreshed nightly, and,
-  when `ips.yaml` has a `pricing_feed` section, the SPX option chain and a
-  Treasury yield as well.
-- The app **prices the book** off four inputs: per-leg implied volatility,
-  the risk-free rate, the dividend yield, and spot. The feed supplies the
-  first, second and fourth; the dividend yield is always hand-entered
-  (see ["Fetched pricing inputs"](#fetched-pricing-inputs-9b)).
+- The app **observes** six index-level readings, refreshed nightly, plus the
+  SPX option chain and one Treasury yield.
+- The app **prices the book** off four inputs: per-lot implied volatility,
+  the risk-free rate, the dividend yield and spot. The feed supplies the
+  first, second and fourth. **The dividend yield is the one input a person
+  types**, and the one other control is an emergency override (see
+  ["Pricing inputs"](#pricing-inputs-the-feed-9b-9c3)).
 
-Batch 3d (#367/#368) closed the gap this section used to describe: the
-provenance banner used to grade only the first group, so a book priced
-on a months-old hand-entered volatility still showed a clean banner.
-It now grades both, through one `ProvenanceLedger` — see
-["How freshness is graded"](#how-freshness-is-graded) below for the two
-distinct freshness models this actually requires, since a hand-entered
-value has no feed to compare against.
+Since 9c.3 there is no typed spot, rate or volatility: the saved book holds
+none, and nothing falls back to one.
 
 ## Observed readings
 
@@ -37,43 +31,32 @@ to absorb. See RUNBOOK §9 for the crontab line and §11 to run it by hand.
 | VIX term structure | `get_vix_term_structure` | CBOE (5 legs) | `spot_VIX9D`, `spot_VIX`, `spot_VIX3M`, `spot_VIX6M`, `spot_VIX1Y` | `assess_market_environment` |
 | SKEW index | `get_skew_index` | CBOE | `spot_SKEW` | `assess_market_environment` |
 | SKEW percentile | `get_skew_percentile` | CBOE | `skew_percentile_history` | `assess_market_environment` |
-| **Spot (SPX)** | `get_spot` | CBOE | `spot_SPX` | `analysis.spot_reading.observe_spot`, `/monitor` (#336) |
-| Treasury yield *(with `pricing_feed`)* | `get_rate(series)` | FRED `DGS*` | `rate_<series>` | The book's rate when `adopt` names it; `/design` Pricing inputs |
-| SPX option chain *(with `pricing_feed`)* | `get_option_chain(underlying)` | MarketData.app | `mdchain_SPX`, plus the previous session's copy as `mdchain_SPX.prev` (files carry a `.json` suffix) | The book's spot and per-leg IVs when `adopt` names them; candidate IVs; `/design` Pricing inputs and Liquidity check |
+| Index close (SPX) | `get_spot` | CBOE | `spot_SPX` | `analysis.spot_reading.check_spot`, on `/health` only |
+| Treasury yield | `get_rate(series)` | FRED `DGS*` | `rate_<series>` | The book's rate; `/design` Market data |
+| SPX option chain | `get_option_chain(underlying)` | MarketData.app | `mdchain_SPX`, plus the previous session's copy as `mdchain_SPX.prev` (files carry a `.json` suffix) | The book's spot and per-lot IVs; candidate IVs; the Market data panel's quotes and liquidity |
 
 Notes on the table:
 
 - **Six index readings and nine cache files** (the two feed rows below the
-  six add `rate_<series>` and `mdchain_SPX` with its `.prev`, three more files,
-  only with a `pricing_feed` section). `vix`/`vix_history` deliberately
-  share `vix_fred`; the term structure fans out to five.
+  six add `rate_<series>` and `mdchain_SPX` with its `.prev`, three more
+  files). `vix`/`vix_history` deliberately share `vix_fred`; the term
+  structure fans out to five.
 - **VIX arrives twice, from two sources.** The headline VIX comes from
   FRED (`vix_fred`); the term structure's front leg is CBOE
   (`spot_VIX`). They are the same index and will normally agree, but
   they are separately cached and can disagree on a partial-refresh day.
-- **Spot is read by `/monitor`, as a cross-check, not a pricing input.**
-  Its original consumer, `dashboard.session`, was deleted in #279 with the
-  Jupyter layer, leaving the fetch orphaned. #322 decided to wire it
-  rather than retire it, on the grounds of what `/monitor` is for; #336
-  built the wiring — `analysis.spot_reading.observe_spot` reads this cache
-  key and `/monitor` renders it beside the book's hand-entered spot,
-  labelled with its quality (CACHED/STALE/UNAVAILABLE) and age. It still
-  never feeds a calculation: every number on the page is computed from the
-  book spot, never the observed one.
+- **The index close never prices anything.** The book is priced on the
+  index level the chain was struck at, one spot everywhere (#336's
+  book-versus-observed line on `/monitor` went with the typed spot).
+  `/health`'s `pricing.spot_check` compares the two for the same session,
+  warning past `market_environment.index_spot_divergence_warn_pct`.
 - Each series is fetched independently — one failure never aborts the run,
   and a failed series' previous cache entry is left untouched, because
   the disk cache only writes on success.
-
-- **Two more with a `pricing_feed` section.** `chain` and `rate` join the
-  same run with the same rules (fetched independently, `LIVE` only on a real
-  fetch, read back through the app's own path). They are described under
-  ["Fetched pricing inputs"](#fetched-pricing-inputs-9b). `/health` lists
-  them under `market_data.feed`, beside `series` and not in it: `series`
-  is the environment's four-reading reduction. A feed series that an
-  `adopt`ed input is priced on counts toward `oldest_series`, the banner and
-  `status` through the provenance ledger (it is a `feed.chain` / `feed.rate`
-  entry, and its quality is folded into `market_data_quality`); a series no
-  input adopts is only listed.
+- **`chain` and `rate`** join the same run with the same rules (fetched
+  independently, `LIVE` only on a real fetch, read back through the app's
+  own path). `/health` lists them under `market_data.feed`, beside `series`
+  and not in it: `series` is the environment's four-reading reduction.
 
 ### The skew percentile's window (#317)
 
@@ -108,41 +91,35 @@ time it quotes a percentile", so every surface does: `/design` reads
 - `get_vix_history`'s 252-session window is a **different metric** (the
   vol-regime true percentile in `analysis/health.py`) and is unchanged.
 
-## Fetched pricing inputs (9b)
+## Pricing inputs: the feed (9b, 9c.3)
 
-**What is fetched.** With a `pricing_feed:` section in `ips.yaml` the
-nightly refresh adds the `rate` to its six series, and the `chain` too
-unless `pricing_feed.chain_source` is `none`. Without the section nothing
-below is fetched and every input stays hand-entered.
+**What is fetched.** The nightly refresh adds the `rate` and the `chain` to
+its six series. Both are required: `ips.yaml`'s `pricing_feed:` section
+(`rate_series`, `feed_down_after_sessions`, `max_spread_pct`,
+`override_warn_vol_points`) has no code defaults.
 
-**The chain source.** `pricing_feed.chain_source` names it, and each
-source has its own cache entry, so a chain one source left behind is never
-read as another's.
-
-- **`marketdata`: MarketData.app** (`deltadewa/marketdata/marketdata_chain.py`),
-  a paid API licensed for internal use (no redistribution; this program's
-  private app and encrypted backup are internal). One request a run, for
-  the whole chain (both roots, every expiry) **of the last fully closed
-  session**: `?date=<session>&expiration=all`, about 25 credits (the vendor's
-  daily credit allowance depends on the plan; see its pricing page). A session is served from 09:30 New York on the
-  next trading day, so the refresh runs in the morning (RUNBOOK §9) and the
-  book is priced, all day, on the previous session's close; over a weekend,
-  on Thursday's until Monday 09:30. The quotes are the session's close and
-  `underlyingPrice` is the index's official close (checked against Cboe's
-  published close in the spike). A dated response carries no vendor IV;
-  every IV here is solved by this program's engine anyway. If the vendor
-  says a session is not yet released and names the latest it serves, that
-  one is fetched instead, once. The token is `MARKETDATA_TOKEN` in the
-  jobs container's `.env`, sent only in a header, never logged. A missing or
-  rejected token fails the `chain` series alone, with the cause in the
-  refresh log.
-- **`none`**: no chain is fetched or read. The rate can still be adopted,
-  an adopted spot comes from the index close, and `volatility` cannot be
-  adopted (a validation error).
+**The chain source** is **MarketData.app**
+(`deltadewa/marketdata/marketdata_chain.py`), a paid API licensed for
+internal use (no redistribution; this program's private app and encrypted
+backup are internal). One request a run, for the whole chain (both roots,
+every expiry) **of the last fully closed session**:
+`?date=<session>&expiration=all`, about 25 credits (the vendor's daily
+credit allowance depends on the plan; see its pricing page). A session is
+served from 09:30 New York on the next trading day, so the refresh runs in
+the morning (RUNBOOK §9) and the book is priced, all day, on the previous
+session's close; over a weekend, on Thursday's until Monday 09:30. The
+quotes are the session's close and `underlyingPrice` is the index's official
+close (checked against Cboe's published close in the spike). A dated
+response carries no vendor IV; every IV here is solved by this program's
+engine anyway. If the vendor says a session is not yet released and names
+the latest it serves, that one is fetched instead, once. The token is
+`MARKETDATA_TOKEN` in the jobs container's `.env`, sent only in a header,
+never logged. A missing or rejected token fails the `chain` series alone,
+with the cause in the refresh log.
 
 | Series | Source | Cache key |
 | --- | --- | --- |
-| `chain` | MarketData.app's SPX option chain for the last fully closed session (`chain_source: marketdata`), cached **raw** (a few MB) | `mdchain_SPX` (the previous session's copy kept as `.prev`) |
+| `chain` | MarketData.app's SPX option chain for the last fully closed session, cached **raw** (a few MB) | `mdchain_SPX` (the previous session's copy kept as `.prev`) |
 | `rate` | the FRED constant-maturity series the policy names (`pricing_feed.rate_series`) | `rate_<series>` |
 
 Both live in the **cache folder**, `./cache` on the host (`/app/cache` in
@@ -150,37 +127,50 @@ the containers), which is **outside `exports/`**: the payload is vendor
 data and must never be committed, ride the offsite backup, or become a
 test fixture (tests build synthetic chains from the engine). The folder is
 gitignored and rebuilt by one run of the refresh job; a restore starts
-without it. The one thing the job leaves under `exports/` is
-`chain-history/` (below). A payload that downloads but does not parse never
-replaces a good cache entry: the parse runs inside the fetch.
+without it. What the job leaves under `exports/` is `chain-history/`
+(below). A payload that downloads but does not parse never replaces a good
+cache entry: the parse runs inside the fetch.
 
-**How an input is chosen.** One effective value per input, decided once
-when the process starts: the app, and the weekly digest (its own process,
-the same function), resolve spot, rate and per-leg IV from the cached feed
-and price the book on them. `ProgramState` keeps two books. The **typed**
-book is what a person typed and the only one ever saved; every edit works on
-it, so stamping, journaling and the file format are what they always were,
-and a fetched value can never be saved, stamped as confirmed or journaled as
-a trade. The **priced view** (what every page reads) is that book itself when
-nothing is adopted, and otherwise a copy priced on the resolved values. An
-edit re-resolves from the same reading the process took at start, so a page
-never sees two chains.
+**The saved book and the priced book.** The saved book
+(`portfolio/book_record.py`) is what only a person knows: the contracts and
+trades, the underlying holding, the dividend yield and its confirmation, and
+any override. It holds **no market input**, and a file that names one is
+refused. When a process starts, the app and the weekly digest (its own
+process, the same function) read the cached feed and the chain history once,
+choose every input's value (`analysis/pricing_resolution.py`) and build the
+**priced book** every page reads (`analysis/priced_book.py`). The priced
+book is never saved, so a fetched number cannot reach the file, be stamped
+as confirmed or be journaled as a trade. An edit re-resolves from the same
+reading the process took at start, so a page never sees two chains.
 
 **The app reads new prices only when it restarts.** There is no live reload
 (#355: a book swapped under a render tears it), so a page reload re-renders
-the same readings and does not update the prices; the nightly refresh is
-followed by a restart of the app (RUNBOOK §4.1, §9), and the app's date
-rolls forward with it. Every page says so: the header on `/monitor` and
-`/design` states when the prices were read and from which close, and the
-Pricing inputs panel adds "a newer chain is cached; restart the app to price
-on it" when the cache holds a later session than the one resolved. Nothing is
-journaled to the position history when the inputs are resolved: they move the
-marks, not the book.
+the same readings; the nightly refresh is followed by a restart of the app
+(RUNBOOK §4.1, §9), and the app's date rolls forward with it. The header on
+`/monitor` and `/design` says which close the book is priced on, and adds
+that a newer close is cached when only a restart would price it. Nothing is
+journaled to the position history when the inputs are resolved: they move
+the marks, not the book.
+
+**One source per lot, the first that has it:**
+
+| Origin | What prices the lot |
+| --- | --- |
+| `OVERRIDE` | The emergency override |
+| `FETCHED` | The newest session its source could have released |
+| `LAST_GOOD` | The newest earlier session in which that contract quoted usably, from the cache or the chain history. A session's index level, rate and quotes are read together, so the IV is solved at its own session's spot and rate |
+| `FILL` | A contract never quoted: the IV solved from its own opening fill price, until the chain quotes it |
+| `EXPIRED` | A lot at or past expiry: intrinsic value, which no volatility changes |
+| `UNMEASURED` | None of the above: the lot is not priced. It is left out of the priced book, and every whole-book figure (convexity, vega sufficiency, the carry grade, hedge efficiency) reads unmeasured |
+
+Spot and the rate take an override (spot only), else the newest session. With
+no spot or no rate at all, the book is not priced: the pages say so, the
+digest sends a notice and writes no snapshot.
 
 **Per-leg IV** is solved from the close **mid** with this program's own
 European engine at the book's effective rate and dividend yield, at the
 chain's own index level and session date. A vendor IV is an answer at the
-vendor's own rate and yield; adopted beside different ones it misprices a
+vendor's own rate and yield; used beside different ones it misprices a
 leg by about 6-8% per point of difference (see the spike, below), whereas the
 solved IV reprices the leg to the mid by construction. The vendor's IV is
 shown, never priced on. An IV and the (r, q) it was solved with are a
@@ -197,25 +187,23 @@ does not, and says so.
   listed. The vendor's `iv: 0` is irrelevant (the IV is solved), and a bid
   and an IV are tested separately.
 - *Stale quotes.* The payload carries no per-contract quote time, so a
-  quote's age is its chain's session's age ("Age in sessions", below). More
-  than `pricing_feed.max_quote_age_sessions` behind, it is not used.
-- *Candidates.* When `adopt` names `volatility` (otherwise they are priced at
-  the book's flat vol, as before the feed), a strike the book does not hold
-  (the strike grid, the sizing workbench, the ladder composer, a roll's cost)
-  takes its IV from the same chain: the exact listed contract; else between the two listed
-  strikes either side; else between the two listed expiries either side, in
-  total variance. Nothing is extrapolated. **Past the chain's last listed
-  expiry a candidate is unmeasured** (#521): the strike candidates, the sizing
-  workbench and the ladder composer say `UNMEASURED` and print no figure or
-  verdict for it, and a ladder with such a rung shows no totals. The book's
-  flat vol is a typed figure nothing grades, so a candidate priced on it could
-  look cheapest for that reason alone. Elsewhere outside the listed range (a
-  strike beyond the listed ones, an expiry before the first, no usable
-  neighbouring quote) the candidate uses the book's flat vol and is labelled
-  so. A roll's cost and delta-based target use the held leg's own vol wherever
-  the chain cannot say. A volatility you type into the workbench is a what-if
-  and is priced. With no fetched chain, every candidate is priced on the
-  book's flat vol, by design.
+  quote's age is its chain's session's age ("Age in sessions", below). An old
+  quote is still the last good price: it prices the lot and says how old it
+  is.
+- *Candidates.* A strike the book does not hold (the strike grid, the sizing
+  workbench, the ladder composer, a roll's cost) takes its IV from the newest
+  cached chain: the exact listed contract; else between the two listed strikes
+  either side; else between the two listed expiries either side, in total
+  variance. Nothing is extrapolated. **A candidate the chain cannot price is
+  unmeasured** (#521, extended by 9c.3): past the chain's last listed expiry,
+  outside its listed strikes, before its first expiry, or with no usable
+  neighbouring quote. The panel says so and prints no figure or verdict, and a
+  ladder with such a rung shows no totals. With no cached chain every
+  candidate is unmeasured. A roll's cost and delta-based target use the held
+  lot's own IV where the chain cannot say.
+- *Monte Carlo* diffuses the underlying at the chain's at-the-money IV at its
+  horizon. With no usable chain it uses VIXCLS as a labelled 30-day proxy.
+  No verdict reads it, and it is the one place a proxy is used.
 
 **Rate.** One book-level rate from one named FRED series
 (`pricing_feed.rate_series`, `DGS1` in the template), converted from a
@@ -226,16 +214,14 @@ about a percent of price. FRED publishes about a business day late; the
 observation date is always shown and a late figure is the normal case, not
 an alarm (#368).
 
-**Dividend yield** stays hand-entered and confirmed quarterly
-(`pricing_inputs.dividend_yield_max_age_days`). Put-call parity measures the
-dividend, funding and timing together and cannot isolate the yield, so
-`adopt` may not name it.
+**Dividend yield** is typed, and confirmed quarterly
+(`review.dividend_yield_max_age_days`). Put-call parity measures the
+dividend, funding and timing together and cannot isolate the yield, so it is
+never fetched.
 
-**Spot** is the chain's own index level: struck at the same instant as the
-quotes the IVs are solved from. The nightly index close is the fallback.
-On a weekend or holiday the book prices at the last trading day's close.
-`/monitor`'s book-versus-observed cross-check warns only when both figures
-are from the same session.
+**Spot** is the chain's own index level, struck at the same instant as the
+quotes the IVs are solved from. On a weekend or holiday the book prices at
+the last trading day's close.
 
 **Age in sessions** (#519). A fed value's age is the number of observation
 days after its own date, up to the newest one its source could have released
@@ -247,7 +233,7 @@ Monday, so a limit loose enough for them was loose for real missed sessions.
 | Series | Observation days | Counts as released |
 | --- | --- | --- |
 | Option chain | NYSE sessions | 09:30 New York on the next trading day |
-| Index close (backup spot) | NYSE sessions | as the chain; a source that publishes sooner reads 0 |
+| Index close (cross-check only) | NYSE sessions | as the chain; a source that publishes sooner reads 0 |
 | FRED Treasury yield | Bond-market days | 17:00 New York on the first Federal Reserve business day after the observation |
 
 FRED appears to post a day's yield the following afternoon. The 17:00 rule
@@ -256,136 +242,90 @@ would show a healthy feed as 1 behind every morning. The two calendars
 differ: the NYSE trades on Columbus Day and Veterans Day, when there is no
 Treasury yield.
 
-One limit, `pricing_feed.max_quote_age_sessions`, covers all three. A value
-up to that many sessions behind still prices the book, and every surface
-that shows the series says how far behind it is. The age is graded at the
-instant the process read the feed (the app: at start), so the banner and the
-`/design` panels cannot age one quote two ways; the nightly restart moves
-it. An app restarted after a release but before the refresh reads 1 behind,
-which is true: a newer value exists.
+One limit, `pricing_feed.feed_down_after_sessions`, applies to the priced
+close and the rate. It does **not** stop pricing: past it the book is still
+priced on the last good close, and the program says PRICING FEED DOWN and
+marks verdicts stale. The age is graded at the instant a page or `/health`
+asks, so a refresh that stops shows without a restart. An app restarted
+after a release but before the refresh reads 1 behind, which is true: a newer
+value exists.
 
-**Provenance.** A fetched input is graded as a fetched one (`DataQuality`,
-by `fetched_at` against the data TTL, with the quote's age gating whether
-it is used). An override or a fallback is a hand-entered input, graded by
-`pricing_inputs`; those ages apply to overrides and fallbacks only. A
-fallback in use also shows the feed as unavailable, so a dead feed alarms
-through the fetched channel. The two-channel rule (`assess_freshness`) is
-unchanged: one rule, applied to every fetched entry.
+**Overrides** (spot, and one lot's IV) are an emergency tool, for a feed
+number that is wrong. They are set on `/design`'s Market data panel, in a
+closed disclosure (review, then confirm), last until cleared, and are listed
+in the header on both pages and in the digest with their age and the feed's
+figure beside them. The review warns when your number is far from the
+feed's: past `market_environment.index_spot_divergence_warn_pct` for spot,
+`pricing_feed.override_warn_vol_points` for an IV. The rate has no override.
+Only the pin is saved (`spot_override` on the book, `volatility_override` on
+a lot): the value, when it was set and when it was last reviewed. Overriding
+spot does not re-solve the IVs.
 
-**Overrides** (spot, and one option's IV) are set on `/design`'s Pricing
-inputs panel (review, then confirm), last until cleared, and are listed on
-`/monitor` and in the digest with their age and the fetched value beside
-them. The review warns when an override is far from the fetched value: past
-`market_environment.spot_divergence_warn_pct` for spot,
-`pricing_feed.override_warn_vol_points` for an IV. The rate has no override:
-to price on your own, take `risk_free_rate` out of `adopt`. The pins are the
-only thing saved about an override (`spot_override` on the book,
-`volatility_override` on a leg); the value is your typed one, stamped as
-confirmed when you chose it. Overriding spot does not re-solve the IVs, and
-the panel says they stay solved at the chain's own index level.
+**When the feed fails:**
 
-**When the feed fails**, each input falls down a ladder:
+| Situation | Priced on | What is said |
+| --- | --- | --- |
+| Normal | the last closed session | "Prices from the <session> close." |
+| Behind, within the limit | the newest session held | "(n sessions behind)". Nothing alarms |
+| Past `feed_down_after_sessions` | still the last good close | PRICING FEED DOWN: the banner, `/health` `degraded`, the digest headline, and "on prices n sessions old" beside verdicts |
+| No spot or no rate anywhere | nothing | both pages say so; `/health` `degraded`; the digest sends a notice |
+| The resolving code raises | the recorded history alone, else nothing | `/health` and the header say so; the weekly email still sends and pings |
 
-| Rung | Condition | Priced on | What is said |
-| --- | --- | --- | --- |
-| 1 | Normal | today's fetched value | the session of the quotes |
-| 2 | A night's download failed | the last good value, labelled with its date | `STALE` once `fetched_at` passes the TTL: banner, `/health`, and the digest headline by the unchanged #398 rule |
-| 3 | Last good value more than `max_quote_age_sessions` behind | the typed value, graded by its stamp | the banner: "feed down since <date>; pricing on your value from <date>" |
-| - | The resolving code itself raises | typed values for everything | `/health` and the banner say so; the weekly email still sends and pings |
-
-**Realized carry.** An option whose IV source changed between two weekly
-marks (the feed failed, or came back) was re-priced with no trade. The
-weekly figure flags that week, since part of it is a re-pricing, not carry.
+**Realized carry.** A lot whose IV changed source between two weekly marks
+(from its fill to the feed, or an override set or cleared) was re-priced with
+no trade. The weekly figure names it, since part of it is a re-pricing, not
+carry. `FETCHED` and `LAST_GOOD` are one source.
 
 **Daily record.** After a live chain fetch the job appends one session's
-rows to `exports/chain-history/SPX-<year>.jsonl`: each held option's close
-quote, and about 120 fixed market points (the standard `SPX` expiries 30
+rows to `exports/chain-history/SPX-<year>.jsonl`: the rate, each held
+option's close quote, and about 120 fixed market points (the standard `SPX` expiries 30
 days to 3 years out; the listed put nearest 5, 10, 20, 30, 40 and 50% out
 of the money; the at-the-money put and call). The rows are raw (bid, ask,
 the vendor's IV, open interest), so they can be re-solved at any rate and
 yield later. About 34 KB a trading session, so about 9 MB a year, backed
-up. It is the start of this
-program's own IV history: the free feed has none.
+up. It is this program's own IV history, and **where the last good prices
+come from**: the cache keeps only the latest two chains and is not backed up,
+so after a restore, or on a new host, the book is priced from these rows
+until the next refresh.
 
-## Hand-entered inputs
+## What a person still enters
 
-These come from the loaded portfolio (or `/design`'s position editor). The
-dividend yield is always hand-entered; spot, the rate and per-leg IV are
-too until `pricing_feed.adopt` names them, and after that they are the
-override and the fallback (see
-["Fetched pricing inputs"](#fetched-pricing-inputs-9b)). Every one is
-flagged, though not all the same way (#367):
+| Input | Where it is set | Reviewed how |
+| --- | --- | --- |
+| Dividend yield | `/design` Market data (confirm, or a new value) | Due `review.dividend_yield_max_age_days` after its last confirmation; said in the header and the digest |
+| Emergency override (spot, one lot's IV) | `/design` Market data, closed disclosure | Listed everywhere until cleared |
 
-| Input | Where it is set | Refresh path | Staleness signal |
-| --- | --- | --- | --- |
-| Per-leg implied volatility | `OptionPosition.volatility_as_of` | Hand-entered, or the feed | Confirmation age, vs. `pricing_inputs.volatility_max_age_days` |
-| Risk-free rate | `MarketParameterStamps.risk_free_rate_as_of` on the book | Hand-entered, or the feed | Confirmation age, vs. `pricing_inputs.risk_free_rate_max_age_days` |
-| Dividend yield | `MarketParameterStamps.dividend_yield_as_of` on the book | Hand-entered only | Confirmation age, vs. `pricing_inputs.dividend_yield_max_age_days` |
-| **Spot price** | `MarketParameterStamps.spot_as_of` on the book | Hand-entered, or the feed | Confirmation age (above) **and** the #336 observed-spot cross-check (below) |
+Neither sets `/health` to `degraded`: they are review items, not data
+quality.
 
-Spot is the one that matters most, because it is the reference point
-almost every other number is measured against — crash convexity, roll
-OTM%, every drift trigger, hedge value, the monetization gain. A stale
-spot biases all of them in the same direction. A hand-entered spot
-carries, as of #336, a second, independent signal
-beyond the confirmation age above: `/monitor` shows it beside the
-independently observed market spot (see the "Observed readings" table
-above), so a divergence past `market_environment.spot_divergence_warn_pct`
-in `ips.yaml` is visible rather than silent. The other three hand-entered
-inputs have no observed counterpart to cross-check against on `/monitor`,
-so for a hand-entered one confirmation age is the only signal available, and
-it is a review cadence, not a market fact: it answers "how long since a human
-last confirmed this number," not "has the market moved."
-
-### Confirmation stamps: what they mean, and what they don't
-
-A stamp (`deltadewa.portfolio.stamps.MarketParameterStamps`, and
-`OptionPosition.volatility_as_of` for the per-leg case) records **when a
-human last confirmed this value**, not when the underlying datum was
-observed — there is no feed to observe it from. An operator who types a
-rate on 2026-08-26 from a note written in June stamps 2026-08-26; the
-program cannot tell that apart from a rate confirmed against a live
-source that same day. This is the honest limit of a hand-entered input,
-not a bug.
-
-Stamping is a side effect of a mutator actually **changing** the value it
-stamps (`OptionPortfolioBase.update_market_conditions`/`set_volatility`/
-`update_position`) — never of a no-op call, so re-saving or re-importing
-an unchanged file cannot launder a stale input into looking freshly
-confirmed. The one deliberate exception is
-`OptionPortfolioBase.confirm_current_inputs` (wired to
-`ProgramState.mark_inputs_reviewed`, confirm-gated, and to /design's
-"Mark pricing inputs reviewed" control): reviewing a book and finding
-every number still correct is itself a confirmation, so this stamps
-unconditionally. (With a feed pricing some inputs it stamps only the typed
-values that are in use: a typed number the feed is hiding was not looked at,
-and confirming it would launder it into looking checked for the night the
-feed fails.)
-
-That unconditional stamp is also why the button cannot tell CONFIRM from
-RE-MARK: a flat per-leg IV surface confirms just as green as a skewed one.
-The provenance panel therefore carries a separate, ungraded "really?"
-note when every leg sits at one IV across two or more distinct
-strike/maturity points (`analysis.provenance.flat_iv_nudge`, N7). The
-weekly procedure is in `docs/continuity-annex.md`, "CONFIRM is not
-RE-MARK".
-
-A book or position that predates this feature — or one whose inputs have
-simply never been (re-)confirmed — carries `None` stamps. That reads as
-`Freshness.UNKNOWN`, a distinct and *worse* grade than a stamped-but-old
-value (`AGING`): an unconfirmed input's damage is unbounded (it could be
-five minutes or five years out of date), while an aging one's is at
-least bounded by its known age. `None` never defaults to "now" — that
-would launder every pre-existing stale input into a clean banner the
-first time this code ran, the exact failure #367 exists to close.
+A confirmation records **when a person last checked the value**, not when it
+was observed: there is no feed to observe it from.
 
 ## How freshness is graded
 
-Two different models, for two different kinds of input — there is no
-single scale that covers both honestly, which is why `analysis.provenance`
-keeps them as a distinct `Freshness` vocabulary (`FRESH`/`AGING`/
-`UNKNOWN`/`MISSING`) rather than forcing hand-entered inputs onto
-`DataQuality`.
+**The prices have one grade: sessions behind.** `analysis/provenance.py`
+builds one `ProvenanceLedger` per request: the priced session and how many
+sessions behind it is now, the one feed alarm
+(`pricing_resolution.feed_alarm`), every active override, the dividend's
+confirmation, unmeasured and fill- or last-good-priced lots, and any fault.
+`freshness_sentence` is the line every surface opens with.
+
+**The alarm fires when, and only when,** the priced close is more than
+`pricing_feed.feed_down_after_sessions` behind, there is no chain close at
+all (only an override spot can price a book then), or nothing is priced. That
+replaced #398's two-channel rule, which graded a hand-entered channel that no
+longer exists. A permanently red dead-man's switch is a false green from the
+other side, so the following are said but never raise it: stale
+market-environment readings, an active override, a due dividend.
+
+**One lot on an old quote is warned, not alarmed.** The alarm reads the close
+and the rate. A contract the chain stops quoting usably is priced on its last
+good quote, or its opening fill, with no age limit. When that is past the
+limit and older than the close, `old_quotes` says so in the header and digest
+§3, beside the compliance verdict and in digest §6 and §7, and `/health`
+counts the lots. It is not the alarm: the feed is delivering, and one thinly
+quoted lot would otherwise hold the alarm up for weeks and hide a real
+outage.
 
 ### Fetched readings
 
@@ -446,159 +386,34 @@ Two consequences worth knowing:
   shown as that date, never converted to a time (#506); `refreshed` is a
   real instant, shown in the program's timezone with the zone.
 
-### Hand-entered inputs
-
-There is no feed to grade a hand-entered input's staleness against, so
-"stale" here means something different: how long since a human last
-confirmed the value, measured against a per-input policy age in
-`ips_config.pricing_inputs` (`spot_max_age_days`,
-`volatility_max_age_days`, `risk_free_rate_max_age_days`,
-`dividend_yield_max_age_days` — see
-[yaml-config-guide.md](yaml-config-guide.md)). See "Confirmation stamps"
-above for what a stamp means and when it is (and is not) set.
-
-| Freshness | Meaning |
-| --- | --- |
-| `FRESH` | Stamped, within its policy max age |
-| `AGING` | Stamped, past its policy max age |
-| `UNKNOWN` | Never stamped — confirmation age indeterminate, worse than `AGING` |
-
-`MISSING` (the fourth `Freshness` value) never applies to a hand-entered
-input — a book always carries *some* value for spot, rate, dividend
-yield, and per-leg IV; only its confirmation age can be unknown. It
-exists for the fetched side, where a channel can have no cached reading
-at all.
-
-### The combined ledger
-
-`analysis.provenance.build_provenance_ledger` builds one
-`ProvenanceLedger` covering the fetched market-data channel and every
-hand-entered input side by side. `ProvenanceLedger.worst` is the single
-worst channel across both; `.combined_quality` re-expresses that worst
-channel as a `DataQuality` string, so the digest's `data_quality` table
-row and `/health`'s vocabulary need no new grade string. This is a
-deliberate, lossy mapping (`AGING → STALE`, `UNKNOWN → STATIC`,
-`MISSING → UNAVAILABLE`) — see the property's own docstring.
-
-**With a feed adopted (9b) the two channels split by what actually prices
-the book.** An input the feed prices is graded as **fetched** data, through
-one `feed.chain` / `feed.rate` entry per adopted series, and its typed twin
-is not graded at all: it is not what prices anything. An input the feed does
-not price (an override, a fallback, anything not adopted) is graded as
-hand-entered, by its stamp, exactly as before, with its origin named on the
-entry. The adopted series' quality is folded into `market_data_quality`, so
-the one `assess_freshness` rule alarms on a dead feed with no change to it:
-a chain served stale degrades the fetched cut, and a chain more than
-`max_quote_age_sessions` behind (not used, so the book is priced on typed
-values) reads
-`UNAVAILABLE` and says "feed down since <date>; pricing on your value from
-<date>". One option whose quote cannot be priced from falls back alone and
-is graded by its typed stamp, so a never-confirmed typed IV alarms through
-the hand-entered cut and never reads fresh.
-
-`/health`'s `market_data` and `pricing_inputs` objects are **never
-merged**: a stale hand-entered rate must not make `/health` claim the
-*fetched* market data feed itself is stale, which would just relocate
-the #368 confusion into a new field. Only the chrome banner takes the
-ledger's single worst-of unconditionally (`needs_banner`, below); the
-digest's own caveat/headline display `combined_quality`'s string but no
-longer *gate on* it directly (see the next paragraph — #398).
-`/health` and the provenance panel (`/monitor` and `/design`, collapsed
-by default) show the full, unmerged breakdown.
-
-`/health`'s `status` grades freshness per channel (#393), and so
-**does not read `combined_quality`**: the fetched channel degrades at
-STALE-or-worse, the hand-entered one at `UNKNOWN` or worse. A merely
-`AGING` hand-entered input — one overdue against its `pricing_inputs`
-cadence rather than never confirmed — is reported in full under
-`pricing_inputs` but deliberately kept out of the headline, because with
-`spot_max_age_days: 1` it is true on most days of a weekly-rhythm
-program and a permanently degraded endpoint is a dead-man's switch
-nobody reads. `freshness_reason` names the channel and grade when one
-does degrade. **This same two-channel rule —
-`analysis.provenance.assess_freshness` — now also gates the weekly
-digest's `"STALE DATA — "` headline prefix and its `"DATA QUALITY: X"`
-caveat (both the digest's own lede and the embedded program report's §3
-Market Context section), via `MarketContextSection.needs_alarm` /
-`WeeklySnapshot.data_quality_alarm` (#398)**: before #398 those two
-surfaces gated on `combined_quality`'s STALE-or-worse membership
-directly, which meant the identical AGING-hand-entered-input case that
-`/health` already stayed quiet on would falsely alarm the digest every
-ordinary week. The rule and its full reasoning live in
-`analysis/provenance.py`'s `assess_freshness` docstring (moved there
-from `app/health_checks.py`'s module docstring by #398, which still
-carries the original argument in full and now also records why the
-digest reuses it instead of a second copy).
-
-The banner mounts only when the ledger's worst channel is not `FRESH` —
-never for a merely `CACHED` fetched reading, the normal steady state. If
-every input #367 added made the banner louder, operators would stop
-reading a banner that never turns off; see `analysis/provenance.py`'s
-module docstring and `app/chrome.py` for the full reasoning.
-
 ## Liquidity
 
 Part X #12 Liquidity Risk needs per-strike bid/ask and open interest.
-`/design`'s **Liquidity check** panel grades one quote per held leg against
-`ips.yaml`'s optional `liquidity:` section. The quote is the operator's own,
-read off their broker and recorded by hand (8c), or, with a `pricing_feed`
-section, last night's close quote for that contract, derived from the cached
-chain (9b).
+`/design`'s **Market data** panel shows each held lot's close quote with the
+price: bid, ask and mid, spread, open interest and your share of it, volume,
+and what is wrong with the quote, in words. `/monitor` shows the same view,
+read-only and collapsed.
 
-- **What is captured.** Per leg, a `LiquidityObservation`
-  (`portfolio/liquidity.py`): bid, ask, optional open interest, when it was
-  read, and its source (`OPERATOR` or `FETCHED`). Spread is the handbook's
-  `(Ask - Bid) / Mid`. An operator quote is persisted with the book (JSON
-  and YAML), restored verbatim on import, and discarded if the leg's strike,
-  maturity or type is edited: it described a different contract.
-- **Fetched quotes are derived, never stored.** At read time each held leg
-  is matched on the cached chain; the result is a `FETCHED` observation
-  dated to the close of its trading session (never later than the payload
-  itself). It puts no nightly write on the book and cannot overwrite an
-  operator quote. A chain more than `pricing_feed.max_quote_age_sessions`
-  behind is not used at all (that key, not the operator-quote cadence, owns
-  how old a fetched close may be), so a dead feed leaves the checklist as it was
-  rather than passing as a recent read.
-- **Which is graded.** The later of the two is graded and the other is shown
-  beside it; on a tie the operator's wins. A broker quote taken at roll time
-  therefore outranks last night's close until the next close arrives, and a
-  leg in its roll window still wants a quote read on the program date: a
-  fetched close from yesterday does not satisfy it.
-- **When the operator records one.** At the moments the handbook says
-  liquidity matters: rolling, monetizing and scaling a position (Tier 4
-  §12). The panel flags a leg as needing a fresh quote when it has never
-  been checked, when its last quote is older than the review cadence, or
-  when the leg's roll status is `ROLL`/`REVIEW`.
+- **The quote is derived, never stored or typed.** Each lot is matched on the
+  chain the book is priced from. It is the close of the session it names.
 - **What grades it.** `ips.yaml`'s optional `liquidity:` section:
-  `spread_warn_pct` (a recorded spread wider than this grades WIDE),
-  `open_interest_min` (optional; unset records OI ungraded), and
-  `observation_max_age_days`. The handbook names "wide bid-ask spreads"
-  and "low open interest" as warning signs but gives **no number for
-  either**, so there are no code defaults: with no `liquidity:` section
-  every quote is shown ungraded and the panel says why. The shipped
-  templates use `spread_warn_pct: 10.0` — the top of the handbook's only
-  stated range, "5–10% of the mid-price or wider in quiet markets" for
-  30–40% OTM ~18-month puts (`part-7/volatility-roll-yield`) — which
-  describes a quiet market, not a handbook limit.
-- **How it ages.** By the same rule as every other hand-entered input —
-  `analysis.provenance.grade_hand_entered` (#367) against
-  `observation_max_age_days`. A grade on an overdue quote is shown as of
-  the day it was read, never as the current market.
-- **Why it is not in the provenance ledger or its alarm.** A leg with no
-  quote would grade `UNKNOWN` there, and `assess_freshness` alarms on
-  `UNKNOWN`: every never-checked leg would put "STALE DATA" on the digest
-  and a permanent banner on both pages — #398's alarm fatigue again. The
-  ledger is also "every *pricing* input", and a spread prices nothing. So
-  liquidity lives on `/design` only: not the banner, the digest,
-  `/health` or `/monitor`.
+  `spread_warn_pct` (a wider spread reads Wide) and `open_interest_min`
+  (optional; unset leaves open interest ungraded). The handbook names "wide
+  bid-ask spreads" and "low open interest" as warning signs but gives **no
+  number for either**, so there are no code defaults: with no section every
+  quote is shown ungraded. The shipped templates use `spread_warn_pct: 10.0`
+  — the top of the handbook's only stated range, "5–10% of the mid-price or
+  wider in quiet markets" for 30–40% OTM ~18-month puts
+  (`part-7/volatility-roll-yield`) — which describes a quiet market, not a
+  handbook limit.
+- **It never moves the feed alarm.** A wide spread says nothing about how old
+  the prices are.
 - **What it does not claim.**
-  - **Depth** behind the top of book, and traded **volume**;
+  - **Depth** behind the top of book;
   - **intraday and stress-time widening**: a close quote says nothing about
     the bid in a crash, which is when the handbook says liquidity matters
     most. The feed is a once-a-day read after the close;
-  - quotes for strikes the book does not hold. The **Pricing inputs**
-    panel shows the `strike_ladder` rungs' quotes, but the checklist grades
-    held legs only.
+  - quotes for strikes the book does not hold.
 
 ## What is not connected
 
@@ -607,7 +422,7 @@ chain (9b).
   of scope.
 - **A dividend yield.** It cannot be derived from the chain (see
   ["Fetched pricing inputs"](#fetched-pricing-inputs-9b)) and no free source
-  publishes one cleanly. It stays hand-entered.
+  publishes one cleanly. It stays typed.
 - **Historical chains.** The free endpoint keeps none. What accumulates is
   this program's own `chain-history/` record, from the day the feed was
   turned on. Backtesting over past drawdowns, and a realised vol-surface
@@ -619,18 +434,22 @@ chain (9b).
 
 | Source | What it supplies | Terms |
 | --- | --- | --- |
-| MarketData.app | The SPX option chain (`chain_source: marketdata`) | Under its own licence |
+| MarketData.app | The SPX option chain | Under its own licence |
 | FRED | `VIXCLS` and the `DGS*` Treasury series | FRED |
 | CBOE index history CSVs | `SPX`, `VIX`, `VIX9D`, `VIX3M`, `VIX6M`, `VIX1Y`, `SKEW` | Used under the operator's reading of [cboe.com/terms](https://www.cboe.com/terms), decided 2026-11-23 |
 
 **Cboe's delayed-quote option chain is retired** (#523): Cboe prohibits
-automated extraction of it. Nothing fetches it and `chain_source: cboe` is no
-longer accepted. That is separate from the index history CSVs above.
+automated extraction of it. Nothing fetches it. That is separate from the
+index history CSVs above.
 
 No vendor payload is committed, put in the offsite backup or used as a test
 fixture.
 
 ## Option-chain spike (9b.0)
+
+*A record of the spike, kept as written: where it speaks of hand-entered
+inputs and of "adopting" fetched ones, 9c.3 has since removed the typed
+inputs and made the feed the only source.*
 
 A one-off measurement that preceded the feed. **The source it measured is
 retired (#523)**: nothing fetches it. What it found about contracts and quotes

@@ -1,4 +1,4 @@
-"""Candidates are priced on the fetched smile, not the book's flat vol (9b, D3).
+"""Candidates are priced on the fetched smile (9b, D3); else unmeasured.
 
 Synthetic chains only: every contract is priced by this repo's own engine from
 a known smile and term structure at a known rate and yield, so each
@@ -38,10 +38,16 @@ from deltadewa.analysis.vol_source import (
     vol_basis_note,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.ips_config import ChainSource, IpsPricingFeed
+from deltadewa.ips_config import IpsPricingFeed
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.vol_quote import BeyondChainError
+from deltadewa.portfolio.vol_quote import (
+    BeyondChainError,
+    ChainGapError,
+    NoSurfaceError,
+    UnmeasuredVolError,
+)
+from tests.book_helpers import FlatVolPortfolio
 from tests.chain_builders import (
     DECEMBER,
     DIVIDEND,
@@ -59,10 +65,8 @@ from tests.chain_builders import (
 from tests.test_analysis.test_convexity_agreement import _SPOT, _ips, _portfolio
 
 _FEED = IpsPricingFeed(
-    adopt=("volatility",),
     rate_series="DGS1",
-    chain_source=ChainSource.MARKETDATA,
-    max_quote_age_sessions=3,
+    feed_down_after_sessions=3,
     max_spread_pct=25.0,
     override_warn_vol_points=2.0,
 )
@@ -86,7 +90,6 @@ def _source(snapshot_payload: dict | None = None) -> ChainVolSource:
             time(21),
             tzinfo=ZoneInfo("America/New_York"),
         ),
-        book_vol=_BOOK_VOL,
     )
 
 
@@ -196,21 +199,20 @@ class TestOneChain:
             (4000.0, date(2026, 11, 20)),  # an expiry before the first
         ],
     )
-    def test_outside_the_listed_range_is_the_book_vol_not_a_guess(
+    def test_outside_the_listed_range_is_unmeasured_not_a_guess(
         self,
         strike: float,
         maturity: date,
     ) -> None:
-        quote = _source(_term_chain()).vol_for(
-            strike=strike,
-            maturity=maturity,
-            option_type=OptionType.PUT,
-        )
-
-        assert quote == VolQuote(_BOOK_VOL, VolOrigin.BOOK_FLAT)
+        with pytest.raises(ChainGapError):
+            _source(_term_chain()).vol_for(
+                strike=strike,
+                maturity=maturity,
+                option_type=OptionType.PUT,
+            )
 
     def test_past_the_last_listed_expiry_there_is_no_volatility(self) -> None:
-        """#521: not the book's flat figure, which nothing grades."""
+        """#521: no figure at all, which is what grading can read."""
         with pytest.raises(BeyondChainError) as raised:
             _source(_term_chain()).vol_for(
                 strike=4000.0,
@@ -234,18 +236,17 @@ class TestOneChain:
         assert quote.origin is VolOrigin.BETWEEN_STRIKES
         assert quote.vol == pytest.approx(_TERM[DECEMBER], abs=3e-3)
 
-    def test_neighbours_that_are_all_unusable_fall_back_to_the_book_vol(
+    def test_neighbours_that_are_all_unusable_leave_it_unmeasured(
         self,
     ) -> None:
         dead = {(DECEMBER, strike) for strike in _STRIKES}
 
-        quote = _source(_term_chain(dead=dead)).vol_for(
-            strike=4000.0,
-            maturity=DECEMBER,
-            option_type=OptionType.PUT,
-        )
-
-        assert quote.origin is VolOrigin.BOOK_FLAT
+        with pytest.raises(ChainGapError):
+            _source(_term_chain(dead=dead)).vol_for(
+                strike=4000.0,
+                maturity=DECEMBER,
+                option_type=OptionType.PUT,
+            )
 
     def test_a_contract_is_solved_once(
         self,
@@ -274,34 +275,24 @@ class TestOneChain:
 class TestTheBasisNote:
     """A panel says what its candidates were priced on."""
 
-    def test_it_counts_each_origin(self) -> None:
+    def test_it_counts_each_origin_and_names_the_close(self) -> None:
         note = vol_basis_note(
             [
                 VolQuote(0.2, VolOrigin.EXACT),
                 VolQuote(0.2, VolOrigin.EXACT),
                 VolQuote(0.2, VolOrigin.BETWEEN_STRIKES),
-                VolQuote(0.2, VolOrigin.BOOK_FLAT),
                 None,
             ],
+            session=SESSION,
         )
 
         assert note is not None
+        assert f"({SESSION} close)" in note
         assert "2 at a listed contract" in note
         assert "1 between listed strikes" in note
-        assert "1 on the book's flat volatility" in note
 
-    def test_an_override_alone_does_not_claim_the_chain(self) -> None:
-        note = vol_basis_note(
-            [
-                VolQuote(0.3, VolOrigin.OVERRIDE),
-                VolQuote(0.3, VolOrigin.OVERRIDE),
-            ],
-        )
-
-        assert note == "Candidates are priced on the volatility you entered."
-
-    def test_all_flat_says_nothing(self) -> None:
-        assert vol_basis_note([VolQuote(0.2, VolOrigin.BOOK_FLAT)] * 3) is None
+    def test_no_quote_says_nothing(self) -> None:
+        assert vol_basis_note([None, None]) is None
         assert vol_basis_note([]) is None
 
 
@@ -323,15 +314,15 @@ class _SmileStub:
 class TestThePortfolioHook:
     """candidate_vol is the one place a candidate's vol is decided."""
 
-    def test_without_a_source_it_is_the_flat_book_vol(self) -> None:
+    def test_without_a_source_a_candidate_is_unmeasured(self) -> None:
         book = _portfolio(100.0)
+        book.vol_source = None
 
-        quote = book.candidate_vol(
-            strike=4000.0,
-            maturity=book.valuation_date + timedelta(days=200),
-        )
-
-        assert quote == VolQuote(book.volatility, VolOrigin.BOOK_FLAT)
+        with pytest.raises(NoSurfaceError):
+            book.candidate_vol(
+                strike=4000.0,
+                maturity=book.valuation_date + timedelta(days=200),
+            )
 
     def test_with_a_source_it_asks_the_source_and_takes_a_datetime(
         self,
@@ -374,45 +365,6 @@ class TestCandidatesUseIt:
         assert deep.vol_quote.vol > near.vol_quote.vol
         assert deep.vol_quote.origin is VolOrigin.BETWEEN_STRIKES
 
-    def test_the_sizing_workbenchs_override_still_wins(self) -> None:
-        book = _portfolio(100.0)
-        book.vol_source = _SmileStub()
-        shock = CrashShock.from_ips(_ips().convexity)
-
-        metrics = evaluate_candidate(
-            book,
-            strike=_SPOT * 0.8,
-            maturity_years=1.0,
-            shock=shock,
-            vol=0.33,
-        )
-
-        assert metrics.vol_quote == VolQuote(0.33, VolOrigin.OVERRIDE)
-
-    def test_no_source_is_exactly_the_old_flat_pricing(self) -> None:
-        book = _portfolio(100.0)
-        shock = CrashShock.from_ips(_ips().convexity)
-
-        flat = evaluate_candidate(
-            book,
-            strike=_SPOT * 0.8,
-            maturity_years=1.0,
-            shock=shock,
-        )
-        explicit = evaluate_candidate(
-            book,
-            strike=_SPOT * 0.8,
-            maturity_years=1.0,
-            shock=shock,
-            vol=book.volatility,
-        )
-
-        assert flat.premium == pytest.approx(explicit.premium)
-        assert flat.per_contract_payoff == pytest.approx(
-            explicit.per_contract_payoff,
-        )
-        assert flat.vol_quote == VolQuote(book.volatility, VolOrigin.BOOK_FLAT)
-
     def test_a_delta_solve_prices_each_trial_strike_on_its_own_vol(
         self,
     ) -> None:
@@ -451,7 +403,7 @@ class TestCandidatesUseIt:
         Pinned to the chain's own session date, never the wall clock: the
         chain's expiries are absolute dates.
         """
-        book = OptionPortfolio(
+        book = FlatVolPortfolio(
             spot_price=SPOT,
             underlying_quantity=100.0,
             volatility=_BOOK_VOL,
@@ -545,18 +497,15 @@ class TestTheLadderShadowBook:
         )
         assert combined == pytest.approx(total, rel=1e-9)
 
-    def test_a_flat_book_still_holds_rungs_as_inheriting_the_book_vol(
-        self,
-    ) -> None:
+    def test_a_flat_surface_holds_every_rung_at_its_vol(self) -> None:
         ips = _ips()
         book = _portfolio(10_000.0)
         sized = size_ladder(book, ips, self._ladder())
 
         shadow = materialize_ladder(book, sized)
 
-        assert all(not p.custom_volatility for p in shadow.positions)
         assert {p.option.volatility for p in shadow.positions} == {
-            book.volatility,
+            book.flat_volatility,
         }
 
     def test_the_shadow_book_carries_the_surface(self) -> None:
@@ -577,7 +526,7 @@ class TestRollCost:
     """A roll's new strike is priced on the surface the held leg was."""
 
     def _book_with_leg(self) -> OptionPortfolio:
-        book = OptionPortfolio(
+        book = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,
@@ -602,25 +551,24 @@ class TestRollCost:
 
         assert vol == pytest.approx(0.18 + 0.4 * 0.1)
 
-    def test_without_a_surface_it_is_the_held_legs_vol_as_before(self) -> None:
+    def test_without_a_surface_the_cost_is_unmeasured(self) -> None:
+        book = self._book_with_leg()
+        book.vol_source = None
+
+        with pytest.raises(NoSurfaceError):
+            roll_target_vol(book, book.positions[0], _SPOT * 0.9)
+
+    def test_outside_the_listed_range_the_cost_is_unmeasured(self) -> None:
         book = self._book_with_leg()
 
-        vol = roll_target_vol(book, book.positions[0], _SPOT * 0.9)
-
-        assert vol == pytest.approx(0.27)
-
-    def test_outside_the_listed_range_it_is_the_held_legs_vol(self) -> None:
-        book = self._book_with_leg()
-
-        class _Flat:
+        class _Gap:
             def vol_for(self, **_kwargs: object) -> VolQuote:
-                return VolQuote(0.20, VolOrigin.BOOK_FLAT)
+                raise ChainGapError(_SPOT * 0.9, DECEMBER)
 
-        book.vol_source = _Flat()
+        book.vol_source = _Gap()
 
-        vol = roll_target_vol(book, book.positions[0], _SPOT * 0.9)
-
-        assert vol == pytest.approx(0.27)
+        with pytest.raises(ChainGapError):
+            roll_target_vol(book, book.positions[0], _SPOT * 0.9)
 
 
 class TestWeeklyOnlyExpiries:
@@ -644,7 +592,7 @@ class TestRollAgreesWithCandidatesOnTheSurface:
     """Inside the listed range a roll's new strike and a candidate agree."""
 
     def _book(self) -> OptionPortfolio:
-        book = OptionPortfolio(
+        book = FlatVolPortfolio(
             spot_price=SPOT,
             underlying_quantity=100.0,
             volatility=_BOOK_VOL,
@@ -680,21 +628,20 @@ class TestRollAgreesWithCandidatesOnTheSurface:
         assert candidate.origin is VolOrigin.EXACT
         assert roll == pytest.approx(candidate.vol)
 
-    def test_outside_the_range_a_roll_prices_on_the_held_legs_vol(self) -> None:
-        """By design, and different from a fresh candidate: a roll's
-        reference is the leg it replaces. Labelled, documented, pinned."""
+    def test_outside_the_range_a_roll_is_unmeasured_like_a_candidate(
+        self,
+    ) -> None:
+        """The held leg's IV is no stand-in for the new strike's."""
         book = self._book()
         held = book.positions[0]
 
-        roll = roll_target_vol(book, held, 1000.0)
-        candidate = book.candidate_vol(
-            strike=1000.0,
-            maturity=held.option.maturity_date,
-        )
-
-        assert candidate.origin is VolOrigin.BOOK_FLAT
-        assert roll == pytest.approx(0.31)
-        assert candidate.vol == pytest.approx(_BOOK_VOL)
+        with pytest.raises(ChainGapError):
+            roll_target_vol(book, held, 1000.0)
+        with pytest.raises(ChainGapError):
+            book.candidate_vol(
+                strike=1000.0,
+                maturity=held.option.maturity_date,
+            )
 
     def test_a_surface_that_raises_cannot_take_the_digest_down(
         self,
@@ -708,8 +655,7 @@ class TestRollAgreesWithCandidatesOnTheSurface:
 
         book.vol_source = _Broken()
 
-        with caplog.at_level("ERROR"):
-            vol = roll_target_vol(book, book.positions[0], 4000.0)
+        with caplog.at_level("ERROR"), pytest.raises(UnmeasuredVolError):
+            roll_target_vol(book, book.positions[0], 4000.0)
 
-        assert vol == pytest.approx(0.31)
         assert "surface fault" in caplog.text

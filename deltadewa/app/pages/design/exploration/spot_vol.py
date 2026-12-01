@@ -23,6 +23,7 @@ from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import names_unpriced_in_totals
 from deltadewa.visualization.stress_charts_plotly import (
     STRESS_BASELINE_NOTE,
     plot_spot_vol_heatmap,
@@ -54,6 +55,7 @@ SECTION: Final[SectionSpec] = SectionSpec(
 )
 
 
+@names_unpriced_in_totals
 def _render_spot_vol_panel_logic(  # pylint: disable=too-many-arguments
     *,
     portfolio: OptionPortfolio,

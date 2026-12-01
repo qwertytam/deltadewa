@@ -14,6 +14,7 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
 )
+from deltadewa.analysis.pricing_resolution import FeedAlarm
 from deltadewa.analysis.roll_status import (
     MoneynessDrift,
     RollStatusRecord,
@@ -41,6 +42,7 @@ from deltadewa.reporting.program_report import (
     VegaSection,
 )
 from deltadewa.reporting.weekly_report import (
+    WeeklyDigest,
     _expired_leg_count,
     _footer_facts,
     _from_header,
@@ -64,7 +66,8 @@ from deltadewa.reporting.weekly_snapshot import (
 )
 from deltadewa.valuation import OptionValuation
 from tests.clock_helpers import days_from_today
-from tests.feed_fixtures import FedProvider, adopting_ips
+from tests.feed_fixtures import FedProvider, feed_ips
+from tests.state_helpers import FlatFeedState, patch_flat_state
 
 _GOLDEN_PATH = Path(__file__).parent / "goldens" / "weekly_digest.md"
 _EXAMPLE_IPS_YAML = (
@@ -82,14 +85,9 @@ _AS_OF = date(2026, 8, 5)
 _PRIOR_AS_OF = date(2026, 7, 29)
 _FIRST_AS_OF = date(2026, 7, 1)
 
-# Test-local only: lets _make_report's needs_alarm default from
-# data_quality the way the old (pre-#398) combined-quality check did, so
-# every existing data_quality= call site below keeps exercising the same
-# scenario without also passing needs_alarm explicitly. Real needs_alarm
-# is computed by analysis.provenance.assess_freshness — see
-# TestAgingHandEnteredDoesNotAlarm for the case this default can't
-# represent (data_quality and needs_alarm diverging).
-_DEFAULT_STALE_OR_WORSE = frozenset({"STALE", "STATIC", "UNAVAILABLE"})
+#: The feed alarm a stale report carries: four sessions past the limit.
+_FEED_DOWN = FeedAlarm(priced=True, sessions=4, session=date(2026, 7, 30))
+_FEED_DOWN_PREFIX = "PRICING FEED DOWN (4 sessions) — "
 
 
 def _make_decision(verdict: str = "MAINTAIN") -> DecisionSection:
@@ -104,13 +102,10 @@ def _make_decision(verdict: str = "MAINTAIN") -> DecisionSection:
 
 def _make_report(
     *,
-    data_quality: str = "CACHED",
-    needs_alarm: bool | None = None,
+    feed_down: bool = False,
     within_budget: bool = False,
     decision: DecisionSection | None = None,
 ) -> ProgramReport:
-    if needs_alarm is None:
-        needs_alarm = data_quality in _DEFAULT_STALE_OR_WORSE
     return ProgramReport(
         header=ReportHeader(
             program_name="SPX Tail Hedge",
@@ -124,6 +119,7 @@ def _make_report(
             carry_pct_of_notional=1.15,
             budget_annual_pct=1.0,
             within_budget=within_budget,
+            unpriced_lots=0,
         ),
         protection=ProtectionSection(
             payoff_vs_premium=8.5,
@@ -148,8 +144,13 @@ def _make_report(
             regime_label="NORMAL",
             skew_percentile=0.45,
             hedge_cost_verdict="FAIR",
-            data_quality=data_quality,
-            needs_alarm=needs_alarm,
+            market_readings_quality="CACHED",
+            alarm=_FEED_DOWN if feed_down else None,
+            freshness=(
+                _FEED_DOWN.sentence
+                if feed_down
+                else "Prices from the 2026-08-04 close."
+            ),
             skew_lookback_days=252,
         ),
         return_framing=ReturnFramingSection(carry_drag_annual_pct=1.15),
@@ -197,8 +198,8 @@ def _prior_snapshot() -> WeeklySnapshot:
     return WeeklySnapshot(
         as_of=_PRIOR_AS_OF,
         first_as_of=_FIRST_AS_OF,
-        data_quality="LIVE",
-        data_quality_alarm=False,
+        market_readings_quality="LIVE",
+        feed_alarm=False,
         carry_pct_of_notional=1.0,
         within_budget=True,
         convexity_pct=18.0,
@@ -229,6 +230,7 @@ def _prior_snapshot() -> WeeklySnapshot:
         skew_lookback_days=None,
         worst_roll_action=None,
         roll_now_legs=None,
+        unpriced_lots=0,
     )
 
 
@@ -574,9 +576,8 @@ class TestTheDigestCarriesTheRollPlansAction:
         """
         from deltadewa.analysis.roll_planner import leg_action_label
         from deltadewa.reporting.weekly_report import build_and_render
-        from deltadewa.state import ProgramState
 
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             seeded_export_dir.export_dir,
             ips_path=_EXAMPLE_IPS_YAML,
         )
@@ -603,34 +604,31 @@ class TestTheDigestCarriesTheRollPlansAction:
         ]
 
 
-class TestTheDigestsDataQualityLineNamesTheAlarm:
-    """#462, rendered: a prior STALE with the alarm off, STALE with it on."""
+class TestTheFeedAlarmIsACrossing:
+    """The feed going down since last week is a crossing; staying is not."""
 
-    def test_the_rendered_line_does_not_read_stale_to_stale(self) -> None:
-        prior = replace(
-            _prior_snapshot(),
-            data_quality="STALE",
-            data_quality_alarm=False,
-        )
-        report = _make_report(
-            data_quality="STALE",
-            needs_alarm=True,
-            within_budget=True,
-        )
-
+    def test_going_down_is_named_in_both_formats(self) -> None:
         digest = build_weekly_digest(
-            report=report,
+            report=_make_report(feed_down=True, within_budget=True),
             roll_records=(),
-            history=(prior,),
+            history=(_prior_snapshot(),),
             as_of=_AS_OF,
         )
         markdown = render_weekly_digest_markdown(digest)
-        html = render_weekly_digest_html(digest)
 
-        assert "- **Data quality:** alarm raised\n" in markdown
-        assert "alarm raised" in html
-        assert "STALE \u2192 STALE" not in markdown
-        assert "STALE \u2192 STALE" not in html
+        assert "- **Pricing feed:** current → down\n" in markdown
+        assert "current → down" in render_weekly_digest_html(digest)
+
+    def test_an_unrecorded_prior_alarm_is_not_a_crossing(self) -> None:
+        """A snapshot converted from 2.x recorded no feed alarm."""
+        digest = build_weekly_digest(
+            report=_make_report(feed_down=True, within_budget=True),
+            roll_records=(),
+            history=(replace(_prior_snapshot(), feed_alarm=None),),
+            as_of=_AS_OF,
+        )
+
+        assert not any(c.label == "Pricing feed" for c in digest.diff.crossings)
 
 
 class TestDigestNamesTheLegAndReason:
@@ -813,10 +811,8 @@ class TestBuildWeeklyDigest:
 
         assert digest.headline.startswith("ACTION: ")
 
-    def test_headline_stale_prefix_when_data_quality_worse_than_cached(
-        self,
-    ) -> None:
-        report = _make_report(data_quality="STALE", within_budget=True)
+    def test_headline_carries_the_feed_alarm_prefix(self) -> None:
+        report = _make_report(feed_down=True, within_budget=True)
 
         digest = build_weekly_digest(
             report=report,
@@ -824,7 +820,7 @@ class TestBuildWeeklyDigest:
             as_of=_AS_OF,
         )
 
-        assert digest.headline.startswith("STALE DATA — ")
+        assert digest.headline.startswith(_FEED_DOWN_PREFIX)
 
 
 def _snapshot_with_carry_failing(
@@ -911,20 +907,11 @@ class TestStandingBreachHeadline:
 class TestHeadlineMechanism:
     """_headline() directly — the invariant and the STALE-prefix compose."""
 
-    def _snapshot(
-        self,
-        *,
-        all_pass: bool,
-        data_quality: str = "CACHED",
-        needs_alarm: bool | None = None,
-    ) -> WeeklySnapshot:
-        if needs_alarm is None:
-            needs_alarm = data_quality in _DEFAULT_STALE_OR_WORSE
+    def _snapshot(self, *, all_pass: bool) -> WeeklySnapshot:
         return replace(
             _prior_snapshot(),
             as_of=_AS_OF,
-            data_quality=data_quality,
-            data_quality_alarm=needs_alarm,
+            feed_alarm=False,
             ips_compliance_all_pass=all_pass,
             ips_compliance_rows=(
                 ("Annual carry cost", all_pass),
@@ -974,7 +961,7 @@ class TestHeadlineMechanism:
         snapshot = self._snapshot(all_pass=all_pass)
         compliance = self._compliance(all_pass=all_pass)
 
-        headline = _headline(diff, snapshot, compliance, ())
+        headline = _headline(diff, snapshot, compliance, (), alarm=None)
 
         if headline == "NO ACTION":
             assert all_pass is True
@@ -983,7 +970,7 @@ class TestHeadlineMechanism:
         ("all_pass", "has_crossing"),
         [(True, False), (True, True), (False, False)],
     )
-    def test_stale_prefix_composes_on_every_branch(
+    def test_the_feed_prefix_composes_on_every_branch(
         self,
         all_pass: bool,
         has_crossing: bool,
@@ -999,12 +986,18 @@ class TestHeadlineMechanism:
             crossings=crossings,
             material_moves=(),
         )
-        snapshot = self._snapshot(all_pass=all_pass, data_quality="STALE")
+        snapshot = self._snapshot(all_pass=all_pass)
         compliance = self._compliance(all_pass=all_pass)
 
-        headline = _headline(diff, snapshot, compliance, ())
+        headline = _headline(
+            diff,
+            snapshot,
+            compliance,
+            (),
+            alarm=_FEED_DOWN,
+        )
 
-        assert headline.startswith("STALE DATA — ")
+        assert headline.startswith(_FEED_DOWN_PREFIX)
 
 
 class TestHeadlineForAnUnmeasuredMetric:
@@ -1046,7 +1039,7 @@ class TestHeadlineForAnUnmeasuredMetric:
         snapshot = replace(
             _prior_snapshot(),
             as_of=_AS_OF,
-            data_quality_alarm=False,
+            feed_alarm=False,
             ips_compliance_all_pass=compliance.all_pass,
             ips_compliance_rows=tuple(
                 (r.metric, r.passes) for r in compliance.rows
@@ -1058,7 +1051,7 @@ class TestHeadlineForAnUnmeasuredMetric:
             crossings=crossings,
             material_moves=(),
         )
-        return _headline(diff, snapshot, compliance, ())
+        return _headline(diff, snapshot, compliance, (), alarm=None)
 
     def test_nothing_failing_and_one_unmeasured_is_incomplete(self) -> None:
         headline = self._headline(
@@ -1365,139 +1358,46 @@ class TestRenderWeeklyDigestHtml:
         )
 
 
-class TestStaleBanner:
-    """The staleness banner fires on worse-than-CACHED, in both formats."""
+class TestFeedAlarmBanner:
+    """The feed-down caveat and stale marks, in both formats."""
 
-    def test_markdown_caveat_absent_when_cached(self) -> None:
-        report = _make_report(data_quality="CACHED", within_budget=True)
-        digest = build_weekly_digest(
-            report=report,
+    @staticmethod
+    def _digest(*, feed_down: bool) -> WeeklyDigest:
+        return build_weekly_digest(
+            report=_make_report(feed_down=feed_down, within_budget=True),
             roll_records=(),
             as_of=_AS_OF,
         )
 
+    def test_a_current_feed_raises_no_caveat_or_mark(self) -> None:
+        digest = self._digest(feed_down=False)
         md = render_weekly_digest_markdown(digest)
-
-        assert "DATA QUALITY" not in md
-
-    def test_markdown_caveat_present_when_stale(self) -> None:
-        report = _make_report(data_quality="STALE", within_budget=True)
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            as_of=_AS_OF,
-        )
-
-        md = render_weekly_digest_markdown(digest)
-
-        assert "DATA QUALITY: STALE" in md
-
-    def test_markdown_caveat_present_when_unavailable(self) -> None:
-        report = _make_report(data_quality="UNAVAILABLE", within_budget=True)
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            as_of=_AS_OF,
-        )
-
-        md = render_weekly_digest_markdown(digest)
-
-        assert "DATA QUALITY: UNAVAILABLE" in md
-
-    def test_html_caveat_present_when_stale(self) -> None:
-        report = _make_report(data_quality="STALE", within_budget=True)
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            as_of=_AS_OF,
-        )
-
         html = render_weekly_digest_html(digest)
+
+        assert "PRICING FEED DOWN" not in md
+        assert "on prices" not in md
+        assert "PRICING FEED DOWN" not in html
+
+    def test_a_down_feed_is_said_and_marks_both_verdicts(self) -> None:
+        digest = self._digest(feed_down=True)
+        md = render_weekly_digest_markdown(digest)
+
+        assert _FEED_DOWN.sentence in md
+        assert "## 6. IPS Compliance (on prices 4 sessions old)" in md
+        assert "## 7. Decision & entry timing (on prices 4 sessions old)" in md
+
+    def test_the_html_says_and_marks_it_too(self) -> None:
+        html = render_weekly_digest_html(self._digest(feed_down=True))
 
         assert 'class="caveat"' in html
-        assert "STALE" in html
-
-    def test_html_caveat_absent_when_cached(self) -> None:
-        report = _make_report(data_quality="CACHED", within_budget=True)
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            as_of=_AS_OF,
-        )
-
-        html = render_weekly_digest_html(digest)
-
-        assert 'class="caveat"' not in html
-
-
-class TestAgingHandEnteredDoesNotAlarm:
-    """#398: a merely-AGING hand-entered input must not cry STALE DATA.
-
-    ``combined_quality`` maps a hand-entered ``AGING`` input onto
-    ``DataQuality.STALE`` (the same string a genuinely dead fetched feed
-    produces), so these tests pin the case that string alone cannot
-    distinguish: ``data_quality="STALE"`` with ``needs_alarm=False`` —
-    the shape a real digest would build via
-    ``analysis.provenance.assess_freshness`` when the fetched market
-    data is healthy but a spot/rate/dividend/IV stamp is merely overdue.
-    """
-
-    def test_headline_carries_no_stale_prefix(self) -> None:
-        report = _make_report(
-            data_quality="STALE",
-            needs_alarm=False,
-            within_budget=True,
-        )
-
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            as_of=_AS_OF,
-        )
-
-        assert not digest.headline.startswith("STALE DATA — ")
-
-    def test_markdown_caveat_is_absent(self) -> None:
-        report = _make_report(
-            data_quality="STALE",
-            needs_alarm=False,
-            within_budget=True,
-        )
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            as_of=_AS_OF,
-        )
-
-        md = render_weekly_digest_markdown(digest)
-
-        assert "DATA QUALITY" not in md
-        # Still shown in the embedded report's own table row — but
-        # qualified, not a bare "STALE" that would itself read as an
-        # alarm word (the false-green-auditor's finding on #398).
-        assert "| Data quality | STALE (hand-entered input" in md
-
-    def test_html_caveat_is_absent(self) -> None:
-        report = _make_report(
-            data_quality="STALE",
-            needs_alarm=False,
-            within_budget=True,
-        )
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            as_of=_AS_OF,
-        )
-
-        html = render_weekly_digest_html(digest)
-
-        assert 'class="caveat"' not in html
+        assert "PRICING FEED DOWN" in html
+        assert "(on prices 4 sessions old)</h2>" in html
 
 
 class TestBackupHeartbeatCaveat:
     """The #252 backup-heartbeat caveat: rendered only when
     ``backup_heartbeat_warning`` is set, in both formats — same pattern
-    as ``TestStaleBanner``'s DATA QUALITY banner.
+    as ``TestFeedAlarmBanner``'s caveat.
     """
 
     def test_markdown_caveat_absent_by_default(self) -> None:
@@ -1556,7 +1456,7 @@ class TestBackupHeartbeatCaveat:
         assert "Offsite backup heartbeat ping failed" in html
 
     def test_both_caveats_can_render_together(self) -> None:
-        report = _make_report(data_quality="STALE", within_budget=True)
+        report = _make_report(feed_down=True, within_budget=True)
         digest = build_weekly_digest(
             report=report,
             roll_records=(),
@@ -1569,7 +1469,7 @@ class TestBackupHeartbeatCaveat:
         # program_report's own body also uses class="caveat" elsewhere
         # (unrelated to either banner), so assert both banners' own text
         # is present rather than an exact, brittle site-wide count.
-        assert "DATA QUALITY: STALE" in html
+        assert "PRICING FEED DOWN" in html
         assert "Offsite backup heartbeat ping failed" in html
 
 
@@ -1696,8 +1596,18 @@ def seeded_export_dir(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> _MainFixture:
-    """A tmp export dir with a real portfolio loaded, and an empty cache."""
+    """A tmp export dir with a real portfolio loaded, and an empty cache.
+
+    The digest's own state load is priced on the golden book's reference
+    figures: these tests are about the digest, not the feed.
+    """
     monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+    patch_flat_state(
+        monkeypatch,
+        "deltadewa.reporting.weekly_report",
+        spot=6600.0,
+        rate=0.045,
+    )
     exit_code = import_portfolio_main(
         [
             str(_EXAMPLE_PORTFOLIO),
@@ -2025,12 +1935,15 @@ class TestMainWithAFailingFeed:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         self._send_env(monkeypatch)
-        ips = adopting_ips(seeded_export_dir.export_dir)
+        ips = feed_ips(seeded_export_dir.export_dir)
 
         def boom(**_kwargs: object) -> object:
             raise RuntimeError("resolver fault")
 
-        monkeypatch.setattr("deltadewa.state.resolve_pricing_inputs", boom)
+        monkeypatch.setattr(
+            "deltadewa.analysis.pricing_resolution.resolve_pricing_inputs",
+            boom,
+        )
         monkeypatch.setattr(
             weekly_report_module,
             "read_only_provider_for",
@@ -2049,7 +1962,7 @@ class TestMainWithAFailingFeed:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         self._send_env(monkeypatch)
-        ips = adopting_ips(seeded_export_dir.export_dir)
+        ips = feed_ips(seeded_export_dir.export_dir)
         calls: list[object] = []
 
         def broken(ips_config: object) -> object:
@@ -2186,9 +2099,9 @@ class TestMainBuildFailure:
 
 
 class TestMainStateLoadFailure:
-    """R-a.3: ProgramState.load() raising is guarded the same as #364.
+    """R-a.3: FlatFeedState.load() raising is guarded the same as #364.
 
-    A blast-radius audit found ``ProgramState.load()`` sitting ahead of
+    A blast-radius audit found ``FlatFeedState.load()`` sitting ahead of
     #364's guard, unwrapped — a raise there exited with Python's bare
     default (1), indistinguishable from ``_EXIT_REFUSED``'s documented
     meaning of a clean, expected refusal. These pin the widened guard:
@@ -2313,10 +2226,9 @@ class TestTheDigestGradesWhatTheStripGrades:
         from deltadewa.app.compliance import compliance_sections_at_ips_anchor
         from deltadewa.reporting.program_report import build_ips_compliance
         from deltadewa.reporting.weekly_report import build_and_render
-        from deltadewa.state import ProgramState
 
         export_dir = seeded_export_dir.export_dir
-        state = ProgramState.load(export_dir, ips_path=_EXAMPLE_IPS_YAML)
+        state = FlatFeedState.load(export_dir, ips_path=_EXAMPLE_IPS_YAML)
         ips = state.ips_config
         assert ips is not None
         if variant is not None:

@@ -611,7 +611,7 @@ class TestUnmeasuredConvexity:
         assert "could not be measured" in result.rationale
         assert "not breaching" in result.rationale
         # Not a data-quality problem: the reports label that field
-        # "withheld: data quality".
+        # "withheld: market readings".
         assert result.data_quality_note is None
 
     @pytest.mark.parametrize(

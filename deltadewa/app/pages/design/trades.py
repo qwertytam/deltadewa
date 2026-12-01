@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from dash.development.base_component import Component
 
     from deltadewa.app.factory import ProgramDashApp
-    from deltadewa.portfolio.position import OptionPosition
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.state import ProgramState
 
 _logger = logging.getLogger(__name__)
@@ -94,7 +94,7 @@ class TradeForm:
     prefix: str
     parse: Callable[[Mapping[str, Any], date], Any]
     review: Callable[
-        [Any, Sequence[OptionPosition], date, date | None],
+        [Any, Sequence[LegRecord], date, date | None],
         te.Review,
     ]
     record: Callable[[Any, ProgramState], None]
@@ -168,7 +168,7 @@ def review_trade(
         entry = form.parse(raw, today)
         review = form.review(
             entry,
-            state.positions_snapshot(),
+            state.record.legs,
             today,
             te.last_mark_date(state),
         )
@@ -218,7 +218,7 @@ def confirm_trade(
         said.append(
             form.review(
                 entry,
-                state.positions_snapshot(),
+                state.record.legs,
                 today,
                 te.last_mark_date(state),
             ).summary,
@@ -686,7 +686,7 @@ def unsettled_prompt(state: ProgramState) -> Component:
     carry the break.
     """
     lots = te.unsettled_lots(
-        state.positions_snapshot(),
+        state.record.legs,
         valuation_date=te.program_day(state),
     )
     if not lots:
@@ -696,7 +696,7 @@ def unsettled_prompt(state: ProgramState) -> Component:
             [
                 (
                     f"{te.lot_label(lot)}, expired "
-                    f"{lot.option.maturity_date.date()}: no settlement "
+                    f"{lot.expiry}: no settlement "
                     "recorded. "
                 ),
                 html.A(
@@ -729,7 +729,7 @@ def unsettled_prompt(state: ProgramState) -> Component:
 
 
 def _leg_field(
-    lot: OptionPosition,
+    lot: LegRecord,
     field: str,
     label: str,
     *,
@@ -750,7 +750,7 @@ def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
     if not key:
         return html.P("Choose a structure to roll.", className="plain-language")
     try:
-        legs = te.structure_legs(state.positions_snapshot(), key)
+        legs = te.structure_legs(state.record.legs, key)
     except te.TradeEntryError as exc:
         return _status(str(exc), error=True)
     blocks: list[Component] = []
@@ -774,7 +774,7 @@ def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
                         lot,
                         "strike",
                         "New strike",
-                        placeholder=f"was {lot.option.strike_price:g}",
+                        placeholder=f"was {lot.strike_price:g}",
                     ),
                     _field(
                         "New maturity",
@@ -895,7 +895,7 @@ def _register_close(app: ProgramDashApp) -> None:
         def _build() -> tuple[Any, ...]:
             options = [
                 {"label": te.lot_label(p), "value": p.position_id}
-                for p in app.program_state.positions_snapshot()
+                for p in app.program_state.record.legs
             ]
             return options, _keep_if_present(value, options)
 
@@ -909,7 +909,7 @@ def _register_close(app: ProgramDashApp) -> None:
     )
     def _whole_lot(_clicks: int | None, lot_id: str | None) -> object:
         def _size() -> object:
-            for position in app.program_state.positions_snapshot():
+            for position in app.program_state.record.legs:
                 if position.position_id == lot_id:
                     return abs(int(position.quantity))
             return no_update
@@ -959,7 +959,7 @@ def _register_settle(app: ProgramDashApp) -> None:
         def _build() -> tuple[Any, ...]:
             state = app.program_state
             lots = te.unsettled_lots(
-                state.positions_snapshot(),
+                state.record.legs,
                 valuation_date=te.program_day(state),
             )
             options = [
@@ -1004,10 +1004,10 @@ def _register_settle(app: ProgramDashApp) -> None:
     )
     def _expiry_hint(lot_id: str | None) -> str:
         def _hint() -> str:
-            for position in app.program_state.positions_snapshot():
+            for position in app.program_state.record.legs:
                 if position.position_id == lot_id:
                     return (
-                        f"Expires {position.option.maturity_date.date()}. "
+                        f"Expires {position.expiry}. "
                         "The settlement date cannot be earlier."
                     )
             return ""
@@ -1054,7 +1054,7 @@ def _register_roll(app: ProgramDashApp) -> None:
     def _roll_options(_version: int, value: str | None) -> tuple[Any, ...]:
         def _build() -> tuple[Any, ...]:
             options = te.structure_options(
-                app.program_state.positions_snapshot(),
+                app.program_state.record.legs,
             )
             return options, _keep_if_present(value, options)
 

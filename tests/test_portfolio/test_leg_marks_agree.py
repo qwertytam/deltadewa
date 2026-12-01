@@ -25,20 +25,19 @@ and every *shocked*-path Greek stayed correct because they price through
 ``OptionValuation`` constructed at read time, which self-heals the global on
 construction.
 
-``persistence.py``'s ``PortfolioSerializer`` reimplements the same read
-inline (``pos.option.price() * pos.quantity * pos.contract_size`` --
-``_build_export_data``) rather than calling ``position.position_value()``,
-so it shares this exact vulnerability: a third, independent-looking
-producer of "a leg's value today" that in fact reads the same poisoned
-cache. This module's property therefore checks three families at once --
-the persistent position, the serializer's export, and a fresh independent
-reprice standing in for ``/monitor`` -- so "the serializer's mark" is
-literally part of what gets pinned, not just a description of the bug.
+The position history's mark (``portfolio/history.mark_book``) reads the
+same persistent cache -- ``position.option.price()`` -- so it shares this
+exact vulnerability: a third, independent-looking producer of "a leg's value
+today" that in fact reads the same poisoned cache, and writes it to disk.
+This module's property therefore checks three families at once -- the
+persistent position, the history's mark, and a fresh independent reprice
+standing in for ``/monitor`` -- so the recorded mark is literally part of
+what gets pinned, not just a description of the bug.
 
 This module pins the standing rule as one property over the whole book,
 rather than one assertion per surface: a leg's price/delta/vega/theta,
 however it is read off the persistent ``OptionValuation`` (directly, or via
-the serializer), must always agree with a fresh, independently-constructed
+the history's mark), must always agree with a fresh, independently-constructed
 reprice at the same (unshocked) point. The referee is the *fresh*
 computation, not another reader of the same cached object, so it catches
 this failure regardless of which producer left the global dirty.
@@ -56,9 +55,7 @@ against the two known producers, not a scan of every possible caller.
 
 from __future__ import annotations
 
-import tempfile
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import numpy as np
 import pytest
@@ -72,10 +69,15 @@ from deltadewa.analysis.repricing import (
     shocked_leg_option,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.persistence import PortfolioSerializer
 from deltadewa.portfolio.core import OptionPortfolio
+from deltadewa.portfolio.history import (
+    LegMark,
+    MarkBasis,
+    MarkInput,
+    mark_book,
+)
 from deltadewa.portfolio.position import OptionPosition
-from deltadewa.reporting.audit import PortfolioLogger
+from tests.book_helpers import FlatVolPortfolio
 
 _VAL = datetime(2026, 9, 5, tzinfo=UTC)
 _SPOT = 5000.0
@@ -88,7 +90,7 @@ def _two_tranche_book() -> OptionPortfolio:
     The near put carries the book's nearest maturity, the one the bug zeroed;
     the further-dated put is the control.
     """
-    pf = OptionPortfolio(
+    pf = FlatVolPortfolio(
         underlying_quantity=0.0,
         spot_price=_SPOT,
         volatility=_VOL,
@@ -136,38 +138,41 @@ def _fresh_leg_option(
     )
 
 
-def _serialize_book(portfolio: OptionPortfolio) -> dict[str, dict[str, Any]]:
-    """Build persistence.py's export data, keyed by position_id.
+def _history_mark(portfolio: OptionPortfolio) -> dict[str, LegMark]:
+    """Take the history's mark of the book, keyed by position_id.
 
-    ``PortfolioSerializer._build_export_data`` reads a leg's marks the same
-    way ``position.position_value()``/``.position_delta()``/etc. do --
-    ``pos.option.price()``/``.delta()``/etc. directly off the persistent
-    ``OptionValuation`` -- so calling it here, first, stands in for "the
-    serializer's mark", and is the *first* read of the persistent cache
-    after a poisoning call, exactly as it would be if the serializer ran
-    before any panel did.
+    ``mark_book`` reads each leg's price directly off the persistent
+    ``OptionValuation``, so calling it here, first, is the *first* read of
+    the persistent cache after a poisoning call, exactly as it would be if
+    the weekly job marked the book before any panel did.
     """
-    with tempfile.TemporaryDirectory() as export_dir:
-        serializer = PortfolioSerializer(export_dir=export_dir)
-        # pylint: disable=protected-access
-        export_data = serializer._build_export_data(
-            portfolio,
-            PortfolioLogger(),
-        )
-    return {entry["position_id"]: entry for entry in export_data["positions"]}
+    inputs = {
+        position.position_id: MarkInput("FETCHED", None)
+        for position in portfolio.positions
+    }
+    taken = mark_book(
+        portfolio,
+        marked_at=_VAL,
+        written_by="test",
+        inputs=inputs,
+        priced_session=_VAL.date(),
+        sessions_behind=0,
+        basis=MarkBasis.MODEL,
+    )
+    return {leg.position_id: leg for leg in taken.legs}
 
 
 def _assert_leg_marks_agree(
     position: OptionPosition,
     portfolio: OptionPortfolio,
-    serialized: dict[str, dict[str, Any]],
+    marks: dict[str, LegMark],
 ) -> None:
     """The property: every reader of a leg's "today" marks must agree.
 
     Three families, all standing in for real surfaces:
 
-    - the serializer's export (``persistence.py`` -- "the serializer's
-      mark"), read first (see :func:`_serialize_book`);
+    - the history's mark (``mark_book``), read first (see
+      :func:`_history_mark`);
     - the persistent position itself (``position_value``/``_delta``/
       ``_vega``/``_theta`` -- the same values ``/design``'s expiration
       calendar, vega term exposure, and delta drift read);
@@ -177,7 +182,7 @@ def _assert_leg_marks_agree(
       reads would otherwise have latched in.
     """
     mult = position.quantity * position.contract_size
-    entry = serialized[position.position_id]
+    recorded = marks[position.position_id]
 
     persistent_value = position.position_value()
     persistent_delta = position.position_delta()
@@ -190,19 +195,7 @@ def _assert_leg_marks_agree(
     ref_vega = ref.vega() * mult
     ref_theta = ref.theta() * mult
 
-    assert entry["position_value"] == pytest.approx(ref_value, abs=1e-4)
-    assert entry["greeks"]["delta"] * mult == pytest.approx(
-        ref_delta,
-        abs=1e-4,
-    )
-    assert entry["greeks"]["vega"] * mult == pytest.approx(
-        ref_vega,
-        abs=1e-4,
-    )
-    assert entry["greeks"]["theta"] * mult == pytest.approx(
-        ref_theta,
-        abs=1e-4,
-    )
+    assert recorded.value == pytest.approx(ref_value, abs=1e-4)
 
     assert persistent_value == pytest.approx(ref_value, abs=1e-4)
     assert persistent_delta == pytest.approx(ref_delta, abs=1e-4)
@@ -243,16 +236,16 @@ class TestLegMarksSurviveMonteCarlo:
             days_to_expiry=None,
         )
 
-        serialized = _serialize_book(pf)
+        marks = _history_mark(pf)
         for position in pf.positions:
-            _assert_leg_marks_agree(position, pf, serialized)
+            _assert_leg_marks_agree(position, pf, marks)
 
     def test_property_holds_before_any_monte_carlo_run_too(self) -> None:
         """Same property, unpoisoned baseline -- guards the referee itself."""
         pf = _two_tranche_book()
-        serialized = _serialize_book(pf)
+        marks = _history_mark(pf)
         for position in pf.positions:
-            _assert_leg_marks_agree(position, pf, serialized)
+            _assert_leg_marks_agree(position, pf, marks)
 
 
 class TestLegMarksSurviveSpotVolGrid:
@@ -276,6 +269,6 @@ class TestLegMarksSurviveSpotVolGrid:
             days_forward=255,
         )
 
-        serialized = _serialize_book(pf)
+        marks = _history_mark(pf)
         for position in pf.positions:
-            _assert_leg_marks_agree(position, pf, serialized)
+            _assert_leg_marks_agree(position, pf, marks)

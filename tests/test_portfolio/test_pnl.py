@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestPnLMixin:
@@ -14,7 +14,7 @@ class TestPnLMixin:
 
     def test_calculate_net_debit(self) -> None:
         """Test calculate_net_debit method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -33,7 +33,7 @@ class TestPnLMixin:
 
     def test_calculate_pnl_at_expiry(self) -> None:
         """Test calculate_pnl_at_expiry method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -60,7 +60,7 @@ class TestPnLMixin:
 
     def test_calculate_pnl_at_expiry_put(self) -> None:
         """Test calculate_pnl_at_expiry with put option."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -85,7 +85,7 @@ class TestPnLMixin:
 
     def test_calculate_pnl_with_underlying(self) -> None:
         """Test calculate_pnl_at_expiry including underlying position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -108,7 +108,7 @@ class TestPnLMixin:
 
     def test_calculate_pnl_short_option(self) -> None:
         """Test calculate_pnl_at_expiry with short option."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -133,7 +133,7 @@ class TestPnLMixin:
 
     def test_calculate_pnl_empty_portfolio(self) -> None:
         """Test calculate_pnl_at_expiry with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -144,7 +144,7 @@ class TestPnLMixin:
 
     def test_calculate_net_debit_credit(self) -> None:
         """Test calculate_net_debit for credit spread."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -173,7 +173,7 @@ class TestPnLMixin:
 
     def test_vectorized_pnl_at_expiry(self) -> None:
         """Test vectorized_pnl_at_expiry method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -210,7 +210,7 @@ class TestPnLMixin:
 
     def test_vectorized_pnl_with_underlying(self) -> None:
         """Test vectorized_pnl_at_expiry including underlying position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -232,7 +232,7 @@ class TestPnLMixin:
 
     def test_vectorized_pnl_multi_position(self) -> None:
         """Test vectorized calculation with multiple positions."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -268,7 +268,7 @@ class TestPnLMixin:
         Uses a book *with* an underlying so the two modes actually differ,
         pinning Mi5 parity across the choice.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -299,7 +299,7 @@ class TestPnLMixin:
 
     def test_pnl_defaults_to_options_only(self) -> None:
         """Both P&L paths default to options-only (Mi5: unified to False)."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,

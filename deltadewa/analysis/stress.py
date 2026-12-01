@@ -119,14 +119,14 @@ def build_spot_vol_grid_spec(
 
     original_spot = portfolio.spot_price
     baseline_value = portfolio.total_value()
-    avg_vol = calculate_portfolio_avg_volatility(portfolio)
+    avg_vol = calculate_portfolio_avg_volatility(portfolio) or 0.0
 
     spot_min = original_spot * (1 - spot_shock_pct)
     spot_max = original_spot * (1 + spot_shock_pct)
     spot_scenarios = np.linspace(spot_min, spot_max, grid_resolution)
 
     vol_min = max(avg_vol * (1 - vol_shock_pct), 0.05)
-    vol_max = min(avg_vol * (1 + vol_shock_pct), 3.0)
+    vol_max = max(min(avg_vol * (1 + vol_shock_pct), 3.0), vol_min)
     vol_scenarios = np.linspace(vol_min, vol_max, grid_resolution)
 
     max_days = days_to_max_maturity(portfolio) if portfolio.positions else 90

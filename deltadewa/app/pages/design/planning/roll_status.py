@@ -22,6 +22,7 @@ from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import with_unpriced_note
 
 from ..book import BOOK_VERSION_STORE
 
@@ -91,10 +92,10 @@ def _roll_record_row(
     """
     position = record.position
     action = leg_action_label(record, ips_triggers=ips_triggers)
-    cost_text = (
-        fmt.currency(record.estimated_roll_up_cost, decimals=2)
-        if record.estimated_roll_up_cost is not None
-        else "n/a"
+    cost_text = fmt.roll_cost(
+        record.estimated_roll_up_cost,
+        record.roll_cost_gap,
+        show=lambda cost: fmt.currency(cost, decimals=2),
     )
     return html.Tr(
         [
@@ -208,9 +209,13 @@ def _render_roll_panel_logic(
 ) -> Component:
     """Render the roll status table for every position in the book."""
     return _safe_render(
-        lambda: _roll_panel_view(
-            evaluate_roll_status(portfolio, ips_config),
-            ips_config.triggers,
+        lambda: with_unpriced_note(
+            portfolio,
+            "No roll verdict for",
+            lambda: _roll_panel_view(
+                evaluate_roll_status(portfolio, ips_config),
+                ips_config.triggers,
+            ),
         ),
     )
 

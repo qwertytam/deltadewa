@@ -43,7 +43,7 @@ from deltadewa.marketdata.chain import is_trading_day
 from tests.clock_helpers import days_from_today
 
 if TYPE_CHECKING:
-    from deltadewa.state import ProgramState
+    from tests.state_helpers import FlatFeedState
 
 SPOT: Final[float] = 6_300.0
 """The book's spot, and what the smoke fixture's market data reports."""
@@ -95,12 +95,10 @@ def expected_label(leg: RollLeg, *, roll_window_days: int) -> str | None:
     )
 
 
-def seed_every_roll_action(state: ProgramState) -> None:
+def seed_every_roll_action(state: FlatFeedState) -> None:
     """Fill *state*'s book with the five legs above, and its underlying."""
-    portfolio = state.portfolio
-    portfolio.symbol = "SPX"
-    portfolio.spot_price = SPOT
-    portfolio.underlying_quantity = UNDERLYING_QUANTITY
+    state.set_market(spot_price=SPOT)
+    state.set_underlying_quantity(UNDERLYING_QUANTITY)
     for leg in LEGS:
         state.add_position(
             strike_price=leg.strike,

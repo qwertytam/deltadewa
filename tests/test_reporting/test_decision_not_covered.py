@@ -61,6 +61,7 @@ from deltadewa.reporting.weekly_report import (
     render_weekly_digest_markdown,
 )
 from deltadewa.reporting.weekly_snapshot import WeeklySnapshot
+from tests.state_helpers import patch_flat_state
 
 from ..test_analysis.test_roll_by import _book, _convexity, _ips, _put
 from ..test_app.test_convexity_surfaces_agree import _env
@@ -331,6 +332,12 @@ class TestTheDigestPrintsItBesideTheVerdict:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+        patch_flat_state(
+            monkeypatch,
+            "deltadewa.reporting.weekly_report",
+            spot=6600.0,
+            rate=0.045,
+        )
         ips_path = tmp_path / "ips.yaml"
         ips_path.write_text(_example_ips_text(vega_floor=3.5), encoding="utf-8")
         assert (
@@ -635,7 +642,7 @@ class TestMonitorsDecisionsPanelCarriesNoDecisionVerdict:
         plan = build_monetization_plan(book, ips, market_env=_env())
 
         text = _design_text(
-            monitor._decisions_section(records, plan, ips.triggers),
+            monitor._decisions_section(records, plan, ips.triggers, []),
         )
 
         for verdict in DecisionVerdict:

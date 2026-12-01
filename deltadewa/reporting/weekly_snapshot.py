@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.market_environment import describe_lookback
+from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_status import RollVerdict
 
 if TYPE_CHECKING:
@@ -32,31 +33,20 @@ _SKEW_MATERIAL_MOVE_FRACTION: Final[float] = 0.10
 
 
 @dataclass(frozen=True)
-class WeeklySnapshot:
+class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one field per persisted key
     """One week's comparison baseline.
 
     Attributes:
         as_of: The report date this snapshot was taken for.
-        first_as_of: The ``as_of`` of the very first snapshot ever taken —
-            carried forward unchanged on every subsequent run. The origin
-            date for "since inception" framing.
-        data_quality: ``MarketContextSection.data_quality`` —
-            ``provenance_ledger.combined_quality.value`` (#367): the
-            worst grade across both the fetched market-data channel
-            *and* every hand-entered pricing input, not market data
-            alone. Always rendered verbatim; see ``data_quality_alarm``
-            for whether it should actually alarm a reader.
-        data_quality_alarm: ``MarketContextSection.needs_alarm`` —
-            whether ``data_quality`` should trip the digest's "STALE
-            DATA —" headline/caveat (#393/#398,
-            ``analysis.provenance.assess_freshness``). Deliberately a
-            separate field rather than re-derived from ``data_quality``
-            downstream: a hand-entered input that is merely ``AGING``
-            maps onto ``data_quality == "STALE"`` through
-            ``combined_quality``'s lossy channel merge but must not
-            alarm — computing that distinction requires the
-            ``ProvenanceLedger`` itself, which this snapshot does not
-            carry.
+        first_as_of: The origin of ``cumulative_carry_cost``: the ``as_of``
+            of the very first snapshot, carried forward on every run until a
+            week with a lot unpriced, after which the total starts again.
+        market_readings_quality: ``MarketContextSection.
+            market_readings_quality``: the grade of the VIX, term-structure
+            and SKEW readings. ``None`` on a snapshot converted from 2.x,
+            which did not record it.
+        feed_alarm: Whether PRICING FEED DOWN was showing. ``None`` on a
+            snapshot converted from 2.x, whose alarm followed another rule.
         carry_pct_of_notional: ``CostSection.carry_pct_of_notional``.
         within_budget: ``CostSection.within_budget``.
         convexity_pct: ``ProtectionSection.convexity_pct``.
@@ -98,9 +88,9 @@ class WeeklySnapshot:
         roll_now_legs: Every leg whose roll plan action is ROLL NOW, by label
             (``("PUT 5,300",)``); ``()`` when none is; ``None`` when no
             action was recorded (a digest assembled without the IPS, which
-            decides none, or a snapshot from before 0.10.0, converted by
-            ``deltadewa.upgrade_to_2``). The worst leg alone cannot say
-            this: it is chosen by verdict first, so a short or non-put leg
+            decides none, or a snapshot from before 0.10.0, converted from
+            1.x). The worst leg alone cannot say this: it is chosen by
+            verdict first, so a short or non-put leg
             graded ROLL (which has no action) can outrank a long put at ROLL
             NOW, and the standing run (#472) would miss the leg the roll
             table shows.
@@ -126,6 +116,9 @@ class WeeklySnapshot:
             context only; never summed across snapshots (a roll would show
             as a jump, not an accumulation — see ``cumulative_carry_cost``
             for the genuine flow this digest tracks instead).
+        unpriced_lots: How many held lots nothing priced that week. No
+            roll verdict is given for one, so neither ``worst_roll_verdict``
+            nor ``roll_now_legs`` could see it.
         cumulative_carry_cost: Running dollar total of carry (theta) cost
             consumed since ``first_as_of`` — a genuine flow, integrated
             week over week from ``CostSection.total_theta_annual``.
@@ -134,10 +127,10 @@ class WeeklySnapshot:
 
     as_of: date
     first_as_of: date
-    data_quality: str
-    data_quality_alarm: bool
+    market_readings_quality: str | None
+    feed_alarm: bool | None
     carry_pct_of_notional: float
-    within_budget: bool
+    within_budget: bool | None
     convexity_pct: float | None
     payoff_vs_premium: float | None
     meets_target: bool | None
@@ -159,6 +152,7 @@ class WeeklySnapshot:
     skew_lookback_days: int | None
     worst_roll_action: str | None
     roll_now_legs: tuple[str, ...] | None
+    unpriced_lots: int
 
     def to_json_dict(self) -> dict[str, Any]:
         """Serialize to a JSON-safe dict (dates as ISO strings).
@@ -168,8 +162,8 @@ class WeeklySnapshot:
         return {
             "as_of": self.as_of.isoformat(),
             "first_as_of": self.first_as_of.isoformat(),
-            "data_quality": self.data_quality,
-            "data_quality_alarm": self.data_quality_alarm,
+            "market_readings_quality": self.market_readings_quality,
+            "feed_alarm": self.feed_alarm,
             "carry_pct_of_notional": self.carry_pct_of_notional,
             "within_budget": self.within_budget,
             "convexity_pct": self.convexity_pct,
@@ -197,21 +191,22 @@ class WeeklySnapshot:
             "roll_now_legs": (
                 None if self.roll_now_legs is None else list(self.roll_now_legs)
             ),
+            "unpriced_lots": self.unpriced_lots,
         }
 
     @classmethod
     def from_json_dict(cls, data: dict[str, Any]) -> WeeklySnapshot:
         """Deserialize from ``to_json_dict``'s output.
 
-        Every key is required: a file missing one raises ``KeyError``. A file
-        saved by 1.x is converted once by ``deltadewa.upgrade_to_2``.
+        Every key is required: a file missing one raises ``KeyError``.
+        There is no reader for a file 1.x saved.
         """
         roll_now_legs = data["roll_now_legs"]
         return cls(
             as_of=date.fromisoformat(data["as_of"]),
             first_as_of=date.fromisoformat(data["first_as_of"]),
-            data_quality=data["data_quality"],
-            data_quality_alarm=data["data_quality_alarm"],
+            market_readings_quality=data["market_readings_quality"],
+            feed_alarm=data["feed_alarm"],
             carry_pct_of_notional=data["carry_pct_of_notional"],
             within_budget=data["within_budget"],
             convexity_pct=data["convexity_pct"],
@@ -239,6 +234,7 @@ class WeeklySnapshot:
             roll_now_legs=(
                 None if roll_now_legs is None else tuple(roll_now_legs)
             ),
+            unpriced_lots=data["unpriced_lots"],
         )
 
 
@@ -278,10 +274,12 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
     return WeeklySnapshot(
         as_of=report.header.as_of,
         first_as_of=first_as_of,
-        data_quality=mc.data_quality,
-        data_quality_alarm=mc.needs_alarm,
+        market_readings_quality=mc.market_readings_quality,
+        feed_alarm=mc.alarm is not None,
         carry_pct_of_notional=c.carry_pct_of_notional,
-        within_budget=bool(c.within_budget),
+        within_budget=(
+            None if c.within_budget is None else bool(c.within_budget)
+        ),
         convexity_pct=p.convexity_pct,
         payoff_vs_premium=p.payoff_vs_premium,
         meets_target=(
@@ -310,6 +308,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
         cumulative_carry_cost=cumulative_carry_cost,
         worst_roll_action=worst_roll_action,
         roll_now_legs=roll_now_legs,
+        unpriced_lots=c.unpriced_lots,
     )
 
 
@@ -487,35 +486,6 @@ def _skew_percentile_move(
     )
 
 
-def _data_quality_detail(
-    prior: WeeklySnapshot,
-    current: WeeklySnapshot,
-) -> str:
-    """Word the data-quality crossing from what actually crossed (#462).
-
-    The crossing is gated on ``data_quality_alarm``, so the alarm flipping
-    is the event: it was raised or it was cleared. The merged
-    ``data_quality`` string is context, and it can stay put while the alarm
-    flips (the two-channel rule turns the alarm on for a stale feed whose
-    merged grade was already ``STALE`` because a hand-entered input was
-    ageing). Printing it on both sides, as this used to, read
-    ``STALE -> STALE`` and described no change.
-
-    The string appears only when it moved, as an arrow. When it did not, it
-    adds nothing the alarm does not say, and can mislead: the alarm may come
-    from a hand-entered input that is ageing (which the merged grade reports
-    as ``STALE``), so printing ``STALE`` beside "alarm raised" reads as a dead
-    feed. The snapshot records no channel to say which it was, so the line
-    claims only what it knows.
-    """
-    event = "alarm raised" if current.data_quality_alarm else "alarm cleared"
-    if prior.data_quality == current.data_quality:
-        return event
-    return (
-        f"{event} (data quality {prior.data_quality} → {current.data_quality})"
-    )
-
-
 def _worst_roll_crossing(
     prior: WeeklySnapshot,
     current: WeeklySnapshot,
@@ -531,6 +501,10 @@ def _worst_roll_crossing(
     already-decided change: ``worst_roll_reason`` carries a live day
     count, so comparing it would fire a crossing every week on a book that
     had not moved.
+
+    Where either week left a lot unpriced, the change says so: the word is
+    then the worst of the others, and a fall may be the lot going unpriced
+    rather than its roll being resolved.
     """
     change = _str_crossing(
         "Worst roll verdict",
@@ -539,17 +513,24 @@ def _worst_roll_crossing(
     )
     if change is None:
         return None
-    if current.worst_roll_leg is None:
-        return change
-    attribution = current.worst_roll_leg
-    if current.worst_roll_action:
-        attribution = f"{attribution}, {current.worst_roll_action}"
-    if current.worst_roll_reason:
-        attribution = f"{attribution}, {current.worst_roll_reason}"
-    return SnapshotChange(
-        label=change.label,
-        detail=f"{change.detail} ({attribution})",
-    )
+    detail = change.detail
+    if current.worst_roll_leg is not None:
+        attribution = current.worst_roll_leg
+        if current.worst_roll_action:
+            attribution = f"{attribution}, {current.worst_roll_action}"
+        if current.worst_roll_reason:
+            attribution = f"{attribution}, {current.worst_roll_reason}"
+        detail = f"{detail} ({attribution})"
+    for when, count in (
+        ("this week", current.unpriced_lots),
+        ("the week before", prior.unpriced_lots),
+    ):
+        if count:
+            detail = (
+                f"{detail}; {when} {lots_not_priced(count)}, so its roll "
+                "verdict is not among these"
+            )
+    return SnapshotChange(label=change.label, detail=detail)
 
 
 def _expired_leg_crossing(
@@ -614,7 +595,7 @@ def diff_snapshots(
             true_word="in band",
             false_word="out of band",
         ),
-        _bool_crossing(
+        _optional_bool_crossing(
             "Carry budget",
             prior.within_budget,
             current.within_budget,
@@ -653,18 +634,15 @@ def diff_snapshots(
             ),
         )
 
-    # Gated on data_quality_alarm (#393/#398's two-channel rule), not on
-    # data_quality's own STALE_OR_WORSE membership: the latter also flips
-    # for a hand-entered input that merely goes AGING (maps to "STALE"
-    # via combined_quality) and must not read as a crossing worth a line
-    # in the digest — see WeeklySnapshot.data_quality_alarm's docstring.
-    if prior.data_quality_alarm != current.data_quality_alarm:
-        crossings.append(
-            SnapshotChange(
-                label="Data quality",
-                detail=_data_quality_detail(prior, current),
-            ),
-        )
+    feed = _optional_bool_crossing(
+        "Pricing feed",
+        prior.feed_alarm,
+        current.feed_alarm,
+        true_word="down",
+        false_word="current",
+    )
+    if feed is not None:
+        crossings.append(feed)
 
     material_move_candidates = (
         _material_move(
@@ -688,7 +666,11 @@ def diff_snapshots(
             unit="%",
         ),
         _skew_percentile_move(prior, current),
-        _relative_material_move(
+        # A week that left a lot out of carry is not comparable with one
+        # that did not.
+        None
+        if prior.within_budget is None or current.within_budget is None
+        else _relative_material_move(
             "Carry as % of notional",
             prior.carry_pct_of_notional,
             current.carry_pct_of_notional,
@@ -799,11 +781,13 @@ class StandingRollNow:
         legs: The legs at ROLL NOW this week, by label.
         weeks: Consecutive snapshots in the run, including the current one.
         since: ``as_of`` of the first snapshot in the run.
-        may_be_longer: ``True`` when the run stopped on a snapshot written
-            before the plan's action was stored (0.10.0) whose worst leg was
-            at REVIEW. A REVIEW-driven ROLL NOW (a rally REVIEW whose
-            condition failed, #468) is invisible there, so the run may be
-            longer than counted. Said in the digest rather than guessed at.
+        may_be_longer: ``True`` when the run stopped on a snapshot that
+            could not show every leg at ROLL NOW: one with a lot unpriced,
+            or one written before the plan's action was stored (0.10.0)
+            whose worst leg was at REVIEW, where a REVIEW-driven ROLL NOW (a
+            rally REVIEW whose condition failed, #468) is invisible. The run
+            may be longer than counted. Said in the digest rather than
+            guessed at.
 
     """
 
@@ -876,7 +860,9 @@ def standing_roll_now(
     may_be_longer = False
     for snap in ordered:
         if not _was_roll_now(snap, legs):
-            may_be_longer = _unrecorded_review(snap)
+            may_be_longer = bool(snap.unpriced_lots) or _unrecorded_review(
+                snap,
+            )
             break
         weeks += 1
         since = snap.as_of

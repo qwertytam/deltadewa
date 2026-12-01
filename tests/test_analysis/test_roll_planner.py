@@ -35,6 +35,7 @@ from deltadewa.ips_config import (
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 from tests.ips_sections import policy_sections
 
@@ -105,7 +106,7 @@ def _make_put(
 
 
 def _portfolio_with(*positions: OptionPosition) -> OptionPortfolio:
-    portfolio = OptionPortfolio(spot_price=positions[0].option.spot_price)
+    portfolio = FlatVolPortfolio(spot_price=positions[0].option.spot_price)
     for pos in positions:
         portfolio.positions.append(pos)
     return portfolio
@@ -524,7 +525,7 @@ class TestBuildRollPlan:
     ) -> None:
         """An empty portfolio produces an empty plan without raising."""
         _patch_convexity(monkeypatch, 20.0)
-        portfolio = OptionPortfolio(spot_price=_SPOT)
+        portfolio = FlatVolPortfolio(spot_price=_SPOT)
         ips = _make_ips_config()
 
         records = build_roll_plan(portfolio, ips)
@@ -675,6 +676,11 @@ def _spread_leg(
     )
 
 
+def _surface_at_the_legs_vol() -> OptionPortfolio:
+    """A book whose chain quotes every strike at the spread legs' volatility."""
+    return FlatVolPortfolio(spot_price=_SPOT, volatility=_VOL)
+
+
 class TestGroupIntoStructures:
     """Grouping is by the explicit tag only — never inferred."""
 
@@ -783,7 +789,11 @@ class TestStructureGeometryAndCost:
         structure = group_into_structures([long_leg, short_leg])[0]
         targets = structure_target_strikes(structure, anchor_target_strike=99.0)
 
-        netted = net_structure_roll_cost(structure, targets)
+        netted = net_structure_roll_cost(
+            structure,
+            targets,
+            portfolio=_surface_at_the_legs_vol(),
+        )
         long_cost = estimate_roll_up_cost(
             long_leg,
             targets[long_leg.position_id],
@@ -807,7 +817,13 @@ class TestStructureGeometryAndCost:
         structure = group_into_structures([leg])[0]
         targets = structure_target_strikes(structure, anchor_target_strike=99.0)
 
-        assert net_structure_roll_cost(structure, targets) == pytest.approx(
+        netted = net_structure_roll_cost(
+            structure,
+            targets,
+            portfolio=_surface_at_the_legs_vol(),
+        )
+
+        assert netted == pytest.approx(
             estimate_roll_up_cost(leg, 99.0, leg.option.volatility),
         )
 
@@ -908,6 +924,6 @@ class TestRollPlanCoversEveryLeg:
         """Degenerate case: empty."""
         _patch_convexity(monkeypatch, 20.0)
 
-        portfolio = OptionPortfolio(spot_price=_SPOT)
+        portfolio = FlatVolPortfolio(spot_price=_SPOT)
 
         assert build_roll_plan(portfolio, _make_ips_config()) == []

@@ -267,7 +267,9 @@ class HealthMixin:
         Returns:
             Percentage change in portfolio value per vol point shock, or
             ``None`` when the book has no value to normalise by (no
-            underlying and no options). The ratio is undefined there, and a
+            underlying and no options) or any held lot is unpriced, since
+            both terms would then cover only part of the book. The ratio is
+            undefined there, and a
             literal ``0.0`` is a number: it would be graded as a below-floor
             miss on a book that has nothing to measure, and its FAIL would
             hide the INCOMPLETE state behind a breach that is not real. The
@@ -281,7 +283,7 @@ class HealthMixin:
         total_vega = stats["total_vega"]
         portfolio_value = abs(stats["total_portfolio_value"])
 
-        if portfolio_value == 0:
+        if portfolio_value == 0 or self.portfolio.unpriced_legs:
             return None
 
         # Vega is $ change per 1% vol change
@@ -330,7 +332,8 @@ class HealthMixin:
         """Calculate days until long puts enter high-gamma region.
 
         Returns the minimum days to maturity for long put positions.
-        Lower values mean convexity is about to decay rapidly.
+        Lower values mean convexity is about to decay rapidly. A maturity
+        needs no price, so a long put nothing prices counts too.
 
         Args:
             cliff_threshold_days: Days threshold for high-gamma region
@@ -341,68 +344,30 @@ class HealthMixin:
             Returns :data:`NO_LONG_PUTS_CLIFF_DAYS` if no long puts exist.
 
         """
+        # Long puts only: a negative quantity means short.
+        maturities = [
+            pos.option.maturity_date
+            for pos in self.portfolio.positions
+            if pos.option.option_type == const.OptionType.PUT
+            and pos.quantity > 0
+        ]
+        maturities += [
+            leg.maturity_date
+            for leg in self.portfolio.unpriced_legs
+            if leg.option_type == const.OptionType.PUT and leg.quantity > 0
+        ]
+
         min_days = NO_LONG_PUTS_CLIFF_DAYS
-
-        for pos in self.portfolio.positions:
-            # Check for long puts (negative quantity for puts means short)
-            is_put = pos.option.option_type == const.OptionType.PUT
-            is_long = pos.quantity > 0
-
-            if is_put and is_long:
-                days_to_maturity = days_between(
-                    self.portfolio.valuation_date,
-                    pos.option.maturity_date,
-                )
-                # Calculate days until entering high-gamma region
-                days_until_cliff = days_to_maturity - cliff_threshold_days
-                min_days = min(min_days, max(0, days_until_cliff))
+        for maturity in maturities:
+            days_to_maturity = days_between(
+                self.portfolio.valuation_date,
+                maturity,
+            )
+            # Calculate days until entering high-gamma region
+            days_until_cliff = days_to_maturity - cliff_threshold_days
+            min_days = min(min_days, max(0, days_until_cliff))
 
         return min_days
-
-    def calculate_vol_regime_percentile(
-        self,
-        historical_vol_low: float,
-        historical_vol_high: float,
-        *,
-        vix_history: Sequence[float] | None = None,
-        lookback_days: int = VOL_REGIME_LOOKBACK_DAYS,
-    ) -> float:
-        """Calculate the volatility-regime figure (0-100).
-
-        No product consumer since #435 retired ``calculate_health_metrics``,
-        its last caller; kept, with ``compute_vol_regime`` which it wraps,
-        because the true-rank vol-regime reading is a real metric with no
-        Dash home (``MarketEnvironment.regime_band_position_pct`` is a
-        different, band-position figure).
-
-        Returns a **true** percentile (rank of the current implied vol against
-        the trailing VIX distribution) when *vix_history* is supplied, and
-        otherwise a min-max normalized figure between the historical band. This
-        method returns only the value; use :func:`compute_vol_regime` when the
-        caller needs to know which basis was used (percentile vs normalized) so
-        a normalized figure is never mislabelled a percentile.
-
-        Args:
-            historical_vol_low: The IPS ``vol_regime_low``, for the
-                normalized fallback.
-            historical_vol_high: The IPS ``vol_regime_high``, for the
-                normalized fallback.
-            vix_history: Trailing VIX closes in vol points; when non-empty a
-                true percentile is computed. ``None``/empty -> normalized.
-            lookback_days: Rank window in trading days (default:
-                :data:`VOL_REGIME_LOOKBACK_DAYS`).
-
-        Returns:
-            Volatility-regime figure (0-100).
-
-        """
-        return compute_vol_regime(
-            self.portfolio.volatility,
-            vix_history=vix_history,
-            normalized_low=historical_vol_low,
-            normalized_high=historical_vol_high,
-            lookback_days=lookback_days,
-        ).value
 
     def calculate_hedge_success_pct(
         self,

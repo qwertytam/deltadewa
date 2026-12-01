@@ -34,6 +34,7 @@ from deltadewa.reporting.program_report import (
     build_vega_section,
 )
 from deltadewa.reporting.weekly_report import main
+from tests.state_helpers import patch_flat_state
 
 from ..test_analysis.test_roll_by import _book, _ips, _put
 from .test_weekly_report import _EXAMPLE_IPS_YAML, _EXAMPLE_PORTFOLIO
@@ -71,6 +72,7 @@ def _compliance(theta: float, *, vega_in_band: bool = True) -> object:
         carry_metrics={"total_theta_annual": np.float64(theta)},
         book_notional=float(_NOTIONAL),
         budget_annual_pct=1.0,
+        unpriced_lots=0,
     )
     book = _book(_put(days=400))
     book.underlying_quantity = 500
@@ -130,6 +132,12 @@ class TestTheSectionReadsTheCarryRow:
         here (carry was a ``numpy.True_``), and the headline printed
         "BREACH: 0 IPS metrics out of policy".
         """
+        patch_flat_state(
+            monkeypatch,
+            "deltadewa.reporting.weekly_report",
+            spot=6600.0,
+            rate=0.045,
+        )
         monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
         text = _EXAMPLE_IPS_YAML.read_text(encoding="utf-8")
         assert text.count("annual_carry_pct: 1.0") == 1

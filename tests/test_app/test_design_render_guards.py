@@ -21,9 +21,9 @@ from deltadewa.app.pages.design.exploration import spot_vol, vega_term
 from deltadewa.app.pages.design.planning import compliance as compliance_panel
 from deltadewa.app.pages.design.planning import (
     ladder_composer,
-    liquidity,
     monetization,
 )
+from deltadewa.app.pages.design.planning import market_data as market_data_panel
 from deltadewa.app.pages.design.planning import market_env as market_env_panel
 from deltadewa.state import ProgramState
 
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from deltadewa.app.factory import ProgramDashApp
 
 _MARKET_PANELS = (
-    "plan-compliance-panel",
     "plan-market-env-panel",
     "plan-monetization-panel",
 )
@@ -115,7 +114,7 @@ class TestOneRaiseDegradesOnlyWhatItFeeds:
             assert len(_error_notices(_by_id(layout, panel_id))) == 1
         assert healthy_ids - _ids(layout) <= inside_fed_panels
 
-    def test_the_three_panels_still_share_one_assessment(
+    def test_the_two_panels_still_share_one_assessment(
         self,
         app: ProgramDashApp,
         monkeypatch: pytest.MonkeyPatch,
@@ -158,22 +157,6 @@ class TestOneRaiseDegradesOnlyWhatItFeeds:
         assert len(_error_notices(_by_id(layout, container_id))) == 1
         assert healthy_ids - _ids(layout) == set()
 
-    def test_an_unreadable_spot_disables_the_box(
-        self,
-        app: ProgramDashApp,
-        healthy_ids: set[str],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr(book, "_spot_label", _boom)
-
-        layout = design.render(app)
-
-        assert len(_error_notices(layout)) == 1
-        box = _by_id(layout, "book-spot-price")
-        assert box.disabled is True
-        assert box.value is None
-        assert healthy_ids - _ids(layout) == set()
-
     def test_unlistable_import_files_leave_upload_working(
         self,
         app: ProgramDashApp,
@@ -189,18 +172,23 @@ class TestOneRaiseDegradesOnlyWhatItFeeds:
         assert _by_id(layout, "import-upload") is not None
         assert healthy_ids - _ids(layout) == set()
 
-    def test_unlistable_legs_empty_only_the_liquidity_dropdown(
+    def test_a_broken_market_data_view_costs_only_its_panel(
         self,
         app: ProgramDashApp,
         healthy_ids: set[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(liquidity, "_leg_options", _boom)
+        healthy = design.render(app)
+        inside = _ids(_by_id(healthy, market_data_panel._PANEL_ID))
+        monkeypatch.setattr(market_data_panel, "build_market_data", _boom)
 
         layout = design.render(app)
 
         assert len(_error_notices(layout)) == 1
-        assert healthy_ids - _ids(layout) == set()
+        panel = _by_id(layout, market_data_panel._PANEL_ID)
+        assert len(_error_notices(panel)) == 1
+        # The controls stay: an override can still be reviewed and cleared.
+        assert healthy_ids - _ids(layout) <= inside
 
     def test_an_unreadable_maturity_falls_back_to_the_default_bound(
         self,
@@ -283,8 +271,13 @@ class TestRefreshCallbacksReplaceStaleMarkup:
             (page, "shape_notice_text", "shape-notice"),
             (
                 compliance_panel,
-                "assess_market_environment",
+                "compliance_sections_at_ips_anchor",
                 "plan-compliance-panel",
+            ),
+            (
+                market_data_panel,
+                "build_market_data",
+                market_data_panel._PANEL_ID,
             ),
             (
                 market_env_panel,
@@ -301,6 +294,7 @@ class TestRefreshCallbacksReplaceStaleMarkup:
             "position-table",
             "shape-notice",
             "compliance",
+            "market-data",
             "market-env",
             "monetization",
         ],
@@ -327,19 +321,20 @@ class TestRefreshCallbacksReplaceStaleMarkup:
         assert _ERROR_CLASS in body
 
 
-class TestTheLegDropdownRefresh:
+class TestTheOverrideTargetRefresh:
     def test_a_failed_refresh_empties_the_options(
         self,
         app: ProgramDashApp,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Old options would let a quote be recorded against a gone leg."""
-        monkeypatch.setattr(liquidity, "_leg_options", _boom)
+        """Old options would offer an override on a gone lot."""
+        monkeypatch.setattr(market_data_panel, "target_options", _boom)
+        target = market_data_panel._TARGET
         response = app.server.test_client().post(
             "/_dash-update-component",
             json={
-                "output": f"{liquidity._LEG_INPUT}.options",
-                "outputs": {"id": liquidity._LEG_INPUT, "property": "options"},
+                "output": f"{target}.options",
+                "outputs": {"id": target, "property": "options"},
                 "inputs": [
                     {
                         "id": book.BOOK_VERSION_STORE,
@@ -353,7 +348,7 @@ class TestTheLegDropdownRefresh:
 
         assert response.status_code == 200
         body = response.get_json()["response"]
-        assert body[liquidity._LEG_INPUT]["options"] == []
+        assert body[target]["options"] == []
 
 
 class TestThePageBackstop:

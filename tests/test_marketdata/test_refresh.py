@@ -13,7 +13,6 @@ from urllib.parse import urlparse
 import pytest
 import requests
 
-from deltadewa.ips_config import ChainSource
 from deltadewa.marketdata import (
     CACHE_MANIFEST_FILENAME,
     CboeFredProvider,
@@ -108,7 +107,6 @@ def _chain_writer(tmp_path: Path, session: MagicMock) -> CboeFredProvider:
         cache_dir=tmp_path,
         force_fetch=True,
         session=session,
-        chain_source=ChainSource.MARKETDATA,
         marketdata_token=_TOKEN,
     )
 
@@ -415,7 +413,6 @@ class TestVerifyReadBack:
                 tmp_path,
                 "SPX",
                 {},
-                chain_source=ChainSource.NONE,
                 skew_lookback_days=1260,
             )
 
@@ -438,7 +435,6 @@ class TestVerifyReadBack:
             tmp_path,
             "SPX",
             live,
-            chain_source=ChainSource.NONE,
             skew_lookback_days=1260,
         )
 
@@ -478,7 +474,6 @@ class TestVerifyReadBack:
                 tmp_path,
                 "SPX",
                 overclaimed,
-                chain_source=ChainSource.NONE,
                 skew_lookback_days=1260,
             )
 
@@ -531,7 +526,6 @@ class TestVerifyReadBack:
             tmp_path,
             "SPX",
             live,
-            chain_source=ChainSource.NONE,
             skew_lookback_days=1260,
         )
 
@@ -910,29 +904,15 @@ def _factory(session: MagicMock):
     return build
 
 
-def _ips_without_feed(tmp_path: Path) -> Path:
-    """The shipped example, minus its ``pricing_feed`` section."""
-    text = _EXAMPLE_IPS.read_text()
-    kept = text[: text.index("# Fetched pricing inputs (9b).")]
-    path = tmp_path / "ips-no-feed.yaml"
-    path.write_text(kept)
-    return path
-
-
 def _ips_with_chain(tmp_path: Path) -> Path:
-    """The shipped example with a chain source (it ships ``none``)."""
-    text = _EXAMPLE_IPS.read_text().replace(
-        "  chain_source: none ",
-        "  chain_source: marketdata ",
-        1,
-    )
+    """The shipped example policy, which feeds the program."""
     path = tmp_path / "ips-chain.yaml"
-    path.write_text(text)
+    path.write_text(_EXAMPLE_IPS.read_text())
     return path
 
 
 class TestPricingFeedSeries:
-    """The chain and the rate join the run only with a pricing_feed section."""
+    """The chain and the rate join the run when a rate series is given."""
 
     def test_no_rate_series_means_the_six_readings_only(
         self,
@@ -953,31 +933,6 @@ class TestPricingFeedSeries:
         assert {"chain", "rate"}.isdisjoint(live)
         assert not (tmp_path / "mdchain_SPX.json").exists()
 
-    def test_chain_source_none_adds_the_rate_and_never_asks_for_a_chain(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """chain_source: none: the chain vendor is never asked."""
-        session = _dispatching_session()
-        writer = _chain_writer(
-            tmp_path,
-            session,
-        )
-
-        live, total = refresh_all(
-            writer,
-            "SPX",
-            rate_series="DGS1",
-            skew_lookback_days=1260,
-        )
-
-        assert (len(live), total) == (7, 7)
-        assert "rate" in live
-        assert "chain" not in live
-        assert not (tmp_path / "mdchain_SPX.json").exists()
-        requested = [str(call.args[0]) for call in session.get.call_args_list]
-        assert not any(_CHAIN_HOST in url for url in requested)
-
     def test_a_rate_series_adds_the_chain_and_the_rate(
         self,
         tmp_path: Path,
@@ -991,7 +946,6 @@ class TestPricingFeedSeries:
             writer,
             "SPX",
             rate_series="DGS1",
-            fetch_chain=True,
             skew_lookback_days=1260,
         )
 
@@ -1017,7 +971,6 @@ class TestPricingFeedSeries:
                 writer,
                 "SPX",
                 rate_series="DGS1",
-                fetch_chain=True,
                 skew_lookback_days=1260,
             )
 
@@ -1040,7 +993,6 @@ class TestPricingFeedSeries:
             writer,
             "SPX",
             rate_series="DGS1",
-            fetch_chain=True,
             skew_lookback_days=1260,
         )
 
@@ -1073,7 +1025,6 @@ class TestPricingFeedSeries:
             writer,
             "SPX",
             rate_series="DGS1",
-            fetch_chain=True,
             skew_lookback_days=1260,
         )
 
@@ -1093,7 +1044,6 @@ class TestPricingFeedSeries:
             writer,
             "SPX",
             rate_series="DGS1",
-            fetch_chain=True,
             skew_lookback_days=1260,
         )
 
@@ -1102,8 +1052,6 @@ class TestPricingFeedSeries:
             "SPX",
             live,
             rate_series="DGS1",
-            fetch_chain=True,
-            chain_source=ChainSource.MARKETDATA,
             skew_lookback_days=1260,
         )
 
@@ -1141,7 +1089,6 @@ class TestUnexpectedFaultInOneSeries:
                 writer,
                 "SPX",
                 rate_series="DGS1",
-                fetch_chain=True,
                 skew_lookback_days=1260,
             )
 
@@ -1191,7 +1138,7 @@ class TestUnexpectedFaultInOneSeries:
 
 
 class TestMainPricingFeed:
-    """main() with and without the ips.yaml pricing_feed section."""
+    """main() with and without a policy file."""
 
     @pytest.fixture(autouse=True)
     def _token(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1264,7 +1211,7 @@ class TestMainPricingFeed:
             json.loads(line)["kind"]
             for line in history.read_text().splitlines()
         }
-        assert kinds == {"held", "market"}
+        assert kinds == {"held", "market", "rate"}
         manifest = json.loads(
             (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).read_text(),
         )
@@ -1325,11 +1272,11 @@ class TestMainPricingFeed:
         assert self._run(tmp_path, _ips_with_chain(tmp_path)) == 0
         assert history.read_text() == first
 
-    def test_without_the_section_nothing_new_is_fetched_or_written(
+    def test_without_a_policy_nothing_new_is_fetched_or_written(
         self,
         tmp_path: Path,
     ) -> None:
-        exit_code = self._run(tmp_path, _ips_without_feed(tmp_path))
+        exit_code = self._run(tmp_path, tmp_path / "no-ips.yaml")
 
         assert exit_code == 0
         assert not (tmp_path / "cache" / "mdchain_SPX.json").exists()
@@ -1351,7 +1298,7 @@ class TestMainPricingFeed:
             for line in history.read_text().splitlines()
         }
         assert exit_code == 0
-        assert kinds == {"market"}
+        assert kinds == {"market", "rate"}
 
     def test_a_history_failure_never_changes_the_exit_code(
         self,

@@ -9,7 +9,7 @@ here; every figure is drawn from the arguments supplied by the caller.
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from html import escape
 from typing import TYPE_CHECKING, Any, Final
@@ -38,7 +38,8 @@ from deltadewa.analysis.decision_matrix import (
     entry_timing_tree,
 )
 from deltadewa.analysis.market_environment import describe_skew_percentile
-from deltadewa.analysis.provenance import assess_freshness
+from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.pricing_resolution import stale_verdict_mark
 from deltadewa.analysis.realized_carry import (
     HedgedReturn,
     RealizedCarry,
@@ -58,6 +59,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.crash_payoff import CrashConvexityResult
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.monetization import MonetizationPlan
+    from deltadewa.analysis.pricing_resolution import FeedAlarm, OldQuotes
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.ips_config import IpsConfig, IpsVega
     from deltadewa.portfolio.core import OptionPortfolio
@@ -132,7 +134,11 @@ class CostSection:
             expressed as a percentage.
         budget_annual_pct: IPS carry budget in percent of notional.
         within_budget: True when carry_pct_of_notional <=
-            budget_annual_pct.
+            budget_annual_pct. ``None`` (unmeasured) while any held lot is
+            unpriced.
+        unpriced_lots: How many held lots nothing prices. While it is not
+            zero the dollar figures leave them out, and
+            :func:`build_ips_compliance` reads every row as unmeasured.
 
     """
 
@@ -140,7 +146,8 @@ class CostSection:
     book_notional: float
     carry_pct_of_notional: float
     budget_annual_pct: float
-    within_budget: bool
+    within_budget: bool | None
+    unpriced_lots: int
 
 
 @dataclass(frozen=True)
@@ -233,25 +240,21 @@ class MarketContextSection:
             ``None`` when the environment was unavailable.
         hedge_cost_verdict: ``"CHEAP"``, ``"FAIR"``, or ``"EXPENSIVE"``;
             ``None`` when unavailable.
-        data_quality: ``provenance_ledger.combined_quality.value`` —
-            ``"LIVE"``, ``"CACHED"``, ``"STALE"``, ``"STATIC"``, or
-            ``"UNAVAILABLE"`` (#367). Always shown verbatim wherever this
-            section renders, regardless of ``needs_alarm`` below — it is
-            informative context, not itself an alarm decision.
-        needs_alarm: Whether this reading should trip a reader-facing
-            alarm (the digest's "STALE DATA —" headline/caveat, and this
-            same section's own "⚠ Data quality" caveat) —
-            ``analysis.provenance.assess_freshness(provenance_ledger) is
-            not None`` (#393/#398). Deliberately **not** derived from
-            ``data_quality`` downstream: a hand-entered input that is
-            merely ``AGING`` maps onto ``data_quality == "STALE"`` via
-            ``combined_quality``'s lossy channel merge, but must not
-            alarm — see ``assess_freshness``'s docstring.
-        input_lines: Plain lines about what the book was priced on when a
-            feed is adopted (9b): the close it was priced on, every active
-            override with its age and the feed's figure beside it, each input
-            on a fallback, and a resolver fault. Informational, never an
-            alarm of its own; empty without an adopted feed.
+        market_readings_quality: ``ProvenanceLedger.market_data_quality``:
+            the grade of the VIX, term-structure and SKEW readings this
+            section shows. They do not price the book, so this never raises
+            the feed alarm.
+        alarm: PRICING FEED DOWN, or ``None``: the one freshness alarm (A3).
+        old_quotes: The lots on an old quote or fill while the other prices
+            are newer, or ``None``: a warning, never the alarm.
+            The digest's headline prefix and caveat, and the mark beside the
+            §6 and §7 verdicts, all read it.
+        freshness: The freshness header's sentence, verbatim: what the
+            book is priced on and how old it is.
+        input_lines: What else a reader must not miss about the prices: the
+            close priced on, every active override with its age and the
+            feed's figure beside it, each lot nothing prices or priced from a
+            fill or a last good quote, a fault, and stale market readings.
 
     """
 
@@ -259,10 +262,12 @@ class MarketContextSection:
     regime_label: str | None
     skew_percentile: float | None
     hedge_cost_verdict: str | None
-    data_quality: str
-    needs_alarm: bool
+    market_readings_quality: str
+    alarm: FeedAlarm | None
+    freshness: str
     skew_lookback_days: int | None = None
     input_lines: tuple[str, ...] = ()
+    old_quotes: OldQuotes | None = None
 
 
 class RealizedStatus(StrEnum):
@@ -290,6 +295,8 @@ class RealizedCarrySection:  # pylint: disable=too-many-instance-attributes  # o
             that is a shorter span than ``inception``.
         mark_note: Why this week has no new mark, when it has none.
         error: Why the history could not be read, when it could not.
+        feed_down_after_sessions: The policy limit, so §4 can say when the
+            end mark was priced on prices past it. ``None`` without an IPS.
 
     """
 
@@ -302,11 +309,15 @@ class RealizedCarrySection:  # pylint: disable=too-many-instance-attributes  # o
     latest: RealizedCarry | None = None
     mark_note: str | None = None
     error: str | None = None
+    feed_down_after_sessions: int | None = None
+    #: The history's opening mark could not price a lot.
+    opening_leaves_out: bool = False
 
 
 def build_realized_carry_section(
     history: PositionHistory,
     *,
+    feed_down_after_sessions: int | None,
     mark_note: str | None = None,
 ) -> RealizedCarrySection:
     """Assemble §4's realized-carry figures from the position history.
@@ -318,6 +329,8 @@ def build_realized_carry_section(
 
     Args:
         history: Everything recorded.
+        feed_down_after_sessions: ``pricing_feed``'s limit, or ``None``
+            without an IPS.
         mark_note: The weekly mark step's message when it took no mark.
 
     Returns:
@@ -340,6 +353,7 @@ def build_realized_carry_section(
         ),
         history_start=first.mark_date,
         opening_value=first.hedge_value,
+        opening_leaves_out=bool(first.unpriced_legs),
         basis=first.basis.value,
         inception=inception,
         inception_return=(
@@ -349,6 +363,7 @@ def build_realized_carry_section(
         ),
         latest=latest if latest is not None and latest != inception else None,
         mark_note=mark_note,
+        feed_down_after_sessions=feed_down_after_sessions,
     )
 
 
@@ -381,12 +396,17 @@ class ReturnFramingSection:
             ``None`` outside the weekly digest.
         cumulative_carry_cost: Running carry cost consumed since
             ``cumulative_since``. ``None`` outside the weekly digest.
-        cumulative_since: The first snapshot's date — the origin of
-            ``cumulative_carry_cost``. ``None`` outside the weekly digest.
+        cumulative_since: The origin of ``cumulative_carry_cost``: the
+            first snapshot's date, or that of the first week after one with
+            a lot unpriced. ``None`` outside the weekly digest.
         premium_paid_point_in_time: The current book's cost basis (a
             snapshot, not summed across weeks — equal to
             ``ProtectionSection.premium_paid``). ``None`` outside the
             weekly digest.
+        cumulative_restarted: ``True`` when the running total starts
+            again this week, the week before having had a lot unpriced.
+        unpriced_lots: How many held lots nothing prices now. While it is
+            not zero, no figure here for the whole book is shown.
         realized: Realized carry and before/after-hedge return from the
             position history (#313). ``None`` when the report was built
             without the history (a standalone report); the renderers then
@@ -402,6 +422,8 @@ class ReturnFramingSection:
     cumulative_carry_cost: float | None = None
     cumulative_since: datetime.date | None = None
     premium_paid_point_in_time: float | None = None
+    cumulative_restarted: bool = False
+    unpriced_lots: int = 0
     realized: RealizedCarrySection | None = None
 
 
@@ -424,6 +446,8 @@ class MonetizationSection:
         value_to_harvest: RECOMMENDED dollar amount to harvest now
             (advisory only — not realized); ``None`` when no plan
             was supplied.
+        unavailable_reason: Why there is no advisory although a plan was
+            supplied (a held long put is not priced), or ``None``.
 
     """
 
@@ -432,6 +456,7 @@ class MonetizationSection:
     current_gain_pct: float | None = None
     recommended_cumulative_sell_pct: float | None = None
     value_to_harvest: float | None = None
+    unavailable_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -717,14 +742,10 @@ def build_program_report(  # pylint: disable=too-many-arguments
             row then reports it as unmeasured rather than as a breach.
         market_env: Pre-assessed from ``assess_market_environment``.
         provenance_ledger: Pre-built from
-            ``analysis.provenance.build_provenance_ledger``, over the
-            same *market_env* and *portfolio*. ``MarketContextSection.
-            data_quality`` reads this ledger's ``combined_quality``
-            rather than ``market_env.data_quality`` directly (#367) —
-            the same grade the live pages' banner reflects, reused
-            rather than re-derived, so a stale hand-entered pricing
-            input can turn the digest's caveat too, not only the six
-            fetched market readings.
+            ``analysis.provenance.build_provenance_ledger`` over the same
+            *market_env*, the saved book and what priced *portfolio*. §3's
+            freshness line, the feed alarm and the §6 and §7 stale marks
+            are read from it, so they cannot differ from the pages' header.
         period_label: Human-readable period (e.g. ``"Q2 2026"``).
         as_of: Report date.
         monetization_plan: Optional pre-computed
@@ -749,6 +770,7 @@ def build_program_report(  # pylint: disable=too-many-arguments
         carry_metrics=carry_metrics,
         book_notional=book_notional,
         budget_annual_pct=ips_config.budget.annual_carry_pct,
+        unpriced_lots=len(portfolio.unpriced_legs),
     )
     protection = build_protection_section(crash_result)
     vega = build_vega_section(
@@ -775,25 +797,11 @@ def build_program_report(  # pylint: disable=too-many-arguments
         market_context=market_context,
         return_framing=ReturnFramingSection(
             carry_drag_annual_pct=cost.carry_pct_of_notional,
+            unpriced_lots=cost.unpriced_lots,
         ),
-        monetization=MonetizationSection(
-            realized_label=_MONETIZATION_PLACEHOLDER,
+        monetization=_monetization_section(
+            monetization_plan,
             schedule_steps=len(ips_config.monetization.schedule),
-            current_gain_pct=(
-                monetization_plan.current_gain_pct
-                if monetization_plan is not None
-                else None
-            ),
-            recommended_cumulative_sell_pct=(
-                monetization_plan.recommended_cumulative_sell_pct
-                if monetization_plan is not None
-                else None
-            ),
-            value_to_harvest=(
-                monetization_plan.value_to_harvest
-                if monetization_plan is not None
-                else None
-            ),
         ),
         ips_compliance=ips_compliance,
         decision=decision,
@@ -872,6 +880,7 @@ def build_cost_section(
     carry_metrics: dict[str, Any],
     book_notional: float,
     budget_annual_pct: float,
+    unpriced_lots: int,
 ) -> CostSection:
     """Build the CostSection from carry metrics and notional.
 
@@ -890,7 +899,30 @@ def build_cost_section(
         book_notional=book_notional,
         carry_pct_of_notional=status.carry_pct_of_notional,
         budget_annual_pct=budget_annual_pct,
-        within_budget=status.within_budget,
+        within_budget=None if unpriced_lots else status.within_budget,
+        unpriced_lots=unpriced_lots,
+    )
+
+
+def _monetization_section(
+    plan: MonetizationPlan | None,
+    *,
+    schedule_steps: int,
+) -> MonetizationSection:
+    """Build section 5: the advisory, or why there is none."""
+    section = MonetizationSection(
+        realized_label=_MONETIZATION_PLACEHOLDER,
+        schedule_steps=schedule_steps,
+    )
+    if plan is None:
+        return section
+    if plan.gain_basis == "unpriced":
+        return replace(section, unavailable_reason=plan.unevaluated_reason)
+    return replace(
+        section,
+        current_gain_pct=plan.current_gain_pct,
+        recommended_cumulative_sell_pct=plan.recommended_cumulative_sell_pct,
+        value_to_harvest=plan.value_to_harvest,
     )
 
 
@@ -993,15 +1025,9 @@ def _build_market_context(
 ) -> MarketContextSection:
     """Build the MarketContextSection from a MarketEnvironment.
 
-    ``data_quality`` reads ``provenance_ledger.combined_quality`` rather
-    than ``market_env.data_quality`` directly (#367) — see
-    ``build_program_report``'s docstring on why. Every other field still
-    comes from *market_env* itself; only the grade's source changes.
-
-    ``needs_alarm`` is computed separately, from ``assess_freshness``
-    (#393/#398) — *not* derived from ``data_quality`` above, since that
-    would reintroduce the same combined-quality merge bug for a
-    hand-entered input that is merely ``AGING``.
+    The readings come from *market_env*; how old the book's prices are, and
+    everything said about them, from *provenance_ledger*, the same ledger
+    the pages' header reads.
     """
     return MarketContextSection(
         vix=market_env.vix,
@@ -1016,8 +1042,10 @@ def _build_market_context(
             if market_env.hedge_cost_verdict is not None
             else None
         ),
-        data_quality=provenance_ledger.combined_quality.value,
-        needs_alarm=assess_freshness(provenance_ledger) is not None,
+        market_readings_quality=provenance_ledger.market_data_quality.value,
+        alarm=provenance_ledger.alarm,
+        old_quotes=provenance_ledger.old_quotes,
+        freshness=provenance_ledger.freshness_sentence,
         skew_lookback_days=market_env.skew_lookback_days,
         input_lines=_input_lines(provenance_ledger),
     )
@@ -1073,25 +1101,25 @@ def _priced_close_line(
 
 
 def _input_lines(ledger: ProvenanceLedger) -> tuple[str, ...]:
-    """Say what the book was priced on, when a feed is adopted (9b).
+    """Say what else a reader must know about what priced the book.
 
     The digest is its own fresh process, so "priced on the <close>" is
     always the latest cached session (:func:`_priced_close_line` says when
     that is not the last trading day's, and why). Overrides are listed
-    every time
-    (they last until cleared, so each is a number that can be forgotten),
-    with the feed's own figure beside it.
+    every time (they last until cleared, so each is a number that can be
+    forgotten), with the feed's own figure beside it.
     """
     lines: list[str] = []
-    if ledger.priced_at is not None:
-        if ledger.priced_session is not None:
-            lines.append(
-                _priced_close_line(ledger.priced_session, ledger.priced_at),
-            )
-        else:
-            lines.append("The pricing feed gave no usable close to price on.")
+    if ledger.priced_at is not None and ledger.priced_session is not None:
+        lines.append(
+            _priced_close_line(ledger.priced_session, ledger.priced_at),
+        )
     lines.extend(note.sentence() for note in ledger.overrides)
-    lines.extend(ledger.input_notes)
+    lines.extend(ledger.unmeasured)
+    lines.extend(ledger.faults)
+    lines.extend(ledger.notes)
+    if ledger.market_readings_note is not None:
+        lines.append(ledger.market_readings_note)
     return tuple(lines)
 
 
@@ -1127,6 +1155,11 @@ def build_ips_compliance(
     pins that classification over every band the IPS defines, so a new one
     cannot be added without someone deciding which kind it is.
 
+    **An unpriced lot leaves every row unmeasured** (9c.3). All three
+    readings are of the whole book, so while ``cost.unpriced_lots`` is not
+    zero none of them can be taken, and the section reads INCOMPLETE rather
+    than grading the part that is priced.
+
     Vega sufficiency was missing until #409, which is exactly the failure
     that classification is meant to prevent: the metric was computed and
     rendered on three surfaces and graded for policy on none of them, so a
@@ -1140,7 +1173,7 @@ def build_ips_compliance(
             passes=cost.within_budget,
             action=(
                 None
-                if cost.within_budget
+                if cost.within_budget is True
                 else (
                     "Carry is above the IPS budget of "
                     f"{cost.budget_annual_pct:.2f}% — trim position"
@@ -1209,10 +1242,25 @@ def build_ips_compliance(
         )
 
     rows.append(_vega_compliance_row(vega))
+    if cost.unpriced_lots:
+        rows = [_unpriced_row(row, cost.unpriced_lots) for row in rows]
 
     return IpsComplianceSection(
         rows=tuple(rows),
         all_pass=all(r.passes is True for r in rows),
+    )
+
+
+def _unpriced_row(row: IpsComplianceRow, count: int) -> IpsComplianceRow:
+    """Read *row* as unmeasured because *count* held lots are unpriced."""
+    return replace(
+        row,
+        actual="—",
+        passes=None,
+        action=(
+            f"{row.metric} {COULD_NOT_BE_MEASURED}: {lots_not_priced(count)}."
+            f" See Market data. {UNMEASURED_NOT_BREACHING}"
+        ),
     )
 
 
@@ -1326,6 +1374,8 @@ def _signed_pct(value: float) -> str:
 
 
 def _carry_cell(carry: RealizedCarry, *, net: bool) -> str:
+    if carry.leaves_out_lots:
+        return NOT_MEASURED
     amount = carry.net if net else carry.gross
     annual = carry.net_annual_pct if net else carry.gross_annual_pct
     if annual is None:
@@ -1373,7 +1423,9 @@ def _theta_rows(rf: ReturnFramingSection) -> list[tuple[str, str]]:
                 _fmt_money(rf.premium_paid_point_in_time),
             ),
         )
-    return rows
+    return [
+        (label, _whole_book(value, rf.unpriced_lots)) for label, value in rows
+    ]
 
 
 def _break_notes(carry: RealizedCarry) -> list[str]:
@@ -1431,6 +1483,19 @@ def _latest_break_notes(
     return notes
 
 
+def _stale_end_mark_notes(
+    period: RealizedCarry,
+    limit: int | None,
+) -> list[str]:
+    """Say when the period's end mark was priced on stale prices (A6)."""
+    behind = period.end_sessions_behind
+    if limit is None or behind is None or behind <= limit:
+        return []
+    return [
+        f"On {period.end} the book was marked on prices {behind} sessions old.",
+    ]
+
+
 def _measured_rows(
     section: RealizedCarrySection,
 ) -> tuple[list[tuple[str, str]], list[str]]:
@@ -1465,11 +1530,15 @@ def _measured_rows(
         ),
         (
             f"After-hedge return since {start}",
-            _return_cell(section.inception_return, after=True),
+            # It subtracts net carry; the before-hedge return is spot alone.
+            NOT_MEASURED
+            if inception.leaves_out_lots
+            else _return_cell(section.inception_return, after=True),
         ),
     ]
     notes = [
         _REALIZED_VS_THETA_NOTE,
+        *_stale_end_mark_notes(inception, section.feed_down_after_sessions),
         *_break_notes(inception),
         *_latest_break_notes(section.latest, inception),
     ]
@@ -1513,10 +1582,14 @@ def realized_framing_rows(
             "weekly mark.",
         )
     else:
+        carried_in = (
+            f"mark, which left a lot out, so its value is {NOT_MEASURED}"
+            if section.opening_leaves_out
+            else f"mark of {_fmt_money(section.opening_value or 0.0)}"
+        )
         notes.append(
             f"No position history before {section.history_start}. The book "
-            f"held then is carried in at its {section.basis} mark of "
-            f"{_fmt_money(section.opening_value or 0.0)}.",
+            f"held then is carried in at its {section.basis} {carried_in}.",
         )
         if section.status is RealizedStatus.ONE_MARK:
             rows.append(
@@ -1566,29 +1639,59 @@ def _input_lines_html(lines: tuple[str, ...]) -> str:
     )
 
 
-def _data_quality_cell(mc: MarketContextSection) -> str:
-    """Build the Market Context table's "Data quality" value, qualified.
+def _stale_suffix(mc: MarketContextSection) -> str:
+    """Return the mark beside a verdict computed on old prices, or ""."""
+    mark = stale_verdict_mark(mc.alarm, mc.old_quotes)
+    return "" if mark is None else f" ({mark})"
 
-    ``mc.data_quality`` is shown here unconditionally, whether or not
-    ``needs_alarm`` fires the caveat above it (#398) — but ``"STALE"``
-    reads as an alarm word on its own, and the only way to reach
-    ``data_quality == "STALE"`` with ``needs_alarm`` false is a
-    hand-entered input that is merely ``AGING`` (``combined_quality``
-    maps ``AGING`` to ``DataQuality.STALE`` — the identical string a
-    genuinely dead fetched feed produces). Left unqualified, a reader
-    skimming this row alone — the false-green-auditor's finding — could
-    reasonably read that as something to act on, exactly the alarm the
-    caveat's absence says isn't warranted. Every other reachable
-    combination (``needs_alarm`` true; or false with ``LIVE``/``CACHED``)
-    needs no qualifier: either the caveat right above already explains
-    it, or the grade itself already reads as healthy.
+
+def _whole_book(text: str, unpriced: int) -> str:
+    """Return *text*, a figure for the whole book, or that it is unmeasured.
+
+    With a lot unpriced the digest prints no whole-book figure (decided
+    2026-12-01): one over the other lots can err either way, and its reader
+    acts on it.
     """
-    if not mc.needs_alarm and mc.data_quality not in ("LIVE", "CACHED"):
-        return (
-            f"{mc.data_quality} (hand-entered input overdue for "
-            "review — not a live-feed problem)"
-        )
-    return mc.data_quality
+    return NOT_MEASURED if unpriced else text
+
+
+def _section_unmeasured_note(count: int) -> str:
+    """Say why a section shows no figure for the whole book."""
+    return (
+        f"{lots_not_priced(count)}: no figure for the whole book is shown here."
+    )
+
+
+_RESTARTED_TOTAL: Final[str] = (
+    "The running carry total starts again this week: the week before had a "
+    "lot not priced, so it could not be carried on."
+)
+
+
+def _return_framing_notes(report: ProgramReport) -> list[str]:
+    """List what §4 must say about figures a lot left unmeasured."""
+    if report.cost.unpriced_lots:
+        return [_section_unmeasured_note(report.cost.unpriced_lots)]
+    if report.return_framing.cumulative_restarted:
+        return [_RESTARTED_TOTAL]
+    return []
+
+
+def _notes_html(notes: list[str]) -> str:
+    """Render section notes as paragraphs, or nothing."""
+    return "".join(f'<p class="note">{escape(note)}</p>' for note in notes)
+
+
+def _premium_text(p: ProtectionSection) -> str:
+    return f"{_fmt_money(p.premium_paid)} ({p.premium_basis})"
+
+
+def _unpriced_cost_note(count: int) -> str:
+    """Say why §1 shows no cost figure and grades none."""
+    return (
+        f"{lots_not_priced(count)}: no figure for the whole book is shown, "
+        "and carry is not graded."
+    )
 
 
 def _pass_fail_md(value: bool | None) -> str:
@@ -1677,6 +1780,176 @@ def _expired_caveat_html(legs: tuple[str, ...]) -> str:
     return f'<div class="caveat">{escape(caveat)}</div>'
 
 
+def _market_context_markdown(mc: MarketContextSection) -> list[str]:
+    """Render §3: the feed alarm if up, the readings, what priced the book."""
+    lines = ["## 3. Market Context", ""]
+    if mc.alarm is not None:
+        lines += [f"> ⚠ **{mc.alarm.headline}**", ""]
+    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "—"
+    skew_str = (
+        describe_skew_percentile(mc.skew_percentile, mc.skew_lookback_days)
+        if mc.skew_percentile is not None
+        else "—"
+    )
+    lines += [
+        "| Metric | Value |",
+        "|--------|-------|",
+        f"| VIX | {vix_str} |",
+        f"| VIX regime | {mc.regime_label or '—'} |",
+        f"| SKEW percentile | {skew_str} |",
+        f"| Hedge-cost verdict | {mc.hedge_cost_verdict or '—'} |",
+        f"| Data quality | {mc.freshness} |",
+        f"| Market readings | {mc.market_readings_quality} |",
+        "",
+    ]
+    if mc.old_quotes is not None:
+        lines += [f"> ⚠ {mc.old_quotes.sentence}", ""]
+    return lines + _input_lines_markdown(mc.input_lines)
+
+
+def _market_context_html(mc: MarketContextSection) -> str:
+    """Render §3 as HTML: the same content as the markdown."""
+    caveat_html = ""
+    if mc.alarm is not None:
+        caveat_html = (
+            '<div class="caveat">&#9888;&#160;'
+            f"<strong>{escape(mc.alarm.headline)}</strong></div>"
+        )
+    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "&mdash;"
+    skew_str = (
+        escape(
+            describe_skew_percentile(
+                mc.skew_percentile,
+                mc.skew_lookback_days,
+            ),
+        )
+        if mc.skew_percentile is not None
+        else "&mdash;"
+    )
+    old_quotes_html = (
+        ""
+        if mc.old_quotes is None
+        else '<div class="caveat">&#9888;&#160;'
+        f"{escape(mc.old_quotes.sentence)}</div>"
+    )
+    return f"""<h2>3. Market Context</h2>
+{caveat_html}
+<table>
+<tr><th>Metric</th><th>Value</th></tr>
+<tr><td>VIX</td><td>{vix_str}</td></tr>
+<tr><td>VIX regime</td><td>{_html_or_dash(mc.regime_label)}</td></tr>
+<tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
+<tr><td>Hedge-cost verdict</td>\
+<td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
+<tr><td>Data quality</td><td>{escape(mc.freshness)}</td></tr>
+<tr><td>Market readings</td>\
+<td>{escape(mc.market_readings_quality)}</td></tr>
+</table>
+{old_quotes_html}
+{_input_lines_html(mc.input_lines)}"""
+
+
+def _weekly_rows_if_known(
+    rf: ReturnFramingSection,
+) -> list[tuple[str, str]] | None:
+    """Build §4's theta-only rows once, for both renderers, or ``None``.
+
+    ``None`` for a standalone report, which has no week to integrate over.
+    """
+    if (
+        rf.weekly_carry_cost is None
+        or rf.elapsed_days is None
+        or rf.cumulative_carry_cost is None
+        or rf.cumulative_since is None
+        or rf.premium_paid_point_in_time is None
+    ):
+        return None
+    rows = [
+        ("Annual carry drag", _drag_text(rf)),
+        (
+            "Carry cost this period",
+            f"{_fmt_money(rf.weekly_carry_cost)} over {rf.elapsed_days} day(s)",
+        ),
+        (
+            f"Cumulative carry cost since {rf.cumulative_since}",
+            _fmt_money(rf.cumulative_carry_cost),
+        ),
+        (
+            "Point-in-time premium invested",
+            _fmt_money(rf.premium_paid_point_in_time),
+        ),
+    ]
+    return [
+        (label, _whole_book(value, rf.unpriced_lots)) for label, value in rows
+    ]
+
+
+def _drag_text(rf: ReturnFramingSection) -> str:
+    return f"\u2212{_fmt_pct(rf.carry_drag_annual_pct)}"
+
+
+def _return_framing_markdown(report: ProgramReport) -> list[str]:
+    """Render §4: realized carry, else the week's theta, else pending."""
+    rf = report.return_framing
+    lines = ["## 4. Return Framing", ""]
+    weekly = _weekly_rows_if_known(rf)
+    if rf.realized is not None:
+        rows, notes = realized_framing_rows(rf)
+        lines += ["| | Value |", "|---|-------|"]
+        lines += [f"| {label} | {value} |" for label, value in rows]
+        lines.append("")
+        for note in notes:
+            lines += [note if note.startswith("- ") else f"> {note}", ""]
+    elif weekly is not None:
+        lines += ["| | Value |", "|---|-------|"]
+        lines += [f"| {label} | {value} |" for label, value in weekly]
+        lines += ["", f"> {_WEEKLY_CARRY_NOTE}", ""]
+    else:
+        lines += [
+            "| | Value |",
+            "|---|-------|",
+            "| Before-hedge return | PENDING |",
+            (
+                "| Annual carry drag | "
+                f"{_whole_book(_drag_text(rf), rf.unpriced_lots)} |"
+            ),
+            "| After-hedge return | PENDING |",
+            "",
+            f"> {_PENDING_NOTE}",
+            "",
+        ]
+    for note in _return_framing_notes(report):
+        lines += [f"> {note}", ""]
+    return lines
+
+
+def _return_framing_html(rf: ReturnFramingSection) -> str:
+    """Render §4's table as HTML: the same content as the markdown."""
+    if rf.realized is not None:
+        return _realized_framing_html(rf)
+    weekly = _weekly_rows_if_known(rf)
+    if weekly is not None:
+        body = "".join(
+            f"<tr><td>{escape(label)}</td><td>{escape(value)}</td></tr>\n"
+            for label, value in weekly
+        )
+        return f"""<table>
+<tr><th></th><th>Value</th></tr>
+{body}</table>
+<p class="note">{escape(_WEEKLY_CARRY_NOTE)}</p>"""
+    drag = escape(_whole_book(_drag_text(rf), rf.unpriced_lots))
+    return f"""<table>
+<tr><th></th><th>Value</th></tr>
+<tr><td>Before-hedge return</td>\
+<td class="pending">PENDING</td></tr>
+<tr><td>Annual carry drag</td>\
+<td>{drag}</td></tr>
+<tr><td>After-hedge return</td>\
+<td class="pending">PENDING</td></tr>
+</table>
+<p class="note">{escape(_PENDING_NOTE)}</p>"""
+
+
 # ── Markdown renderer ─────────────────────────────────────────────────────
 
 
@@ -1721,15 +1994,22 @@ def render_markdown(report: ProgramReport) -> str:
         "",
         "| Metric | Value |",
         "|--------|-------|",
-        f"| Annual theta (carry cost) | {_fmt_money(c.total_theta_annual)} |",
         (
-            f"| Carry as % of book notional"
-            f" | {_fmt_pct(c.carry_pct_of_notional)} |"
+            "| Annual theta (carry cost) | "
+            f"{_whole_book(_fmt_money(c.total_theta_annual), c.unpriced_lots)}"
+            " |"
+        ),
+        (
+            "| Carry as % of book notional | "
+            f"{_whole_book(_fmt_pct(c.carry_pct_of_notional), c.unpriced_lots)}"
+            " |"
         ),
         f"| IPS budget | ≤ {_fmt_pct(c.budget_annual_pct)} |",
         f"| Status | {_pass_fail_md(c.within_budget)} |",
         "",
     ]
+    if c.unpriced_lots:
+        lines += [f"> {_unpriced_cost_note(c.unpriced_lots)}", ""]
 
     # ── 2. Protection ───────────────────────────────────────────────────
     p = report.protection
@@ -1751,12 +2031,12 @@ def render_markdown(report: ProgramReport) -> str:
         "",
         "| Metric | Value |",
         "|--------|-------|",
-        (
-            f"| Premium paid"
-            f" | {_fmt_money(p.premium_paid)} ({p.premium_basis}) |"
-        ),
+        f"| Premium paid | {_whole_book(_premium_text(p), c.unpriced_lots)} |",
         f"| IPS crash scenario | {crash_label} |",
-        f"| Payoff ratio at crash | {ratio_str} |",
+        (
+            "| Payoff ratio at crash | "
+            f"{_whole_book(ratio_str, c.unpriced_lots)} |"
+        ),
         f"| {CONVEXITY_ROW_LABEL} | {_convexity_text(p)} |",
         f"| IPS convexity target | {target_band} |",
         f"| Status | {_pass_fail_md(p.meets_target)} |",
@@ -1775,93 +2055,14 @@ def render_markdown(report: ProgramReport) -> str:
     expired_caveat = expired_legs_caveat(p.excluded_expired_legs)
     if expired_caveat is not None:
         lines += [f"> {expired_caveat}", ""]
+    if c.unpriced_lots:
+        lines += [f"> {_section_unmeasured_note(c.unpriced_lots)}", ""]
 
-    # ── 3. Market Context ────────────────────────────────────────────────
-    mc = report.market_context
-    lines.append("## 3. Market Context")
-    lines.append("")
-    if mc.needs_alarm:
-        lines += [
-            (
-                f"> ⚠ Data quality: **{mc.data_quality}**"
-                " — figures are reference values,"
-                " not live market data."
-            ),
-            "",
-        ]
-    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "—"
-    skew_str = (
-        describe_skew_percentile(mc.skew_percentile, mc.skew_lookback_days)
-        if mc.skew_percentile is not None
-        else "—"
-    )
-    lines += [
-        "| Metric | Value |",
-        "|--------|-------|",
-        f"| VIX | {vix_str} |",
-        f"| VIX regime | {mc.regime_label or '—'} |",
-        f"| SKEW percentile | {skew_str} |",
-        f"| Hedge-cost verdict | {mc.hedge_cost_verdict or '—'} |",
-        f"| Data quality | {_data_quality_cell(mc)} |",
-        "",
-    ]
-    lines += _input_lines_markdown(mc.input_lines)
+    # ── 3. Market Context ───────────────────────────────────────────
+    lines += _market_context_markdown(report.market_context)
 
     # ── 4. Return Framing ──────────────────────────────────────
-    rf = report.return_framing
-    lines += ["## 4. Return Framing", ""]
-    if rf.realized is not None:
-        rows, notes = realized_framing_rows(rf)
-        lines += ["| | Value |", "|---|-------|"]
-        lines += [f"| {label} | {value} |" for label, value in rows]
-        lines.append("")
-        for note in notes:
-            lines += [note if note.startswith("- ") else f"> {note}", ""]
-    elif (
-        rf.weekly_carry_cost is not None
-        and rf.elapsed_days is not None
-        and rf.cumulative_carry_cost is not None
-        and rf.cumulative_since is not None
-        and rf.premium_paid_point_in_time is not None
-    ):
-        lines += [
-            "| | Value |",
-            "|---|-------|",
-            (
-                "| Annual carry drag"
-                f" | \u2212{_fmt_pct(rf.carry_drag_annual_pct)} |"
-            ),
-            (
-                "| Carry cost this period"
-                f" | {_fmt_money(rf.weekly_carry_cost)}"
-                f" over {rf.elapsed_days} day(s) |"
-            ),
-            (
-                f"| Cumulative carry cost since {rf.cumulative_since}"
-                f" | {_fmt_money(rf.cumulative_carry_cost)} |"
-            ),
-            (
-                "| Point-in-time premium invested"
-                f" | {_fmt_money(rf.premium_paid_point_in_time)} |"
-            ),
-            "",
-            f"> {_WEEKLY_CARRY_NOTE}",
-            "",
-        ]
-    else:
-        lines += [
-            "| | Value |",
-            "|---|-------|",
-            "| Before-hedge return | PENDING |",
-            (
-                "| Annual carry drag"
-                f" | \u2212{_fmt_pct(rf.carry_drag_annual_pct)} |"
-            ),
-            "| After-hedge return | PENDING |",
-            "",
-            f"> {_PENDING_NOTE}",
-            "",
-        ]
+    lines += _return_framing_markdown(report)
 
     # ── 5. Monetization Realized ─────────────────────────────────────────
     m = report.monetization
@@ -1871,6 +2072,8 @@ def render_markdown(report: ProgramReport) -> str:
         f"Realized gains: **{m.realized_label}**",
         "",
     ]
+    if m.unavailable_reason is not None:
+        lines += [f"Recommended advisory: {m.unavailable_reason}", ""]
     if m.recommended_cumulative_sell_pct is not None:
         gain_str = (
             f"{m.current_gain_pct:+.1f}%"
@@ -1906,8 +2109,9 @@ def render_markdown(report: ProgramReport) -> str:
 
     # ── 6. IPS Compliance ────────────────────────────────────────────────
     ic = report.ips_compliance
+    stale = _stale_suffix(report.market_context)
     lines += [
-        "## 6. IPS Compliance",
+        f"## 6. IPS Compliance{stale}",
         "",
         "| Metric | Target | Actual | Status |",
         "|--------|--------|--------|--------|",
@@ -1934,7 +2138,7 @@ def render_markdown(report: ProgramReport) -> str:
     d = report.decision
     if d is not None:
         lines += [
-            "## 7. Decision & entry timing",
+            f"## 7. Decision & entry timing{stale}",
             "",
             f"**Verdict:** {d.verdict}  ",
             f"**Rationale:** {d.rationale}",
@@ -1949,7 +2153,7 @@ def render_markdown(report: ProgramReport) -> str:
         ]
         if d.data_quality_note is not None:
             lines += [
-                f"> withheld: data quality — {d.data_quality_note}",
+                f"> withheld: market readings — {d.data_quality_note}",
                 "",
             ]
 
@@ -2056,21 +2260,22 @@ def render_html_body(report: ProgramReport) -> str:
     c = report.cost
     p = report.protection
     mc = report.market_context
-    rf = report.return_framing
     m = report.monetization
     ic = report.ips_compliance
 
     # ── Pre-compute per-section fragments ──────────────────────────────
-    caveat_html = ""
-    if mc.needs_alarm:
-        caveat_html = (
-            '<div class="caveat">&#9888;&#160;Data quality:'
-            f" <strong>{escape(mc.data_quality)}</strong>"
-            " &#8212; figures are reference values,"
-            " not live market data.</div>"
-        )
-
     expired_caveat_html = _expired_caveat_html(p.excluded_expired_legs)
+    unpriced_cost_html = (
+        f'<p class="note">{escape(_unpriced_cost_note(c.unpriced_lots))}</p>'
+        if c.unpriced_lots
+        else ""
+    )
+    protection_left_out_html = (
+        _notes_html([_section_unmeasured_note(c.unpriced_lots)])
+        if c.unpriced_lots
+        else ""
+    )
+    return_notes_html = _notes_html(_return_framing_notes(report))
 
     ratio_str = (
         f"{p.payoff_vs_premium:.1f}&times;"
@@ -2087,18 +2292,6 @@ def render_html_body(report: ProgramReport) -> str:
         if p.convexity is not None
         else "&mdash;"
     )
-    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "&mdash;"
-    skew_str = (
-        escape(
-            describe_skew_percentile(
-                mc.skew_percentile,
-                mc.skew_lookback_days,
-            ),
-        )
-        if mc.skew_percentile is not None
-        else "&mdash;"
-    )
-
     compliance_rows_html = "\n".join(
         f"<tr>"
         f"<td>{escape(r.metric)}</td>"
@@ -2119,53 +2312,26 @@ def render_html_body(report: ProgramReport) -> str:
     if report.decision is not None:
         d = report.decision
         note_html = (
-            f'<p class="note">withheld: data quality &mdash; '
+            f'<p class="note">withheld: market readings &mdash; '
             f"{escape(d.data_quality_note)}</p>"
             if d.data_quality_note is not None
             else ""
         )
-        decision_html = f"""<h2>7. Decision &amp; entry timing</h2>
+        decision_html = f"""<h2>7. Decision &amp; entry timing\
+{escape(_stale_suffix(mc))}</h2>
 <p><strong>Verdict:</strong> {escape(d.verdict)}</p>
 <p><strong>Rationale:</strong> {escape(d.rationale)}</p>
 {_not_covered_html(d)}<p><strong>Entry-timing recommendation:</strong> \
 {escape(d.entry_recommendation)}</p>
 {note_html}"""
 
-    if rf.realized is not None:
-        return_framing_html = _realized_framing_html(rf)
-    elif (
-        rf.weekly_carry_cost is not None
-        and rf.elapsed_days is not None
-        and rf.cumulative_carry_cost is not None
-        and rf.cumulative_since is not None
-        and rf.premium_paid_point_in_time is not None
-    ):
-        return_framing_html = f"""<table>
-<tr><th></th><th>Value</th></tr>
-<tr><td>Annual carry drag</td>\
-<td>&minus;{escape(_fmt_pct(rf.carry_drag_annual_pct))}</td></tr>
-<tr><td>Carry cost this period</td>\
-<td>{escape(_fmt_money(rf.weekly_carry_cost))} \
-over {rf.elapsed_days} day(s)</td></tr>
-<tr><td>Cumulative carry cost since {rf.cumulative_since}</td>\
-<td>{escape(_fmt_money(rf.cumulative_carry_cost))}</td></tr>
-<tr><td>Point-in-time premium invested</td>\
-<td>{escape(_fmt_money(rf.premium_paid_point_in_time))}</td></tr>
-</table>
-<p class="note">{escape(_WEEKLY_CARRY_NOTE)}</p>"""
-    else:
-        return_framing_html = f"""<table>
-<tr><th></th><th>Value</th></tr>
-<tr><td>Before-hedge return</td>\
-<td class="pending">PENDING</td></tr>
-<tr><td>Annual carry drag</td>\
-<td>&minus;{escape(_fmt_pct(rf.carry_drag_annual_pct))}</td></tr>
-<tr><td>After-hedge return</td>\
-<td class="pending">PENDING</td></tr>
-</table>
-<p class="note">{escape(_PENDING_NOTE)}</p>"""
+    return_framing_html = _return_framing_html(report.return_framing)
 
-    mon_advisory_html = ""
+    mon_advisory_html = (
+        ""
+        if m.unavailable_reason is None
+        else f"<p>Recommended advisory: {escape(m.unavailable_reason)}</p>"
+    )
     if m.recommended_cumulative_sell_pct is not None:
         gain_str_h = (
             escape(f"{m.current_gain_pct:+.1f}%")
@@ -2205,21 +2371,27 @@ over {rf.elapsed_days} day(s)</td></tr>
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
 <tr><td>Annual theta (carry cost)</td>\
-<td>{escape(_fmt_money(c.total_theta_annual))}</td></tr>
+<td>{
+        escape(_whole_book(_fmt_money(c.total_theta_annual), c.unpriced_lots))
+    }</td></tr>
 <tr><td>Carry as % of book notional</td>\
-<td>{escape(_fmt_pct(c.carry_pct_of_notional))}</td></tr>
+<td>{
+        escape(_whole_book(_fmt_pct(c.carry_pct_of_notional), c.unpriced_lots))
+    }</td></tr>
 <tr><td>IPS budget</td>\
 <td>&le;&#160;{escape(_fmt_pct(c.budget_annual_pct))}</td></tr>
 <tr><td>Status</td><td>{_pass_fail_html(c.within_budget)}</td></tr>
 </table>
+{unpriced_cost_html}
 
 <h2>2. Protection</h2>
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
 <tr><td>Premium paid</td>\
-<td>{escape(_fmt_money(p.premium_paid))} ({escape(p.premium_basis)})</td></tr>
+<td>{escape(_whole_book(_premium_text(p), c.unpriced_lots))}</td></tr>
 <tr><td>IPS crash scenario</td><td>{escape(crash_label_html)}</td></tr>
-<tr><td>Payoff ratio at crash</td><td>{ratio_str}</td></tr>
+<tr><td>Payoff ratio at crash</td>\
+<td>{_whole_book(ratio_str, c.unpriced_lots)}</td></tr>
 <tr><td>{escape(CONVEXITY_ROW_LABEL)}</td>\
 <td>{escape(_convexity_text(p))}</td></tr>
 <tr><td>IPS convexity target</td><td>{target_band_html}</td></tr>
@@ -2231,22 +2403,13 @@ distinct from the Offset Ratio (payoff per dollar of underlying loss \
 offset) shown on <code>/monitor</code>. See the handbook's \
 <a href="{_RATIO_DISAMBIGUATION_URL}">Ratio Disambiguation</a> page.</p>
 {expired_caveat_html}
+{protection_left_out_html}
 
-<h2>3. Market Context</h2>
-{caveat_html}
-<table>
-<tr><th>Metric</th><th>Value</th></tr>
-<tr><td>VIX</td><td>{vix_str}</td></tr>
-<tr><td>VIX regime</td><td>{_html_or_dash(mc.regime_label)}</td></tr>
-<tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
-<tr><td>Hedge-cost verdict</td>\
-<td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
-<tr><td>Data quality</td><td>{escape(_data_quality_cell(mc))}</td></tr>
-</table>
-{_input_lines_html(mc.input_lines)}
+{_market_context_html(mc)}
 
 <h2>4. Return Framing</h2>
 {return_framing_html}
+{return_notes_html}
 
 <h2>5. Monetization Realized</h2>
 <p>Realized gains: <strong>{escape(m.realized_label)}</strong></p>
@@ -2257,7 +2420,7 @@ offset) shown on <code>/monitor</code>. See the handbook's \
   IPS schedule: {m.schedule_steps} step(s) defined.
 </p>
 
-<h2>6. IPS Compliance</h2>
+<h2>6. IPS Compliance{escape(_stale_suffix(mc))}</h2>
 <table>
 <tr><th>Metric</th><th>Target</th><th>Actual</th><th>Status</th></tr>
 {compliance_rows_html}

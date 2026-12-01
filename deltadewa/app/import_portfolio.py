@@ -34,7 +34,10 @@ from typing import Any
 
 import requests
 
-from deltadewa.analysis.crash_repricing import describe_expired_legs, is_expired
+from deltadewa.analysis.crash_repricing import (
+    describe_expired,
+    is_expiry_reached,
+)
 from deltadewa.analysis.portfolio_shape import classify_portfolio_shape
 from deltadewa.state import STATE_FILENAME, ProgramState
 
@@ -121,7 +124,7 @@ def _warn_if_non_conforming(state: ProgramState) -> None:
     deliberately — so this never affects the exit code; it just makes sure
     the warning can't be missed in a ``docker exec`` log.
     """
-    shape = classify_portfolio_shape(state.portfolio)
+    shape = classify_portfolio_shape(state.record)
     if shape.is_conforming:
         return
     rule = "!" * _NOTICE_RULE_WIDTH
@@ -146,9 +149,9 @@ def _warn_if_expired_legs(state: ProgramState) -> None:
     never-affects-the-exit-code posture.
     """
     expired = [
-        position
-        for position in state.portfolio.positions
-        if is_expired(position, valuation_date=state.portfolio.valuation_date)
+        leg
+        for leg in state.record.legs
+        if is_expiry_reached(leg.expiry, valuation_date=state.valuation_date)
     ]
     if not expired:
         return
@@ -159,7 +162,8 @@ def _warn_if_expired_legs(state: ProgramState) -> None:
         "imported book:",
         file=sys.stderr,
     )
-    for label in describe_expired_legs(expired):
+    for leg in expired:
+        label = describe_expired(leg.strike_price, leg.option_type, leg.expiry)
         print(f"  - {label}", file=sys.stderr)
     print(rule, file=sys.stderr)
 
@@ -282,7 +286,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     dest = args.export_dir / STATE_FILENAME
     print(
-        f"Loaded {len(state.portfolio.positions)} position(s) from "
+        f"Loaded {len(state.record.legs)} position(s) from "
         f"{args.portfolio_path} into {dest}",
     )
     _warn_if_non_conforming(state)

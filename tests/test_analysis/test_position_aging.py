@@ -27,6 +27,7 @@ from deltadewa.ips_config import (
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today, program_date
 from tests.ips_sections import policy_sections
 
@@ -98,7 +99,7 @@ def _portfolio_with(
     now: datetime | None = None,
 ) -> OptionPortfolio:
     spot = positions[0].option.spot_price if positions else 100.0
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=spot,
         valuation_date=program_date(now=now),
     )

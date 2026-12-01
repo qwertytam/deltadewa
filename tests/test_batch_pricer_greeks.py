@@ -7,9 +7,10 @@ from datetime import timedelta
 import numpy as np
 import pytest
 
-from deltadewa import OptionPortfolio, OptionValuation
+from deltadewa import OptionValuation
 from deltadewa.batch_pricer import BatchPricer
 from deltadewa.constants import ExerciseStyle, FDGridResolution, OptionType
+from tests.book_helpers import FlatVolPortfolio
 
 
 def _make_pricer(portfolio, **kwargs) -> BatchPricer:
@@ -31,7 +32,7 @@ class TestBatchPricerGreeks:
         valuation_date = dt.now(tz=datetime.UTC)
         maturity = valuation_date + timedelta(days=45)
 
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -78,7 +79,7 @@ class TestBatchPricerGreeks:
         valuation_date = dt.now(tz=datetime.UTC)
         maturity = valuation_date + timedelta(days=30)
 
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=50.0,
             spot_price=100.0,
             volatility=0.3,
@@ -127,7 +128,7 @@ class TestBatchPricerGreeks:
         valuation_date = dt.now(tz=datetime.UTC)
         maturity = valuation_date + timedelta(days=30)
 
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.3,
@@ -158,7 +159,7 @@ class TestBatchPricerGreeks:
 
     def test_invalid_greek_raises_value_error(self) -> None:
         """Requesting an unknown greek name must raise ValueError."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.3,
@@ -192,7 +193,7 @@ class TestBatchPricerGreeks:
         maturity = now + timedelta(days=1)
         valuation_date = now + timedelta(days=2)
 
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.3,
@@ -235,7 +236,7 @@ class TestBatchPricerGreeks:
         valuation_date = dt.now(tz=datetime.UTC)
         maturity = valuation_date + timedelta(days=30)
 
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=10.0,
             spot_price=100.0,
             volatility=0.3,
@@ -267,7 +268,7 @@ class TestBatchPricerGreeks:
         valuation_date = dt.now(tz=datetime.UTC)
         maturity = valuation_date + timedelta(days=30)
 
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.3,

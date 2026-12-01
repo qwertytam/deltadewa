@@ -9,6 +9,7 @@ from deltadewa.analysis.maturity import (
 )
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 
 DEFAULT = DEFAULT_MATURITY_BUCKETS
@@ -81,7 +82,7 @@ class TestMaturityMixin:
     """Test cases for MaturityMixin."""
 
     def test_add_maturity_buckets_adds_both_columns(self) -> None:
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -103,7 +104,7 @@ class TestMaturityMixin:
 
     def test_days_to_expiry_uses_the_valuation_date(self) -> None:
         """#182: a what-if valuation date must move the buckets."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             valuation_date=days_from_today(0),
@@ -131,7 +132,7 @@ class TestVegaByMaturityBucket:
 
     @staticmethod
     def _ladder(*days: int) -> OptionPortfolio:
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             valuation_date=days_from_today(0),
@@ -224,7 +225,7 @@ class TestVegaByMaturityBucket:
 
     def test_empty_book_returns_zero_filled_buckets(self) -> None:
         """Degenerate case: an empty book is a real all-zero reading."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.EUROPEAN,
         )
 

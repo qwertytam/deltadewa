@@ -7,6 +7,7 @@ support (no figure from one mark, no start date it does not have).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -63,12 +64,99 @@ def _three_marks(*, fees: float | None = 0.0) -> PositionHistory:
     )
 
 
+class TestAMarkThatLeftALotOut:
+    """An amount measured to or from it is over part of the book."""
+
+    @staticmethod
+    def _framed(*, at_start: bool) -> tuple[dict[str, str], list[str]]:
+        unpriced = replace(
+            leg("b", 5, 4.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        whole = (leg("a", 10, 10.0), leg("b", 5, 4.0))
+        partial = (leg("a", 10, 10.0), unpriced)
+        history = PositionHistory(
+            marks=(
+                mark(D0, partial if at_start else whole, is_opening=True),
+                mark(D1, whole if at_start else partial),
+            ),
+        )
+        section = build_realized_carry_section(
+            history,
+            feed_down_after_sessions=3,
+        )
+        rows, notes = realized_framing_rows(_framing(section))
+        return dict(rows), notes
+
+    @pytest.mark.parametrize("at_start", [True, False])
+    def test_no_carry_amount_is_printed(self, at_start: bool) -> None:
+        rows, notes = self._framed(at_start=at_start)
+
+        realized = [v for k, v in rows.items() if k.startswith("Realized")]
+        assert realized
+        assert set(realized) == {"not measured"}
+        after = next(v for k, v in rows.items() if k.startswith("After-hedge"))
+        assert after == "not measured"
+        before = next(v for k, v in rows.items() if k.startswith("Before-"))
+        assert before != "not measured"
+        assert any("not priced at the" in note for note in notes)
+
+    def test_the_opening_value_is_not_stated_from_part_of_the_book(
+        self,
+    ) -> None:
+        _, notes = self._framed(at_start=True)
+
+        (carried,) = [n for n in notes if n.startswith("No position history")]
+        assert "its value is not measured" in carried
+        assert "$" not in carried
+
+
+class TestAStaleEndMark:
+    """A6: a mark on last good prices is a mark, and the reader is told."""
+
+    @staticmethod
+    def _notes(sessions_behind: int, *, limit: int | None) -> list[str]:
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0),), is_opening=True),
+                mark(
+                    D1,
+                    (leg("a", 10, 9.5),),
+                    sessions_behind=sessions_behind,
+                ),
+            ),
+        )
+        section = build_realized_carry_section(
+            history,
+            feed_down_after_sessions=limit,
+        )
+        _, notes = realized_framing_rows(_framing(section))
+        return [note for note in notes if "marked on prices" in note]
+
+    def test_past_the_limit_it_is_said(self) -> None:
+        assert self._notes(5, limit=3) == [
+            f"On {D1} the book was marked on prices 5 sessions old.",
+        ]
+
+    @pytest.mark.parametrize(("behind", "limit"), [(3, 3), (0, 3), (5, None)])
+    def test_within_the_limit_or_without_one_it_is_not(
+        self,
+        behind: int,
+        limit: int | None,
+    ) -> None:
+        assert self._notes(behind, limit=limit) == []
+
+
 class TestSection:
     """Which spans are shown, and when there is nothing to show."""
 
     def test_not_started(self) -> None:
         """No marks: nothing measured, no start date claimed."""
-        section = build_realized_carry_section(PositionHistory())
+        section = build_realized_carry_section(
+            PositionHistory(), feed_down_after_sessions=3
+        )
         assert section.status is RealizedStatus.NOT_STARTED
         assert section.history_start is None
 
@@ -77,7 +165,9 @@ class TestSection:
         history = PositionHistory(
             marks=(mark(D0, (leg("a", 10, 10.0),), is_opening=True),),
         )
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
         assert section.status is RealizedStatus.ONE_MARK
         assert section.history_start == D0
         assert section.opening_value == pytest.approx(10_000.0)
@@ -91,14 +181,18 @@ class TestSection:
                 mark(D1, (leg("a", 10, 9.0),)),
             ),
         )
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
         assert section.status is RealizedStatus.MEASURED
         assert section.inception is not None
         assert section.latest is None
 
     def test_three_marks(self) -> None:
         """Since inception, plus the latest period, plus the hedged return."""
-        section = build_realized_carry_section(_three_marks())
+        section = build_realized_carry_section(
+            _three_marks(), feed_down_after_sessions=3
+        )
         assert section.inception is not None
         assert section.latest is not None
         assert (section.latest.start, section.latest.end) == (D1, D2)
@@ -118,7 +212,11 @@ class TestRows:
     def test_measured_rows_and_notes(self) -> None:
         """Theta is relabelled as theta, and the start is stated."""
         rows, notes = realized_framing_rows(
-            _framing(build_realized_carry_section(_three_marks())),
+            _framing(
+                build_realized_carry_section(
+                    _three_marks(), feed_down_after_sessions=3
+                )
+            ),
         )
         labels = [label for label, _ in rows]
         assert labels[:3] == [
@@ -140,7 +238,11 @@ class TestRows:
         """V0 10,000 + P 2,000 - R_routine 0 - V1 1,500 = 10,500 gross."""
         rows = dict(
             realized_framing_rows(
-                _framing(build_realized_carry_section(_three_marks())),
+                _framing(
+                    build_realized_carry_section(
+                        _three_marks(), feed_down_after_sessions=3
+                    )
+                ),
             )[0],
         )
         gross = rows["Realized carry since 2026-11-07, gross"]
@@ -161,7 +263,11 @@ class TestRows:
             ),
         )
         _, notes = realized_framing_rows(
-            _framing(build_realized_carry_section(history)),
+            _framing(
+                build_realized_carry_section(
+                    history, feed_down_after_sessions=3
+                )
+            ),
         )
         assert any("(7 reason(s))" in note for note in notes)
         assert sum(note.startswith("- OPEN") for note in notes) == 5
@@ -192,7 +298,9 @@ class TestRows:
                 mark(D2, (leg("b", 5, 3.0),)),
             ),
         )
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
         assert section.inception is not None
         assert section.inception.reconcilable
         assert section.latest is not None
@@ -221,7 +329,9 @@ class TestRows:
                 mark(D2, (leg("b", 5, 3.0),)),
             ),
         )
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
         assert section.latest is not None
         assert not section.latest.reconcilable
 
@@ -235,7 +345,11 @@ class TestRows:
         history = PositionHistory(marks=(mark(D0, is_opening=True),))
         rows = dict(
             realized_framing_rows(
-                _framing(build_realized_carry_section(history)),
+                _framing(
+                    build_realized_carry_section(
+                        history, feed_down_after_sessions=3
+                    )
+                ),
             )[0],
         )
         assert rows["Realized carry"] == (

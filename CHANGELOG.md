@@ -17,7 +17,116 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+Part A of the quarterly-operator design (`docs/quarterly-operator.md`): the
+pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
+"Upgrading 2.x to 3.0.0".
+
+### Changed
+
+- **Breaking: the feed is the only source of spot, the rate and every held
+  option's IV** (#525). No spot, rate or volatility is typed any more, and
+  nothing falls back to a typed one. Each lot is priced from the newest close
+  that quotes it, else from the backed-up chain history, else, for a contract
+  never quoted, from its own opening fill; otherwise it is **not priced** and
+  every whole-book verdict reads unmeasured. The dividend yield is the one
+  pricing input still typed. An override of spot or one option's IV remains,
+  as an emergency tool in a closed disclosure.
+- **Breaking: the saved files change format.** A saved or hand-written book
+  now has a `book:` section and no market input, and is refused if it names
+  one. Position history records and weekly snapshots change too. **Before the
+  first digest:** run `python -m deltadewa.upgrade_to_3` (dry run), then with
+  `--write`, which backs the files up and checks each one loads (RUNBOOK §9).
+- **Breaking: `ips.yaml` keys.** Removed: `pricing_inputs`,
+  `pricing_feed.adopt`, `pricing_feed.chain_source` and
+  `liquidity.observation_max_age_days`. Renamed:
+  `pricing_feed.max_quote_age_sessions` to `feed_down_after_sessions`, and
+  `market_environment.spot_divergence_warn_pct` to
+  `index_spot_divergence_warn_pct`. New and required:
+  `review.dividend_yield_max_age_days`. `pricing_feed` is now required. Each
+  old key is refused by name. **Before deploying:** edit the host's
+  `config/ips.yaml`; the upgrade's dry run prints the list.
+- **With one lot not priced, nothing grades the rest as the whole book.**
+  Besides the compliance rows: the net delta, theta and gamma triggers and
+  the monetization schedule (both pages and the digest) read unmeasured.
+  Expiry, rally since entry and the convexity cliff need no price, so they
+  count the lot. The roll plan, roll status and position aging name it with
+  its days to expiry. The hedge triggers panel no longer says every trigger
+  is inside its band when one could not be read. Week over week, a change
+  in the worst roll verdict says when either week left a lot out, and a ROLL
+  NOW count that stops at such a week says it may be longer.
+- **With one lot not priced, `/monitor` and the digest show no whole-book
+  figure.** `/monitor`'s crash scenario and carry, and its position total, and
+  the digest's cost, protection and return figures, realized carry measured
+  to or from such a week included, read "not measured". Lot-by-lot rows stay.
+  `/design` keeps totals over the priced lots, and each panel names what it
+  leaves out. The running carry total starts again after such a week.
+- **One freshness alarm: PRICING FEED DOWN.** It fires when the prices are
+  more than `feed_down_after_sessions` sessions old, there is no chain close
+  at all, or nothing is priced. It
+  is worked out when a page or `/health` is asked, so a refresh that stops
+  shows without a restart. Past the limit the book is still priced on the
+  last good close, verdicts say how old it is, and the digest headline starts
+  with it. Stale market readings, an active override and a due dividend are
+  said and no longer set `/health` to `degraded`. `/health` has a `pricing`
+  block in place of `pricing_inputs` and `market_data.resolution`.
+- **A lot on an old quote is said, apart from the alarm.** A contract the
+  chain stops quoting is priced on its last good quote, or its opening fill,
+  however old. Past `feed_down_after_sessions`, and older than the other
+  prices, the header and digest §3 say so, the compliance strip and digest §6
+  and §7 are marked ("1 lot on a quote n sessions old"), and `/health` counts
+  it in `pricing.lots_on_old_quotes` with `status` unchanged.
+- **With nothing priced, the program says so.** Both pages show only the
+  Market data panel and what to do, and the digest sends a short notice,
+  pings its heartbeat and writes no snapshot.
+- **A roll's cost is not measured where the chain cannot price the new
+  strike.** It was estimated on the held lot's own IV, unlabelled, which on a
+  skewed chain misstates it badly. Both roll panels now say why, where the
+  figure would be. There is no stand-in for a roll's target strike either.
+- **One spot everywhere.** Pages show the index level the chain was struck at.
+  The CBOE index close is only a cross-check, on `/health`.
+- **Candidates the chain cannot price are unmeasured.** There is no flat book
+  volatility to fall back on. Monte Carlo diffuses at the chain's
+  at-the-money IV, or at VIX as a labelled proxy.
+- **`/monitor`'s collapsed Market data section says what the book is priced
+  on** in its summary line.
+- **Wording.** With no compliance row measured, the strip says nothing could
+  be checked, not that nothing is out of policy. A withheld timing verdict
+  says "market readings" (VIX, term structure, SKEW), so "market data" means
+  only what prices the book.
+
+### Added
+
+- **A Market data panel** on `/design`, read-only on `/monitor`: each lot's
+  IV, where it came from, and the quote behind it with its spread, open
+  interest, volume and what is wrong with it, in words.
+- **The daily chain history records the rate**, so it can price the book
+  after a restore.
+
+### Fixed
+
+- **A change whose save failed is now shown as made.** The saved record kept
+  it and the pages did not.
+- **A digest with no sections no longer explains section numbers**: the
+  build-failure alert's footer pointed readers at sections it did not have.
+- **The header follows an edit on `/design`.** It is redrawn after a change,
+  so a new override, an unpriced lot or a confirmed dividend shows without a
+  page load. A change that makes the book priced or unpriced loads the page
+  again, and so does moving a `/monitor` dial on a page opened before a lot
+  stopped pricing.
+
+### Removed
+
+- The **Pricing inputs**, **Pricing input provenance** and **Liquidity check**
+  panels, the hand-entered broker quote, **Mark pricing inputs reviewed** and
+  its stamps, the BOOK zone's spot box and volatility field, the sizing
+  workbench's volatility override, `/monitor`'s book-versus-observed spot
+  line, and the CSV export.
+
+- **The one-time 1.x converter, `deltadewa.upgrade_to_2`** (#527). The host
+  is converted. Its steps, RUNBOOK §9 "Upgrading 1.x to 2.0.0", go with it.
+  The 2.0.0 entry below names both, and the `v2.0.1` tag still holds them.
+  To convert a 1.x backup, run the script from that tag (RUNBOOK §7); the
+  message that refuses a 1.x book now says so.
 
 ## [2.0.1] - 2026-11-30
 

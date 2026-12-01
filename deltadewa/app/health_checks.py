@@ -79,99 +79,40 @@ batch exists to remove.
 book — ``/health``'s own existing comment (``factory.py``) forbids both,
 since this backs a dead-man's-switch ping, not a page render.
 
-What ``status`` degrades on, and what it stays quiet about (#393)
------------------------------------------------------------------
+What ``status`` degrades on, and what it stays quiet about
+----------------------------------------------------------
 
-``status`` covers two things: the boot wiring above, and data freshness.
-``assess_freshness`` below is the second half. The rule, in one sentence:
+``status`` covers two things: the boot wiring above, and the pricing
+feed. For the feed there is **one rule** (A3, replacing #398's two
+channels): ``status`` degrades iff the feed alarm fires, graded at the
+time of the request by ``analysis.pricing_resolution.feed_alarm``, the
+rule the pages' header and the digest read. It fires when the priced
+session is more than ``pricing_feed.feed_down_after_sessions`` behind,
+there is no chain close at all, or nothing is priced.
 
-    ``status`` degrades on a freshness state only when that state means a
-    **machine stopped doing its job**, or that **no review has ever
-    happened at all**. It stays quiet when the state means a scheduled
-    human review is merely *overdue*.
+Deliberately quiet, because each is either normal or a scheduled review
+rather than a stopped machine, and a permanently degraded dead-man's
+switch is a false green from the other side:
 
-Concretely, over the ``ProvenanceLedger`` (``analysis/provenance.py``)
-``/health`` already builds for its ``market_data``/``pricing_inputs``
-objects — two channels, two cuts on the one ``FRESH < AGING < UNKNOWN <
-MISSING`` ordering:
+- the market-environment series (VIX term structure, SKEW) going stale:
+  they do not price the book;
+- the dividend yield being due for confirmation, and any active override:
+  both are shown on every page and in the digest;
+- last good prices inside the limit;
+- one lot on a quote or fill past the limit while the other prices are
+  newer: ``pricing.lots_on_old_quotes`` counts it.
 
-- **Fetched** (``market_data``) degrades at ``STALE_OR_WORSE`` —
-  ``STALE``/``STATIC``/``UNAVAILABLE``. ``LIVE`` and ``CACHED`` stay
-  quiet.
-- **Hand-entered** (``pricing_inputs.worst``) degrades at ``UNKNOWN`` or
-  worse. ``AGING`` stays quiet. (``MISSING`` is unreachable here — see
-  ``Freshness.MISSING``.)
-
-**Why the two channels take different cuts.** They answer different
-questions, and only one of them is a fact about the program's health.
-
-The fetched channel's grade is a fact about *the machine*: the refresh
-job either ran and got data or it did not, and no human can make the
-reading fresher by hand. Anything worse than ``CACHED`` means an
-automated thing that should be running isn't — exactly what a
-dead-man's switch exists to report, and it clears by itself when the job
-recovers. ``CACHED`` is the normal steady state, and #368 is the record
-of why a routinely-lagged series (FRED's VIXCLS) must not read as a dead
-pipeline.
-
-The hand-entered channel's ``AGING`` is a fact about *the operator's
-review calendar*: "a confirmation is overdue against
-``ips_config.pricing_inputs``". Note the arithmetic before tightening
-this: the shipped policy is ``spot_max_age_days: 1``, so a book
-confirmed on Friday is ``AGING`` by Sunday and stays that way every day
-nobody logs in — on a program whose review rhythm is a *weekly* digest,
-that is most days. Wiring it into ``status`` would leave ``/health``
-degraded for the majority of the program's life, and a permanently
-degraded dead-man's switch is the same false-green failure arriving from
-the other side: the reader stops reading the field. It is the identical
-argument ``chrome.py``'s module docstring makes for why the banner never
-mounts on a merely ``CACHED`` reading. ``AGING`` already has the right
-surface — the banner and the provenance panel, read by the same human
-whose review is overdue — and ``/health`` still *renders* it under
-``pricing_inputs``; it just isn't in the headline.
-
-``UNKNOWN`` is in, and that is not an inversion of the ordering above —
-it is one notch higher on the same scale, for two reasons. It is
-categorically different from ``AGING``: ``AGING`` means a review is
-late, ``UNKNOWN`` means *there is no review to be late*, i.e. the ledger
-has no basis at all for a number the book is priced on (``Freshness``'s
-own docstring makes the same argument for ranking it worse — an aging
-input's damage is bounded, an unconfirmed one's is not). And it latches
-rather than recurs: ``add_position`` stamps ``volatility_as_of`` at
-entry and ``update_market_conditions`` stamps on change, so once an
-operator clears it with the confirm-gated
-``ProgramState.mark_inputs_reviewed`` no routine operation puts it back.
-A signal that fires once per book and then stays off is not alarm
-fatigue; it is the migration working.
-
-**One definition, not a second.** ``assess_freshness`` itself — this
-rule, both cuts, and the ``STALE_OR_WORSE``/``UNCONFIRMED_OR_WORSE`` sets
-— now lives in ``analysis/provenance.py`` and is imported here rather
-than defined here (#398). It started life in this module for #393; #398
-found the weekly digest gating its own "STALE DATA —" headline (and the
-embedded program report's own Market Context caveat) on
-``ProvenanceLedger.combined_quality`` instead — that set applied to
-*both* channels at once, mapping a hand-entered ``AGING`` to
-``DataQuality.STALE``, so a spot stamp one day past a one-day cadence
-read as indistinguishable from a dead CBOE feed on the digest, the exact
-merge this endpoint has always deliberately refused (per #368,
-``worst_of()`` exists to prevent it). Rather than writing the digest a
-second, textually-identical copy of this rule — the same defect as two
-compliance graders answering the same question differently — the rule
-was generalized to its natural analysis-layer home so every alarm-shaped
-surface reads one definition.
+A resolver fault and a candidate-surface fault degrade ``status`` through
+their own fields.
 
 **Still two status words, not three.** A watcher that greps only
 ``status`` cannot tell a wiring fault from a freshness one, by design:
 the field answers one question — *should a human look at this program
 now?* — and both answers want the same first action, which is to open
-the payload. The distinguishing detail lives in three sibling nullable
-fields with one shape: ``provenance_error`` (#381) and
-``boot_wiring_error`` (#395) name a *fault in assessing*, and
-``freshness_reason`` names a *condition successfully assessed*. Hence
-"reason", not "error" — collapsing the two would undo the distinction
-#381 drew when it refused to reuse ``DataQuality.UNAVAILABLE`` for a
-code fault.
+the payload. The distinguishing detail lives in sibling nullable fields:
+``provenance_error`` (#381) and ``boot_wiring_error`` (#395) name a *fault
+in assessing*, and ``freshness_reason`` names a *condition successfully
+assessed*. Hence "reason", not "error".
 
 **This endpoint is not the program's dead-man's switch.** The three
 heartbeats (refresh, digest, backup) are pinged by the cron jobs
@@ -254,19 +195,26 @@ def check_ips_loaded(state: ProgramState) -> CheckResult:
 def check_exercise_style_wired(state: ProgramState) -> CheckResult:
     """#295's own class: ``default_exercise_style`` must reach the portfolio.
 
-    ``state.portfolio`` is never ``None``, so a presence check on the
-    object alone would have passed throughout #295 — the gap was one
-    field on it never getting set. Without this, ``add_position()`` raises
-    for any leg with no explicit ``exercise_style`` (``portfolio/core.py``).
+    A presence check on the priced book alone would have passed throughout
+    #295: the gap was one field on it never getting set. Without it,
+    ``add_position()`` raises for any leg with no explicit
+    ``exercise_style`` (``portfolio/core.py``). With nothing priced there is
+    no priced book, so the style the state would build it with is checked,
+    and the detail says so.
     """
-    style = state.portfolio.default_exercise_style
+    if state.priced:
+        style = state.portfolio.default_exercise_style
+        where = ""
+    else:
+        style = state.default_exercise_style
+        where = " (nothing is priced: checked on the state)"
     wired = style is not None
     detail = (
-        f"default_exercise_style={style.value}"
+        f"default_exercise_style={style.value}{where}"
         if style is not None
         else (
-            "default_exercise_style is unset on the live portfolio — "
-            "add_position() will raise for any leg with no explicit style"
+            "default_exercise_style is unset — add_position() will raise "
+            f"for any leg with no explicit style{where}"
         )
     )
     return CheckResult(name="exercise_style_wired", ok=wired, detail=detail)

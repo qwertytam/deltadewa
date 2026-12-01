@@ -27,7 +27,7 @@ from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.constants import ExerciseStyle
 from deltadewa.marketdata import StaticProvider
-from deltadewa.state import ProgramState
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
     from deltadewa.analysis.market_environment import MarketEnvironment
@@ -46,7 +46,7 @@ def _isolated_cache_dir(
 
 
 def _app(tmp_path: Path) -> ProgramDashApp:
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -158,7 +158,7 @@ class TestHealthGuard:
         payload = client.get("/health").get_json()
 
         assert payload["market_data"] is None
-        assert payload["pricing_inputs"] is None
+        assert payload["pricing"] is None
 
     def test_boot_wiring_still_reports_when_provenance_fails(
         self,

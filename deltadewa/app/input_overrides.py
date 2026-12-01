@@ -1,7 +1,7 @@
-"""Overriding a fetched input, and editing the dividend yield (9b, D5/D7).
+"""The emergency override and the dividend yield, as review then confirm.
 
-The logic behind `/design`'s Pricing inputs controls, with no Dash import, so
-it is tested with plain values, like :mod:`deltadewa.app.trade_entry`. Each
+The logic behind `/design`'s Market data controls, with no Dash import, so it
+is tested with plain values, like :mod:`deltadewa.app.trade_entry`. Each
 action is two steps, the idiom the trade forms use:
 
 1. :func:`review_entry` validates what was typed and says, in words, exactly
@@ -10,18 +10,15 @@ action is two steps, the idiom the trade forms use:
 2. :func:`record_entry` replays the same parsed entry into
    :class:`~deltadewa.state.ProgramState`.
 
-Three actions need that gate, because each changes what every number on every
-page is priced on:
+Each changes what every number on every page is priced on:
 
-* **Override spot or one option's IV**: your typed value is pinned above the
-  feed until you clear it (D7). Lasts until cleared, so it can be forgotten:
-  it is listed on `/monitor` and in the digest with its age and the feed's
-  figure beside it.
-* **Clear an override**: the feed prices it again; your value stays as the
-  fallback.
-* **Edit the dividend yield** (D5): never fetched (put-call parity cannot
-  separate it from funding and timing), so it is typed and confirmed
-  quarterly. Changing it re-solves every option's IV at the new yield.
+* **Override spot or one option's IV**: an emergency tool for when the feed's
+  number is wrong. Your value is pinned above the feed until you clear it,
+  and every page and the digest list it with its age and the feed's figure.
+* **Clear an override**: the feed prices it again.
+* **Edit the dividend yield**, or confirm it still holds: never fetched
+  (put-call parity cannot separate it from funding and timing), so it is
+  typed and confirmed quarterly. Changing it re-solves every option's IV.
 """
 
 from __future__ import annotations
@@ -31,8 +28,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
-from deltadewa.analysis.pricing_resolution import InputOrigin, OverrideKind
-from deltadewa.state import MAX_OVERRIDE_VOLATILITY
+from deltadewa.analysis.pricing_resolution import OverrideKind
+from deltadewa.portfolio.book_record import MAX_OVERRIDE_VOLATILITY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -56,8 +53,8 @@ TARGET_DIVIDEND: Final = "dividend"
 _IV_PREFIX: Final = "iv:"
 
 _LISTED: Final = (
-    "It is listed on /monitor and in the digest, with its age and what the "
-    "feed says, so it is not forgotten."
+    "Every page and the digest list it, with its age and what the feed says, "
+    "so it is not forgotten."
 )
 
 #: A typed IV below this many percent is almost certainly a fraction typed
@@ -131,7 +128,7 @@ def _number(raw: object, what: str) -> float:
 
 def _leg_id(target: str, state: ProgramState) -> str:
     position_id = target.removeprefix(_IV_PREFIX)
-    if all(p.position_id != position_id for p in state.positions_snapshot()):
+    if all(leg.position_id != position_id for leg in state.record.legs):
         raise InputEntryError(
             "That option is no longer in the book; pick it again.",
         )
@@ -199,23 +196,19 @@ def _feed_figure(state: ProgramState, entry: InputEntry) -> float | None:
     resolution = state.resolution
     if entry.kind in (EntryKind.OVERRIDE_SPOT, EntryKind.CLEAR_SPOT):
         value = resolution.spot
-    elif entry.position_id is not None and (
-        entry.position_id in resolution.legs
-    ):
-        value = resolution.legs[entry.position_id]
+    elif entry.position_id is not None:
+        value = resolution.legs.get(entry.position_id)
     else:
+        return None
+    if value is None:
         return None
     return value.value if value.from_feed else value.fetched
 
 
 def _leg_label(state: ProgramState, position_id: str | None) -> str:
-    for position in state.positions_snapshot():
-        if position.position_id == position_id:
-            option = position.option
-            return (
-                f"{option.option_type.value} {option.strike_price:g} exp "
-                f"{option.maturity_date:%Y-%m-%d}"
-            )
+    for leg in state.record.legs:
+        if leg.position_id == position_id:
+            return leg.label()
     return "that option"
 
 
@@ -223,22 +216,11 @@ def review_entry(entry: InputEntry, state: ProgramState) -> Review:
     """Say what confirming *entry* would do. Writes nothing.
 
     Raises:
-        InputEntryError: If the policy does not adopt the input, so there is
-            nothing to override.
+        InputEntryError: If the entry cannot be acted on.
 
     """
-    ips = state.ips_config
-    policy = ips.pricing_feed if ips is not None else None
     if entry.kind is EntryKind.DIVIDEND:
         return _review_dividend(entry, state)
-    adopt = frozenset(policy.adopt) if policy is not None else frozenset()
-    needed = "spot" if entry.kind.name.endswith("SPOT") else "volatility"
-    if needed not in adopt:
-        raise InputEntryError(
-            f"{needed} is not adopted from the feed (pricing_feed.adopt in "
-            "ips.yaml), so there is nothing to override. Edit the value "
-            "instead.",
-        )
     fed = _feed_figure(state, entry)
     if entry.kind is EntryKind.OVERRIDE_SPOT:
         return _review_override_spot(entry, state, fed)
@@ -254,20 +236,29 @@ def _review_override_spot(
 ) -> Review:
     value = _set_value(entry)
     ips = state.ips_config
+    ivs = (
+        (
+            "It does not re-solve the IVs read from the chain: they stay "
+            "solved at that close's own index level. A lot priced from its "
+            "opening fill, with no record of that day, is solved at your spot."
+        )
+        if state.resolution.priced_session is not None
+        else (
+            "There is no chain, so only a lot with an opening fill can be "
+            "priced; with no record of that day, its IV is solved at your spot."
+        )
+    )
     lines = [
         "Your spot prices every number on every page until you clear it.",
         _LISTED,
-        (
-            "It does not re-solve the options' IVs: they stay solved at the "
-            "chain's own index level."
-        ),
+        ivs,
     ]
     warnings: list[str] = []
     if fed is not None and fed > 0.0:
         gap = (value - fed) / fed * 100.0
-        lines.insert(0, f"The feed says {fed:,.2f} today.")
+        lines.insert(0, f"The feed says {fed:,.2f}.")
         threshold = (
-            ips.market_environment.spot_divergence_warn_pct
+            ips.market_environment.index_spot_divergence_warn_pct
             if ips is not None
             else None
         )
@@ -326,18 +317,24 @@ def _review_clear(
         if entry.kind is EntryKind.CLEAR_SPOT
         else _leg_label(state, entry.position_id)
     )
-    lines = ["Your typed value stays, as the fallback."]
+    lines: list[str] = []
     if fed is not None:
         shown = f"{fed:,.2f}" if what == "spot" else f"{fed:.2%}"
-        lines.insert(0, f"The feed says {shown}, and will price it again.")
+        lines.append(f"The feed says {shown}, and will price it again.")
+    else:
+        lines.append(
+            "The feed has no figure for it: without one, it will not be "
+            "priced.",
+        )
     return Review(f"Let the feed price {what} again.", tuple(lines))
 
 
 def _review_dividend(entry: InputEntry, state: ProgramState) -> Review:
     value = _set_value(entry)
-    current = state.entered.dividend_yield
+    current = state.record.dividend_yield.value
     return Review(
-        f"Set the dividend yield to {value:.2%} (it is {current:.2%}).",
+        f"Set the dividend yield to {value:.2%} (it is {current:.2%}), and "
+        "record it as confirmed today.",
         (
             (
                 "It is never fetched: put-call parity measures the dividend, "
@@ -346,7 +343,7 @@ def _review_dividend(entry: InputEntry, state: ProgramState) -> Review:
             ),
             (
                 "Every option's IV is solved at the book's rate and yield, "
-                "so changing it re-solves every adopted IV."
+                "so changing it re-solves every IV."
             ),
         ),
     )
@@ -362,8 +359,8 @@ def record_entry(entry: InputEntry, state: ProgramState) -> None:
 
     """
     kind = entry.kind
-    if kind is EntryKind.DIVIDEND:
-        state.update_market_conditions(dividend_yield=entry.value)
+    if kind is EntryKind.DIVIDEND and entry.value is not None:
+        state.set_dividend_yield(entry.value, confirm=True)
     elif kind is EntryKind.OVERRIDE_SPOT and entry.value is not None:
         state.set_input_override(OverrideKind.SPOT, entry.value, confirm=True)
     elif kind is EntryKind.OVERRIDE_IV and entry.value is not None:
@@ -381,14 +378,3 @@ def record_entry(entry: InputEntry, state: ProgramState) -> None:
             position_id=entry.position_id,
             confirm=True,
         )
-
-
-def origin_text(origin: InputOrigin) -> str:
-    """Return the label a table shows for an input's origin."""
-    return {
-        InputOrigin.FETCHED: "fetched",
-        InputOrigin.LAST_GOOD: "last good (feed not refreshed)",
-        InputOrigin.OVERRIDE: "your override",
-        InputOrigin.FALLBACK: "fallback: your value",
-        InputOrigin.ENTERED: "your value",
-    }[origin]

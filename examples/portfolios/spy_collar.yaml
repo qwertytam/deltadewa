@@ -2,11 +2,12 @@
 # A protective collar combines long puts (downside protection) with short calls (income generation)
 # This strategy limits both downside risk and upside potential
 
-market_parameters:
-  spot_price: 100.0
-  volatility: 0.20
-  risk_free_rate: 0.04
-  dividend_yield: 0.015
+# A saved book carries no market input: the pricing feed supplies spot, the
+# rate and every option's IV.
+book:
+  dividend_yield:             # the one typed pricing input
+    value: 0.015
+    confirmed_at: null
   underlying_quantity: 5000.0    # Long 5000 shares
   symbol: "SPY"
   contract_size: 100

@@ -19,24 +19,26 @@ from flask import jsonify
 
 from deltadewa.analysis.cache import ScenarioGridCache
 from deltadewa.analysis.market_environment import assess_market_environment
-from deltadewa.analysis.pricing_resolution import newer_cached_session
-from deltadewa.analysis.provenance import (
-    InputKind,
-    assess_freshness,
-    build_provenance_ledger,
+from deltadewa.analysis.pricing_resolution import (
+    newer_cached_session,
+    oldest_quote_sessions,
+    origin_at,
 )
+from deltadewa.analysis.provenance import build_provenance_ledger
+from deltadewa.analysis.spot_reading import check_spot
 from deltadewa.app.chrome import (
     NAV_ID,
     NavItem,
     build_chrome,
+    build_no_policy_chrome,
     build_page_nav,
     nav_items,
 )
 from deltadewa.app.health_checks import run_checks, summarize
 from deltadewa.app.pages import design, monitor
+from deltadewa.app.pages.design.book import BOOK_VERSION_STORE
 from deltadewa.app.panel_guard import safe_chrome, safe_page
 from deltadewa.clock import program_now, program_trading_date
-from deltadewa.ips_config import NO_POLICY_PRICING_INPUTS
 from deltadewa.marketdata import MarketDataError, default_cache_dir
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -44,7 +46,7 @@ from deltadewa.marketdata.releases import (
 )
 
 if TYPE_CHECKING:
-    from datetime import datetime
+    from datetime import date, datetime
 
     from dash.development.base_component import Component
     from flask import Flask, Response
@@ -111,18 +113,23 @@ def _market_data_payload(environment: MarketEnvironment) -> dict[str, Any]:
     }
 
 
-def _resolution_payload(
+def _pricing_payload(
     state: ProgramState,
     provider: MarketDataProvider,
     ips_config: IpsConfig | None,
+    ledger: ProvenanceLedger,
+    *,
+    now: datetime,
 ) -> dict[str, Any]:
-    """Build ``/health``'s ``market_data.resolution``: what the app priced on.
+    """Build ``/health``'s ``pricing`` object: what prices the book (A3).
 
-    Where each book-level input came from (``book``), how the legs split by
-    origin (``legs``: the dividend yield is always typed, so it is reported
-    on its own rather than inflating a count), when the process read the
-    prices (once, at start; a reload does not re-read them), and whether a
-    newer usable chain is cached that only a restart would adopt.
+    The priced session and how many sessions behind it is *now* beside the
+    policy limit, the held lots counted by origin, every active override
+    with the feed's own figure, when the dividend yield was last confirmed,
+    and the one place the chain's spot is cross-checked against the index
+    close (A2). ``resolved_at`` is when the process read the prices (once,
+    at start; a reload does not re-read them) and ``newer_cached_session``
+    says a newer usable chain waits for a restart.
 
     Never raises: ``/health`` is what a dead-man's switch reads, so a fault
     here is reported in the payload, never as a 500.
@@ -131,35 +138,78 @@ def _resolution_payload(
         resolution = state.resolution
         legs: dict[str, int] = {}
         for value in resolution.legs.values():
-            legs[value.origin.value] = legs.get(value.origin.value, 0) + 1
+            origin = origin_at(value, now=now).value
+            legs[origin] = legs.get(origin, 0) + 1
         try:
             newer = newer_cached_session(provider, ips_config, resolution)
         except Exception:  # pylint: disable=broad-exception-caught
             _logger.exception("/health: reading the newest cached chain failed")
             newer = None
         return {
-            "adopting": resolution.adopting,
+            "priced": ledger.priced,
+            "priced_session": _iso(ledger.priced_session),
+            "sessions_behind": ledger.sessions_behind,
+            "limit": ledger.feed_down_after_sessions,
+            "legs_by_origin": legs,
+            # A lot can rest on an old quote while the feed is current. Said
+            # here and on every surface; it does not move ``status``.
+            "oldest_quote_sessions_behind": oldest_quote_sessions(
+                resolution,
+                now=now,
+            ),
+            "lots_on_old_quotes": (
+                0 if ledger.old_quotes is None else ledger.old_quotes.lots
+            ),
+            "overrides": [
+                {
+                    "key": note.key,
+                    "label": note.label,
+                    "value": note.value,
+                    "feed_value": note.fetched,
+                    "set_at": note.set_at.isoformat(),
+                    "age_days": note.age_days,
+                }
+                for note in ledger.overrides
+            ],
+            "dividend_confirmed_at": (
+                None
+                if ledger.dividend is None
+                else _iso(ledger.dividend.confirmed_at)
+            ),
+            "spot_check": _spot_check_payload(state, ips_config),
             "resolved_at": resolution.resolved_at.isoformat(),
-            "session_date": (
-                resolution.session_date.isoformat()
-                if resolution.session_date is not None
-                else None
-            ),
-            "book": {
-                "spot": resolution.spot.origin.value,
-                "risk_free_rate": resolution.risk_free_rate.origin.value,
-                "dividend_yield": resolution.dividend_yield.origin.value,
-            },
-            "legs": legs,
-            "newer_cached_session": (
-                newer.isoformat() if newer is not None else None
-            ),
+            "newer_cached_session": _iso(newer),
             "error": resolution.error,
             "surface_error": resolution.surface_error,
         }
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        _logger.exception("/health: describing the resolution failed")
+        _logger.exception("/health: describing the pricing failed")
         return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+def _iso(value: date | None) -> str | None:
+    """Return *value* in ISO form, or ``None``."""
+    return None if value is None else value.isoformat()
+
+
+def _spot_check_payload(
+    state: ProgramState,
+    ips_config: IpsConfig | None,
+) -> dict[str, Any] | None:
+    """Build the chain-spot against index-close cross-check, or ``None``."""
+    if ips_config is None:
+        return None
+    check = check_spot(
+        state.resolution,
+        state.feed.index_spot,
+        warn_pct=(ips_config.market_environment.index_spot_divergence_warn_pct),
+    )
+    return {
+        "priced_session": _iso(check.priced_session),
+        "index_session": _iso(check.index_session),
+        "divergence_pct": check.divergence_pct,
+        "warn": check.warn,
+    }
 
 
 def _sessions_behind(
@@ -183,43 +233,35 @@ def _feed_payload(
     ips_config: IpsConfig | None,
     graded_at: datetime,
 ) -> dict[str, Any] | None:
-    """Build ``/health``'s ``market_data.feed``: the 9b pricing-feed series.
+    """Build ``/health``'s ``market_data.feed``: the pricing-feed series.
 
     The option chain and the policy's FRED rate series, each with the same
     quality / as_of / fetched_at triple ``series`` carries, plus
     ``sessions_behind``: how far the cached value is behind the newest one
     its source could have released at *graded_at*, the time of this request
-    (``None`` with nothing cached). Unlike the book's resolution, graded
-    once at start, this block reads the cache on every request, so it is
-    aged at the same moment: a refresh that has stopped must not read 0
-    behind beside a ``STALE`` quality because the app has not restarted.
-    ``None`` when ips.yaml has no ``pricing_feed`` section (nothing is
-    fetched).
+    (``None`` with nothing cached). Unlike ``pricing``, which describes the
+    session the app priced on at start, this block reads the cache on every
+    request, so a refresh that has stopped shows here before a restart.
+    ``None`` without an IPS policy (nothing is fetched).
 
     Deliberately **outside** ``market_data.series`` and outside
-    ``assess_market_environment`` (the four VIX-family readings). Each
-    series carries ``adopted``: whether an input in ``pricing_feed.adopt``
-    is priced on it. An adopted series counts toward ``status``, the banner
-    and the digest through the provenance ledger, which folds its quality
-    into ``market_data_quality``; one nothing adopts is only listed, so a
-    stale chain cannot degrade ``/health`` for an input nothing reads.
+    ``assess_market_environment`` (the four VIX-family readings), and it
+    never sets ``status``: only the one feed alarm does.
 
     Never raises. A series nothing has cached is ``UNAVAILABLE`` with null
     times (an ordinary state, not logged); anything else that goes wrong
     reading it is ``ERROR``, logged with its traceback, so a code fault
     never reads as an empty cache.
     """
-    if ips_config is None or ips_config.pricing_feed is None:
+    if ips_config is None:
         return None
     feed = ips_config.pricing_feed
-    readings: dict[str, Callable[[], Observation[Any]]] = {}
-    if feed.fetches_chain:
-        # chain_source: none lists no chain: nothing fetches one, and a
-        # chain an earlier source left in the cache is not read.
-        readings["chain"] = lambda: provider.get_option_chain(
-            ips_config.program.instrument
-        )
-    readings["rate"] = lambda: provider.get_rate(feed.rate_series)
+    readings: dict[str, Callable[[], Observation[Any]]] = {
+        "chain": lambda: provider.get_option_chain(
+            ips_config.program.instrument,
+        ),
+        "rate": lambda: provider.get_rate(feed.rate_series),
+    }
     payload: dict[str, Any] = {}
     for name, read in readings.items():
         try:
@@ -264,56 +306,18 @@ def _feed_payload(
             ),
             "sessions_behind": _sessions_behind(name, observation, graded_at),
         }
-    adopt = frozenset(feed.adopt)
-    adopted = {
-        "chain": bool(adopt & {"spot", "volatility"}) and feed.fetches_chain,
-        "rate": "risk_free_rate" in adopt,
-    }
-    for name, entry in payload.items():
-        # 9b: whether an adopted input is priced on this series. Counted
-        # toward ``status`` through the ledger (the series' quality folds
-        # into market_data_quality), not through this block.
-        entry["adopted"] = adopted[name]
     return payload
 
 
-def _pricing_inputs_payload(ledger: ProvenanceLedger) -> dict[str, Any]:
-    """Build ``/health``'s ``pricing_inputs`` object.
-
-    #367: a sibling of ``market_data``, deliberately never merged into it —
-    a stale hand-entered rate must not make this endpoint claim the
-    *fetched* market data feed is stale, which would just relocate #368's
-    confusion.
-    """
-    worst_hand_entered = ledger.worst_of(InputKind.HAND_ENTERED)
-    return {
-        "worst": (
-            worst_hand_entered.freshness.value
-            if worst_hand_entered is not None
-            else None
-        ),
-        "entries": [
-            {
-                "key": entry.key,
-                "label": entry.label,
-                "freshness": entry.freshness.value,
-                "as_of": (
-                    entry.as_of.isoformat() if entry.as_of is not None else None
-                ),
-                "age_days": entry.age_days,
-                "max_age_days": entry.max_age_days,
-                "detail": entry.detail,
-            }
-            for entry in ledger.by_kind(InputKind.HAND_ENTERED)
-        ],
-    }
+#: The element the shared header is drawn into, so an edit can redraw it.
+_CHROME_SLOT: Final = "chrome-slot"
 
 
 class FetchCapableProviderError(RuntimeError):
     """Raised when ``create_app`` is given a provider that can live-fetch.
 
     The app runs unattended and must never depend on network reachability —
-    a feed outage should degrade the chrome to STALE, not take the app
+    a feed outage should raise the header's alarm, not take the app
     down. Checked structurally via ``MarketDataProvider.is_read_only``
     rather than trusted from a docstring.
     """
@@ -347,12 +351,12 @@ def create_app(
         market_data: Market data provider. Must never perform a live
             fetch — pass a read-only provider (e.g.
             ``CboeFredProvider(read_only=True)``); this app only reads
-            cached/last-good values, so a feed outage degrades the chrome
-            to STALE rather than taking the app down. Enforced at
+            cached/last-good values, so a feed outage raises the header's
+            alarm rather than taking the app down. Enforced at
             construction via ``market_data.is_read_only``.
         ips_config: Hedge program policy, used to classify market
-            conditions for the chrome banner. ``None`` (no ips.yaml loaded)
-            uses the ``NO_POLICY_*`` values.
+            conditions and to age the prices for the header. ``None`` (no
+            ips.yaml loaded) shows a header saying nothing is priced.
 
     Returns:
         A ready-to-run ``Dash`` app.
@@ -383,16 +387,12 @@ def create_app(
     env_policy = (
         ips_config.market_environment if ips_config is not None else None
     )
-    pricing_inputs_policy = (
-        ips_config.pricing_inputs
-        if ips_config is not None
-        else NO_POLICY_PRICING_INPUTS
-    )
-    program_tz = ips_config.program.timezone if ips_config is not None else None
 
-    def _assess_provenance() -> tuple[MarketEnvironment, ProvenanceLedger]:
+    def _assess_provenance() -> tuple[
+        MarketEnvironment, ProvenanceLedger | None
+    ]:
         # Re-assessed per request (not baked in once at startup) so a feed
-        # outage that starts mid-session still shows STALE on the next
+        # outage that starts mid-session still shows its age on the next
         # page load. Cheap: market_data is expected to be read-only, i.e.
         # a local cache read, never a network call.
         #
@@ -403,14 +403,31 @@ def create_app(
         # reported it — see safe_chrome()'s docstring, and #376's refusal
         # of the same shortcut one layer down in monitor.py.
         environment = assess_market_environment(market_data, env_policy)
+        if ips_config is None:
+            return environment, None
+        program_tz = ips_config.program.timezone
         ledger = build_provenance_ledger(
             environment,
-            state.portfolio,
-            pricing_inputs_policy,
-            as_of=program_trading_date(program_tz).date(),
+            state.record,
+            ips_config.review,
             resolution=state.resolution,
+            as_of=program_trading_date(program_tz).date(),
+            now=program_now(program_tz),
         )
         return environment, ledger
+
+    def _chrome() -> html.Div:
+        ledger = _assess_provenance()[1]
+        if ledger is None:
+            return build_no_policy_chrome()
+        return build_chrome(
+            ledger,
+            newer_session=newer_cached_session(
+                market_data,
+                ips_config,
+                state.resolution,
+            ),
+        )
 
     def _serve_layout() -> html.Div:
         # Only the chrome (banner) is guarded: dcc.Location, nav, and
@@ -426,9 +443,7 @@ def create_app(
                 html.Div(
                     [
                         build_page_nav(_NAV_ITEMS, current=None),
-                        safe_chrome(
-                            lambda: build_chrome(_assess_provenance()[1]),
-                        ),
+                        html.Div(safe_chrome(_chrome), id=_CHROME_SLOT),
                     ],
                     className="chrome-shell",
                 ),
@@ -440,6 +455,17 @@ def create_app(
     app.layout = _serve_layout
     design.register_callbacks(app)
     monitor.register_callbacks(app)
+
+    @app.callback(
+        Output(_CHROME_SLOT, "children"),
+        Input(BOOK_VERSION_STORE, "data"),
+        prevent_initial_call=True,
+    )
+    def _refresh_chrome(_version: int) -> Component:
+        # The header lists overrides, unpriced lots and a due dividend, all
+        # of which a /design edit changes without a page load. The store
+        # exists only on /design, so no other page fires this.
+        return safe_chrome(_chrome)
 
     @app.callback(Output(NAV_ID, "children"), Input("url", "pathname"))
     def _render_nav(pathname: str | None) -> list[Component]:
@@ -474,7 +500,7 @@ def create_app(
         # (#364). Called fresh, never sharing _serve_layout()'s value.
         provenance_error: str | None = None
         market_data_payload: dict[str, Any] | None = None
-        pricing_inputs_payload: dict[str, Any] | None = None
+        pricing_payload: dict[str, Any] | None = None
         freshness_reason: str | None = None
         try:
             environment, ledger = _assess_provenance()
@@ -494,16 +520,19 @@ def create_app(
                 ips_config,
                 program_now(),
             )
-            market_data_payload["resolution"] = _resolution_payload(
-                state,
-                market_data,
-                ips_config,
-            )
-            pricing_inputs_payload = _pricing_inputs_payload(ledger)
-            # #393: the freshness half of "status". Only reachable on
-            # this branch — a raise above leaves no ledger to grade, and
-            # provenance_error already degrades status for that case.
-            freshness_reason = assess_freshness(ledger)
+            if ledger is not None:
+                pricing_payload = _pricing_payload(
+                    state,
+                    market_data,
+                    ips_config,
+                    ledger,
+                    now=program_now(),
+                )
+                # The one feed alarm, graded at this request (A3). Only
+                # reachable on this branch: a raise above leaves nothing to
+                # grade, and provenance_error already degrades status.
+                if ledger.alarm is not None:
+                    freshness_reason = ledger.alarm.sentence
 
         # #395: the same guard as _assess_provenance() above, one call
         # lower in the same route — run_checks()/summarize() carry no
@@ -513,7 +542,7 @@ def create_app(
         # raise here still reads as unhealthy even before boot_wiring_error
         # is consulted; boot_wiring stays None rather than a fabricated
         # all-failing table, matching how market_data_payload/
-        # pricing_inputs_payload stay None above.
+        # pricing_payload stay None above.
         boot_wiring_error: str | None = None
         wiring_status = "degraded"
         boot_wiring: dict[str, dict[str, Any]] | None = None
@@ -531,12 +560,9 @@ def create_app(
         # becoming a third or fourth status word: this is the field a dumb
         # watcher greps, so two values it can act on beat several it has
         # to learn. provenance_error/boot_wiring_error/freshness_reason
-        # are where the distinguishing detail lives. #393 decided which
-        # freshness states are in and which stay quiet — the rule and its
-        # alarm-fatigue reasoning are in health_checks.py's module
-        # docstring, and the short version is that a merely AGING
-        # hand-entered input is deliberately *not* in here, for the same
-        # reason chrome.py's banner stays quiet at CACHED.
+        # are where the distinguishing detail lives. Freshness degrades
+        # status on one condition only, the feed alarm: see
+        # health_checks.py's module docstring.
         status = (
             "degraded"
             if (
@@ -554,26 +580,27 @@ def create_app(
                 "status": status,
                 "state_loaded": state.loaded_from is not None,
                 "market_data": market_data_payload,
-                "pricing_inputs": pricing_inputs_payload,
+                # Null without an IPS policy, or when the assessment below
+                # raised.
+                "pricing": pricing_payload,
                 # #381: null unless the assessment itself raised, in which
-                # case market_data/pricing_inputs above are null and this
-                # names the fault — so a heartbeat watcher gets *an*
-                # answer, and a diagnosis, instead of a 500.
+                # case market_data/pricing above are null and this names
+                # the fault — so a heartbeat watcher gets *an* answer, and a
+                # diagnosis, instead of a 500.
                 "provenance_error": provenance_error,
-                # #393: null unless data freshness is what degraded
-                # status, in which case it names the channel, the grade
-                # and the entry. A *reason*, not an _error: unlike the
-                # two error fields it reports a condition this endpoint
-                # successfully assessed, not a failure to assess one.
+                # Null unless the feed alarm is what degraded status, in
+                # which case it is the alarm's own sentence, the header's.
+                # A *reason*, not an _error: it reports a condition this
+                # endpoint successfully assessed.
                 "freshness_reason": freshness_reason,
-                # 9b: null unless resolving the pricing inputs itself
-                # failed, in which case the book is priced on the typed
-                # values and this names the fault (the app still boots and
-                # the weekly email still sends).
+                # Null unless resolving the pricing inputs itself failed,
+                # in which case the book is priced on the recorded history
+                # or not at all, and this names the fault (the app still
+                # boots and the weekly email still sends).
                 "resolution_error": state.resolution.error,
-                # 9b: null unless candidates are on the flat volatility
-                # because the chain's surface could not be built (held legs
-                # are still priced on the chain); also degrades status.
+                # Null unless candidates are unmeasured because the
+                # chain's surface could not be built (held lots are still
+                # priced); also degrades status.
                 "surface_error": state.resolution.surface_error,
                 # #355: who last wrote the shared state file, and whether
                 # it has changed since this worker last read or wrote it

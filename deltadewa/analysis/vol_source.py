@@ -22,9 +22,13 @@ Rules, in order, and nothing is extrapolated:
 4. **Past the last listed expiry there is no volatility at all** (#521):
    :class:`~deltadewa.portfolio.vol_quote.BeyondChainError`, and the
    candidate is unmeasured.
-5. **The book's flat volatility**, labelled ``BOOK_FLAT``, anywhere else the
-   chain cannot say: a strike beyond the listed ones, an expiry before the
-   first, or where a neighbour has no usable quote.
+5. **Anywhere else the chain cannot say, the candidate is unmeasured too**
+   (9c.3): a strike beyond the listed ones, an expiry before the first, or
+   where a neighbour has no usable quote
+   (:class:`~deltadewa.portfolio.vol_quote.ChainGapError`).
+
+The surface is built from the newest cached chain, however old it is: its
+age is stated wherever candidates are shown.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from typing import TYPE_CHECKING, Final
 from deltadewa.analysis.chain_quotes import read_contract
 from deltadewa.portfolio.vol_quote import (
     BeyondChainError,
+    ChainGapError,
     VolOrigin,
     VolQuote,
     VolSource,
@@ -60,10 +65,10 @@ __all__ = [
 #: How many listed strikes either side to try before giving up on finding
 #: one with a usable quote. The wings thin out; a long walk would reach a
 #: strike so far from the candidate that interpolating to it means nothing.
-#: A bound on a search, not a policy threshold: past it the candidate falls
-#: back to the book's flat volatility, labelled ``BOOK_FLAT``, never to an
-#: invented one. (The interpolated IV is labelled ``BETWEEN_STRIKES`` whatever
-#: the bracket's width; a sparse wing gives a wide one.)
+#: A bound on a search, not a policy threshold: past it the candidate is
+#: unmeasured, never priced on an invented volatility. (The interpolated IV
+#: is labelled ``BETWEEN_STRIKES`` whatever the bracket's width; a sparse
+#: wing gives a wide one.)
 _MAX_NEIGHBOURS: Final = 6
 
 #: Two strikes closer than this are the same strike.
@@ -71,18 +76,11 @@ _STRIKE_TOLERANCE: Final = 1e-6
 
 _DAYS_PER_YEAR: Final = 365.0
 
-#: The origins that mean a candidate's IV was read off the fetched chain.
-_CHAIN_ORIGINS: Final = frozenset(
-    {VolOrigin.EXACT, VolOrigin.BETWEEN_STRIKES, VolOrigin.BETWEEN_EXPIRIES},
-)
-
 #: Words for each origin, in the order a reader should weigh them.
 _ORIGIN_WORDS: Final[tuple[tuple[VolOrigin, str], ...]] = (
     (VolOrigin.EXACT, "at a listed contract"),
     (VolOrigin.BETWEEN_STRIKES, "between listed strikes"),
     (VolOrigin.BETWEEN_EXPIRIES, "between listed expiries"),
-    (VolOrigin.OVERRIDE, "on your volatility override"),
-    (VolOrigin.BOOK_FLAT, "on the book's flat volatility"),
 )
 
 
@@ -104,7 +102,6 @@ class ChainVolSource:
         dividend_yield: float,
         feed: IpsPricingFeed,
         now: datetime,
-        book_vol: float,
     ) -> None:
         """Hold the chain and the inputs every IV is solved at.
 
@@ -115,7 +112,6 @@ class ChainVolSource:
             feed: The ``pricing_feed`` policy (spread and age limits).
             now: The instant quote age is graded at (aware): the one the
                 process resolved its prices at.
-            book_vol: The flat fallback volatility.
 
         """
         self._snapshot = snapshot
@@ -123,7 +119,6 @@ class ChainVolSource:
         self._dividend_yield = dividend_yield
         self._feed = feed
         self._now = now
-        self._book_vol = book_vol
         # Both roots: a contract listed only on the weekly root is still a
         # listed contract (``match`` prefers ``SPX`` where both list a date),
         # so an expiry only ``SPXW`` lists is exact, not interpolated.
@@ -152,11 +147,11 @@ class ChainVolSource:
             option_type: Call or put.
 
         Returns:
-            The IV and how it was decided; the book's flat volatility,
-            labelled, when the chain cannot say.
+            The IV and how it was decided.
 
         Raises:
             BeyondChainError: *maturity* is past the last listed expiry.
+            ChainGapError: The chain cannot price the candidate otherwise.
 
         """
         if self._expiries and maturity > self._expiries[-1]:
@@ -169,7 +164,7 @@ class ChainVolSource:
             between = self._between_expiries(maturity, option_type, strike)
             if between is not None:
                 return VolQuote(between, VolOrigin.BETWEEN_EXPIRIES)
-        return VolQuote(self._book_vol, VolOrigin.BOOK_FLAT)
+        raise ChainGapError(strike, maturity)
 
     # -- one listed expiry ------------------------------------------------
 
@@ -204,7 +199,7 @@ class ChainVolSource:
                 risk_free_rate=self._risk_free_rate,
                 dividend_yield=self._dividend_yield,
                 max_spread_pct=self._feed.max_spread_pct,
-                max_quote_age_sessions=self._feed.max_quote_age_sessions,
+                stale_after_sessions=self._feed.feed_down_after_sessions,
                 now=self._now,
             )
             self._solved_memo[key] = (
@@ -299,38 +294,37 @@ class ChainVolSource:
         return math.sqrt(variance / t_target)
 
 
-def vol_basis_note(quotes: Iterable[VolQuote | None]) -> str | None:
+def vol_basis_note(
+    quotes: Iterable[VolQuote | None],
+    *,
+    session: date | None = None,
+) -> str | None:
     """Say, in one sentence, what the candidates in view were priced on.
 
-    A panel that shows candidates priced on a surface must say so: the
-    reader otherwise assumes the book's flat volatility, which is what the
-    page said before the feed. Counts each origin, in the order that
-    matters (a candidate at a listed contract is better grounded than one
-    interpolated between expiries, which is better than the flat fallback).
+    Counts each origin, in the order that matters (a candidate at a listed
+    contract is better grounded than one interpolated between expiries).
 
     Args:
         quotes: One per candidate shown; ``None`` (a candidate with no
             recorded quote) is skipped.
+        session: The chain session the surface was built from, named when
+            given: a surface built on an old chain must say so.
 
     Returns:
-        The sentence, or ``None`` when every candidate is on the book's flat
-        volatility (nothing to say beyond what the page always said).
+        The sentence, or ``None`` when no candidate has a quote.
 
     """
     counts = Counter(q.origin for q in quotes if q is not None)
-    if not counts or set(counts) == {VolOrigin.BOOK_FLAT}:
+    if not counts:
         return None
-    if not set(counts) & _CHAIN_ORIGINS:
-        # Only your override and/or the flat fallback: nothing came from the
-        # chain, and saying "from the fetched chain" would be false.
-        return "Candidates are priced on the volatility you entered."
     parts = [
         f"{counts[origin]} {words}"
         for origin, words in _ORIGIN_WORDS
         if counts[origin]
     ]
+    from_close = "" if session is None else f" ({session} close)"
     return (
-        "Candidates are priced from the fetched chain: "
+        f"Candidates are priced from the fetched chain{from_close}: "
         + "; ".join(parts)
         + "."
     )

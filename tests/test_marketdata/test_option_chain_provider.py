@@ -18,7 +18,6 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-from deltadewa.ips_config import ChainSource
 from deltadewa.marketdata import (
     CboeFredProvider,
     MarketDataError,
@@ -91,7 +90,6 @@ def _provider(
     return CboeFredProvider(
         cache_dir=tmp_path,
         session=vendor.session,
-        chain_source=ChainSource.MARKETDATA,
         marketdata_token=_TOKEN,
         **kwargs,
     )
@@ -100,7 +98,6 @@ def _provider(
 def _reader(tmp_path: Path, **kwargs: Any) -> CboeFredProvider:
     return CboeFredProvider(
         cache_dir=tmp_path,
-        chain_source=ChainSource.MARKETDATA,
         read_only=True,
         **kwargs,
     )

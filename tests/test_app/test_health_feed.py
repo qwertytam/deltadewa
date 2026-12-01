@@ -1,11 +1,8 @@
-"""/health's ``market_data.feed``: the 9b feed series, listed not counted.
+"""/health's ``market_data.feed``: the pricing-feed series, listed.
 
 The option chain and the policy's FRED rate are reported beside the
-environment's four series, never inside them. ``market_data.series`` (and
-with it ``oldest_series``, the banner and ``status``) is the reduction
-``assess_market_environment`` builds, so a series added there would count at
-once. Nothing is priced on the feed yet, so a missing or stale chain must
-not degrade ``/health`` for an input nothing reads.
+environment's four series, never inside them, and they never set ``status``
+themselves: the one feed alarm does, from what the app priced on.
 """
 
 from __future__ import annotations
@@ -51,13 +48,9 @@ def _health(app) -> dict:
 
 
 class TestFeedSeries:
-    """What /health says about the chain and the rate.
+    """What /health says about the chain and the rate."""
 
-    The shipped example sets ``chain_source: none``; these tests read a
-    chain, so they load it with ``cboe``.
-    """
-
-    def test_chain_source_none_lists_only_the_rate(
+    def test_both_series_are_listed_when_the_policy_has_a_feed(
         self,
         tmp_path: Path,
     ) -> None:
@@ -74,25 +67,6 @@ class TestFeedSeries:
 
         feed = _health(app)["market_data"]["feed"]
 
-        assert set(feed) == {"rate"}
-
-    def test_both_series_are_listed_when_the_policy_has_a_feed(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        provider = cached_provider(
-            rates={"DGS1": 4.6},
-            chains={"SPX": parse_marketdata_chain(standard_chain())},
-        )
-        state = _fully_wired_state(tmp_path, chain_source="marketdata")
-        app = create_app(
-            state=state,
-            market_data=provider,
-            ips_config=state.ips_config,
-        )
-
-        feed = _health(app)["market_data"]["feed"]
-
         assert set(feed) == {"chain", "rate"}
         assert feed["chain"]["quality"] == "STATIC"
         assert feed["rate"]["quality"] == "STATIC"
@@ -101,7 +75,7 @@ class TestFeedSeries:
         self,
         tmp_path: Path,
     ) -> None:
-        state = _fully_wired_state(tmp_path, chain_source="marketdata")
+        state = _fully_wired_state(tmp_path)
         app = create_app(
             state=state,
             market_data=cached_provider(),
@@ -121,7 +95,7 @@ class TestFeedSeries:
         self,
         tmp_path: Path,
     ) -> None:
-        state = _fully_wired_state(tmp_path, chain_source="marketdata")
+        state = _fully_wired_state(tmp_path)
         app = create_app(
             state=state,
             market_data=cached_provider(),
@@ -137,7 +111,6 @@ class TestFeedSeries:
                 "as_of": None,
                 "fetched_at": None,
                 "sessions_behind": None,
-                "adopted": False,
             },
             "rate": {
                 "quality": "UNAVAILABLE",
@@ -145,18 +118,14 @@ class TestFeedSeries:
                 "as_of": None,
                 "fetched_at": None,
                 "sessions_behind": None,
-                "adopted": False,
             },
         }
         assert payload["provenance_error"] is None
 
-    def test_a_missing_chain_does_not_degrade_status(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """Listed, not counted: no input adopts it (the example's adopt: [])."""
+    def test_the_feed_block_never_sets_status(self, tmp_path: Path) -> None:
+        """Only the one alarm does: the book here is priced and current."""
         _write_matching_manifest(tmp_path)
-        state = _fully_wired_state(tmp_path, chain_source="marketdata")
+        state = _fully_wired_state(tmp_path)
         app = create_app(
             state=state,
             market_data=cached_provider(),
@@ -182,7 +151,7 @@ class TestFeedSeries:
             def get_option_chain(self, underlying: str):
                 raise RuntimeError("parser bug")
 
-        state = _fully_wired_state(tmp_path, chain_source="marketdata")
+        state = _fully_wired_state(tmp_path)
         app = create_app(
             state=state,
             market_data=Faulty(spot_prices={"SPX": 5000.0}, vix=18.0),
@@ -217,7 +186,6 @@ class TestFeedSeries:
 
         import requests
 
-        from deltadewa.ips_config import ChainSource
         from deltadewa.marketdata import CboeFredProvider
         from tests.marketdata_builders import close_stamp, md_response
 
@@ -235,7 +203,6 @@ class TestFeedSeries:
             cache_dir=cache,
             session=session,
             force_fetch=True,
-            chain_source=ChainSource.MARKETDATA,
             marketdata_token=_TOKEN,
         ).get_option_chain("SPX")
         asked = written.value.session_date
@@ -243,9 +210,8 @@ class TestFeedSeries:
         reader = CboeFredProvider(
             cache_dir=cache,
             read_only=True,
-            chain_source=ChainSource.MARKETDATA,
         )
-        state = _fully_wired_state(tmp_path, chain_source="marketdata")
+        state = _fully_wired_state(tmp_path)
         app = create_app(
             state=state,
             market_data=reader,
@@ -271,7 +237,7 @@ class TestFeedSeries:
         later = program_now() + timedelta(days=7)
         monkeypatch.setattr(
             "deltadewa.app.factory.program_now",
-            lambda: later,
+            lambda *_args: later,
         )
 
         assert (

@@ -390,7 +390,6 @@ class TestMaterialize:
                 sized.rungs[2],
             ),
             basis=sized.basis,
-            vol=sized.vol,
         )
 
         assert len(materialize_ladder(portfolio, emptied).positions) == 2

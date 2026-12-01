@@ -81,9 +81,7 @@ _SOURCE_TO_QUALITY: Final[dict[Source, DataQuality]] = {
     Source.STATIC: DataQuality.STATIC,
 }
 
-#: ``DataQuality`` from best to worst, the order ``Freshness`` follows
-#: (``LIVE``/``CACHED`` fresh, ``STALE`` aging, ``STATIC`` unconfirmed,
-#: ``UNAVAILABLE`` missing).
+#: ``DataQuality`` from best to worst.
 _QUALITY_SEVERITY: Final[dict[DataQuality, int]] = {
     DataQuality.LIVE: 0,
     DataQuality.CACHED: 1,
@@ -277,10 +275,8 @@ def _interpolate_band_position(value: float, low: float, high: float) -> float:
     """Linear-interpolate *value* between *low* and *high* into 0-100.
 
     A position inside the band, not a percentile — see
-    ``classify_vix_regime``.
-
-    Same approach as ``HealthMixin.calculate_vol_regime_percentile``:
-    0 = at/below low, 100 = at/above high, linear in between.
+    ``classify_vix_regime``. 0 = at/below low, 100 = at/above high, linear
+    in between.
     """
     if value <= low:
         return 0.0

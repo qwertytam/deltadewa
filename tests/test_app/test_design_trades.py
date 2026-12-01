@@ -24,16 +24,16 @@ from deltadewa.analysis.realized_carry import reconcile_book
 from deltadewa.app import trade_entry as te
 from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import design
-from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
-from deltadewa.portfolio.history import FillKind, mark_book
+from deltadewa.portfolio.history import FillKind
 from deltadewa.reporting.program_report import (
     RealizedStatus,
     build_realized_carry_section,
 )
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today, program_date
+from tests.state_helpers import FlatFeedState, mark_of
 
 from ..test_state_history import _history, _order
 
@@ -50,7 +50,7 @@ _TAG = "tranche-a"
 
 
 def _app(tmp_path: Path) -> ProgramDashApp:
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -188,7 +188,7 @@ class TestTheBlockIsOnThePage:
         assert referenced - on_page - built_later == set()
 
     def test_no_ips_page_shows_none_of_it(self, tmp_path: Path) -> None:
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / "missing.yaml",
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -224,7 +224,7 @@ class TestAReviewWritesNothing:
         assert "Close 4 of 10" in str(text)
         assert "Review the trade below" in status.children
         assert len(_history(state).load().fills) == fills_before
-        assert int(state.positions_snapshot()[0].quantity) == 10
+        assert int(state.record.legs[0].quantity) == 10
 
     def test_a_refused_form_keeps_the_confirm_row_hidden(
         self,
@@ -252,12 +252,7 @@ class TestAReviewWritesNothing:
         state = _app(tmp_path).program_state
         position = state.open_position(_order(10))
         state.history.append_mark(  # type: ignore[union-attr]
-            mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-                is_opening=True,
-            ),
+            mark_of(state, is_opening=True),
         )
         mark_day = te.last_mark_date(state)
         assert mark_day is not None
@@ -357,7 +352,7 @@ class TestAConfirmRecordsWhatWasReviewed:
 
         assert (version is no_update, recorded) == (True, False)
         assert "went wrong" in status.children
-        assert int(state.positions_snapshot()[0].quantity) == 10
+        assert int(state.record.legs[0].quantity) == 10
 
     def test_a_spread_roll_records_both_legs_atomically(
         self,
@@ -382,7 +377,9 @@ class TestAConfirmRecordsWhatWasReviewed:
             FillKind.CLOSE,
             FillKind.OPEN,
         ]
-        assert [p.option.strike_price for p in state.positions_snapshot()] == [
+        assert [
+            p.option.strike_price for p in list(state.portfolio.positions)
+        ] == [
             4400.0,
             4000.0,
         ]
@@ -406,7 +403,7 @@ class TestAConfirmRecordsWhatWasReviewed:
 
         assert (version is no_update, recorded) == (True, False)
         assert "already-expired" in status.children
-        assert [p.position_id for p in state.positions_snapshot()] == [
+        assert [p.position_id for p in list(state.portfolio.positions)] == [
             long_leg.position_id,
             short_leg.position_id,
         ]
@@ -524,7 +521,7 @@ class TestTheCallbacksFailSafely:
         assert status.children.startswith("Recorded:")
         assert (pending, hidden, disabled) == (None, True, False)
         assert fields is no_update  # the form stays as it was, and re-opens
-        assert int(state.positions_snapshot()[0].quantity) == 6
+        assert int(state.record.legs[0].quantity) == 6
 
     def test_a_lot_gone_between_review_and_write_reads_as_gone(
         self,
@@ -676,7 +673,7 @@ class TestAMaturityTheProgramDayHasReachedIsNotRecorded:
 
     @staticmethod
     def _lag(state: ProgramState) -> None:
-        state.update_market_conditions(
+        state.set_market(
             valuation_date=program_date() - timedelta(days=3),
         )
 
@@ -687,7 +684,7 @@ class TestAMaturityTheProgramDayHasReachedIsNotRecorded:
         """Control: the guard the forms used to rely on lets it through."""
         state = _app(tmp_path).program_state
         self._lag(state)
-        lot = state.portfolio.add_position(
+        lot = state.add_position(
             strike_price=3900.0,
             maturity_date=program_date() - timedelta(days=1),
             quantity=1,
@@ -733,7 +730,7 @@ class TestAMaturityTheProgramDayHasReachedIsNotRecorded:
         assert (version is no_update, recorded) == (True, False)
         assert "Leg 1: New maturity" in status.children
         assert "already-expired" in status.children
-        assert [p.position_id for p in state.positions_snapshot()] == [
+        assert [p.position_id for p in list(state.portfolio.positions)] == [
             long_leg.position_id,
             short_leg.position_id,
         ]
@@ -746,12 +743,7 @@ class TestAddWarnsWhenItIsBackdated:
     @staticmethod
     def _mark(state: ProgramState) -> date:
         state.history.append_mark(  # type: ignore[union-attr]
-            mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-                is_opening=True,
-            ),
+            mark_of(state, is_opening=True),
         )
         mark_day = te.last_mark_date(state)
         assert mark_day is not None
@@ -812,12 +804,11 @@ class TestAddWarnsWhenItIsBackdated:
 class TestTheUnsettledExpiryPrompt:
     def _book_with_an_expired_lot(self, state: ProgramState) -> OptionPosition:
         state.open_position(_order(5))
-        return state.portfolio.add_position(
+        return state.add_position(
             strike_price=3900.0,
             maturity_date=days_from_today(-3),
             quantity=2,
             option_type=OptionType.PUT,
-            reject_expired=False,
         )
 
     def test_is_silent_when_nothing_has_expired(self, tmp_path: Path) -> None:
@@ -853,12 +844,7 @@ class TestTheUnsettledExpiryPrompt:
         expired = self._book_with_an_expired_lot(state)
 
         flagged = {
-            leg.position_id
-            for leg in mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-            ).expired_unsettled_legs
+            leg.position_id for leg in mark_of(state).expired_unsettled_legs
         }
 
         assert flagged == {expired.position_id}
@@ -882,20 +868,19 @@ class TestThePromptAgreesWithTheMarkTheJobTakes:
     ) -> None:
         state = _app(tmp_path).program_state
         state.open_position(_order(5))
-        expiring = state.portfolio.add_position(
+        expiring = state.add_position(
             strike_price=3900.0,
             maturity_date=program_date(),
             quantity=2,
             option_type=OptionType.PUT,
-            reject_expired=False,
         )
         # The running app's date three days behind the program's.
-        state.update_market_conditions(
+        state.set_market(
             valuation_date=program_date() - timedelta(days=3),
         )
         assert (
             te.unsettled_lots(
-                state.positions_snapshot(),
+                state.record.legs,
                 valuation_date=state.portfolio.valuation_date,
             )
             == ()
@@ -903,18 +888,13 @@ class TestThePromptAgreesWithTheMarkTheJobTakes:
 
         prompted = expiring.position_id in str(design.unsettled_prompt(state))
 
-        fresh = ProgramState.load(
+        fresh = FlatFeedState.load(
             tmp_path,
             ips_path=_EXAMPLE_IPS_YAML,
             default_exercise_style=ExerciseStyle.EUROPEAN,
         )
         flagged = {
-            leg.position_id
-            for leg in mark_book(
-                fresh.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-            ).expired_unsettled_legs
+            leg.position_id for leg in mark_of(fresh).expired_unsettled_legs
         }
         assert prompted
         assert flagged == {expiring.position_id}
@@ -972,7 +952,7 @@ class TestDigestSectionFourReconciles:
 
     def _book(self, state: ProgramState) -> dict[str, OptionPosition]:
         """A pre-history book: legs already held enter at the opening mark."""
-        add = state.portfolio.add_position
+        add = state.seed_lot
         book: dict[str, OptionPosition] = {}
         book["held"] = add(
             strike_price=4150.0,
@@ -996,7 +976,7 @@ class TestDigestSectionFourReconciles:
         )
         book["expiring"] = add(
             strike_price=3500.0,
-            maturity_date=days_from_today(7),
+            maturity_date=program_date(),
             quantity=2,
             option_type=OptionType.PUT,
         )
@@ -1004,17 +984,12 @@ class TestDigestSectionFourReconciles:
 
     def _mark_on(self, state: ProgramState, *, days_ago: int) -> None:
         """Take a boundary mark as the program stood *days_ago* days back."""
-        state.update_market_conditions(
+        state.set_market(
             valuation_date=program_date() - timedelta(days=days_ago),
         )
         assert state.history is not None
         state.history.append_mark(
-            mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-                is_opening=days_ago == 7,
-            ),
+            mark_of(state, is_opening=days_ago == 7),
         )
 
     def test_close_settle_and_a_spread_roll_reconcile(
@@ -1025,8 +1000,7 @@ class TestDigestSectionFourReconciles:
         book = self._book(state)
         self._mark_on(state, days_ago=7)
         # The week passes: the short-dated lot expires today.
-        state.update_market_conditions(valuation_date=program_date())
-        state.portfolio.positions[3].option.maturity_date = program_date()
+        state.set_market(valuation_date=program_date())
 
         for form, raw in (
             (design.CLOSE, _close_raw(book["held"])),
@@ -1053,8 +1027,10 @@ class TestDigestSectionFourReconciles:
 
         history = _history(state).load()
         # Every lot the book holds is explained by the fills recorded.
-        assert reconcile_book(history, state.positions_snapshot()) == ()
-        section = build_realized_carry_section(history)
+        assert reconcile_book(history, list(state.portfolio.positions)) == ()
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
 
         assert section.status is RealizedStatus.MEASURED
         assert section.inception is not None
@@ -1074,13 +1050,15 @@ class TestDigestSectionFourReconciles:
         state = _app(tmp_path).program_state
         book = self._book(state)
         self._mark_on(state, days_ago=7)
-        state.update_market_conditions(valuation_date=program_date())
+        state.set_market(valuation_date=program_date())
 
-        index = state.portfolio.positions.index(book["held"])
+        index = state.record.index_of(book["held"].position_id)
         design._remove_position_logic(index=index, version=0, state=state)
         self._mark_on(state, days_ago=0)
 
-        section = build_realized_carry_section(_history(state).load())
+        section = build_realized_carry_section(
+            _history(state).load(), feed_down_after_sessions=3
+        )
 
         assert section.inception is not None
         assert not section.inception.reconcilable

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestRecommendationsMixinConcentration:
@@ -15,7 +15,7 @@ class TestRecommendationsMixinConcentration:
 
     def test_analyze_risk_concentration_empty(self) -> None:
         """Test concentration analysis on empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)
@@ -31,7 +31,7 @@ class TestRecommendationsMixinConcentration:
 
     def test_analyze_risk_concentration_with_positions(self) -> None:
         """Test concentration analysis with positions."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -71,7 +71,7 @@ class TestRecommendationsMixinConcentration:
 
     def test_analyze_risk_concentration_custom_metrics(self) -> None:
         """Test concentration analysis with custom metrics."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -94,7 +94,7 @@ class TestRecommendationsMixinConcentration:
 
     def test_analyze_risk_concentration_top_n(self) -> None:
         """Test top_n parameter limits results."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -119,7 +119,7 @@ class TestRecommendationsMixinConcentration:
 
     def test_empty_concentration(self) -> None:
         """Test _empty_concentration returns correct structure."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)

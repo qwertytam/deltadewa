@@ -22,15 +22,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from deltadewa.app import trade_entry as te
-from deltadewa.clock import program_now
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import format_currency
 from deltadewa.portfolio.history import (
     CloseReason,
     FillKind,
-    mark_book,
 )
 from tests.clock_helpers import days_from_today, program_date
+from tests.state_helpers import mark_of
 
 from ..test_state_history import _history, _load, _order
 
@@ -362,7 +361,7 @@ class TestReviewSaysWhatWillBeRecorded:
 
         review = te.review_close(
             entry,
-            state.positions_snapshot(),
+            list(state.record.legs),
             today=TODAY,
             last_mark=None,
         )
@@ -381,7 +380,7 @@ class TestReviewSaysWhatWillBeRecorded:
 
         review = te.review_close(
             entry,
-            state.positions_snapshot(),
+            list(state.record.legs),
             today=TODAY,
             last_mark=None,
         )
@@ -397,7 +396,7 @@ class TestReviewSaysWhatWillBeRecorded:
         entry = te.parse_close(_close_raw(position), today=TODAY)
         review = te.review_close(
             entry,
-            state.positions_snapshot(),
+            list(state.record.legs),
             today=TODAY,
             last_mark=None,
         )
@@ -418,7 +417,7 @@ class TestReviewSaysWhatWillBeRecorded:
         with pytest.raises(te.TradeEntryError, match="Cannot close 4"):
             te.review_close(
                 entry,
-                state.positions_snapshot(),
+                list(state.record.legs),
                 today=TODAY,
                 last_mark=None,
             )
@@ -433,7 +432,7 @@ class TestReviewSaysWhatWillBeRecorded:
         with pytest.raises(te.TradeEntryError, match="no longer in the book"):
             te.review_close(
                 entry,
-                state.positions_snapshot(),
+                list(state.record.legs),
                 today=TODAY,
                 last_mark=None,
             )
@@ -455,7 +454,7 @@ class TestReviewSaysWhatWillBeRecorded:
         with pytest.raises(te.TradeEntryError, match="cannot settle"):
             te.review_settle(
                 entry,
-                state.positions_snapshot(),
+                list(state.record.legs),
                 today=TODAY,
                 last_mark=None,
             )
@@ -485,7 +484,7 @@ class TestTheBackdatingWarning:
 
         review = te.review_close(
             entry,
-            state.positions_snapshot(),
+            list(state.record.legs),
             today=TODAY,
             last_mark=last_mark,
         )
@@ -504,7 +503,7 @@ class TestTheBackdatingWarning:
         entry = te.parse_close(_close_raw(position), today=TODAY)
         review = te.review_close(
             entry,
-            state.positions_snapshot(),
+            list(state.record.legs),
             today=TODAY,
             last_mark=None,
         )
@@ -517,12 +516,7 @@ class TestTheBackdatingWarning:
         """Add has no review, so it reads the warning from the same place."""
         state.open_position(_order(10))
         state.history.append_mark(  # type: ignore[union-attr]
-            mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-                is_opening=True,
-            ),
+            mark_of(state, is_opening=True),
         )
         mark_day = te.last_mark_date(state)
         assert mark_day is not None
@@ -560,7 +554,7 @@ class TestRecordClose:
             2.6,
         )
         assert fill.reason is CloseReason.ROUTINE
-        assert int(state.positions_snapshot()[0].quantity) == 6
+        assert int(state.record.legs[0].quantity) == 6
 
     def test_a_zero_fee_close_is_recorded_as_zero_not_uncaptured(
         self,
@@ -585,7 +579,7 @@ class TestRecordSettle:
         state: ProgramState,
     ) -> None:
         position = state.open_position(_order(2))
-        expiry = position.option.maturity_date.date()
+        expiry = position.expiry
         entry = te.parse_settle(
             {
                 "position_id": position.position_id,
@@ -598,7 +592,7 @@ class TestRecordSettle:
         )
         review = te.review_settle(
             entry,
-            state.positions_snapshot(),
+            list(state.record.legs),
             today=expiry,
             last_mark=None,
         )
@@ -611,7 +605,7 @@ class TestRecordSettle:
         assert fill.trade_date == expiry
         assert fill.price_per_share == pytest.approx(0.0)
         assert fill.note == "expired worthless"
-        assert state.positions_snapshot() == ()
+        assert state.record.legs == ()
 
 
 class TestRollingASpread:
@@ -664,11 +658,11 @@ class TestRollingASpread:
 
         te.record_roll(entry, state)
 
-        held = state.positions_snapshot()
+        held = list(state.record.legs)
         assert [int(p.quantity) for p in held] == [10, -10]
         assert {p.structure_id for p in held} == {_TAG}
         assert {int(p.contract_size) for p in held} == {100}
-        assert {p.option.option_type for p in held} == {OptionType.PUT.value}
+        assert {p.option_type for p in held} == {OptionType.PUT}
 
     def test_a_typed_tag_applies_to_every_new_leg(
         self,
@@ -678,7 +672,7 @@ class TestRollingASpread:
 
         te.record_roll(entry, state)
 
-        assert {p.structure_id for p in state.positions_snapshot()} == {
+        assert {p.structure_id for p in list(state.record.legs)} == {
             "tranche-b",
         }
 
@@ -690,7 +684,7 @@ class TestRollingASpread:
         entry = self._entry(state)
         review = te.review_roll(
             entry,
-            state.positions_snapshot(),
+            list(state.record.legs),
             today=TODAY,
             last_mark=None,
         )
@@ -717,13 +711,13 @@ class TestRollingASpread:
         with pytest.raises(te.TradeEntryError, match="changed since"):
             te.review_roll(
                 entry,
-                state.positions_snapshot(),
+                list(state.record.legs),
                 today=TODAY,
                 last_mark=None,
             )
         with pytest.raises(te.TradeEntryError, match="changed since"):
             te.record_roll(entry, state)
-        assert len(state.positions_snapshot()) == 2
+        assert len(list(state.record.legs)) == 2
 
     def test_lots_from_two_structures_are_refused(
         self,
@@ -748,7 +742,7 @@ class TestRollingASpread:
 
         close, opened = _history(state).load().fills[-2:]
         assert close.roll_id == opened.roll_id
-        assert [p.option.strike_price for p in state.positions_snapshot()] == [
+        assert [p.strike_price for p in state.record.legs] == [
             4400.0,
         ]
 
@@ -761,7 +755,7 @@ class TestStructureChoices:
         long_leg, short_leg = _spread(state)
         alone = state.open_position(_order(5, strike_price=5000.0))
 
-        options = te.structure_options(state.positions_snapshot())
+        options = te.structure_options(list(state.record.legs))
 
         assert [o["value"] for o in options] == [
             f"tag:{_TAG}",
@@ -769,9 +763,7 @@ class TestStructureChoices:
         ]
         assert "PUT 4150" in options[0]["label"]
         assert "PUT 3800" in options[0]["label"]
-        legs = te.structure_legs(
-            state.positions_snapshot(), options[0]["value"]
-        )
+        legs = te.structure_legs(list(state.record.legs), options[0]["value"])
         assert [leg.position_id for leg in legs] == [
             long_leg.position_id,
             short_leg.position_id,
@@ -786,26 +778,20 @@ class TestUnsettledLotsAreWhatTheMarkFlags:
     def test_agree_with_mark_book(self, state: ProgramState) -> None:
         """One definition of expired: the prompt fires iff the mark flags."""
         live = state.open_position(_order(5))
-        expired = state.portfolio.add_position(
+        expired = state.add_position(
             strike_price=3900.0,
             maturity_date=days_from_today(-3),
             quantity=2,
             option_type=OptionType.PUT,
-            reject_expired=False,
         )
 
         flagged = {
-            leg.position_id
-            for leg in mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-            ).expired_unsettled_legs
+            leg.position_id for leg in mark_of(state).expired_unsettled_legs
         }
         prompted = {
             p.position_id
             for p in te.unsettled_lots(
-                state.positions_snapshot(),
+                list(state.record.legs),
                 valuation_date=state.portfolio.valuation_date,
             )
         }
@@ -818,7 +804,7 @@ class TestUnsettledLotsAreWhatTheMarkFlags:
         state: ProgramState,
     ) -> None:
         position = state.open_position(_order(1))
-        on_expiry = position.option.maturity_date
+        on_expiry = position.maturity_date
 
         assert te.unsettled_lots([position], valuation_date=on_expiry) == (
             position,

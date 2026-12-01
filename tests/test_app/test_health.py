@@ -6,15 +6,16 @@ from pathlib import Path
 
 import pytest
 
+from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.app.factory import create_app
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider, write_cache_manifest
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 from tests.test_app.freshness_fixtures import (
     GradedProvider,
     cached_provider,
-    stamp_inputs,
 )
 
 _MISSING_IPS = Path("does-not-exist-ips.yaml")
@@ -53,52 +54,33 @@ def _isolated_cache_dir(
 
 def _state(tmp_path: Path) -> ProgramState:
     """A state with no IPS loaded — ``ips_loaded`` is False here."""
-    return ProgramState.load(
+    return FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
 
 
-def _write_ips_fixture(tmp_path: Path, *, chain_source: str = "none") -> Path:
-    """Copy the real example IPS to *tmp_path*, valid and self-contained.
-
-    *chain_source* replaces the example's ``pricing_feed.chain_source``
-    (it ships ``none``) for a test that needs a chain read.
-    """
+def _write_ips_fixture(tmp_path: Path) -> Path:
+    """Copy the real example IPS to *tmp_path*, valid and self-contained."""
     fixture_path = tmp_path / "ips.yaml"
     fixture_path.write_text(
-        _EXAMPLE_IPS.read_text(encoding="utf-8").replace(
-            "  chain_source: none ",
-            f"  chain_source: {chain_source} ",
-            1,
-        ),
+        _EXAMPLE_IPS.read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     return fixture_path
 
 
-def _fully_wired_state(
-    tmp_path: Path,
-    *,
-    chain_source: str = "none",
-) -> ProgramState:
+def _fully_wired_state(tmp_path: Path) -> ProgramState:
     """A state with a real, complete IPS loaded — every check should pass.
 
     ``default_exercise_style`` is deliberately left unset so it's wired
     from ``pricing.exercise_style`` by the real boot path (#295), not
     handed in by the test — the same distinction #295's own regression
-    tests insist on.
-
-    #393: the pricing inputs are stamped too. An unstamped book grades
-    ``UNKNOWN`` (#367), which now degrades ``status`` regardless of the
-    boot wiring, so "fully wired" has to mean confirmed inputs as well
-    for the phrase to still describe a healthy program.
+    tests insist on. Priced on current figures, so the feed alarm is quiet.
     """
-    ips_path = _write_ips_fixture(tmp_path, chain_source=chain_source)
-    state = ProgramState.load(tmp_path, ips_path=ips_path)
-    stamp_inputs(state.portfolio)
-    return state
+    ips_path = _write_ips_fixture(tmp_path)
+    return FlatFeedState.load(tmp_path, ips_path=ips_path)
 
 
 def _provider() -> StaticProvider:
@@ -106,13 +88,7 @@ def _provider() -> StaticProvider:
 
 
 def _fresh_provider() -> GradedProvider:
-    """A provider grading ``CACHED`` — what ``status: ok`` now requires.
-
-    ``StaticProvider`` grades ``STATIC``, which #393 reports as degraded:
-    a book priced on synthetic numbers is not a healthy program. Tests
-    here that are about *boot wiring* still use ``_provider()``; the ones
-    asserting a genuinely healthy ``status`` need this.
-    """
+    """A provider grading ``CACHED``: the healthy steady state."""
     return cached_provider()
 
 
@@ -193,56 +169,53 @@ class TestHealth:
         assert payload["market_data"]["oldest_series"] is None
         assert payload["market_data"]["fetched_at"] is None
 
-    def test_pricing_inputs_is_a_sibling_not_merged_into_market_data(
+    def test_pricing_is_a_sibling_of_market_data(
         self,
         tmp_path: Path,
     ) -> None:
-        """#367: a fresh book's hand-entered inputs, reported on their own.
+        """What prices the book is reported on its own, never merged."""
+        state = _fully_wired_state(tmp_path)
+        state.add_position(
+            strike_price=4000.0,
+            maturity_date=_MATURITY,
+            quantity=1,
+            option_type=OptionType.PUT,
+        )
+        state.set_input_override(OverrideKind.SPOT, 120.0, confirm=True)
+        app = create_app(
+            state=state,
+            market_data=_provider(),
+            ips_config=state.ips_config,
+        )
 
-        A fresh ``ProgramState`` book has never had its market conditions
-        explicitly (re-)confirmed, so every hand-entered input reports
-        ``UNKNOWN`` here — regardless of the STATIC provider's own grade
-        on the sibling ``market_data`` object (the point of #368's
-        never-merged design).
-        """
+        payload = app.server.test_client().get("/health").get_json()
+
+        pricing = payload["pricing"]
+        assert pricing["priced"] is True
+        assert pricing["sessions_behind"] == 0
+        assert pricing["limit"] == 3
+        assert pricing["legs_by_origin"] == {"FETCHED": 1}
+        (override,) = pricing["overrides"]
+        assert override["key"] == "book.spot"
+        assert override["value"] == pytest.approx(120.0)
+        assert override["feed_value"] == pytest.approx(100.0)
+        assert pricing["dividend_confirmed_at"] is None
+        assert pricing["error"] is None
+        # market_data's own grade has not absorbed any of it.
+        assert payload["market_data"]["source"] == "STATIC"
+        # An override and a never-confirmed dividend do not degrade.
+        assert payload["freshness_reason"] is None
+
+    def test_without_a_policy_there_is_no_pricing_block(
+        self,
+        tmp_path: Path,
+    ) -> None:
         app = create_app(state=_state(tmp_path), market_data=_provider())
 
         payload = app.server.test_client().get("/health").get_json()
 
-        pricing_inputs = payload["pricing_inputs"]
-        assert pricing_inputs["worst"] == "UNKNOWN"
-        keys = {entry["key"] for entry in pricing_inputs["entries"]}
-        assert keys == {
-            "book.spot",
-            "book.risk_free_rate",
-            "book.dividend_yield",
-        }
-        assert all(
-            entry["freshness"] == "UNKNOWN"
-            for entry in pricing_inputs["entries"]
-        )
-        # market_data's own grade must not have absorbed this.
-        assert payload["market_data"]["source"] == "STATIC"
-
-    def test_pricing_inputs_reports_fresh_once_confirmed(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        state = _state(tmp_path)
-        state.update_market_conditions(
-            spot_price=state.portfolio.spot_price + 1.0,
-            risk_free_rate=state.portfolio.risk_free_rate + 0.001,
-            dividend_yield=state.portfolio.dividend_yield + 0.001,
-        )
-        app = create_app(state=state, market_data=_provider())
-
-        payload = app.server.test_client().get("/health").get_json()
-
-        pricing_inputs = payload["pricing_inputs"]
-        assert pricing_inputs["worst"] == "FRESH"
-        assert all(
-            entry["freshness"] == "FRESH" for entry in pricing_inputs["entries"]
-        )
+        assert payload["pricing"] is None
+        assert payload["status"] == "degraded"
 
     def test_state_section_is_empty_for_a_fresh_book(
         self,
@@ -291,7 +264,7 @@ class TestHealth:
         app_state = _state(tmp_path)
         app = create_app(state=app_state, market_data=_provider())
 
-        cli_state = ProgramState.load(
+        cli_state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -358,7 +331,7 @@ class TestBootWiring:
         tmp_path: Path,
     ) -> None:
         """#295's own bug, reproduced: no IPS and no explicit override."""
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=None,
@@ -419,7 +392,7 @@ class TestBootWiring:
         app_state = _state(tmp_path)
         app = create_app(state=app_state, market_data=_provider())
 
-        cli_state = ProgramState.load(
+        cli_state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,

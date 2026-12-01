@@ -40,7 +40,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
-from deltadewa.portfolio.vol_quote import BeyondChainError
+from deltadewa.portfolio.vol_quote import UnmeasuredVolError
 from deltadewa.reporting.program_report import build_vega_section
 
 from ..book import BOOK_VERSION_STORE
@@ -273,9 +273,7 @@ def _unmeasured_sizing_view(
                 className="unsolvable-note",
             ),
             html.P(
-                "No contract count, carry, convexity or verdict is shown. To "
-                "price it on a volatility of your own, type one in the "
-                "volatility override.",
+                "No contract count, carry, convexity or verdict is shown.",
                 className="plain-language",
             ),
         ],
@@ -283,11 +281,9 @@ def _unmeasured_sizing_view(
 
 
 def _vol_basis_children(result: HedgeSizingResult) -> list[Component]:
-    """Say what the candidate was priced on, when it is not the flat vol (9b).
+    """Say what the candidate was priced on (9b).
 
-    A candidate priced from the fetched chain reads differently from one
-    priced at the book's one volatility, so the panel names the IV and how it
-    was decided; the flat case says nothing, as the page always has.
+    The IV it was read at on the fetched chain, and how it was decided.
     """
     quote = result.vol_quote
     if quote is None:
@@ -357,7 +353,6 @@ def _render_sizing_panel_logic(
     ips_config: IpsConfig,
     pct_otm: float | None,
     maturity_years: float | None,
-    vol_override: float | None,
 ) -> Component:
     """Render the sizing panel: the candidate, then the book's vega reading.
 
@@ -383,9 +378,8 @@ def _render_sizing_panel_logic(
                     ips_config,
                     candidate_pct_otm=pct_otm,
                     candidate_maturity_years=maturity_years,
-                    vol=vol_override,
                 )
-            except BeyondChainError as exc:
+            except UnmeasuredVolError as exc:
                 return _unmeasured_sizing_view(
                     portfolio,
                     ips_config,
@@ -466,21 +460,6 @@ def layout(
                         ],
                         className="editor-field",
                     ),
-                    html.Div(
-                        [
-                            html.Label("Vol override (optional)"),
-                            dcc.Input(
-                                id="sizing-vol-override",
-                                type="number",
-                                debounce=True,
-                                # #356: blank means "using the portfolio
-                                # default", not "failed to load" — nothing
-                                # at rest distinguished the two.
-                                placeholder="auto",
-                            ),
-                        ],
-                        className="editor-field",
-                    ),
                 ],
                 className="editor-form",
             ),
@@ -490,7 +469,6 @@ def layout(
                     ips_config=ips_config,
                     pct_otm=_DEFAULT_SIZING_PCT_OTM,
                     maturity_years=sizing_maturity_default,
-                    vol_override=None,
                 ),
                 id="plan-sizing-panel",
             ),
@@ -507,18 +485,15 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Input(BOOK_VERSION_STORE, "data"),
         Input("sizing-pct-otm", "value"),
         Input("sizing-maturity-years", "value"),
-        Input("sizing-vol-override", "value"),
     )
     def _render_sizing_panel(
         _version: int,
         pct_otm: float | None,
         maturity_years: float | None,
-        vol_override: float | None,
     ) -> Component:
         return _render_sizing_panel_logic(
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
             pct_otm=pct_otm,
             maturity_years=maturity_years,
-            vol_override=vol_override,
         )

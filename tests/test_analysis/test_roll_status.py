@@ -10,6 +10,7 @@ from deltadewa.analysis.convexity_band import (
     grade_convexity,
 )
 from deltadewa.analysis.crash_repricing import CrashShock
+from deltadewa.analysis.roll_planner import build_roll_plan
 from deltadewa.analysis.roll_status import (
     RollVerdict,
     compute_moneyness_drift,
@@ -29,7 +30,9 @@ from deltadewa.ips_config import (
 )
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
+from deltadewa.portfolio.vol_quote import ChainGapError, VolQuote
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 from tests.ips_sections import policy_sections
 
@@ -276,7 +279,7 @@ class TestEvaluateRollStatus:
     """Integration tests for evaluate_roll_status."""
 
     def _portfolio_with(self, position: OptionPosition) -> OptionPortfolio:
-        portfolio = OptionPortfolio(spot_price=position.option.spot_price)
+        portfolio = FlatVolPortfolio(spot_price=position.option.spot_price)
         portfolio.positions.append(position)
         return portfolio
 
@@ -332,6 +335,32 @@ class TestEvaluateRollStatus:
 
         assert records[0].verdict == RollVerdict.ROLL
         assert records[0].estimated_roll_up_cost is not None
+
+    def test_a_strike_the_chain_cannot_price_leaves_the_cost_unmeasured(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """No stand-in: both roll builders carry the reason, not a figure."""
+        self._patch_convexity(monkeypatch, 20.0)
+        position = _make_position(days_to_maturity=10, entry_spot=100.0)
+        portfolio = self._portfolio_with(position)
+        ips = _make_ips_config(roll_at_months_remaining=1.0)
+
+        class _Gap:
+            def vol_for(self, **_kwargs: object) -> VolQuote:
+                raise ChainGapError(100.0, position.option.maturity_date.date())
+
+        portfolio.vol_source = _Gap()
+
+        (record,) = evaluate_roll_status(portfolio, ips, current_spot=100.0)
+        (planned,) = build_roll_plan(portfolio, ips)
+
+        reason = "the chain has no usable quotes at the new strike"
+        assert record.verdict == RollVerdict.ROLL
+        assert record.estimated_roll_up_cost is None
+        assert record.roll_cost_gap == reason
+        assert planned.roll_up_cost is None
+        assert planned.roll_cost_gap == reason
 
     def test_valuation_date_moves_roll_verdict(
         self,
@@ -442,7 +471,7 @@ def _expiring_position(
 
 def _hedged_portfolio(*positions: OptionPosition) -> OptionPortfolio:
     """A book with an underlying, so convexity ratios are defined."""
-    portfolio = OptionPortfolio(spot_price=100.0, underlying_quantity=1000)
+    portfolio = FlatVolPortfolio(spot_price=100.0, underlying_quantity=1000)
     portfolio.positions.extend(positions)
     return portfolio
 
@@ -718,7 +747,7 @@ class TestLegConvexityContribution:
 
     def test_no_underlying_yields_none(self) -> None:
         """Degenerate case: the ratio is undefined without a protected book."""
-        portfolio = OptionPortfolio(spot_price=100.0)
+        portfolio = FlatVolPortfolio(spot_price=100.0)
         portfolio.positions.append(_expiring_position(200))
         ips = _make_ips_config()
 
@@ -728,7 +757,7 @@ class TestLegConvexityContribution:
 
     def test_empty_book_yields_no_records(self) -> None:
         """Degenerate case: nothing to decompose."""
-        portfolio = OptionPortfolio(spot_price=100.0, underlying_quantity=1000)
+        portfolio = FlatVolPortfolio(spot_price=100.0, underlying_quantity=1000)
         ips = _make_ips_config()
 
         assert evaluate_roll_status(portfolio, ips, current_spot=100.0) == []
@@ -764,7 +793,7 @@ class TestRallyTrigger:
             entry_spot=100.0,
             entry_date=days_from_today(-30),
         )
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=spot,
             underlying_quantity=1000,
         )

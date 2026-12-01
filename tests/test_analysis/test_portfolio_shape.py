@@ -12,6 +12,7 @@ from deltadewa.analysis.portfolio_shape import (
 )
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 _EXPIRY = datetime.now(tz=UTC) + timedelta(days=90)
 
@@ -27,7 +28,7 @@ def _make_portfolio(
     contract_size: int = 100,
 ) -> OptionPortfolio:
     """Build a bare portfolio with no positions."""
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=spot,
         underlying_quantity=underlying_quantity,
         volatility=vol,

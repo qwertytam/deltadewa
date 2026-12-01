@@ -1,143 +1,100 @@
-"""Tests for deltadewa.analysis.spot_reading."""
+"""Tests for analysis.spot_reading: the /health spot cross-check (A2)."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 
-from deltadewa.analysis.market_environment import DataQuality
-from deltadewa.analysis.spot_reading import SpotReading, observe_spot
-from deltadewa.marketdata import MarketDataError, Observation, Source
-from deltadewa.marketdata.static_provider import StaticProvider
+from deltadewa.analysis.pricing_resolution import (
+    InputOrigin,
+    ResolvedInputs,
+    ResolvedValue,
+)
+from deltadewa.analysis.spot_reading import check_spot
+from deltadewa.marketdata import Observation, Source
 
-_AS_OF = datetime(2026, 8, 21, tzinfo=UTC)
-_FETCHED = datetime(2026, 8, 22, 6, 0, tzinfo=UTC)
-
-
-class _StubSpotProvider:
-    """MarketDataProvider stand-in returning one canned spot Observation."""
-
-    def __init__(self, observation: Observation[float]) -> None:
-        self._observation = observation
-
-    def get_spot(self, symbol: str) -> Observation[float]:
-        """Return the canned observation, ignoring *symbol*."""
-        _ = symbol
-        return self._observation
+_SESSION = date(2026, 11, 16)
+_NOW = datetime(2026, 11, 17, 15, tzinfo=UTC)
 
 
-class _FailingSpotProvider:
-    """MarketDataProvider stand-in where get_spot always raises."""
+def _resolution(spot: ResolvedValue | None) -> ResolvedInputs:
+    return ResolvedInputs(
+        spot=spot,
+        risk_free_rate=None,
+        dividend_yield=0.015,
+        legs={},
+        readings={},
+        series=(),
+        priced_session=_SESSION,
+        rate_session=None,
+        feed_down_after_sessions=3,
+        error=None,
+        resolved_at=_NOW,
+    )
 
-    def get_spot(self, symbol: str) -> Observation[float]:
-        """Always raise, as a missing/expired cache key would."""
-        raise MarketDataError(symbol)
+
+def _fed(value: float = 5000.0) -> ResolvedValue:
+    return ResolvedValue(value, InputOrigin.FETCHED, "chain", session=_SESSION)
 
 
-class TestObserveSpot:
-    """Tests for observe_spot."""
+def _index(value: float, session: date = _SESSION) -> Observation[float]:
+    return Observation(
+        value=value,
+        source=Source.CACHED,
+        as_of=datetime(session.year, session.month, session.day, tzinfo=UTC),
+        fetched_at=_NOW,
+    )
 
-    def test_cached_reading_carries_value_and_provenance(self) -> None:
-        """A CACHED observation maps straight through with its timestamps."""
-        provider = _StubSpotProvider(
-            Observation(
-                value=5100.0,
-                source=Source.CACHED,
-                as_of=_AS_OF,
-                fetched_at=_FETCHED,
-            ),
-        )
-        reading = observe_spot(provider, symbol="SPX", book_spot=5000.0)
-        assert reading == SpotReading(
-            book_spot=5000.0,
-            observed_spot=5100.0,
-            quality=DataQuality.CACHED,
-            as_of=_AS_OF,
-            fetched_at=_FETCHED,
-        )
 
-    def test_stale_reading_maps_to_stale_quality(self) -> None:
-        """A STALE observation (cache past TTL) maps to DataQuality.STALE."""
-        provider = _StubSpotProvider(
-            Observation(
-                value=5100.0,
-                source=Source.STALE,
-                as_of=_AS_OF,
-                fetched_at=_FETCHED,
-            ),
-        )
-        reading = observe_spot(provider, symbol="SPX", book_spot=5000.0)
-        assert reading.quality is DataQuality.STALE
+class TestCheckSpot:
+    def test_the_same_session_gives_a_divergence(self) -> None:
+        check = check_spot(_resolution(_fed()), _index(5100.0), warn_pct=2.0)
 
-    def test_market_data_error_degrades_to_unavailable(self) -> None:
-        """A missing cache key never raises out of observe_spot."""
-        reading = observe_spot(
-            _FailingSpotProvider(),
-            symbol="SPX",
-            book_spot=5000.0,
-        )
-        assert reading == SpotReading(
-            book_spot=5000.0,
-            observed_spot=None,
-            quality=DataQuality.UNAVAILABLE,
-            as_of=None,
-            fetched_at=None,
+        assert check.divergence_pct == pytest.approx(2.0)
+        assert check.warn is False
+
+    def test_past_the_threshold_warns(self) -> None:
+        check = check_spot(_resolution(_fed()), _index(5101.0), warn_pct=2.0)
+
+        assert check.warn is True
+
+    def test_two_sessions_are_never_compared(self) -> None:
+        """A day's market move is not a data error."""
+        check = check_spot(
+            _resolution(_fed()),
+            _index(5400.0, date(2026, 11, 13)),
+            warn_pct=2.0,
         )
 
-    def test_static_provider_maps_to_static_quality(self) -> None:
-        """StaticProvider (tests/offline) reads through as STATIC."""
-        provider = StaticProvider(spot_prices={"SPX": 5050.0})
-        reading = observe_spot(provider, symbol="SPX", book_spot=5000.0)
-        assert reading.quality is DataQuality.STATIC
-        assert reading.observed_spot == pytest.approx(5050.0)
-        assert reading.as_of is None
-        assert reading.fetched_at is None
+        assert check.divergence_pct is None
+        assert check.warn is None
 
-
-class TestDivergencePct:
-    """Tests for SpotReading.divergence_pct."""
-
-    def test_observed_above_book_is_positive(self) -> None:
-        """A higher observed spot than book is a positive divergence."""
-        reading = SpotReading(
-            book_spot=5000.0,
-            observed_spot=5100.0,
-            quality=DataQuality.CACHED,
-            as_of=_AS_OF,
-            fetched_at=_FETCHED,
+    def test_an_override_compares_the_feeds_own_spot(self) -> None:
+        """The cross-check is feed against index, never your number."""
+        pinned = ResolvedValue(
+            4000.0,
+            InputOrigin.OVERRIDE,
+            "your override",
+            fetched=5000.0,
         )
-        assert reading.divergence_pct == pytest.approx(2.0)
 
-    def test_observed_below_book_is_negative(self) -> None:
-        """A lower observed spot than book is a negative divergence."""
-        reading = SpotReading(
-            book_spot=5000.0,
-            observed_spot=4900.0,
-            quality=DataQuality.CACHED,
-            as_of=_AS_OF,
-            fetched_at=_FETCHED,
-        )
-        assert reading.divergence_pct == pytest.approx(-2.0)
+        check = check_spot(_resolution(pinned), _index(5050.0), warn_pct=2.0)
 
-    def test_none_when_unavailable(self) -> None:
-        """No observed spot means no divergence to report."""
-        reading = SpotReading(
-            book_spot=5000.0,
-            observed_spot=None,
-            quality=DataQuality.UNAVAILABLE,
-            as_of=None,
-            fetched_at=None,
-        )
-        assert reading.divergence_pct is None
+        assert check.chain_spot == pytest.approx(5000.0)
+        assert check.divergence_pct == pytest.approx(1.0)
 
-    def test_none_when_book_spot_is_zero(self) -> None:
-        """A zero book spot would make the ratio meaningless, not huge."""
-        reading = SpotReading(
-            book_spot=0.0,
-            observed_spot=5100.0,
-            quality=DataQuality.CACHED,
-            as_of=_AS_OF,
-            fetched_at=_FETCHED,
-        )
-        assert reading.divergence_pct is None
+    @pytest.mark.parametrize(
+        ("spot", "index"),
+        [(None, _index(5000.0)), (_fed(), None)],
+        ids=["no chain spot", "no index close"],
+    )
+    def test_a_missing_side_is_not_compared(
+        self,
+        spot: ResolvedValue | None,
+        index: Observation[float] | None,
+    ) -> None:
+        check = check_spot(_resolution(spot), index, warn_pct=2.0)
+
+        assert check.divergence_pct is None
+        assert check.warn is None

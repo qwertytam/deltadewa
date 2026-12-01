@@ -35,7 +35,6 @@ class TestOptionPosition:
         assert position.option == option
         assert position.quantity == 1
         assert position.contract_size == 100
-        assert position.custom_volatility is False
         assert position.entry_spot is None
         assert position.entry_date is None
 
@@ -187,7 +186,6 @@ class TestOptionPosition:
         assert "delta" in pos_dict
         assert "position_delta" in pos_dict
         assert pos_dict["volatility"] == pytest.approx(0.25, rel=1e-4)
-        assert pos_dict["custom_volatility"] is False
         assert pos_dict["entry_spot"] is None
         assert pos_dict["entry_date"] is None
 
@@ -338,28 +336,3 @@ class TestOptionPosition:
         d = position.to_dict()
         assert "position_id" in d
         assert d["position_id"] == position.position_id
-
-    def test_custom_volatility_flag(self) -> None:
-        """Test custom_volatility flag."""
-        option = OptionValuation(
-            spot_price=100.0,
-            strike_price=100.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=30),
-            volatility=0.3,
-            risk_free_rate=0.05,
-            dividend_yield=0.0,
-            exercise_style=ExerciseStyle.AMERICAN,
-            option_type=OptionType.CALL,
-        )
-        position = OptionPosition(
-            option=option,
-            quantity=1,
-            exercise_style=ExerciseStyle.AMERICAN,
-            contract_size=100,
-            custom_volatility=True,
-        )
-
-        assert position.custom_volatility is True
-        pos_dict = position.to_dict()
-        assert pos_dict["custom_volatility"] is True
-        assert pos_dict["exercise_style"] == ExerciseStyle.AMERICAN

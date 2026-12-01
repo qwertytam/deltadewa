@@ -1,8 +1,8 @@
-"""Overriding a fetched input, and the dividend-yield box (9b, D5/D7).
+"""The emergency override and the dividend yield, review then confirm.
 
-Every action is review-then-confirm: ``review_entry`` says what confirming
-would do and writes nothing, ``record_entry`` does it. The warnings are the
-policy's own thresholds: ``spot_divergence_warn_pct`` for spot and
+``review_entry`` says what confirming would do and writes nothing;
+``record_entry`` does it. The warnings are the policy's own thresholds:
+``market_environment.index_spot_divergence_warn_pct`` for spot and
 ``pricing_feed.override_warn_vol_points`` for an IV.
 """
 
@@ -16,18 +16,16 @@ from deltadewa.analysis.pricing_resolution import InputOrigin
 from deltadewa.app.input_overrides import (
     EntryKind,
     InputEntryError,
-    origin_text,
     parse_entry,
     record_entry,
     review_entry,
 )
-from tests.chain_builders import SPOT, smile
+from tests.chain_builders import DIVIDEND, SPOT, smile
 from tests.feed_fixtures import (
-    TYPED_SPOT,
-    adopting_ips,
+    feed_ips,
     load_state,
     make_provider,
-    write_typed_book,
+    write_book,
 )
 
 if TYPE_CHECKING:
@@ -35,20 +33,28 @@ if TYPE_CHECKING:
 
     from deltadewa.state import ProgramState
 
+_LOT = "lot-4000"
+
 
 @pytest.fixture
 def state(tmp_path: Path) -> ProgramState:
-    """A typed book reloaded with every adoptable input adopted."""
-    ips = adopting_ips(tmp_path)
-    write_typed_book(tmp_path, ips)
-    return load_state(tmp_path, ips, make_provider())
+    """A saved book priced through a synthetic feed."""
+    write_book(tmp_path)
+    return load_state(tmp_path, feed_ips(tmp_path), make_provider())
 
 
-def _leg(state: ProgramState, strike: float) -> str:
+def _entry(state: ProgramState, target: str, value: str = "", **raw: str):
+    return parse_entry(
+        {"action": "set", "target": target, "value": value, **raw},
+        state,
+    )
+
+
+def _priced_vol(state: ProgramState, position_id: str) -> float:
     return next(
-        p.position_id
+        p.option.volatility
         for p in state.portfolio.positions
-        if p.option.strike_price == strike
+        if p.position_id == position_id
     )
 
 
@@ -56,53 +62,33 @@ class TestParsing:
     """What was typed becomes one valid entry, or a plain refusal."""
 
     def test_a_spot_override(self, state: ProgramState) -> None:
-        entry = parse_entry(
-            {"action": "set", "target": "spot", "value": "4,900"},
-            state,
-        )
+        entry = _entry(state, "spot", "4,900")
 
         assert entry.kind is EntryKind.OVERRIDE_SPOT
         assert entry.value == pytest.approx(4900.0)
 
     def test_an_iv_is_typed_in_percent(self, state: ProgramState) -> None:
-        position_id = _leg(state, 4000.0)
-
-        entry = parse_entry(
-            {
-                "action": "set",
-                "target": f"iv:{position_id}",
-                "value": "27.5%",
-            },
-            state,
-        )
+        entry = _entry(state, f"iv:{_LOT}", "27.5%")
 
         assert entry.kind is EntryKind.OVERRIDE_IV
         assert entry.value == pytest.approx(0.275)
-        assert entry.position_id == position_id
+        assert entry.position_id == _LOT
 
     def test_the_dividend_yield_is_typed_in_percent(
         self,
         state: ProgramState,
     ) -> None:
-        entry = parse_entry(
-            {"action": "set", "target": "dividend", "value": "1.3"},
-            state,
-        )
+        entry = _entry(state, "dividend", "1.3")
 
         assert entry.kind is EntryKind.DIVIDEND
         assert entry.value == pytest.approx(0.013)
 
     def test_a_clear_needs_no_value(self, state: ProgramState) -> None:
-        position_id = _leg(state, 4000.0)
-
-        spot = parse_entry({"action": "clear", "target": "spot"}, state)
-        leg = parse_entry(
-            {"action": "clear", "target": f"iv:{position_id}"},
-            state,
-        )
+        spot = _entry(state, "spot", action="clear")
+        lot = _entry(state, f"iv:{_LOT}", action="clear")
 
         assert spot.kind is EntryKind.CLEAR_SPOT
-        assert leg.kind is EntryKind.CLEAR_IV
+        assert lot.kind is EntryKind.CLEAR_IV
         assert spot.value is None
 
     @pytest.mark.parametrize(
@@ -131,27 +117,15 @@ class TestParsing:
         self,
         state: ProgramState,
     ) -> None:
-        position_id = _leg(state, 4000.0)
-
         with pytest.raises(InputEntryError, match="entered in percent"):
-            parse_entry(
-                {
-                    "action": "set",
-                    "target": f"iv:{position_id}",
-                    "value": "0.275",
-                },
-                state,
-            )
+            _entry(state, f"iv:{_LOT}", "0.275")
 
     def test_an_option_that_has_gone_is_refused(
         self,
         state: ProgramState,
     ) -> None:
         with pytest.raises(InputEntryError, match="no longer in the book"):
-            parse_entry(
-                {"action": "set", "target": "iv:gone", "value": "30"},
-                state,
-            )
+            _entry(state, "iv:gone", "30")
 
 
 class TestReview:
@@ -161,12 +135,7 @@ class TestReview:
         self,
         state: ProgramState,
     ) -> None:
-        entry = parse_entry(
-            {"action": "set", "target": "spot", "value": "4990"},
-            state,
-        )
-
-        review = review_entry(entry, state)
+        review = review_entry(_entry(state, "spot", "4990"), state)
 
         assert "4,990.00" in review.summary
         assert any("5,000.00" in line for line in review.lines)
@@ -178,106 +147,77 @@ class TestReview:
     def test_a_spot_far_from_the_feed_warns(self, state: ProgramState) -> None:
         ips = state.ips_config
         assert ips is not None
-        threshold = ips.market_environment.spot_divergence_warn_pct
+        threshold = ips.market_environment.index_spot_divergence_warn_pct
         far = SPOT * (1 - 2 * threshold / 100.0)
-        entry = parse_entry(
-            {"action": "set", "target": "spot", "value": str(far)},
-            state,
-        )
 
-        review = review_entry(entry, state)
+        review = review_entry(_entry(state, "spot", str(far)), state)
 
-        assert len(review.warnings) == 1
-        assert "from the feed's" in review.warnings[0]
+        (warning,) = review.warnings
+        assert "from the feed's" in warning
 
     def test_an_iv_override_names_the_feeds_iv(
         self,
         state: ProgramState,
     ) -> None:
-        position_id = _leg(state, 4000.0)
-        feed_iv = smile(4000.0) * 100.0
-        entry = parse_entry(
-            {
-                "action": "set",
-                "target": f"iv:{position_id}",
-                "value": f"{feed_iv + 0.5:.2f}",
-            },
+        near = smile(4000.0) * 100.0 + 0.5
+
+        review = review_entry(
+            _entry(state, f"iv:{_LOT}", f"{near:.2f}"),
             state,
         )
 
-        review = review_entry(entry, state)
-
-        assert "PUT 4000" in review.summary
+        assert "PUT 4000 exp " in review.summary
         assert any(
             "solved at the book's rate and yield" in x for x in review.lines
         )
         assert review.warnings == ()
 
     def test_an_iv_far_from_the_feed_warns(self, state: ProgramState) -> None:
-        position_id = _leg(state, 4000.0)
-        feed_iv = smile(4000.0) * 100.0
-        entry = parse_entry(
-            {
-                "action": "set",
-                "target": f"iv:{position_id}",
-                "value": f"{feed_iv + 10.0:.2f}",
-            },
+        far = smile(4000.0) * 100.0 + 10.0
+
+        review = review_entry(
+            _entry(state, f"iv:{_LOT}", f"{far:.2f}"),
             state,
         )
 
-        review = review_entry(entry, state)
-
-        assert len(review.warnings) == 1
-        assert "vol points from the feed's" in review.warnings[0]
+        (warning,) = review.warnings
+        assert "vol points from the feed's" in warning
 
     def test_a_clear_says_the_feed_prices_it_again(
         self,
         state: ProgramState,
     ) -> None:
-        record_entry(
-            parse_entry(
-                {"action": "set", "target": "spot", "value": "4900"},
-                state,
-            ),
-            state,
-        )
-        entry = parse_entry({"action": "clear", "target": "spot"}, state)
+        record_entry(_entry(state, "spot", "4900"), state)
 
-        review = review_entry(entry, state)
+        review = review_entry(_entry(state, "spot", action="clear"), state)
 
         assert "price spot again" in review.summary
-        assert any("fallback" in line for line in review.lines)
         assert any("5,000.00" in line for line in review.lines)
+
+    def test_clearing_with_no_feed_figure_says_it_will_not_price(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        write_book(tmp_path)
+        state = load_state(
+            tmp_path,
+            feed_ips(tmp_path),
+            make_provider(with_chain=False),
+        )
+
+        review = review_entry(_entry(state, "spot", action="clear"), state)
+
+        assert any("not be priced" in line for line in review.lines)
 
     def test_the_dividend_review_says_it_re_solves_the_ivs(
         self,
         state: ProgramState,
     ) -> None:
-        entry = parse_entry(
-            {"action": "set", "target": "dividend", "value": "1.5"},
-            state,
-        )
-
-        review = review_entry(entry, state)
+        review = review_entry(_entry(state, "dividend", "1.5"), state)
 
         assert "1.50%" in review.summary
-        assert any("re-solves every adopted IV" in x for x in review.lines)
+        assert any("re-solves every IV" in x for x in review.lines)
         assert any("never fetched" in x for x in review.lines)
-
-    def test_an_input_the_policy_does_not_adopt_cannot_be_overridden(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        ips = adopting_ips(tmp_path, ("risk_free_rate",))
-        write_typed_book(tmp_path, ips)
-        state = load_state(tmp_path, ips, make_provider())
-        entry = parse_entry(
-            {"action": "set", "target": "spot", "value": "4900"},
-            state,
-        )
-
-        with pytest.raises(InputEntryError, match="not adopted"):
-            review_entry(entry, state)
 
 
 class TestRecord:
@@ -287,83 +227,50 @@ class TestRecord:
         self,
         state: ProgramState,
     ) -> None:
-        set_spot = parse_entry(
-            {"action": "set", "target": "spot", "value": "4900"},
-            state,
-        )
-
-        record_entry(set_spot, state)
+        record_entry(_entry(state, "spot", "4900"), state)
 
         assert state.portfolio.spot_price == pytest.approx(4900.0)
-        assert state.resolution.spot.origin is InputOrigin.OVERRIDE
+        spot = state.resolution.spot
+        assert spot is not None
+        assert spot.origin is InputOrigin.OVERRIDE
+        assert state.record.spot_override is not None
 
-        record_entry(
-            parse_entry({"action": "clear", "target": "spot"}, state),
-            state,
-        )
+        record_entry(_entry(state, "spot", action="clear"), state)
 
         assert state.portfolio.spot_price == pytest.approx(SPOT)
-        assert state.entered.spot == pytest.approx(4900.0)
+        assert state.record.spot_override is None
 
     def test_an_iv_override_and_its_clear(self, state: ProgramState) -> None:
-        position_id = _leg(state, 4000.0)
-        target = f"iv:{position_id}"
+        target = f"iv:{_LOT}"
 
-        record_entry(
-            parse_entry(
-                {"action": "set", "target": target, "value": "40"},
-                state,
-            ),
-            state,
-        )
-        assert state.resolution.legs[position_id].origin is (
-            InputOrigin.OVERRIDE
-        )
-        record_entry(
-            parse_entry({"action": "clear", "target": target}, state),
-            state,
-        )
+        record_entry(_entry(state, target, "40"), state)
 
-        assert state.resolution.legs[position_id].origin is (
-            InputOrigin.FETCHED
-        )
+        assert state.resolution.legs[_LOT].origin is InputOrigin.OVERRIDE
+        assert _priced_vol(state, _LOT) == pytest.approx(0.40)
 
-    def test_the_dividend_yield_is_a_typed_edit(
+        record_entry(_entry(state, target, action="clear"), state)
+
+        assert state.resolution.legs[_LOT].origin is InputOrigin.FETCHED
+
+    def test_the_dividend_yield_is_typed_confirmed_and_re_solves(
         self,
         state: ProgramState,
     ) -> None:
-        before = state.portfolio.positions[0].option.volatility
+        before = _priced_vol(state, _LOT)
 
-        record_entry(
-            parse_entry(
-                {"action": "set", "target": "dividend", "value": "2.5"},
-                state,
-            ),
-            state,
-        )
+        record_entry(_entry(state, "dividend", "2.5"), state)
 
-        assert state.entered.dividend_yield == pytest.approx(0.025)
+        assert state.record.dividend_yield.value == pytest.approx(0.025)
+        assert state.record.dividend_yield.value != pytest.approx(DIVIDEND)
+        assert state.record.dividend_yield.confirmed_at is not None
         assert state.portfolio.dividend_yield == pytest.approx(0.025)
         # The IV is solved at the new yield, so it moved.
-        assert state.portfolio.positions[0].option.volatility != (
-            pytest.approx(before, abs=1e-6)
-        )
+        assert _priced_vol(state, _LOT) != pytest.approx(before, abs=1e-6)
 
 
-def test_every_origin_has_a_label() -> None:
-    for origin in InputOrigin:
-        assert origin_text(origin)
-
-
-def test_the_typed_spot_is_not_the_effective_spot(state: ProgramState) -> None:
-    """A guard on the fixture the whole module relies on."""
-    assert state.entered.spot == pytest.approx(TYPED_SPOT)
-    assert state.portfolio.spot_price == pytest.approx(SPOT)
-
-
-def test_the_form_and_the_state_share_one_iv_ceiling() -> None:
+def test_the_form_and_the_record_share_one_iv_ceiling() -> None:
     from deltadewa.app import input_overrides
-    from deltadewa.state import MAX_OVERRIDE_VOLATILITY
+    from deltadewa.portfolio.book_record import MAX_OVERRIDE_VOLATILITY
 
     assert (
         pytest.approx(

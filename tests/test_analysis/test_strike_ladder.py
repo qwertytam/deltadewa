@@ -26,6 +26,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import policy_sections
 
 # ---------------------------------------------------------------------------
@@ -42,7 +43,7 @@ def _make_spx_portfolio(
     div: float = 0.015,
     exercise_style: ExerciseStyle = ExerciseStyle.EUROPEAN,
 ) -> OptionPortfolio:
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=spot,
         underlying_quantity=qty,
         volatility=vol,
@@ -153,18 +154,6 @@ class TestStrikeForDelta:
         assert strike_05 is not None
         assert strike_15 is not None
         assert strike_15 > strike_05
-
-    def test_vol_override_accepted(self) -> None:
-        """vol= override produces a result without error."""
-        portfolio = _make_spx_portfolio()
-        strike = strike_for_delta(
-            portfolio,
-            target_delta=0.10,
-            maturity_years=0.25,
-            vol=0.25,
-        )
-        assert strike is not None
-        assert strike > 0.0
 
     def test_nonpositive_target_delta_raises(self) -> None:
         """target_delta <= 0 raises ValueError."""

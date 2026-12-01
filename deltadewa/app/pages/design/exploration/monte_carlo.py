@@ -8,6 +8,7 @@ heading and three of its five panels (this one, ``spot_vol``,
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
@@ -23,7 +24,13 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import names_unpriced_in_totals
+from deltadewa.marketdata import MarketDataError
 from deltadewa.portfolio.monte_carlo import drift_measure_label
+from deltadewa.portfolio.vol_quote import (
+    NoSurfaceError,
+    UnmeasuredVolError,
+)
 from deltadewa.visualization.distribution_charts_plotly import (
     plot_pnl_distribution,
 )
@@ -32,9 +39,12 @@ from ..book import BOOK_VERSION_STORE
 from ..dials import _EXPLORATION_EMPTY_BOOK_MSG
 
 if TYPE_CHECKING:
+    from datetime import date
+
     from dash.development.base_component import Component
 
     from deltadewa.app.factory import ProgramDashApp
+    from deltadewa.marketdata import MarketDataProvider
     from deltadewa.portfolio.core import OptionPortfolio
 
 _DEFAULT_MC_PATHS = 100_000
@@ -78,28 +88,65 @@ def _mc_stats_block(results: dict[str, Any]) -> Component:
     )
 
 
-def _diffusion_note(portfolio: OptionPortfolio) -> list[Component]:
-    """Say what the paths diffuse at, when the feed prices the options (9b).
+def _diffusion_vol(
+    portfolio: OptionPortfolio,
+    horizon_days: int,
+    *,
+    market_data: MarketDataProvider | None,
+    chain_session: date | None,
+) -> tuple[float, str]:
+    """Return what the paths diffuse at, and its label (A5).
 
-    The simulation diffuses the underlying at the **book's** volatility, one
-    number typed by you. With the feed pricing the options (a per-option IV
-    from the chain) that number is no longer the volatility the legs are
-    priced at, and reading the paths as the market's would be wrong; so the
-    panel names the number it used.
+    The fetched chain's at-the-money IV at the horizon. Where the chain
+    cannot give one, VIX as a labelled 30-day proxy: Monte Carlo is
+    exploration only, no verdict reads it, and a labelled proxy is better
+    than an empty chart here. This is the one place a proxy is used.
+
+    Raises:
+        UnmeasuredVolError: Neither the chain nor VIX can give one.
+
     """
-    if portfolio.vol_source is None:
-        return []
-    return [
-        html.P(
-            "The paths diffuse the underlying at the book's volatility "
-            f"({fmt.percent(portfolio.volatility * 100.0)}, a typed value), "
-            "not at the option IVs the feed prices the legs at; the legs are "
-            "revalued at those along each path.",
-            className="plain-language",
-        ),
-    ]
+    maturity = portfolio.valuation_date + timedelta(days=horizon_days)
+    try:
+        quote = portfolio.candidate_vol(
+            strike=portfolio.spot_price,
+            maturity=maturity,
+        )
+    except UnmeasuredVolError as exc:
+        reason = str(exc)
+        gap = (
+            "the chain is unavailable"
+            if isinstance(exc, NoSurfaceError)
+            else f"the chain cannot price at the money {horizon_days} days out"
+        )
+    else:
+        close = (
+            "" if chain_session is None else f", from the {chain_session} close"
+        )
+        return quote.vol, f"ATM IV, {horizon_days} days out{close}"
+    if market_data is None:
+        raise UnmeasuredVolError(reason)
+    try:
+        vix = market_data.get_vix()
+    except MarketDataError as exc:
+        raise UnmeasuredVolError(
+            f"{reason}; and no VIX reading: {exc}",
+        ) from exc
+    observed = "" if vix.as_of is None else f" (VIXCLS, {vix.as_of:%Y-%m-%d})"
+    return vix.value / 100.0, f"VIX as a 30-day proxy{observed}; {gap}"
 
 
+def _diffusion_note(volatility: float, label: str) -> Component:
+    """Say what the paths diffused at."""
+    return html.P(
+        "The paths diffuse the underlying at "
+        f"{fmt.percent(volatility * 100.0)}: {label}. The legs are revalued "
+        "at their own IVs along each path.",
+        className="plain-language",
+    )
+
+
+@names_unpriced_in_totals
 def _render_mc_panel_logic(
     *,
     portfolio: OptionPortfolio,
@@ -107,6 +154,8 @@ def _render_mc_panel_logic(
     horizon_days: float | None,
     expected_return_pct: float | None,
     seed: float | None,
+    market_data: MarketDataProvider | None = None,
+    chain_session: date | None = None,
 ) -> Component:
     """Run a scenario-local Monte Carlo simulation and render it.
 
@@ -124,11 +173,21 @@ def _render_mc_panel_logic(
         return _incomplete("Number of paths is required.")
 
     def _build() -> Component:
+        horizon = (
+            int(horizon_days)
+            if horizon_days is not None
+            else portfolio.default_horizon_days()
+        )
+        volatility, vol_label = _diffusion_vol(
+            portfolio,
+            horizon,
+            market_data=market_data,
+            chain_session=chain_session,
+        )
         results = portfolio.run_monte_carlo_simulation(
             num_simulations=int(num_paths),
-            days_to_expiry=(
-                int(horizon_days) if horizon_days is not None else None
-            ),
+            days_to_expiry=horizon,
+            volatility=volatility,
             expected_return=(
                 expected_return_pct / 100.0
                 if expected_return_pct is not None
@@ -167,15 +226,21 @@ def _render_mc_panel_logic(
             [
                 dcc.Graph(figure=fig),
                 _mc_stats_block(results),
-                *_diffusion_note(portfolio),
+                _diffusion_note(volatility, vol_label),
             ],
         )
 
     return _safe_render(_build)
 
 
+def _chain_session(app: ProgramDashApp) -> date | None:
+    chain = app.program_state.feed.chain
+    return None if chain is None else chain.value.session_date
+
+
 def layout(
     *,
+    app: ProgramDashApp,
     portfolio: OptionPortfolio,
     basis_proportional: str,
 ) -> html.Div:
@@ -254,6 +319,8 @@ def layout(
                         horizon_days=None,
                         expected_return_pct=None,
                         seed=_DEFAULT_MC_SEED,
+                        market_data=app.market_data,
+                        chain_session=_chain_session(app),
                     ),
                     id="explore-mc-panel",
                 ),
@@ -287,4 +354,6 @@ def register(app: ProgramDashApp) -> None:
             horizon_days=horizon_days,
             expected_return_pct=expected_return_pct,
             seed=seed,
+            market_data=app.market_data,
+            chain_session=_chain_session(app),
         )

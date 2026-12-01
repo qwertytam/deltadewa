@@ -20,6 +20,7 @@ from deltadewa.analysis.maturity import MaturityBuckets
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import names_unpriced_in_totals
 
 from ..book import BOOK_VERSION_STORE
 
@@ -71,6 +72,7 @@ def _vega_term_panel_view(exposure: MaturityVegaExposure) -> Component:
     )
 
 
+@names_unpriced_in_totals
 def _render_vega_term_panel_logic(
     *,
     portfolio: OptionPortfolio,

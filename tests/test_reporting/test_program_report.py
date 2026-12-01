@@ -28,6 +28,11 @@ from deltadewa.analysis.monetization import (
     MonetizationPlan,
     MonetizationStepStatus,
 )
+from deltadewa.analysis.pricing_resolution import (
+    InputOrigin,
+    ResolvedInputs,
+    ResolvedValue,
+)
 from deltadewa.analysis.provenance import (
     ProvenanceLedger,
     build_provenance_ledger,
@@ -44,8 +49,8 @@ from deltadewa.ips_config import (
     IpsProgram,
     IpsTriggers,
 )
+from deltadewa.portfolio.book_record import BookRecord
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.stamps import MarketParameterStamps
 from deltadewa.reporting.program_report import (
     CONVEXITY_ROW_LABEL,
     HTML_STYLE,
@@ -58,7 +63,8 @@ from deltadewa.reporting.program_report import (
     render_html_body,
     render_markdown,
 )
-from tests.ips_sections import PRICING_INPUTS, policy_sections
+from tests.book_helpers import FlatVolPortfolio
+from tests.ips_sections import REVIEW, policy_sections
 
 # ── Fixtures / helpers ────────────────────────────────────────────────────
 
@@ -101,7 +107,7 @@ def _make_ips_config(
 
 def _expired_put_position() -> object:
     """One long put whose maturity is already past the valuation date."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=5_000.0,
         default_exercise_style=ExerciseStyle.EUROPEAN,
         valuation_date=datetime.datetime(2026, 6, 24, tzinfo=datetime.UTC),
@@ -203,32 +209,57 @@ def _make_portfolio(
     underlying_quantity: float = 100.0,
     spot_price: float = 5_000.0,
 ) -> OptionPortfolio:
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         underlying_quantity=underlying_quantity,
         spot_price=spot_price,
-        # Freshly confirmed as of _AS_OF, so ProvenanceLedger.combined_
-        # quality falls through to the fetched market-data grade below,
-        # exactly like every one of this module's data_quality assertions
-        # already assumes — a portfolio with no stamps would report
-        # UNKNOWN pricing inputs and override every data_quality= this
-        # file's tests pass in (#367).
-        stamps=MarketParameterStamps(
-            spot_as_of=_ENV_AS_OF,
-            risk_free_rate_as_of=_ENV_AS_OF,
-            dividend_yield_as_of=_ENV_AS_OF,
-        ),
+    )
+
+
+#: The close the report's book is priced from: the day before the report.
+_PRICED_SESSION = datetime.date(2026, 6, 23)
+#: Long enough before the report that the feed alarm fires.
+_STALE_SESSION = datetime.date(2026, 6, 12)
+#: The instant the report is built at.
+_NOW = datetime.datetime(2026, 6, 24, 13, tzinfo=datetime.UTC)
+
+
+def _make_resolution(priced_session: datetime.date) -> ResolvedInputs:
+    """What priced the report's book: one close, spot and rate from it."""
+
+    def fed(value: float) -> ResolvedValue:
+        return ResolvedValue(
+            value,
+            InputOrigin.FETCHED,
+            f"{priced_session} close",
+            session=priced_session,
+        )
+
+    return ResolvedInputs(
+        spot=fed(5_000.0),
+        risk_free_rate=fed(0.04),
+        dividend_yield=0.015,
+        legs={},
+        readings={},
+        series=(),
+        priced_session=priced_session,
+        rate_session=priced_session,
+        feed_down_after_sessions=3,
+        error=None,
+        resolved_at=_NOW,
     )
 
 
 def _make_provenance_ledger(
-    portfolio: OptionPortfolio,
     market_env: MarketEnvironment,
+    priced_session: datetime.date = _PRICED_SESSION,
 ) -> ProvenanceLedger:
     return build_provenance_ledger(
         market_env,
-        portfolio,
-        PRICING_INPUTS,
+        BookRecord(),
+        REVIEW,
+        resolution=_make_resolution(priced_session),
         as_of=_AS_OF,
+        now=_NOW,
     )
 
 
@@ -296,7 +327,7 @@ def _build(
         carry_metrics=_make_carry_metrics(theta_annual),
         vega_sufficiency_pct=vega_sufficiency_pct,
         market_env=market_env,
-        provenance_ledger=_make_provenance_ledger(portfolio, market_env),
+        provenance_ledger=_make_provenance_ledger(market_env),
         period_label="Q2 2026",
         as_of=_AS_OF,
         monetization_plan=monetization_plan,
@@ -441,40 +472,47 @@ class TestBuildProgramReport:
         """LIVE quality → all fields populated."""
         report = _build(data_quality=DataQuality.LIVE)
         mc = report.market_context
-        assert mc.data_quality == "LIVE"
+        assert mc.market_readings_quality == "LIVE"
         assert mc.vix == pytest.approx(18.0)
         assert mc.regime_label == "NORMAL"
         assert mc.skew_percentile == pytest.approx(0.45)
         assert mc.hedge_cost_verdict == "FAIR"
 
     def test_market_context_static(self) -> None:
-        """STATIC quality surfaced in data_quality field."""
+        """STATIC readings are said to be STATIC."""
         report = _build(data_quality=DataQuality.STATIC)
-        assert report.market_context.data_quality == "STATIC"
+        assert report.market_context.market_readings_quality == "STATIC"
 
     def test_market_context_unavailable(self) -> None:
         """UNAVAILABLE → regime/skew/verdict all None."""
         report = _build(data_quality=DataQuality.UNAVAILABLE)
         mc = report.market_context
-        assert mc.data_quality == "UNAVAILABLE"
+        assert mc.market_readings_quality == "UNAVAILABLE"
         assert mc.vix is None
         assert mc.regime_label is None
         assert mc.skew_percentile is None
         assert mc.hedge_cost_verdict is None
 
-    def test_market_context_reads_the_ledgers_combined_quality(
+    @pytest.mark.parametrize(
+        ("session", "alarmed"),
+        [(_PRICED_SESSION, False), (_STALE_SESSION, True)],
+        ids=["current", "stale"],
+    )
+    def test_market_context_says_what_the_ledger_says(
         self,
+        session: datetime.date,
+        alarmed: bool,
     ) -> None:
-        """#367: data_quality is provenance_ledger.combined_quality, not
-        market_env.data_quality directly — the same grade the live
-        pages' banner reflects (Batch 3b's "one grader" rule).
+        """§3's freshness line and alarm are the pages' ledger's own.
+
+        The market readings are LIVE both times: the feed alarm is about
+        the prices, never about VIX or SKEW.
         """
-        portfolio = _make_portfolio()
         market_env = _make_market_env(DataQuality.LIVE)
-        ledger = _make_provenance_ledger(portfolio, market_env)
+        ledger = _make_provenance_ledger(market_env, session)
 
         report = build_program_report(
-            portfolio=portfolio,
+            portfolio=_make_portfolio(),
             ips_config=_make_ips_config(),
             crash_result=_make_crash_result(),
             carry_metrics=_make_carry_metrics(),
@@ -485,97 +523,15 @@ class TestBuildProgramReport:
             as_of=_AS_OF,
         )
 
-        assert report.market_context.data_quality == (
-            ledger.combined_quality.value
-        )
-
-    def test_stale_hand_entered_input_turns_the_digest_grade(self) -> None:
-        """#367's acceptance: a stale hand-entered input can turn the
-        digest's data-quality caveat even though the fetched market data
-        is fully LIVE.
-        """
-        # No stamps at all — every hand-entered input is UNKNOWN.
-        portfolio = OptionPortfolio(
-            underlying_quantity=100.0, spot_price=5_000.0
-        )
-        market_env = _make_market_env(DataQuality.LIVE)
-        ledger = _make_provenance_ledger(portfolio, market_env)
-
-        report = build_program_report(
-            portfolio=portfolio,
-            ips_config=_make_ips_config(),
-            crash_result=_make_crash_result(),
-            carry_metrics=_make_carry_metrics(),
-            vega_sufficiency_pct=2.5,
-            market_env=market_env,
-            provenance_ledger=ledger,
-            period_label="Q2 2026",
-            as_of=_AS_OF,
-        )
-
-        # The fetched market data is LIVE, but the never-confirmed
-        # hand-entered inputs (UNKNOWN) are worse and must win.
-        assert market_env.data_quality == DataQuality.LIVE
-        assert report.market_context.data_quality == "STATIC"
-        # UNKNOWN is UNCONFIRMED_OR_WORSE, so this must alarm (#398).
-        assert report.market_context.needs_alarm is True
-
-    def test_hand_entered_aging_reads_stale_but_does_not_alarm(self) -> None:
-        """#398: an overdue-but-confirmed spot must not alarm the digest.
-
-        Under the shipped ``spot_max_age_days: 1``, a spot stamped 3 days
-        ago against an otherwise-LIVE feed grades ``AGING`` — which
-        ``combined_quality`` maps onto ``DataQuality.STALE`` (the same
-        string a genuinely dead feed would produce), but the #393/#398
-        alarm rule must stay quiet: an aging hand-entered input is a
-        review-calendar fact, not a machine-stopped fact.
-        """
-        as_of_midnight = datetime.datetime.combine(
-            _AS_OF,
-            datetime.time(),
-            tzinfo=datetime.UTC,
-        )
-        portfolio = OptionPortfolio(
-            underlying_quantity=100.0,
-            spot_price=5_000.0,
-            stamps=MarketParameterStamps(
-                spot_as_of=as_of_midnight - datetime.timedelta(days=3),
-                risk_free_rate_as_of=as_of_midnight,
-                dividend_yield_as_of=as_of_midnight,
-            ),
-        )
-        market_env = _make_market_env(DataQuality.LIVE)
-        ledger = build_provenance_ledger(
-            market_env,
-            portfolio,
-            PRICING_INPUTS,  # spot_max_age_days is 1
-            as_of=_AS_OF,
-        )
-
-        report = build_program_report(
-            portfolio=portfolio,
-            ips_config=_make_ips_config(),
-            crash_result=_make_crash_result(),
-            carry_metrics=_make_carry_metrics(),
-            vega_sufficiency_pct=2.5,
-            market_env=market_env,
-            provenance_ledger=ledger,
-            period_label="Q2 2026",
-            as_of=_AS_OF,
-        )
-
-        assert market_env.data_quality == DataQuality.LIVE
-        assert report.market_context.data_quality == "STALE"
-        assert report.market_context.needs_alarm is False
-
+        mc = report.market_context
+        assert mc.market_readings_quality == "LIVE"
+        assert mc.freshness == ledger.freshness_sentence
+        assert (mc.alarm is not None) is alarmed
         md = render_markdown(report)
-        html = render_html_body(report)
-        assert "reference values" not in md
-        assert "reference values" not in html
-        # Still shown in the table — informative, not an alarm — but
-        # qualified: a bare "STALE" here would itself read as an alarm
-        # word (the false-green-auditor's finding on #398).
-        assert "| Data quality | STALE (hand-entered input" in md
+        assert f"| Data quality | {ledger.freshness_sentence} |" in md
+        assert ("PRICING FEED DOWN" in md) is alarmed
+        assert ("## 6. IPS Compliance (on prices" in md) is alarmed
+        assert ("PRICING FEED DOWN" in render_html_body(report)) is alarmed
 
     def test_return_framing_carry_drag(self) -> None:
         """carry_drag_annual_pct mirrors cost.carry_pct_of_notional."""
@@ -813,18 +769,19 @@ class TestRenderMarkdown:
     def test_caveat_absent_when_live(self) -> None:
         """No caveat injected for LIVE data."""
         md = render_markdown(_build(data_quality=DataQuality.LIVE))
-        assert "reference values" not in md
+        assert "PRICING FEED DOWN" not in md
 
     def test_caveat_absent_when_cached(self) -> None:
         """No caveat for CACHED — the steady state once a cron exists."""
         md = render_markdown(_build(data_quality=DataQuality.CACHED))
-        assert "reference values" not in md
+        assert "PRICING FEED DOWN" not in md
 
-    def test_caveat_present_when_stale(self) -> None:
-        """The caveat still fires for STALE — worse than CACHED."""
+    def test_stale_readings_are_said_without_the_feed_alarm(self) -> None:
+        """Stale VIX or SKEW do not price the book: said, never alarmed."""
         md = render_markdown(_build(data_quality=DataQuality.STALE))
-        assert "STALE" in md
-        assert "reference values" in md
+        assert "| Market readings | STALE |" in md
+        assert "they do not price the book" in md
+        assert "PRICING FEED DOWN" not in md
 
     def test_expired_legs_caveat_absent_by_default(self) -> None:
         """No #375 caveat when no legs were excluded."""
@@ -981,27 +938,17 @@ class TestRenderHtml:
         assert "not tracked" in html
         assert "#70" in html
 
-    def test_data_quality_caveat_static(self) -> None:
-        """Caveat div appears for STATIC data."""
-        html = render_html(_build(data_quality=DataQuality.STATIC))
-        assert 'class="caveat"' in html
-        assert "STATIC" in html
-
-    def test_data_quality_caveat_absent_live(self) -> None:
-        """No caveat div for LIVE data."""
-        html = render_html(_build(data_quality=DataQuality.LIVE))
+    @pytest.mark.parametrize(
+        "quality",
+        [DataQuality.LIVE, DataQuality.CACHED, DataQuality.STALE],
+    )
+    def test_no_caveat_for_any_market_readings_quality(
+        self,
+        quality: DataQuality,
+    ) -> None:
+        """Only the feed alarm earns the §3 caveat."""
+        html = render_html(_build(data_quality=quality))
         assert 'class="caveat"' not in html
-
-    def test_data_quality_caveat_absent_cached(self) -> None:
-        """No caveat div for CACHED — the steady state once a cron exists."""
-        html = render_html(_build(data_quality=DataQuality.CACHED))
-        assert 'class="caveat"' not in html
-
-    def test_data_quality_caveat_present_stale(self) -> None:
-        """Caveat div still appears for STALE — worse than CACHED."""
-        html = render_html(_build(data_quality=DataQuality.STALE))
-        assert 'class="caveat"' in html
-        assert "STALE" in html
 
     def test_expired_legs_caveat_absent_by_default(self) -> None:
         """No #375 caveat when no legs were excluded."""
@@ -1283,7 +1230,7 @@ class TestConvexityRowLabelMatchesItsFigure:
             carry_metrics=_make_carry_metrics(),
             vega_sufficiency_pct=2.5,
             market_env=market_env,
-            provenance_ledger=_make_provenance_ledger(book, market_env),
+            provenance_ledger=_make_provenance_ledger(market_env),
             period_label="Q2 2026",
             as_of=_AS_OF,
         )
@@ -1366,7 +1313,7 @@ class TestAnUnmeasuredConvexityRendersAsUnmeasured:
         assert decision is not None
         assert decision.verdict == "INSUFFICIENT_DATA"
         assert "could not be measured" in decision.rationale
-        # Not labelled "withheld: data quality": the market data is fine.
+        # Not labelled "withheld: market readings": the readings are fine.
         assert decision.data_quality_note is None
 
     def test_a_breach_still_outranks_it(self) -> None:

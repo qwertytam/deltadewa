@@ -13,6 +13,7 @@ from deltadewa.constants import ExerciseStyle
 from deltadewa.ips_config import load_ips_config
 from deltadewa.marketdata import cboe_fred_provider as provider_module
 from deltadewa.marketdata import default_cache_dir
+from tests.feed_fixtures import make_provider
 
 
 class TestBuild:
@@ -91,7 +92,11 @@ class TestBuild:
         fixture_ips_config = load_ips_config(fixture_ips_path)
 
         with (
-            patch.object(provider_module, "CboeFredProvider"),
+            patch.object(
+                provider_module,
+                "CboeFredProvider",
+                return_value=make_provider(),
+            ),
             patch.object(
                 state_module,
                 "load_ips_config",

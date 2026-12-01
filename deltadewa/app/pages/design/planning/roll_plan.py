@@ -23,6 +23,7 @@ from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import with_unpriced_note
 
 from ..book import BOOK_VERSION_STORE
 
@@ -62,10 +63,10 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
         if record.target_strike is not None
         else "n/a"
     )
-    cost_text = (
-        fmt.signed_currency(record.roll_up_cost)
-        if record.roll_up_cost is not None
-        else "n/a"
+    cost_text = fmt.roll_cost(
+        record.roll_up_cost,
+        record.roll_cost_gap,
+        show=fmt.signed_currency,
     )
     excluded = record.action is None
     # The label carries the date for a dated action (#461), from the one
@@ -158,10 +159,10 @@ def _plan_group_header_row(
     strike_text = (
         f"target {priced.target_strike:,.0f}" if priced is not None else "n/a"
     )
-    cost_text = (
-        fmt.signed_currency(priced.roll_up_cost)
-        if priced is not None and priced.roll_up_cost is not None
-        else "n/a"
+    cost_text = fmt.roll_cost(
+        None if priced is None else priced.roll_up_cost,
+        None if priced is None else priced.roll_cost_gap,
+        show=fmt.signed_currency,
     )
     return html.Tr(
         html.Td(
@@ -252,7 +253,13 @@ def _render_roll_plan_panel_logic(
 ) -> Component:
     """Render the roll plan for every long put in the book."""
     return _safe_render(
-        lambda: _roll_plan_panel_view(build_roll_plan(portfolio, ips_config)),
+        lambda: with_unpriced_note(
+            portfolio,
+            "No roll plan for",
+            lambda: _roll_plan_panel_view(
+                build_roll_plan(portfolio, ips_config),
+            ),
+        ),
     )
 
 

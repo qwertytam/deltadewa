@@ -18,18 +18,20 @@ from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.history import (
     SCHEMA_VERSION,
     BookEdit,
+    BookMark,
     CloseReason,
     EditKind,
     FillKind,
     HistorySchemaError,
     MarkBasis,
+    MarkInput,
     PositionHistory,
     fill_cash,
     is_after_mark,
     mark_book,
     record_from_json,
 )
-from deltadewa.portfolio.stamps import MarketParameterStamps
+from tests.book_helpers import FlatVolPortfolio
 from tests.history_builders import SIZE, at, edit, fill, leg, mark, terms
 
 D1 = date(2026, 11, 7)
@@ -234,14 +236,53 @@ class TestCodec:
         assert record_from_json(original.to_json()) == original
 
     def test_mark_round_trip(self) -> None:
-        """A mark with a stamped spot and an expired lot reads back equal."""
+        """Origins, quote sessions and the priced close's age read back."""
         original = mark(
             D1,
-            (leg("a", 10, 3.25), leg("b", -2, 0.0, expired_unsettled=True)),
-            spot_as_of=at(D1, 9),
+            (
+                leg("a", 10, 3.25, origin="LAST_GOOD", quote_session=D1),
+                leg("c", 3, 1.5, origin="FILL", quote_session=D1),
+                leg("b", -2, 0.0, expired_unsettled=True, origin="TYPED"),
+            ),
+            priced_session=D1,
+            sessions_behind=4,
             is_opening=True,
         )
         assert record_from_json(original.to_json()) == original
+
+    def test_an_unpriced_lot_round_trips_as_unknown_not_zero(self) -> None:
+        unpriced = dataclasses.replace(
+            leg("a", 10, 3.25, origin="UNMEASURED"),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        original = mark(D1, (unpriced, leg("b", 1, 2.0)))
+
+        restored = record_from_json(original.to_json())
+
+        assert restored == original
+        assert restored.hedge_value == pytest.approx(200.0)
+        assert [lot.position_id for lot in restored.unpriced_legs] == ["a"]
+
+    @pytest.mark.parametrize(
+        "key",
+        ["priced_session", "sessions_behind"],
+    )
+    def test_a_mark_without_a_new_key_is_refused(self, key: str) -> None:
+        """No default hides a mark the converter has not converted."""
+        data = mark(D1, (leg("a", 1, 1.0),)).to_json()
+        del data[key]
+
+        with pytest.raises(HistorySchemaError, match="malformed"):
+            record_from_json(data)
+
+    def test_a_schema_one_record_points_at_the_converter(self) -> None:
+        data = fill(FillKind.OPEN, "a", 1, 1.0, day=D1).to_json()
+        data["schema"] = 1
+
+        with pytest.raises(HistorySchemaError, match="upgrade_to_3"):
+            record_from_json(data)
 
     @pytest.mark.parametrize(
         ("mutate", "match"),
@@ -433,6 +474,20 @@ class TestPositionHistory:
         assert isinstance(edit(EditKind.REPLACE, None, day=D1), BookEdit)
 
 
+def _mark(book: OptionPortfolio, **kwargs: object) -> BookMark:
+    """Mark *book* with every lot fetched from its own day's close."""
+    return mark_book(
+        book,
+        inputs={
+            position.position_id: MarkInput("FETCHED", date(2026, 11, 6))
+            for position in book.positions
+        },
+        priced_session=date(2026, 11, 6),
+        sessions_behind=0,
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
 class TestMarkBook:
     """``mark_book`` prices through the shared leg-value read."""
 
@@ -440,7 +495,7 @@ class TestMarkBook:
     def book(self) -> OptionPortfolio:
         """A pinned two-lot SPX book, one lot already expired."""
         valuation = datetime(2026, 11, 6, tzinfo=UTC)
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=2000.0,
             spot_price=5000.0,
             volatility=0.2,
@@ -450,9 +505,6 @@ class TestMarkBook:
             symbol="SPX",
             default_exercise_style=ExerciseStyle.EUROPEAN,
             contract_size=100,
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 11, 5, 21, tzinfo=UTC),
-            ),
         )
         portfolio.add_position(
             strike_price=4150.0,
@@ -471,7 +523,7 @@ class TestMarkBook:
 
     def test_mark_reads_the_book(self, book: OptionPortfolio) -> None:
         """Date, inputs and each lot's value come from the book itself."""
-        result = mark_book(
+        result = _mark(
             book,
             marked_at=at(date(2026, 11, 7), 3),
             written_by="weekly_report",
@@ -479,7 +531,9 @@ class TestMarkBook:
         assert result.mark_date == date(2026, 11, 6)
         assert result.basis is MarkBasis.MODEL
         assert result.spot == pytest.approx(5000.0)
-        assert result.spot_as_of == datetime(2026, 11, 5, 21, tzinfo=UTC)
+        assert result.priced_session == date(2026, 11, 6)
+        assert result.sessions_behind == 0
+        assert {lot.volatility_origin for lot in result.legs} == {"FETCHED"}
         assert result.portfolio_value == pytest.approx(10_000_000.0)
         assert not result.is_opening
         for lot, position in zip(result.legs, book.positions, strict=True):
@@ -497,6 +551,6 @@ class TestMarkBook:
         book: OptionPortfolio,
     ) -> None:
         """A lot past expiry still in the book has no settlement yet."""
-        result = mark_book(book, marked_at=at(D1), written_by="t")
+        result = _mark(book, marked_at=at(D1), written_by="t")
         assert [lot.expired_unsettled for lot in result.legs] == [False, True]
         assert result.expired_unsettled_legs == (result.legs[1],)

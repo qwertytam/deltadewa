@@ -16,6 +16,7 @@ from deltadewa.app.import_portfolio import main as import_portfolio_main
 from deltadewa.history_store import HistoryStore
 from deltadewa.reporting import weekly_report as weekly_report_module
 from deltadewa.reporting.weekly_report import main
+from tests.state_helpers import patch_flat_state
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -50,6 +51,13 @@ def _digest_text(export_dir: Path) -> str:
 def export_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A tmp export dir holding the §4 example book; no market cache."""
     monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+    patch_flat_state(
+        monkeypatch,
+        "deltadewa.reporting.weekly_report",
+        "deltadewa.app.import_portfolio",
+        spot=6600.0,
+        rate=0.045,
+    )
     assert (
         import_portfolio_main(
             [
@@ -140,6 +148,11 @@ def test_empty_book_is_refused_but_still_marked(
 ) -> None:
     """A book that closed everything still needs its V1 = 0 boundary."""
     monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+    patch_flat_state(
+        monkeypatch,
+        "deltadewa.reporting.weekly_report",
+        spot=5000.0,
+    )
     assert _run(tmp_path) == _EXIT_REFUSED
     marks = HistoryStore(tmp_path / "history").load().marks
     assert len(marks) == 1

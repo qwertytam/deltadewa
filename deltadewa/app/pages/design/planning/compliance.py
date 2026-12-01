@@ -23,24 +23,23 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
-from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import (
     compliance_sections_at_ips_anchor,
     compliance_strip,
+    verdict_stale_mark,
 )
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.clock import program_now
 from deltadewa.reporting.program_report import build_ips_compliance
 
 from ..book import BOOK_VERSION_STORE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from dash.development.base_component import Component
 
-    from deltadewa.analysis.market_environment import MarketEnvironment
+    from deltadewa.analysis.pricing_resolution import ResolvedInputs
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
@@ -61,7 +60,7 @@ def _render_compliance_panel_logic(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
-    market_env: MarketEnvironment,
+    resolution: ResolvedInputs,
 ) -> Component:
     """Render the compliance strip for the current book."""
 
@@ -76,8 +75,11 @@ def _render_compliance_panel_logic(
         )
         return compliance_strip(
             compliance,
-            market_env.data_quality,
-            protection_section.excluded_expired_legs,
+            stale_mark=verdict_stale_mark(
+                resolution,
+                now=program_now(ips_config.program.timezone),
+            ),
+            excluded_expired=protection_section.excluded_expired_legs,
         )
 
     return _safe_render(_build)
@@ -87,16 +89,13 @@ def layout(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
-    market_env: Callable[[], MarketEnvironment],
+    resolution: ResolvedInputs,
 ) -> html.Div:
     """Build the Compliance panel.
 
-    ``market_env`` returns the one snapshot ``page.py``'s ``render()``
-    shares with the market-environment and monetization panels — this
-    panel only reads its ``data_quality`` for a caveat line, never a
-    graded input, so a second fetch here would add no accuracy and only
-    risk disagreeing with the other panels. It is called inside this
-    panel's own guard (#489).
+    The verdict is a repricing of the priced book against the policy, so it
+    reads no market-environment reading: only *resolution*, to mark itself
+    stale while the pricing feed is down.
     """
     return html.Div(
         [
@@ -105,12 +104,10 @@ def layout(
                 id=SECTION.anchor_id,
             ),
             html.Div(
-                _safe_render(
-                    lambda: _render_compliance_panel_logic(
-                        portfolio=portfolio,
-                        ips_config=ips_config,
-                        market_env=market_env(),
-                    ),
+                _render_compliance_panel_logic(
+                    portfolio=portfolio,
+                    ips_config=ips_config,
+                    resolution=resolution,
                 ),
                 id="plan-compliance-panel",
             ),
@@ -127,17 +124,12 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Input(BOOK_VERSION_STORE, "data"),
     )
     def _render_compliance_panel(_version: int) -> Component:
-        # Fresh fetch, like every other PLANNING panel's own callback
-        # (market_env.py's docstring explains why: a callback fires
-        # later than the render it followed, and there is no snapshot
-        # from that render left to share).
+        # The state's priced book and resolution are read inside the guard,
+        # so a raise degrades this panel alone.
         return _safe_render(
             lambda: _render_compliance_panel_logic(
                 portfolio=app.program_state.portfolio,
                 ips_config=ips_config,
-                market_env=assess_market_environment(
-                    app.market_data,
-                    ips_config.market_environment,
-                ),
+                resolution=app.program_state.resolution,
             ),
         )

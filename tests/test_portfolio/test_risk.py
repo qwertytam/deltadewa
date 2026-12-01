@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestRiskMixin:
@@ -13,7 +13,7 @@ class TestRiskMixin:
 
     def test_get_spot_range(self) -> None:
         """Test _get_spot_range helper method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -25,7 +25,7 @@ class TestRiskMixin:
 
     def test_get_spot_range_comprehensive(self) -> None:
         """Test _get_spot_range with comprehensive range."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -40,7 +40,7 @@ class TestRiskMixin:
 
     def test_calculate_max_loss_options(self) -> None:
         """Test calculate_max_loss_options method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -64,7 +64,7 @@ class TestRiskMixin:
 
     def test_calculate_max_profit_options(self) -> None:
         """Test calculate_max_profit_options method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -87,7 +87,7 @@ class TestRiskMixin:
 
     def test_calculate_max_loss_short_call(self) -> None:
         """Test calculate_max_loss_options with naked short call."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -106,7 +106,7 @@ class TestRiskMixin:
 
     def test_calculate_max_profit_short_call(self) -> None:
         """Test calculate_max_profit_options with short call."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -127,7 +127,7 @@ class TestRiskMixin:
 
     def test_calculate_max_loss_total(self) -> None:
         """Test calculate_max_loss_total with underlying."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -142,7 +142,7 @@ class TestRiskMixin:
 
     def test_calculate_max_profit_total(self) -> None:
         """Test calculate_max_profit_total with underlying."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -157,7 +157,7 @@ class TestRiskMixin:
 
     def test_calculate_breakeven_points(self) -> None:
         """Test calculate_breakeven_points method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -178,7 +178,7 @@ class TestRiskMixin:
 
     def test_breakeven_empty_portfolio(self) -> None:
         """Test calculate_breakeven_points with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -190,7 +190,7 @@ class TestRiskMixin:
 
     def test_check_unlimited_trend(self) -> None:
         """Test _check_unlimited_trend helper method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -225,7 +225,7 @@ class TestRiskMixin:
 
         Tests that the methods produce identical results to scalar approach.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )

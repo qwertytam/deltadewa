@@ -45,7 +45,11 @@ def shape_notice_text(portfolio: OptionPortfolio) -> str | None:
         book; ``None`` otherwise.
 
     """
-    has_book = bool(portfolio.positions) or portfolio.underlying_quantity != 0
+    has_book = (
+        bool(portfolio.positions)
+        or bool(portfolio.unpriced_legs)
+        or portfolio.underlying_quantity != 0
+    )
     if not has_book:
         return None
     shape = classify_portfolio_shape(portfolio)

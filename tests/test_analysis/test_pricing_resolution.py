@@ -1,574 +1,611 @@
-"""The pricing-input resolver (9b): one value per input, and where it came from.
+"""The feed-only resolver ladder, rung by rung (9c.3, A1).
 
-Synthetic chains only (``tests/chain_builders.py``): every contract is priced
-by this repo's own engine from a known smile at a known rate and dividend
-yield, so "does the resolver recover the smile at the effective r and q?" has
-an exact answer. Nothing here is, or is derived from, a real payload.
+Synthetic data only: the chain is priced by this repo's own engine from a
+known smile, and each history session at its own spot, rate and volatility,
+so every IV the resolver solves has an exact expected answer.
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import replace
-from datetime import UTC, date, datetime
-from pathlib import Path
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from deltadewa.analysis.market_environment import DataQuality
+from deltadewa.analysis import pricing_resolution as resolution_module
+from deltadewa.analysis.implied_vol import cmt_to_continuous
 from deltadewa.analysis.pricing_resolution import (
-    EnteredInputs,
+    BookInputs,
     FeedInputs,
     InputOrigin,
     LegTerms,
+    OldQuotes,
+    OpeningFill,
     ResolvedInputs,
-    read_feed,
+    aged_origin,
+    feed_alarm,
+    lagging_rate,
+    old_quotes,
+    oldest_quote_sessions,
+    origin_at,
     resolve_pricing_inputs,
+    resolve_safely,
+    sessions_behind,
+    stale_verdict_mark,
 )
 from deltadewa.constants import OptionType
-from deltadewa.ips_config import (
-    ChainSource,
-    IpsConfig,
-    IpsPricingFeed,
-    load_ips_config,
-)
-from deltadewa.marketdata import (
-    MarketDataUnavailableError,
-    Observation,
-    Source,
-    StaticProvider,
-)
-from deltadewa.marketdata.chain import ChainSnapshot
+from deltadewa.ips_config import IpsPricingFeed
+from deltadewa.marketdata import Observation, Source
+from deltadewa.marketdata.chain import ChainQuote
+from deltadewa.marketdata.chain_history import RecordedRate, SessionRecord
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
+from deltadewa.portfolio.book_record import Override
 from tests.chain_builders import (
     DECEMBER,
     DIVIDEND,
-    RATE,
     SESSION,
-    SPOT,
+    engine_price,
+    occ,
     smile,
     standard_chain,
 )
 
-_EXAMPLE_IPS = (
-    Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
+_NEW_YORK = ZoneInfo("America/New_York")
+#: Midday the day after the chain's session, once it has been released.
+_NEXT_DAY = datetime(2026, 11, 17, 12, tzinfo=_NEW_YORK)
+#: A week later with nothing newer: the chain is several sessions old.
+_A_WEEK_ON = datetime(2026, 11, 24, 12, tzinfo=_NEW_YORK)
+_EARLIER = date(2026, 11, 13)
+
+#: The live FRED yield (percent) and the one recorded on ``_EARLIER``.
+_FRED_PCT = 4.6
+_EARLIER_PCT = 3.0
+
+_POLICY = IpsPricingFeed(
+    rate_series="DGS1",
+    feed_down_after_sessions=3,
+    max_spread_pct=25.0,
+    override_warn_vol_points=2.0,
 )
 
-#: The program date of every test: the session the chain describes.
-_TODAY = SESSION
-# As the program reads them: instants in the program zone, on the session day.
-_NEW_YORK = ZoneInfo("America/New_York")
-_NOW = datetime(2026, 11, 16, 21, 0, tzinfo=_NEW_YORK)
-_FETCHED_AT = datetime(2026, 11, 16, 20, 40, tzinfo=_NEW_YORK)
+_LISTED = LegTerms("held", DECEMBER, OptionType.PUT, 4000.0)
+#: Not in the standard chain: only the history or a fill can price it.
+_UNLISTED = LegTerms("old", DECEMBER, OptionType.PUT, 4010.0)
 
-#: The FRED percent that converts to exactly ``RATE`` continuously.
-_FRED_PCT = 200.0 * (math.exp(RATE / 2.0) - 1.0)
-
-_TYPED_SPOT = 4800.0
-_TYPED_RATE = 0.03
-_TYPED_VOL = 0.19
-
-_DEEP = LegTerms("deep", DECEMBER, OptionType.PUT, 3500.0)
-_NEAR = LegTerms("near", DECEMBER, OptionType.PUT, 4000.0)
-_UNLISTED = LegTerms("unlisted", DECEMBER, OptionType.PUT, 4050.0)
+_PINNED_AT = datetime(2026, 11, 17, 9, tzinfo=_NEW_YORK)
 
 
-def _policy(
-    adopt: tuple[str, ...] = ("spot", "risk_free_rate", "volatility"),
-    *,
-    max_quote_age_sessions: int = 3,
-) -> IpsPricingFeed:
-    return IpsPricingFeed(
-        adopt=adopt,
-        rate_series="DGS1",
-        chain_source=ChainSource.MARKETDATA,
-        max_quote_age_sessions=max_quote_age_sessions,
-        max_spread_pct=25.0,
-        override_warn_vol_points=2.0,
-    )
-
-
-def _entered(
-    legs: tuple[LegTerms, ...] = (_DEEP, _NEAR),
-    *,
-    spot_pinned: bool = False,
-    pinned: frozenset[str] = frozenset(),
-) -> EnteredInputs:
-    return EnteredInputs(
-        spot=_TYPED_SPOT,
-        risk_free_rate=_TYPED_RATE,
-        dividend_yield=DIVIDEND,
-        leg_vols={leg.position_id: _TYPED_VOL for leg in legs},
-        spot_pinned=spot_pinned,
-        pinned_legs=pinned,
-    )
-
-
-def _snapshot() -> ChainSnapshot:
-    return parse_marketdata_chain(standard_chain())
-
-
-def _chain(
-    snapshot: ChainSnapshot | None = None,
-    *,
-    source: Source = Source.CACHED,
-) -> Observation[ChainSnapshot]:
-    snapshot = snapshot if snapshot is not None else _snapshot()
+def _observed(value: object, day: date) -> Observation:
+    stamp = datetime(day.year, day.month, day.day, tzinfo=UTC)
     return Observation(
-        value=snapshot,
-        source=source,
-        as_of=snapshot.quoted_at,
-        fetched_at=_FETCHED_AT,
-    )
-
-
-def _rate(
-    *,
-    source: Source = Source.CACHED,
-    as_of: datetime = datetime(2026, 11, 13, tzinfo=UTC),
-) -> Observation[float]:
-    return Observation(
-        value=_FRED_PCT,
-        source=source,
-        as_of=as_of,
-        fetched_at=_FETCHED_AT,
-    )
-
-
-def _index(
-    *,
-    as_of: datetime = datetime(2026, 11, 13, tzinfo=UTC),
-) -> Observation[float]:
-    return Observation(
-        value=4950.0,
+        value=value,
         source=Source.CACHED,
-        as_of=as_of,
-        fetched_at=_FETCHED_AT,
+        as_of=stamp,
+        fetched_at=stamp + timedelta(hours=20),
+    )
+
+
+def _earlier_session(
+    strike: float = 4010.0,
+    *,
+    vol: float = 0.25,
+    spot: float = 4900.0,
+) -> SessionRecord:
+    """A recorded session quoting *strike* at *vol*, at its own rate."""
+    price = engine_price(
+        DECEMBER,
+        OptionType.PUT,
+        strike,
+        vol=vol,
+        spot=spot,
+        rate=cmt_to_continuous(_EARLIER_PCT),
+        valuation=_EARLIER,
+    )
+    quote = ChainQuote(
+        symbol=occ("SPX", DECEMBER, OptionType.PUT, strike),
+        root="SPX",
+        expiry=DECEMBER,
+        option_type=OptionType.PUT,
+        strike=strike,
+        bid=price * 0.999,
+        ask=price * 1.001,
+        vendor_iv=None,
+        open_interest=100,
+        volume=1,
+    )
+    return SessionRecord(
+        session=_EARLIER,
+        spot=spot,
+        rate=RecordedRate("DGS1", _EARLIER_PCT, _EARLIER),
+        quotes=(quote,),
+    )
+
+
+def _feed(
+    *,
+    chain: bool = True,
+    rate: bool = True,
+    history: tuple[SessionRecord, ...] = (),
+) -> FeedInputs:
+    return FeedInputs(
+        chain=(
+            _observed(parse_marketdata_chain(standard_chain()), SESSION)
+            if chain
+            else None
+        ),
+        rate=_observed(_FRED_PCT, SESSION) if rate else None,
+        history=history,
     )
 
 
 def _resolve(
+    legs: tuple[LegTerms, ...] = (_LISTED,),
     *,
-    feed: FeedInputs,
-    policy: IpsPricingFeed | None = None,
-    entered: EnteredInputs | None = None,
-    legs: tuple[LegTerms, ...] = (_DEEP, _NEAR),
-    program_date: date = _TODAY,
-    resolved_at: datetime = _NOW,
+    feed: FeedInputs | None = None,
+    book: BookInputs | None = None,
+    fills: dict[str, OpeningFill] | None = None,
+    policy: IpsPricingFeed | None = _POLICY,
+    now: datetime = _NEXT_DAY,
 ) -> ResolvedInputs:
     return resolve_pricing_inputs(
-        entered=entered if entered is not None else _entered(legs),
+        book=book or BookInputs(dividend_yield=DIVIDEND),
         legs=legs,
-        policy=policy if policy is not None else _policy(),
-        feed=feed,
-        program_date=program_date,
-        resolved_at=resolved_at,
+        fills=fills or {},
+        policy=policy,
+        feed=_feed() if feed is None else feed,
+        program_date=now.date(),
+        resolved_at=now,
     )
 
 
-def _full_feed() -> FeedInputs:
-    return FeedInputs(chain=_chain(), rate=_rate(), index_spot=_index())
+def _pinned_leg(value: float, leg: LegTerms) -> BookInputs:
+    return BookInputs(
+        dividend_yield=DIVIDEND,
+        leg_overrides={leg.position_id: Override(value, _PINNED_AT)},
+    )
 
 
-class TestNothingAdopted:
-    """No policy, or nothing named: every input is the typed one."""
-
-    def test_no_section_prices_on_typed_values(self) -> None:
-        resolved = resolve_pricing_inputs(
-            entered=_entered(),
-            legs=(_DEEP, _NEAR),
-            policy=None,
-            feed=_full_feed(),
-            program_date=_TODAY,
-            resolved_at=_NOW,
-        )
-
-        assert resolved.is_identity
-        assert resolved.spot.value == _TYPED_SPOT
-        assert resolved.risk_free_rate.value == _TYPED_RATE
-        assert {leg.value for leg in resolved.legs.values()} == {_TYPED_VOL}
-        assert resolved.series == ()
-        assert all(
-            value.origin is InputOrigin.ENTERED
-            for value in (
-                resolved.spot,
-                resolved.risk_free_rate,
-                resolved.dividend_yield,
-                *resolved.legs.values(),
-            )
-        )
-
-    def test_an_empty_adopt_list_prices_on_typed_values(self) -> None:
-        resolved = _resolve(feed=_full_feed(), policy=_policy(()))
-
-        assert resolved.is_identity
-        assert resolved.series == ()
-
-    def test_an_input_not_named_stays_typed(self) -> None:
-        resolved = _resolve(
-            feed=_full_feed(),
-            policy=_policy(("volatility",)),
-        )
-
-        assert resolved.spot.origin is InputOrigin.ENTERED
-        assert resolved.spot.value == _TYPED_SPOT
-        assert resolved.risk_free_rate.origin is InputOrigin.ENTERED
-        assert resolved.legs["near"].origin is InputOrigin.FETCHED
-        assert {use.name for use in resolved.series} == {"chain"}
+def _fill(leg: LegTerms, *, vol: float = 0.22) -> OpeningFill:
+    price = engine_price(
+        leg.expiry,
+        leg.option_type,
+        leg.strike,
+        vol=vol,
+        rate=cmt_to_continuous(_FRED_PCT),
+        valuation=SESSION,
+    )
+    return OpeningFill(leg.position_id, price, SESSION)
 
 
-class TestAdoptingAFreshFeed:
-    """Rung 1: today's fetched values."""
+class TestTheOriginsAreFeedOnly:
+    def test_there_is_no_typed_origin(self) -> None:
+        """The only typed price left is a deliberate override."""
+        assert {origin.value for origin in InputOrigin} == {
+            "FETCHED",
+            "LAST_GOOD",
+            "FILL",
+            "OVERRIDE",
+            "EXPIRED",
+            "UNMEASURED",
+        }
 
-    def test_spot_is_the_chains_own_index_level(self) -> None:
-        resolved = _resolve(feed=_full_feed())
 
-        assert resolved.spot.value == pytest.approx(SPOT)
+class TestSpotAndRate:
+    def test_the_newest_chain_and_observation_price_them(self) -> None:
+        resolved = _resolve()
+
+        assert resolved.priced
+        assert resolved.spot is not None
         assert resolved.spot.origin is InputOrigin.FETCHED
-        assert resolved.spot.session == SESSION
-        assert resolved.spot.quality is DataQuality.CACHED
-        assert resolved.session_date == SESSION
+        assert resolved.spot.value == pytest.approx(5000.0)
+        assert resolved.priced_session == SESSION
+        assert resolved.risk_free_rate is not None
+        assert resolved.risk_free_rate.value == pytest.approx(
+            cmt_to_continuous(_FRED_PCT),
+        )
 
-    def test_rate_is_converted_to_a_continuous_rate(self) -> None:
-        resolved = _resolve(feed=_full_feed())
+    def test_a_week_later_they_are_last_good(self) -> None:
+        resolved = _resolve(now=_A_WEEK_ON)
 
-        assert resolved.risk_free_rate.value == pytest.approx(RATE)
-        assert resolved.risk_free_rate.origin is InputOrigin.FETCHED
+        assert resolved.spot is not None
+        assert resolved.spot.origin is InputOrigin.LAST_GOOD
+        assert resolved.spot.sessions_behind is not None
+        assert resolved.spot.sessions_behind > 3
 
-    def test_the_dividend_yield_is_always_typed(self) -> None:
-        resolved = _resolve(feed=_full_feed())
+    def test_with_no_cache_the_history_prices_them(self) -> None:
+        resolved = _resolve(
+            feed=_feed(chain=False, rate=False, history=(_earlier_session(),)),
+        )
 
-        assert resolved.dividend_yield.origin is InputOrigin.ENTERED
-        assert resolved.dividend_yield.value == DIVIDEND
+        assert resolved.priced
+        assert resolved.priced_session == _EARLIER
+        assert resolved.spot is not None
+        assert resolved.spot.value == pytest.approx(4900.0)
+        assert resolved.risk_free_rate is not None
+        assert resolved.risk_free_rate.value == pytest.approx(
+            cmt_to_continuous(_EARLIER_PCT),
+        )
 
-    @pytest.mark.parametrize("leg", [_DEEP, _NEAR])
-    def test_each_iv_is_the_smile_solved_at_the_effective_r_and_q(
+    def test_a_spot_override_beats_the_chain_and_shows_the_feeds(self) -> None:
+        book = BookInputs(
+            dividend_yield=DIVIDEND,
+            spot_override=Override(4800.0, _PINNED_AT),
+        )
+
+        resolved = _resolve(book=book)
+
+        assert resolved.spot is not None
+        assert resolved.spot.origin is InputOrigin.OVERRIDE
+        assert resolved.spot.value == pytest.approx(4800.0)
+        assert resolved.spot.fetched == pytest.approx(5000.0)
+
+    @pytest.mark.parametrize("missing", ["chain", "rate"])
+    def test_without_a_spot_or_a_rate_nothing_is_priced(
         self,
-        leg: LegTerms,
+        missing: str,
     ) -> None:
-        resolved = _resolve(feed=_full_feed())
+        resolved = _resolve(
+            feed=_feed(chain=missing != "chain", rate=missing != "rate"),
+        )
 
-        value = resolved.legs[leg.position_id]
+        assert not resolved.priced
+        assert resolved.unmeasured_legs == {"held"}
+
+    def test_without_a_policy_nothing_is_priced_and_it_says_why(self) -> None:
+        resolved = _resolve(policy=None)
+
+        assert not resolved.priced
+        assert resolved.error is not None
+        assert "ips.yaml" in resolved.error
+
+
+class TestTheLegLadder:
+    def test_fetched_is_solved_from_the_newest_mid(self) -> None:
+        value = _resolve().legs["held"]
+
         assert value.origin is InputOrigin.FETCHED
-        assert value.value == pytest.approx(smile(leg.strike), abs=2e-3)
+        assert value.value == pytest.approx(smile(4000.0), abs=2e-3)
         assert value.session == SESSION
 
-    def test_ivs_differ_by_strike(self) -> None:
-        resolved = _resolve(feed=_full_feed())
+    def test_a_week_old_quote_is_last_good_never_rejected(self) -> None:
+        value = _resolve(now=_A_WEEK_ON).legs["held"]
 
-        assert resolved.legs["deep"].value > resolved.legs["near"].value
+        assert value.origin is InputOrigin.LAST_GOOD
+        assert value.value == pytest.approx(smile(4000.0), abs=2e-3)
 
-    def test_each_adopted_series_is_graded(self) -> None:
-        resolved = _resolve(feed=_full_feed())
-
-        assert {use.name: use.quality for use in resolved.series} == {
-            "chain": DataQuality.CACHED,
-            "rate": DataQuality.CACHED,
-        }
-        assert resolved.worst_series_quality is DataQuality.CACHED
-        assert resolved.feed_down_since is None
-        assert not resolved.is_identity
-
-
-class TestTheRateAndYieldAreSolvedAt:
-    """An IV and the (r, q) it was solved with are a pair."""
-
-    def test_the_iv_is_solved_at_the_fetched_rate_when_the_rate_is_adopted(
-        self,
-    ) -> None:
-        adopted = _resolve(feed=_full_feed())
-        typed = _resolve(
-            feed=_full_feed(),
-            policy=_policy(("spot", "volatility")),
-        )
-
-        # Same chain, same mid: a different rate gives a different IV.
-        assert adopted.legs["near"].value == pytest.approx(
-            smile(4000.0),
-            abs=2e-3,
-        )
-        assert typed.legs["near"].value != pytest.approx(
-            adopted.legs["near"].value,
-            abs=1e-3,
-        )
-
-    def test_a_typed_dividend_change_moves_the_solved_iv(self) -> None:
-        base = _resolve(feed=_full_feed())
-        moved = _resolve(
-            feed=_full_feed(),
-            entered=replace(_entered(), dividend_yield=DIVIDEND + 0.01),
-        )
-
-        assert moved.legs["near"].value != pytest.approx(
-            base.legs["near"].value,
-            abs=1e-4,
-        )
-
-    def test_a_spot_override_does_not_re_solve_the_ivs(self) -> None:
-        free = _resolve(feed=_full_feed())
-        pinned = _resolve(
-            feed=_full_feed(),
-            entered=_entered(spot_pinned=True),
-        )
-
-        assert pinned.legs["near"].value == pytest.approx(
-            free.legs["near"].value,
-        )
-
-
-class TestOverrides:
-    """A pin is a typed value the feed does not replace."""
-
-    def test_a_pinned_spot_prices_on_the_typed_value_and_shows_the_fetched(
-        self,
-    ) -> None:
+    def test_the_history_prices_what_the_newest_chain_does_not(self) -> None:
+        """Solved at that session's own spot and rate: an IV is a pair."""
         resolved = _resolve(
-            feed=_full_feed(),
-            entered=_entered(spot_pinned=True),
+            (_UNLISTED,),
+            feed=_feed(history=(_earlier_session(vol=0.25),)),
         )
 
-        assert resolved.spot.origin is InputOrigin.OVERRIDE
-        assert resolved.spot.value == _TYPED_SPOT
-        assert resolved.spot.fetched == pytest.approx(SPOT)
+        value = resolved.legs["old"]
+        assert value.origin is InputOrigin.LAST_GOOD
+        assert value.session == _EARLIER
+        assert value.value == pytest.approx(0.25, abs=1e-3)
 
-    def test_a_pinned_leg_prices_on_the_typed_iv_and_shows_the_fetched(
-        self,
-    ) -> None:
-        resolved = _resolve(
-            feed=_full_feed(),
-            entered=_entered(pinned=frozenset({"near"})),
-        )
+    def test_the_fill_prices_a_lot_nothing_quoted(self) -> None:
+        value = _resolve(
+            (_UNLISTED,),
+            fills={"old": _fill(_UNLISTED, vol=0.22)},
+        ).legs["old"]
 
-        leg = resolved.legs["near"]
-        assert leg.origin is InputOrigin.OVERRIDE
-        assert leg.value == _TYPED_VOL
-        assert leg.fetched == pytest.approx(smile(4000.0), abs=2e-3)
-        assert resolved.legs["deep"].origin is InputOrigin.FETCHED
+        assert value.origin is InputOrigin.FILL
+        assert value.session == SESSION
+        assert value.value == pytest.approx(0.22, abs=1e-3)
 
-    def test_a_pin_on_an_input_the_policy_does_not_adopt_is_just_typed(
-        self,
-    ) -> None:
-        resolved = _resolve(
-            feed=_full_feed(),
-            policy=_policy(("volatility",)),
-            entered=_entered(spot_pinned=True),
-        )
+    def test_a_quote_beats_the_fill(self) -> None:
+        value = _resolve(fills={"held": _fill(_LISTED, vol=0.5)}).legs["held"]
 
-        assert resolved.spot.origin is InputOrigin.ENTERED
+        assert value.origin is InputOrigin.FETCHED
 
+    def test_nothing_leaves_it_unmeasured_and_says_why(self) -> None:
+        value = _resolve((_UNLISTED,)).legs["old"]
 
-class TestWhenTheFeedFails:
-    """The D8 ladder: last good, then the typed value, each labelled."""
+        assert value.origin is InputOrigin.UNMEASURED
+        assert value.value is None
+        assert "no opening fill is recorded" in value.detail
 
-    def test_a_stale_cache_within_the_age_limit_is_last_good(self) -> None:
-        feed = FeedInputs(
-            chain=_chain(source=Source.STALE),
-            rate=_rate(source=Source.STALE),
-            index_spot=_index(),
-        )
+    def test_an_expired_lot_is_not_solved(self) -> None:
+        expired = LegTerms("gone", date(2026, 11, 16), OptionType.PUT, 4000.0)
 
-        resolved = _resolve(feed=feed)
+        value = _resolve((expired,)).legs["gone"]
 
-        assert resolved.spot.origin is InputOrigin.LAST_GOOD
-        assert resolved.risk_free_rate.origin is InputOrigin.LAST_GOOD
-        assert resolved.legs["near"].origin is InputOrigin.LAST_GOOD
-        assert resolved.worst_series_quality is DataQuality.STALE
-        assert resolved.spot.value == pytest.approx(SPOT)
-
-    def test_a_chain_past_the_session_limit_falls_back_to_typed_values(
-        self,
-    ) -> None:
-        feed = FeedInputs(chain=_chain(), rate=_rate(), index_spot=None)
-
-        resolved = _resolve(
-            feed=feed,
-            program_date=date(2026, 11, 25),
-            resolved_at=datetime(2026, 11, 25, 12, tzinfo=_NEW_YORK),
-        )
-
-        assert resolved.spot.origin is InputOrigin.FALLBACK
-        assert resolved.spot.value == _TYPED_SPOT
-        assert resolved.legs["near"].origin is InputOrigin.FALLBACK
-        assert resolved.legs["near"].value == _TYPED_VOL
-        chain = next(use for use in resolved.series if use.name == "chain")
-        assert chain.quality is DataQuality.UNAVAILABLE
-        # Sessions 17, 18, 19, 20, 23 and 24 November have been released.
-        assert chain.sessions_behind == 6
-        assert "6 sessions behind (limit 3)" in chain.detail
-        assert resolved.feed_down_since == SESSION
+        assert value.origin is InputOrigin.EXPIRED
+        assert value.value is not None
 
     @pytest.mark.parametrize(
-        ("graded_at", "behind"),
+        ("leg", "kwargs", "feed_figure"),
         [
-            # Session Monday 11-16. Over the weekend of 21-22 November the
-            # newest released session is Thursday 19th: three behind.
-            (datetime(2026, 11, 22, 12, tzinfo=_NEW_YORK), 3),
-            # Before Tuesday's 09:30 release nothing newer than it exists.
-            (datetime(2026, 11, 17, 9, 29, tzinfo=_NEW_YORK), 0),
-            (datetime(2026, 11, 18, 12, tzinfo=_NEW_YORK), 1),
+            (_LISTED, {}, True),  # above fetched
+            (_LISTED, {"now": _A_WEEK_ON}, True),  # above last good
+            (_UNLISTED, {"fills": {"old": _fill(_UNLISTED)}}, False),
+            (_UNLISTED, {}, False),  # above unmeasured
         ],
+        ids=["fetched", "last good", "fill", "unmeasured"],
     )
-    def test_a_chain_within_the_limit_prices_and_states_how_far_behind(
+    def test_an_override_sits_above_every_rung(
         self,
-        graded_at: datetime,
-        behind: int,
+        leg: LegTerms,
+        kwargs: dict,
+        feed_figure: bool,
     ) -> None:
-        resolved = _resolve(
-            feed=FeedInputs(chain=_chain(), rate=_rate()),
-            resolved_at=graded_at,
-        )
+        value = _resolve(
+            (leg,),
+            book=_pinned_leg(0.31, leg),
+            **kwargs,
+        ).legs[leg.position_id]
 
-        chain = next(use for use in resolved.series if use.name == "chain")
-        assert resolved.spot.origin is InputOrigin.FETCHED
-        assert chain.sessions_behind == behind
-        assert chain.max_sessions_behind == 3
-        # Nothing about age is said while the value is the newest there is.
-        assert ("behind" in chain.detail) is bool(behind)
+        assert value.origin is InputOrigin.OVERRIDE
+        assert value.value == pytest.approx(0.31)
+        assert (value.fetched is not None) is feed_figure
 
-    def test_a_missing_chain_falls_back_and_reads_unavailable(self) -> None:
-        resolved = _resolve(feed=FeedInputs(rate=_rate()))
 
-        assert resolved.spot.origin is InputOrigin.FALLBACK
-        assert resolved.legs["deep"].origin is InputOrigin.FALLBACK
-        chain = next(use for use in resolved.series if use.name == "chain")
-        assert chain.quality is DataQuality.UNAVAILABLE
-        assert resolved.feed_down_since is None
-        assert "no option chain" in resolved.legs["deep"].detail
-
-    def test_the_index_close_backs_up_a_missing_chain_for_spot_only(
-        self,
-    ) -> None:
-        resolved = _resolve(
-            feed=FeedInputs(rate=_rate(), index_spot=_index()),
-        )
-
-        assert resolved.spot.origin is InputOrigin.FETCHED
-        assert resolved.spot.value == pytest.approx(4950.0)
-        assert resolved.legs["near"].origin is InputOrigin.FALLBACK
-
-    def test_a_rate_past_the_session_limit_falls_back(self) -> None:
+class TestTheAge:
+    def test_the_rate_ages_the_prices_too(self) -> None:
+        """A rate feed that stops while the chain arrives is not hidden."""
         feed = FeedInputs(
-            chain=_chain(),
-            rate=_rate(as_of=datetime(2026, 11, 1, tzinfo=UTC)),
+            chain=_feed().chain,
+            rate=_observed(_FRED_PCT, date(2026, 11, 6)),
         )
 
+        behind = sessions_behind(_resolve(feed=feed), now=_NEXT_DAY)
+
+        assert behind is not None
+        assert behind > 3
+
+    def test_the_alarm_fires_only_past_the_limit(self) -> None:
+        resolved = _resolve()
+
+        assert feed_alarm(resolved, now=_NEXT_DAY) is None
+        alarm = feed_alarm(resolved, now=_A_WEEK_ON)
+        assert alarm is not None
+        assert alarm.sessions is not None
+        assert alarm.headline == (
+            f"PRICING FEED DOWN ({alarm.sessions} sessions)"
+        )
+        assert alarm.stale_mark == f"on prices {alarm.sessions} sessions old"
+
+    def test_it_is_graded_now_not_at_start(self) -> None:
+        """A process that never restarts must not report its start age."""
+        resolved = _resolve(now=_NEXT_DAY)
+
+        assert feed_alarm(resolved, now=_NEXT_DAY) is None
+        assert feed_alarm(resolved, now=_A_WEEK_ON) is not None
+
+    def test_unpriced_is_always_alarmed(self) -> None:
+        alarm = feed_alarm(
+            _resolve(feed=_feed(chain=False, rate=False)),
+            now=_NEXT_DAY,
+        )
+
+        assert alarm is not None
+        assert alarm.headline == "PRICING FEED DOWN (not priced)"
+        assert alarm.stale_mark is None
+
+
+class TestAgesAreSaidAsOfTheReader:
+    """Nothing fixed when the feed was read carries an age (9c.3, A3)."""
+
+    def test_no_label_states_an_age(self) -> None:
+        """Resolved a week late, so every fed value is already behind."""
+        resolved = _resolve(now=_A_WEEK_ON)
+
+        assert resolved.spot is not None
+        assert resolved.risk_free_rate is not None
+        details = [
+            resolved.spot.detail,
+            resolved.risk_free_rate.detail,
+            *(value.detail for value in resolved.legs.values()),
+            *(use.detail for use in resolved.series),
+        ]
+        assert not [d for d in details if "behind" in d or " old" in d]
+
+    def test_a_fetched_value_reads_last_good_once_a_session_passes(
+        self,
+    ) -> None:
+        resolved = _resolve(now=_NEXT_DAY)
+        spot = resolved.spot
+        assert spot is not None
+        assert spot.origin is InputOrigin.FETCHED
+
+        assert origin_at(spot, now=_NEXT_DAY) is InputOrigin.FETCHED
+        assert origin_at(spot, now=_A_WEEK_ON) is InputOrigin.LAST_GOOD
+
+    @pytest.mark.parametrize(
+        "origin",
+        [o for o in InputOrigin if o is not InputOrigin.FETCHED],
+    )
+    def test_no_other_origin_changes_name_with_age(
+        self,
+        origin: InputOrigin,
+    ) -> None:
+        assert aged_origin(origin, 9) is origin
+
+
+class TestNoChainAtAll:
+    """Only an override spot can price a book that has no chain anywhere."""
+
+    def test_the_feed_is_down_however_fresh_the_rate(self) -> None:
+        resolved = _resolve(
+            feed=_feed(chain=False),
+            book=BookInputs(
+                dividend_yield=DIVIDEND,
+                spot_override=Override(5000.0, _PINNED_AT),
+            ),
+        )
+        assert resolved.priced
+
+        alarm = feed_alarm(resolved, now=_NEXT_DAY)
+
+        assert alarm is not None
+        assert alarm.headline == "PRICING FEED DOWN (no chain)"
+        assert alarm.stale_mark == "with no chain close"
+        assert "spot is your override" in alarm.sentence
+        assert "None" not in alarm.sentence
+
+
+class TestTheAlarmNamesWhatIsOld:
+    def test_an_old_close_is_said_of_the_close(self) -> None:
+        resolved = _resolve()
+
+        alarm = feed_alarm(resolved, now=_A_WEEK_ON)
+
+        assert alarm is not None
+        assert alarm.rate_session is None
+        assert f"prices from the {SESSION} close" in alarm.sentence
+
+    def test_an_old_rate_is_never_said_of_a_current_close(self) -> None:
+        observed = date(2026, 11, 6)
+        feed = FeedInputs(
+            chain=_feed().chain,
+            rate=_observed(_FRED_PCT, observed),
+        )
         resolved = _resolve(feed=feed)
 
-        assert resolved.risk_free_rate.origin is InputOrigin.FALLBACK
-        assert resolved.risk_free_rate.value == _TYPED_RATE
-        rate = next(use for use in resolved.series if use.name == "rate")
-        assert rate.quality is DataQuality.UNAVAILABLE
-        assert rate.sessions_behind is not None
-        assert rate.sessions_behind > 3
-        assert "sessions behind (limit 3)" in rate.detail
-        assert resolved.feed_down_since == date(2026, 11, 1)
+        alarm = feed_alarm(resolved, now=_NEXT_DAY)
 
-    def test_one_unusable_quote_falls_back_alone(self) -> None:
-        legs = (_NEAR, _UNLISTED)
+        assert alarm is not None
+        assert lagging_rate(resolved, now=_NEXT_DAY) == observed
+        assert alarm.sentence.startswith(
+            f"PRICING FEED DOWN: the rate, observed {observed}, is "
+            f"{alarm.sessions} sessions old; spot and quotes are from the "
+            f"{SESSION} close.",
+        )
+        assert alarm.stale_mark == f"on a rate {alarm.sessions} sessions old"
 
+
+class TestOldQuotes:
+    """A lot past the limit among newer prices (decided 2026-12-01)."""
+
+    def test_a_quote_inside_the_limit_is_not_warned(self) -> None:
+        """The earlier session is one behind the chain's: within three."""
         resolved = _resolve(
-            feed=_full_feed(),
-            entered=_entered(legs),
-            legs=legs,
+            (_UNLISTED,),
+            feed=_feed(history=(_earlier_session(),)),
         )
 
-        assert resolved.legs["near"].origin is InputOrigin.FETCHED
-        assert resolved.legs["unlisted"].origin is InputOrigin.FALLBACK
-        assert resolved.legs["unlisted"].value == _TYPED_VOL
-        assert "not listed" in resolved.legs["unlisted"].detail
-        # The feed itself is healthy.
-        assert resolved.worst_series_quality is DataQuality.CACHED
+        assert resolved.legs["old"].origin is InputOrigin.LAST_GOOD
+        assert old_quotes(resolved, now=_NEXT_DAY) is None
+        assert oldest_quote_sessions(resolved, now=_NEXT_DAY) == 1
 
-    def test_everything_falling_back_is_the_identity_view(self) -> None:
-        resolved = _resolve(feed=FeedInputs())
+    def test_a_fill_past_the_limit_is_warned_as_a_fill(self) -> None:
+        stale_fill = replace(_fill(_UNLISTED), session=date(2026, 11, 2))
+        resolved = _resolve((_UNLISTED,), fills={"old": stale_fill})
+        assert resolved.legs["old"].origin is InputOrigin.FILL
 
-        assert resolved.is_identity
+        old = old_quotes(resolved, now=_NEXT_DAY)
 
-    def test_an_expired_leg_is_left_on_its_typed_value(self) -> None:
-        expired = LegTerms("old", date(2026, 11, 13), OptionType.PUT, 4000.0)
+        assert old is not None
+        assert (old.fills, old.quotes) == (True, False)
+        assert old.mark.startswith("1 lot on its opening fill ")
 
-        resolved = _resolve(
-            feed=_full_feed(),
-            entered=_entered((expired,)),
-            legs=(expired,),
-        )
+    def test_when_everything_is_old_it_is_the_feeds_age_not_a_lots(
+        self,
+    ) -> None:
+        """A week on, the lot is exactly as old as the close: the alarm."""
+        resolved = _resolve()
 
-        assert resolved.legs["old"].origin is InputOrigin.ENTERED
+        assert feed_alarm(resolved, now=_A_WEEK_ON) is not None
+        assert old_quotes(resolved, now=_A_WEEK_ON) is None
 
-
-class TestWhichTypedValuesPrice:
-    """The review button stamps only typed values that are in use."""
-
-    def test_a_fully_fed_book_has_only_the_dividend_typed(self) -> None:
-        in_use = _resolve(feed=_full_feed()).typed_in_use()
-
-        assert not in_use.spot
-        assert not in_use.risk_free_rate
-        assert in_use.dividend_yield
-        assert in_use.legs == frozenset()
-
-    def test_overrides_and_fallbacks_are_typed_in_use(self) -> None:
-        legs = (_NEAR, _UNLISTED)
-        resolved = _resolve(
-            feed=_full_feed(),
-            entered=_entered(
-                legs,
-                spot_pinned=True,
-                pinned=frozenset({"near"}),
+    @pytest.mark.parametrize(
+        ("lots", "quotes", "fills", "mark"),
+        [
+            (1, True, False, "1 lot on a quote 9 sessions old"),
+            (1, False, True, "1 lot on its opening fill 9 sessions old"),
+            (2, True, False, "2 lots on quotes up to 9 sessions old"),
+            (2, False, True, "2 lots on opening fills up to 9 sessions old"),
+            (
+                2,
+                True,
+                True,
+                "2 lots on quotes or fills up to 9 sessions old",
             ),
-            legs=legs,
+        ],
+    )
+    def test_the_wording(
+        self,
+        lots: int,
+        quotes: bool,
+        fills: bool,
+        mark: str,
+    ) -> None:
+        old = OldQuotes(lots, 9, quotes, fills, limit=3)
+
+        assert old.mark == mark
+        assert old.sentence.endswith(
+            "9 sessions old, past the limit of 3. See Market data.",
         )
 
-        in_use = resolved.typed_in_use()
-        assert in_use.spot
-        assert not in_use.risk_free_rate
-        assert in_use.legs == frozenset({"near", "unlisted"})
+    def test_the_mark_joins_the_feeds_own(self) -> None:
+        alarm = feed_alarm(_resolve(), now=_A_WEEK_ON)
+        assert alarm is not None
+        old = OldQuotes(1, 20, quotes=True, fills=False, limit=3)
+
+        assert stale_verdict_mark(alarm, old) == (
+            f"{alarm.stale_mark}; 1 lot on a quote 20 sessions old"
+        )
+        assert stale_verdict_mark(None, old) == old.mark
+        assert stale_verdict_mark(None, None) is None
 
 
-class TestReadFeed:
-    """The feed is read once, and only what an adopted input needs."""
-
-    def _provider(self) -> StaticProvider:
-        return StaticProvider(
-            spot_prices={"SPX": 4950.0},
-            rates={"DGS1": _FRED_PCT},
-            chains={"SPX": _snapshot()},
+class TestAFault:
+    def _safely(
+        self,
+        feed: FeedInputs,
+    ) -> tuple[ResolvedInputs, Exception | None]:
+        return resolve_safely(
+            book=BookInputs(dividend_yield=DIVIDEND),
+            legs=(_LISTED,),
+            fills={},
+            policy=_POLICY,
+            feed=feed,
+            program_date=_NEXT_DAY.date(),
+            resolved_at=_NEXT_DAY,
         )
 
-    def test_no_section_reads_nothing(self) -> None:
-        ips = _ips_with(None)
+    def test_it_retries_on_the_history_alone_and_says_so(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        real = resolution_module.resolve_pricing_inputs
 
-        feed = read_feed(self._provider(), ips)
+        def breaks_on_a_cache(**kwargs: object) -> ResolvedInputs:
+            if kwargs["feed"].chain is not None:  # type: ignore[attr-defined]
+                raise RuntimeError("bad chain")
+            return real(**kwargs)  # type: ignore[arg-type]
 
-        assert feed == FeedInputs()
+        monkeypatch.setattr(
+            resolution_module,
+            "resolve_pricing_inputs",
+            breaks_on_a_cache,
+        )
 
-    def test_only_what_an_adopted_input_needs_is_read(self) -> None:
-        feed = read_feed(self._provider(), _ips_with(_policy(("volatility",))))
+        resolved, fault = self._safely(
+            _feed(history=(_earlier_session(4000.0),)),
+        )
 
-        assert feed.chain is not None
-        assert feed.rate is None
-        assert feed.index_spot is None
+        assert isinstance(fault, RuntimeError)
+        assert resolved.priced
+        assert resolved.priced_session == _EARLIER
+        assert resolved.error is not None
+        assert "bad chain" in resolved.error
+        assert "recorded history alone" in resolved.error
 
-    def test_everything_adopted_reads_all_three(self) -> None:
-        feed = read_feed(self._provider(), _ips_with(_policy()))
+    def test_a_second_fault_leaves_it_unpriced_and_never_raises(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def boom(**_kwargs: object) -> ResolvedInputs:
+            raise RuntimeError("always")
 
-        assert feed.chain is not None
-        assert feed.rate is not None
-        assert feed.index_spot is not None
+        monkeypatch.setattr(resolution_module, "resolve_pricing_inputs", boom)
 
-    def test_a_series_nothing_has_cached_is_none(self) -> None:
-        provider = StaticProvider(spot_prices={}, rates={}, chains={})
+        resolved, fault = self._safely(_feed())
 
-        feed = read_feed(provider, _ips_with(_policy()))
-
-        assert feed == FeedInputs()
-
-    def test_the_static_provider_raises_for_a_missing_series(self) -> None:
-        with pytest.raises(MarketDataUnavailableError):
-            StaticProvider(chains={}).get_option_chain("SPX")
-
-
-def _ips_with(policy: IpsPricingFeed | None) -> IpsConfig:
-    """Return the shipped example IPS with *policy* as its ``pricing_feed``."""
-    return replace(load_ips_config(_EXAMPLE_IPS), pricing_feed=policy)
+        assert fault is not None
+        assert not resolved.priced
+        assert resolved.error == "RuntimeError: always"

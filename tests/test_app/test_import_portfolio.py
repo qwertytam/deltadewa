@@ -20,7 +20,8 @@ from deltadewa.app.factory import create_app
 from deltadewa.app.import_portfolio import main
 from deltadewa.constants import ExerciseStyle
 from deltadewa.marketdata import StaticProvider
-from deltadewa.state import STATE_FILENAME, ProgramState
+from deltadewa.state import STATE_FILENAME
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,7 +43,7 @@ def live_worker(tmp_path: Path) -> Iterator[str]:
     this server holds a third, independent one, both pointed at the same
     ``tmp_path``.
     """
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -80,11 +81,11 @@ def test_import_writes_state_the_app_then_loads(
     state_path = tmp_path / STATE_FILENAME
     assert state_path.exists()
 
-    reloaded = ProgramState.load(tmp_path)
+    reloaded = FlatFeedState.load(tmp_path)
     assert reloaded.loaded_from == state_path
     assert len(reloaded.portfolio.positions) == 2
-    assert reloaded.portfolio.get_symbol() == "SPX"
-    assert reloaded.portfolio.spot_price == pytest.approx(5800.0)
+    assert reloaded.record.symbol == "SPX"
+    assert reloaded.record.underlying_quantity == pytest.approx(1000.0)
 
     out = capsys.readouterr().out
     assert str(_EXAMPLE_PORTFOLIO) in out
@@ -145,7 +146,7 @@ def test_malformed_yaml_raises_and_writes_nothing(tmp_path: Path) -> None:
     bad_yaml = tmp_path / "bad_portfolio.yaml"
     bad_yaml.write_text("positions:\n  - strike_price: 100.0\n")
 
-    with pytest.raises(ValueError, match="market_parameters"):
+    with pytest.raises(ValueError, match="no 'book' section"):
         main(
             [
                 str(bad_yaml),
@@ -173,7 +174,8 @@ def test_json_state_file_matches_example_positions(tmp_path: Path) -> None:
 
     data = json.loads((tmp_path / STATE_FILENAME).read_text())
     assert len(data["positions"]) == 2
-    assert data["market_parameters"]["symbol"] == "SPX"
+    assert data["book"]["symbol"] == "SPX"
+    assert "market_parameters" not in data
 
 
 # ---------------------------------------------------------------------------
@@ -185,11 +187,8 @@ def _write_non_conforming_yaml(tmp_path: Path) -> Path:
     """A book with a long call and no underlying — neither leg satisfied."""
     path = tmp_path / "non_conforming.yaml"
     path.write_text(
-        "market_parameters:\n"
-        "  spot_price: 100.0\n"
-        "  volatility: 0.20\n"
-        "  risk_free_rate: 0.03\n"
-        "  dividend_yield: 0.0\n"
+        "book:\n"
+        "  dividend_yield: {value: 0.0, confirmed_at: null}\n"
         "  underlying_quantity: 0.0\n"
         '  symbol: "TEST"\n'
         "  contract_size: 100\n"
@@ -219,11 +218,8 @@ def _write_conforming_yaml(tmp_path: Path) -> Path:
     """
     path = tmp_path / "conforming.yaml"
     path.write_text(
-        "market_parameters:\n"
-        "  spot_price: 5800.0\n"
-        "  volatility: 0.17\n"
-        "  risk_free_rate: 0.04\n"
-        "  dividend_yield: 0.013\n"
+        "book:\n"
+        "  dividend_yield: {value: 0.013, confirmed_at: null}\n"
         "  underlying_quantity: 1000.0\n"
         '  symbol: "SPX"\n'
         "  contract_size: 100\n"
@@ -232,7 +228,6 @@ def _write_conforming_yaml(tmp_path: Path) -> Path:
         "    strike_price: 5200.0\n"
         "    maturity_days: 305\n"
         "    quantity: 5\n"
-        "    volatility: 0.19\n"
         '    exercise_style: "EUROPEAN"\n',
     )
     return path

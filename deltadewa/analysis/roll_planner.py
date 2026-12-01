@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeVar
 
 from deltadewa import constants as const
 from deltadewa.analysis.convexity_band import (
@@ -52,6 +52,7 @@ from deltadewa.analysis.roll_status import (
     evaluate_roll_status,
     expired_reason,
     new_strike_for_entry_otm,
+    roll_cost_gap,
     roll_target_vol,
     roll_window_opens,
     trigger_reading,
@@ -60,7 +61,9 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
-from deltadewa.portfolio.vol_quote import BeyondChainError
+from deltadewa.portfolio.vol_quote import (
+    UnmeasuredVolError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -262,6 +265,8 @@ class RollPlanRecord:
             HOLD and for a leg with no recommendation.
         window_opens: For ``ROLL_BY`` only: the date the roll window opens,
             which is the date to roll before.
+        roll_cost_gap: Why a roll cost that was wanted is unmeasured, else
+            ``None``.
 
     """
 
@@ -280,6 +285,7 @@ class RollPlanRecord:
     rationale: str
     driver: RollTriggerName | None = None
     window_opens: date | None = None
+    roll_cost_gap: str | None = None
 
     @property
     def meets_convexity_target(self) -> bool | None:
@@ -552,16 +558,41 @@ class RollStructure:
         return None
 
 
+class _Tagged(Protocol):
+    """Anything that carries a structure tag: a priced leg or a saved lot."""
+
+    @property
+    def structure_id(self) -> str | None: ...
+
+
+_T = TypeVar("_T", bound=_Tagged)
+
+
+def group_by_structure(lots: Sequence[_T]) -> list[list[_T]]:
+    """Group *lots* by their structure tag, in first-appearance order.
+
+    Lots sharing a ``structure_id`` group together; a lot with
+    ``structure_id=None`` is a group of its own. Grouping is by the explicit
+    tag only — never inferred from maturity/type/sign, which mispairs a book
+    that legs in separately or holds overlapping spreads on one expiry.
+    """
+    # Keyed by the tag for a grouped lot, and by a per-lot sentinel for a
+    # standalone one, so insertion order alone gives first-appearance order
+    # without a second bookkeeping pass.
+    grouped: dict[object, list[_T]] = {}
+    for lot in lots:
+        tag = lot.structure_id
+        key: object = tag if tag is not None else object()
+        grouped.setdefault(key, []).append(lot)
+    return list(grouped.values())
+
+
 def group_into_structures(
     positions: Sequence[OptionPosition],
 ) -> tuple[RollStructure, ...]:
     """Group *positions* into the structures they trade as (#333).
 
-    Legs sharing a ``structure_id`` group together; a leg with
-    ``structure_id=None`` is its own single-leg structure. Grouping is by
-    the explicit tag only — never inferred from maturity/type/sign, which
-    mispairs a book that legs in separately or holds overlapping spreads on
-    one expiry.
+    The grouping rule is :func:`group_by_structure`'s.
 
     Args:
         positions: The book's legs, in portfolio order.
@@ -571,21 +602,12 @@ def group_into_structures(
         order, with each structure's legs in portfolio order.
 
     """
-    # Keyed by the tag for a grouped leg, and by a per-leg sentinel for a
-    # standalone one, so insertion order alone gives first-appearance order
-    # without a second bookkeeping pass.
-    grouped: dict[object, list[OptionPosition]] = {}
-    for position in positions:
-        tag = position.structure_id
-        key: object = tag if tag is not None else object()
-        grouped.setdefault(key, []).append(position)
-
     return tuple(
         RollStructure(
             structure_id=legs[0].structure_id,
             legs=tuple(legs),
         )
-        for legs in grouped.values()
+        for legs in group_by_structure(positions)
     )
 
 
@@ -625,7 +647,7 @@ def net_structure_roll_cost(
     structure: RollStructure,
     target_strikes: dict[str, float],
     *,
-    portfolio: OptionPortfolio | None = None,
+    portfolio: OptionPortfolio,
 ) -> float | None:
     """Net cash cost of rolling every leg of *structure* together (#333).
 
@@ -641,13 +663,16 @@ def net_structure_roll_cost(
         structure: The structure being rolled.
         target_strikes: Per-leg targets from
             :func:`structure_target_strikes`.
-        portfolio: The book, when the new strikes should be priced on its
-            candidate surface (9b, D3); ``None`` prices each at its held
-            leg's own volatility, as before the feed.
+        portfolio: The book, whose candidate surface prices each new
+            strike (9b, D3).
 
     Returns:
         Net dollar cost (positive = debit), or ``None`` when any leg has no
         target — a partially-priced roll is not a number worth showing.
+
+    Raises:
+        UnmeasuredVolError: The chain cannot price one leg's new strike, so
+            the net cost is unmeasured.
 
     """
     total = 0.0
@@ -655,11 +680,7 @@ def net_structure_roll_cost(
         target = target_strikes.get(leg.position_id)
         if target is None:
             return None
-        vol = (
-            roll_target_vol(portfolio, leg, target)
-            if portfolio is not None
-            else leg.option.volatility
-        )
+        vol = roll_target_vol(portfolio, leg, target)
         total += estimate_roll_up_cost(leg, target, vol)
     return total
 
@@ -1114,32 +1135,24 @@ def leg_action(
 
 def _delta_target(
     portfolio: OptionPortfolio,
-    held: OptionPosition,
     *,
     target_delta: float,
     days_to_maturity: int,
 ) -> float | None:
     """Solve a roll's target strike at the held leg's remaining maturity.
 
-    Past the chain's last listed expiry the solve uses the held leg's own
-    volatility, as the roll's cost does
-    (:func:`~deltadewa.analysis.roll_status.roll_target_vol`), and never
-    the book's typed flat one (#521).
+    ``None`` where the chain cannot price the search (no chain, past its last
+    listed expiry, or a gap in its strikes): there is no stand-in volatility
+    to solve it at.
     """
-    maturity_years = days_to_maturity / const.DAYS_PER_YEAR
     try:
         return strike_for_delta(
             portfolio,
             target_delta=target_delta,
-            maturity_years=maturity_years,
+            maturity_years=days_to_maturity / const.DAYS_PER_YEAR,
         )
-    except BeyondChainError:
-        return strike_for_delta(
-            portfolio,
-            target_delta=target_delta,
-            maturity_years=maturity_years,
-            vol=held.option.volatility,
-        )
+    except UnmeasuredVolError:
+        return None
 
 
 def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # one structure's full roll context; every argument is a distinct input
@@ -1172,19 +1185,22 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
         elif target_basis == "delta" and target_delta is not None:
             anchor_target = _delta_target(
                 portfolio,
-                anchor,
                 target_delta=target_delta,
                 days_to_maturity=anchor_record.days_to_maturity,
             )
 
     # ── Netted cost across every leg ─────────────────────────────────────
     roll_up_cost: float | None = None
+    cost_gap: str | None = None
     if anchor_target is not None:
-        roll_up_cost = net_structure_roll_cost(
-            structure,
-            structure_target_strikes(structure, anchor_target),
-            portfolio=portfolio,
-        )
+        try:
+            roll_up_cost = net_structure_roll_cost(
+                structure,
+                structure_target_strikes(structure, anchor_target),
+                portfolio=portfolio,
+            )
+        except UnmeasuredVolError as exc:
+            cost_gap = roll_cost_gap(exc)
 
     for leg in structure.legs:
         record = by_position.get(leg.position_id)
@@ -1237,6 +1253,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             rationale=rationale,
             driver=decision.driver,
             window_opens=decision.window_opens,
+            roll_cost_gap=cost_gap,
         )
 
     return out

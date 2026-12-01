@@ -49,6 +49,7 @@ from deltadewa.app.section_nav import (
     build_section_nav,
 )
 from deltadewa.app.shape_notice import shape_notice_text
+from deltadewa.app.unpriced import build_unpriced_layout
 
 from . import book, trades
 from .exploration import (
@@ -65,11 +66,9 @@ from .planning import (
     hedge_triggers,
     ladder,
     ladder_composer,
-    liquidity,
+    market_data,
     monetization,
     position_aging,
-    pricing_inputs,
-    provenance,
     roll_plan,
     roll_status,
     sizing,
@@ -83,6 +82,7 @@ if TYPE_CHECKING:
 
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.app.factory import ProgramDashApp
+    from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.state import ProgramState
 
@@ -131,9 +131,7 @@ _PLANNING_SECTIONS: Final = (
     ladder_composer.SECTION,
     roll_plan.SECTION,
     roll_status.SECTION,
-    provenance.SECTION,
-    liquidity.SECTION,
-    pricing_inputs.SECTION,
+    market_data.SECTION,
     book_changes.SECTION,
     position_aging.SECTION,
     hedge_triggers.SECTION,
@@ -163,6 +161,21 @@ def _no_ips_layout(state: ProgramState) -> html.Div:
             "exercise-style default has no source either."
         ),
         page_class="page-design",
+    )
+
+
+def _unpriced_layout(app: ProgramDashApp, ips_config: IpsConfig) -> html.Div:
+    """Build the page with nothing priced: what to do, and Market data."""
+    return build_unpriced_layout(
+        app.program_state,
+        title="Design",
+        page_class="page-design",
+        body=[
+            market_data.layout(app=app, ips_config=ips_config),
+            html.Div(id=book.MUTATION_STATUS),
+            dcc.Store(id=book.BOOK_VERSION_STORE, data=0),
+            _page_footer(),
+        ],
     )
 
 
@@ -197,14 +210,16 @@ def render(app: ProgramDashApp) -> html.Div:
         return _no_ips_layout(app.program_state)
 
     ips_config = app.ips_config
+    if not app.program_state.priced:
+        return _unpriced_layout(app, ips_config)
     portfolio = app.program_state.portfolio
     default_style = ips_config.pricing.exercise_style.value
 
-    # One assessment shared by the compliance, market-environment and
-    # monetization panels: a second fetch could return a different reading,
-    # and the panels would then disagree on one page. Each panel asks for it
-    # inside its own guard (#489), so a raise degrades those three and nothing
-    # else. ``cache`` keeps the first reading that succeeds.
+    # One assessment shared by the market-environment and monetization
+    # panels: a second fetch could return a different reading, and the panels
+    # would then disagree on one page. Each panel asks for it inside its own
+    # guard (#489), so a raise degrades those two and nothing else. ``cache``
+    # keeps the first reading that succeeds.
     @cache
     def market_env() -> MarketEnvironment:
         return assess_market_environment(
@@ -237,7 +252,7 @@ def render(app: ProgramDashApp) -> html.Div:
             compliance_panel.layout(
                 portfolio=portfolio,
                 ips_config=ips_config,
-                market_env=market_env,
+                resolution=app.program_state.resolution,
             ),
             market_env_panel.layout(
                 portfolio=portfolio,
@@ -269,22 +284,7 @@ def render(app: ProgramDashApp) -> html.Div:
                 ips_config=ips_config,
                 basis_crash_skew=_BASIS_CRASH_SKEW,
             ),
-            provenance.layout(
-                app=app,
-                portfolio=portfolio,
-                ips_config=ips_config,
-            ),
-            liquidity.layout(
-                portfolio=portfolio,
-                ips_config=ips_config,
-                graded_at=app.program_state.resolution.resolved_at,
-                market_data=app.market_data,
-            ),
-            pricing_inputs.layout(
-                state=app.program_state,
-                ips_config=ips_config,
-                market_data=app.market_data,
-            ),
+            market_data.layout(app=app, ips_config=ips_config),
             book_changes.layout(app=app),
             position_aging.layout(
                 portfolio=portfolio,
@@ -344,6 +344,7 @@ def render(app: ProgramDashApp) -> html.Div:
                 basis_proportional=_BASIS_PROPORTIONAL,
             ),
             monte_carlo.layout(
+                app=app,
                 portfolio=portfolio,
                 basis_proportional=_BASIS_PROPORTIONAL,
             ),
@@ -458,9 +459,7 @@ def register_callbacks(  # pylint: disable=too-many-locals
     ladder_composer.register(app, ips_config=ips_config)
     roll_plan.register(app, ips_config=ips_config)
     roll_status.register(app, ips_config=ips_config)
-    provenance.register(app, ips_config=ips_config)
-    liquidity.register(app, ips_config=ips_config)
-    pricing_inputs.register(app, ips_config=ips_config)
+    market_data.register(app, ips_config=ips_config)
     book_changes.register(app)
     monetization.register(app, ips_config=ips_config)
     market_env_panel.register(app, ips_config=ips_config)

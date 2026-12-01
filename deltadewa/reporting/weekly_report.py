@@ -18,18 +18,15 @@ single week of pure theta doesn't read as a loss story on its own — and so
 it renders once, in the report, not a second time in this lede (Issue
 #171).
 
-Locked policy: **send stamped-stale, never silently skip.** The staleness
-caveat block always shows ``MarketContextSection.data_quality`` verbatim
-when it renders — ``provenance_ledger.combined_quality.value`` (#367),
-the worst grade across the fetched market-data channel *and* every
-hand-entered pricing input. Whether it — and the headline's own
-``"STALE DATA — "`` prefix — actually renders is a **separate** decision,
-``MarketContextSection.needs_alarm`` /
-``WeeklySnapshot.data_quality_alarm``: the #393/#398 two-channel rule
-(``analysis.provenance.assess_freshness``), shared with ``/health``,
-under which a hand-entered input that is merely ``AGING`` stays quiet
-even though it maps onto ``data_quality == "STALE"`` through
-``combined_quality``'s lossy merge.
+Locked policy: **send stamped-stale, never silently skip.** One feed alarm
+(``analysis.pricing_resolution.feed_alarm``, the rule the pages' header and
+``/health`` read too) prefixes the headline with ``PRICING FEED DOWN (n
+sessions)``, opens the digest with its sentence, and marks §6 and §7 "on
+prices n sessions old". Section 3 always carries the freshness header's
+sentence, stale or not. When **nothing** is priced the digest is a short
+notice saying so and what to do: it is still written, sent and
+heartbeat-pinged, so an unpriced week is never a silent one. It writes no
+snapshot, because there is nothing to compare.
 
 Only ``main()``'s ``--as-of`` default reads the wall clock; everything
 downstream is a pure function of its arguments, which is what makes the
@@ -113,13 +110,15 @@ from deltadewa.analysis.hedge_triggers import (
     worst_rally_from_entry,
 )
 from deltadewa.analysis.maturity import MaturityBuckets
+from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.pricing_resolution import FeedAlarm, feed_alarm
 from deltadewa.analysis.roll_planner import (
     ROLL_NOW_LABEL,
     leg_action_label,
     leg_action_rank,
     leg_reason,
 )
-from deltadewa.clock import program_trading_date
+from deltadewa.clock import program_now, program_trading_date
 from deltadewa.formatters.values import format_ordinal
 from deltadewa.heartbeat import ping
 from deltadewa.history_cli import MarkOutcome, take_mark
@@ -373,9 +372,8 @@ def _worst_roll_verdict(records: Sequence[RollStatusRecord]) -> str:
 
     Mirrors ``roll_status._SEVERITY`` locally rather than importing that
     module's private name — a trivial constant duplicated per-module,
-    unlike the #393/#398 alarm rule (``analysis.provenance.
-    assess_freshness``), which is genuine decision logic and is shared,
-    not mirrored.
+    unlike the feed alarm (``analysis.pricing_resolution.feed_alarm``),
+    which is genuine decision logic and is shared, not mirrored.
     """
     worst = _worst_roll_record(records)
     if worst is None:
@@ -408,8 +406,8 @@ class WeeklyDigest:
             ``"INCOMPLETE: ..."`` for an unmeasured metric, then
             ``"ACTION: PUT 5,300 ROLL NOW (Nth week)"`` while a leg stands
             at ROLL NOW (#472), then ``"ACTION: <first crossing>"``, else
-            ``"NO ACTION"``; prefixed ``"STALE DATA — "`` when data
-            quality is worse than CACHED.
+            ``"NO ACTION"``; prefixed ``"PRICING FEED DOWN (n sessions)
+            — "`` while the feed alarm is up.
         weekly_carry_cost: This period's carry (theta) cost in dollars.
         elapsed_days: Days this ``weekly_carry_cost`` was integrated over
             (actual gap to the prior snapshot, or a nominal week on the
@@ -477,8 +475,9 @@ def _roll_now_clause(standing: StandingRollNow) -> str:
 
 _STANDING_ROLL_NOTE: Final[str] = (
     "The ROLL NOW count may be longer than shown: it stops at an earlier week"
-    " whose worst leg was at REVIEW with no roll action recorded, and"
-    " snapshots written before actions were stored carry none."
+    " that could not show every leg at ROLL NOW, because a lot was not priced"
+    " then, or its worst leg was at REVIEW in a snapshot written before roll"
+    " actions were stored."
 )
 
 
@@ -488,6 +487,8 @@ def _headline(
     compliance: IpsComplianceSection,
     breaches: tuple[StandingBreach, ...],
     standing_roll: StandingRollNow | None = None,
+    *,
+    alarm: FeedAlarm | None,
 ) -> str:
     """Derive the one-line triage verdict for this digest.
 
@@ -504,14 +505,10 @@ def _headline(
 
     Branching on ``snapshot.ips_compliance_all_pass`` (the authoritative
     flag) rather than on ``breaches`` being non-empty is what makes "NO
-    ACTION requires overall PASS" true by construction (#296). The ``"STALE
-    DATA — "`` prefix is applied identically to every branch, unchanged from
-    before — it's orthogonal to compliance state and must compose with it,
-    never replace or gate it. Gated on ``snapshot.data_quality_alarm``
-    (#393/#398's two-channel rule), not on ``data_quality`` itself — a
-    hand-entered input that is merely ``AGING`` must not trip this prefix
-    even though it can read ``data_quality == "STALE"`` through
-    ``combined_quality``'s channel merge.
+    ACTION requires overall PASS" true by construction (#296). The ``"PRICING
+    FEED DOWN (n sessions) — "`` prefix is applied identically to every
+    branch: it is orthogonal to compliance state and composes with it, never
+    replacing or gating it.
     """
     failing = list(compliance.failing_metrics)
     unmeasured = compliance.unmeasured_metrics
@@ -546,8 +543,8 @@ def _headline(
         base = f"ACTION: {diff.crossings[0].label}"
     else:
         base = "NO ACTION"
-    if snapshot.data_quality_alarm:
-        return f"STALE DATA — {base}"
+    if alarm is not None:
+        return f"{alarm.headline} — {base}"
     return base
 
 
@@ -627,12 +624,17 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         if worst_roll_record is not None
         else _NO_POSITIONS_ROLL_VERDICT
     )
-    if prior_snapshot is not None:
+    # The running total is integrated week by week, so it can only cover
+    # weeks that priced every lot: after one that did not, it starts again.
+    carried = prior_snapshot is not None and not prior_snapshot.unpriced_lots
+    if prior_snapshot is None:
+        elapsed_days = _DEFAULT_ELAPSED_DAYS
+    else:
         elapsed_days = max((as_of - prior_snapshot.as_of).days, 0)
+    if prior_snapshot is not None and carried:
         first_as_of = prior_snapshot.first_as_of
         prior_cumulative = prior_snapshot.cumulative_carry_cost
     else:
-        elapsed_days = _DEFAULT_ELAPSED_DAYS
         first_as_of = as_of
         prior_cumulative = 0.0
 
@@ -650,6 +652,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
             cumulative_carry_cost=cumulative_carry_cost,
             cumulative_since=first_as_of,
             premium_paid_point_in_time=report.protection.premium_paid,
+            cumulative_restarted=prior_snapshot is not None and not carried,
             realized=realized,
         ),
     )
@@ -709,6 +712,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
             enriched_report.ips_compliance,
             breaches,
             standing_roll,
+            alarm=enriched_report.market_context.alarm,
         ),
         roll_legs=roll_legs,
         weekly_carry_cost=weekly_carry_cost,
@@ -737,15 +741,17 @@ def _monitor_url() -> str | None:
     return f"http://{bind_addr}:{_MONITOR_PORT}/monitor"
 
 
-def _footer_facts() -> tuple[str, ...]:
+def _footer_facts(*, glossary: bool = True) -> tuple[str, ...]:
     """Facts appended to the digest footer, one per line (#319, Batch 6).
 
-    Everything here is either always true (the version) or ties to a
-    section (Cost, Protection, IPS Compliance) that renders on every
-    digest — see :data:`_GLOSSARY` — so nothing risks describing a term
-    or a link the reader in front of a particular week's digest can't
-    actually use. A tuple, not a hardcoded string, so a further fact can
-    be added without restructuring this function or its callers.
+    Everything here is either always true (the version, the dashboard) or,
+    with *glossary*, explains a term by pointing at a section (Cost,
+    Protection, IPS Compliance) that a full digest renders — see
+    :data:`_GLOSSARY`. A message with no sections (the unpriced notice,
+    the build-failure alert) passes ``glossary=False``, so it never points
+    a reader at something that is not there. A tuple, not a hardcoded
+    string, so a further fact can be added without restructuring this
+    function or its callers.
     """
     monitor_url = _monitor_url()
     dashboard_fact = (
@@ -766,7 +772,8 @@ def _footer_facts() -> tuple[str, ...]:
             f"{_CONTINUITY_ANNEX_URL}"
         ),
     ]
-    facts.extend(f"{term}: {definition}" for term, definition in _GLOSSARY)
+    if glossary:
+        facts.extend(f"{term}: {definition}" for term, definition in _GLOSSARY)
     return tuple(facts)
 
 
@@ -845,6 +852,30 @@ def _roll_legs_markdown(
     return lines
 
 
+def _roll_unpriced_note(count: int) -> str:
+    """Say which lots the roll table cannot grade."""
+    if count == 1:
+        rest = (
+            "no roll verdict is given for it. Check its roll date by hand; "
+            "section 3 names it."
+        )
+    else:
+        rest = (
+            "no roll verdict is given for them. Check their roll dates by "
+            "hand; section 3 names them."
+        )
+    return f"{lots_not_priced(count)}, so {rest}"
+
+
+def _roll_unpriced_html(count: int) -> str:
+    """HTML counterpart of :func:`_roll_unpriced_note`, or ""."""
+    if not count:
+        return ""
+    return (
+        f'<p class="note">&#9888;&#160;{escape(_roll_unpriced_note(count))}</p>'
+    )
+
+
 def _roll_legs_html(
     rows: tuple[RollLegRow, ...],
     standing: StandingRollNow | None = None,
@@ -893,13 +924,12 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
         "",
     ]
 
-    if s.data_quality_alarm:
+    alarm = digest.report.market_context.alarm
+    if alarm is not None:
         lines += [
             (
-                f"> ⚠ **DATA QUALITY: {s.data_quality}** — every figure "
-                "below is a reference value, not confirmed live market "
-                "data. Sent anyway, stamped, per policy: never silently "
-                "price on old data."
+                f"> ⚠ **{alarm.sentence}** Sent anyway, stamped, per "
+                "policy: never silently price on old data."
             ),
             "",
         ]
@@ -942,6 +972,9 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
             ]
 
     lines += _roll_legs_markdown(digest.roll_legs, digest.standing_roll)
+    unpriced = digest.report.cost.unpriced_lots
+    if unpriced:
+        lines += [f"> ⚠ {_roll_unpriced_note(unpriced)}", ""]
 
     # Return framing (this week's/cumulative carry cost, point-in-time
     # premium) used to be repeated here in prose — now rendered once, by
@@ -977,13 +1010,12 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
     diff = digest.diff
 
     caveat_html = ""
-    if s.data_quality_alarm:
+    alarm = digest.report.market_context.alarm
+    if alarm is not None:
         caveat_html = (
-            f'<div class="caveat">&#9888;&#160;<strong>DATA QUALITY: '
-            f"{s.data_quality}</strong> &#8212; every figure below is a "
-            "reference value, not confirmed live market data. Sent "
-            "anyway, stamped, per policy: never silently price on old "
-            "data.</div>"
+            '<div class="caveat">&#9888;&#160;<strong>'
+            f"{escape(alarm.sentence)}</strong> Sent anyway, stamped, per "
+            "policy: never silently price on old data.</div>"
         )
 
     backup_heartbeat_html = ""
@@ -1026,6 +1058,7 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
 <h2>What changed</h2>
 {change_html}
 {_roll_legs_html(digest.roll_legs, digest.standing_roll)}
+{_roll_unpriced_html(digest.report.cost.unpriced_lots)}
 <hr>"""
 
     footer_html = "\n".join(
@@ -1192,9 +1225,15 @@ def _realized_section(
             error="this run has no position-history store",
             mark_note=mark_note,
         )
+    policy = state.ips_config
     try:
         return build_realized_carry_section(
             store.load(),
+            feed_down_after_sessions=(
+                None
+                if policy is None
+                else policy.pricing_feed.feed_down_after_sessions
+            ),
             mark_note=mark_note,
         )
     except Exception as exc:  # pylint: disable=broad-exception-caught
@@ -1285,16 +1324,15 @@ def build_and_render(
         market_data,
         ips_config.market_environment,
     )
-    # One ledger, reused rather than re-derived (Batch 3b's rule): the
-    # digest's MarketContextSection.data_quality reads this same grade,
-    # so a stale hand-entered pricing input turns the digest's caveat
-    # exactly as it turns the live pages' banner (#367).
+    # The pages' ledger, built the same way (A3): the digest's freshness
+    # line, feed alarm and stale marks cannot differ from their header's.
     provenance_ledger = build_provenance_ledger(
         market_env,
-        portfolio,
-        ips_config.pricing_inputs,
-        as_of=as_of,
+        state.record,
+        ips_config.review,
         resolution=state.resolution,
+        as_of=as_of,
+        now=program_now(ips_config.program.timezone),
     )
     analyzer = PortfolioAnalyzer(portfolio)
     carry_metrics = analyzer.calculate_carry_metrics(
@@ -1350,6 +1388,116 @@ def build_and_render(
     )
 
 
+@dataclass(frozen=True)
+class _UnpricedNotice:
+    """What the digest says when nothing prices the book.
+
+    Attributes:
+        headline: The subject line's verdict: the feed alarm.
+        markdown: The notice as markdown.
+        html: The notice as a whole HTML page.
+
+    """
+
+    headline: str
+    markdown: str
+    html: str
+
+
+def build_unpriced_notice(
+    *,
+    state: ProgramState,
+    as_of: date,
+    export_dir: Path,
+    mark_outcome: MarkOutcome | None = None,
+) -> _UnpricedNotice:
+    """Say that nothing is priced and what to do about it (A1).
+
+    Reads only what the load already read, so a broken feed cannot also
+    break the message that reports it: the digest is still sent and its
+    heartbeat still pinged.
+
+    Args:
+        state: The loaded state, which is not priced.
+        as_of: The report date.
+        export_dir: Shared state/export directory, for the backup caveat.
+        mark_outcome: What this run's mark step did.
+
+    Returns:
+        The notice.
+
+    """
+    # An unpriced book always raises the alarm; the fallback only keeps
+    # this function total.
+    alarm = feed_alarm(state.resolution, now=program_now()) or FeedAlarm(
+        priced=False,
+        sessions=None,
+        session=None,
+    )
+    facts: list[str] = []
+    if state.resolution.error is not None:
+        facts.append(f"Why: {state.resolution.error}.")
+    facts.append(
+        "Do this: run the market-data refresh, then restart the app "
+        "(docs/RUNBOOK.md section 9).",
+    )
+    facts.append(
+        "No figure is shown, and no weekly snapshot is written, until "
+        "something prices the book.",
+    )
+    if mark_outcome is not None:
+        facts.append(f"Position history: {mark_outcome.message}.")
+    backup = _read_backup_heartbeat_warning(export_dir)
+    if backup is not None:
+        facts.append(backup)
+    footer = _footer_facts(glossary=False)
+    markdown = "\n".join(
+        [
+            f"# Weekly Digest — {alarm.headline}",
+            "",
+            f"**As of:** {as_of}",
+            "",
+            f"> ⚠ **{alarm.sentence}**",
+            "",
+            *[f"{fact}\n" for fact in facts],
+            "---",
+            *footer,
+            "",
+        ],
+    )
+    body = "\n".join(f"<p>{escape(fact)}</p>" for fact in facts)
+    footer_html = "\n".join(
+        f'<p class="note">{_linkify_urls(escape(fact))}</p>' for fact in footer
+    )
+    html_text = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Weekly Digest &mdash; {escape(alarm.headline)}</title>
+<style>
+{HTML_STYLE}
+</style>
+</head>
+<body>
+
+<h1>Weekly Digest &mdash; {escape(alarm.headline)}</h1>
+<p><strong>As of:</strong> {as_of}</p>
+<div class="caveat">&#9888;&#160;<strong>{escape(alarm.sentence)}</strong></div>
+{body}
+
+<footer>
+{footer_html}
+</footer>
+
+</body>
+</html>"""
+    return _UnpricedNotice(
+        headline=alarm.headline,
+        markdown=markdown,
+        html=html_text,
+    )
+
+
 def _send_build_failure_alert(exc: Exception, *, as_of: date) -> None:
     """Best-effort alert email when :func:`build_and_render` raised (#364).
 
@@ -1399,7 +1547,7 @@ def _send_build_failure_alert(exc: Exception, *, as_of: date) -> None:
     detail = escape(f"{type(exc).__name__}: {exc}")
     footer_html = "\n".join(
         f'<p class="note">{_linkify_urls(escape(fact))}</p>'
-        for fact in _footer_facts()
+        for fact in _footer_facts(glossary=False)
     )
     subject = f"Weekly Hedge Digest — FAILED to build ({as_of})"
     body_html = f"""<!DOCTYPE html>
@@ -1568,8 +1716,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return _EXIT_REFUSED
 
-        portfolio = state.portfolio
-        if not portfolio.positions:
+        if not state.record.legs:
             print(
                 "weekly_report: no positions in the book; load a "
                 "portfolio first.",
@@ -1577,14 +1724,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return _EXIT_REFUSED
 
-        rendered = build_and_render(
-            state=state,
-            ips_config=ips_config,
-            as_of=as_of,
-            period_label=period_label,
-            export_dir=args.export_dir,
-            mark_outcome=mark_outcome,
-        )
+        snapshot: WeeklySnapshot | None = None
+        if state.priced:
+            rendered = build_and_render(
+                state=state,
+                ips_config=ips_config,
+                as_of=as_of,
+                period_label=period_label,
+                export_dir=args.export_dir,
+                mark_outcome=mark_outcome,
+            )
+            headline = rendered.digest.headline
+            markdown, html_text = rendered.markdown, rendered.html
+            snapshot = rendered.digest.snapshot
+        else:
+            notice = build_unpriced_notice(
+                state=state,
+                as_of=as_of,
+                export_dir=args.export_dir,
+                mark_outcome=mark_outcome,
+            )
+            headline = notice.headline
+            markdown, html_text = notice.markdown, notice.html
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # Unanticipated on purpose, and deliberately wraps state loading
         # too, not just build_and_render: a blast-radius audit (R-a.3)
@@ -1616,15 +1777,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     weekly_dir.mkdir(parents=True, exist_ok=True)
     md_path = weekly_dir / f"digest-{as_of.isoformat()}.md"
     html_path = weekly_dir / f"digest-{as_of.isoformat()}.html"
-    md_path.write_text(rendered.markdown, encoding="utf-8")
-    html_path.write_text(rendered.html, encoding="utf-8")
-    snapshot_path = _write_snapshot(args.export_dir, rendered.digest.snapshot)
+    md_path.write_text(markdown, encoding="utf-8")
+    html_path.write_text(html_text, encoding="utf-8")
+    written = [str(md_path), str(html_path)]
+    if snapshot is not None:
+        written.append(str(_write_snapshot(args.export_dir, snapshot)))
 
-    print(rendered.digest.headline)
-    print(f"Wrote {md_path}, {html_path}, {snapshot_path}")
+    print(headline)
+    print(f"Wrote {', '.join(written)}")
 
     if args.send_email:
-        failure_code = _send_digest_email(rendered.digest, rendered.html, as_of)
+        failure_code = _send_digest_email(headline, html_text, as_of)
         if failure_code is not None:
             return failure_code
 
@@ -1632,11 +1795,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _send_digest_email(
-    digest: WeeklyDigest,
+    headline: str,
     html_text: str,
     as_of: date,
 ) -> int | None:
-    """Send *digest* over SMTP; ping the digest heartbeat on success.
+    """Send the digest over SMTP; ping the digest heartbeat on success.
 
     Returns:
         ``None`` on a confirmed send; otherwise the exit code ``main()``
@@ -1673,7 +1836,7 @@ def _send_digest_email(
         password=password,
     )
     message = EmailMessage(
-        subject=f"Weekly Hedge Digest — {digest.headline} ({as_of})",
+        subject=f"Weekly Hedge Digest — {headline} ({as_of})",
         html_body=html_text,
         to_addr=to_addr,
         from_addr=_from_header(from_addr),

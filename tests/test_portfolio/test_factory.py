@@ -25,12 +25,10 @@ class TestFactoryFunctions:
         """Test create_empty_portfolio with custom parameters."""
         portfolio = create_empty_portfolio(
             spot_price=150.0,
-            volatility=0.3,
             underlying_quantity=200.0,
         )
 
         assert portfolio.spot_price == pytest.approx(150.0, rel=1e-5)
-        assert portfolio.volatility == pytest.approx(0.3, rel=1e-4)
         assert portfolio.underlying_quantity == pytest.approx(200.0, rel=1e-5)
 
     def test_create_demo_portfolio(self) -> None:
@@ -65,7 +63,6 @@ class TestFactoryFunctions:
         portfolio = create_demo_portfolio()
 
         assert portfolio.spot_price == pytest.approx(100.0, rel=1e-5)
-        assert portfolio.volatility == pytest.approx(0.25, rel=1e-4)
         assert portfolio.underlying_quantity == 0
 
     def test_create_empty_portfolio_returns_full_portfolio(self) -> None:

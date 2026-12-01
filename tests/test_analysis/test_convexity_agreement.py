@@ -36,6 +36,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import policy_sections
 
 _SPOT = 5000.0
@@ -45,7 +46,7 @@ _MATURITY_YEARS = 1.0
 
 def _portfolio(qty: float = _QTY) -> OptionPortfolio:
     """A hedge-free SPX book: underlying only, European exercise."""
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=_SPOT,
         underlying_quantity=qty,
         volatility=0.20,

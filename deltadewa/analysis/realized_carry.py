@@ -45,6 +45,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.portfolio.history import (
+    TYPED_ORIGIN,
     BookMark,
     CloseReason,
     EditKind,
@@ -59,8 +60,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from datetime import date, datetime
 
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.history import BookEdit
-    from deltadewa.portfolio.position import OptionPosition
 
 _DAYS_PER_YEAR: Final = 365
 
@@ -91,9 +92,8 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
         gross_annual_pct: ``gross`` as an annualised percent of
             ``portfolio_value``; ``None`` when that is not positive.
         net_annual_pct: The same for ``net``.
-        start_spot_age_days: Days from the start mark's spot confirmation
-            to the mark; ``None`` if the spot was never confirmed.
-        end_spot_age_days: The same for the end mark.
+        end_sessions_behind: How many sessions old the close the end mark
+            was priced on was, or ``None`` on a mark taken before 9c.3.
         breaks: One operator-readable sentence per reason this period
             cannot be reconciled against a statement.
 
@@ -113,9 +113,11 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
     portfolio_value: float
     gross_annual_pct: float | None
     net_annual_pct: float | None
-    start_spot_age_days: int | None
-    end_spot_age_days: int | None
+    end_sessions_behind: int | None
     breaks: tuple[str, ...]
+    #: Whether the mark at either end could not price a lot, so every amount
+    #: here is over part of the book.
+    leaves_out_lots: bool = False
 
     @property
     def reconcilable(self) -> bool:
@@ -229,43 +231,60 @@ def _expired_breaks(marks: Iterable[BookMark]) -> list[str]:
     ]
 
 
-#: IV origins that are the feed's own number; every other origin is typed.
-_FEED_IV_ORIGINS: Final = frozenset({"FETCHED", "LAST_GOOD"})
+#: What each IV origin is for the "re-priced with no trade" test. Two marks
+#: in one class were priced the same way: a ``LAST_GOOD`` week is the same
+#: chain from an earlier night, which is market movement. ``FILL`` is the
+#: lot's own trade price, and ``TYPED`` (marks before 9c.3) a person's
+#: number.
+_ORIGIN_CLASS: Final[dict[str, str]] = {
+    "FETCHED": "the feed",
+    "LAST_GOOD": "the feed",
+    "FILL": "its fill price",
+    "OVERRIDE": "your override",
+    TYPED_ORIGIN: "a typed value",
+}
+
+
+def _origin_class(origin: str) -> str:
+    return _ORIGIN_CLASS.get(origin, origin)
 
 
 def _origin_breaks(start: BookMark, end: BookMark) -> list[str]:
     """Name each lot whose IV changed source between the two marks (9b, D11).
 
-    A lot priced on the feed's IV at one mark and on a typed one at the
-    other (the feed failed, or came back, or this is the first week after
-    adoption) was re-priced with no trade, and the identity books that as
-    carry. Compared by *basis class* (the feed's number, or a typed one):
-    ``FETCHED`` to ``LAST_GOOD`` is the same chain on another night, which
-    is real market movement, not a change of basis. Only lots in both marks
-    are compared; a lot opened or closed in the period is a trade.
+    A lot priced one way at one mark and another at the other (it handed
+    over from its fill price to the feed, an override was set or cleared,
+    or this is the first week of feed-only pricing) was re-priced with no
+    trade, and the identity books that as carry. Compared by *class*
+    (:data:`_ORIGIN_CLASS`). Only lots priced in both marks are compared; a
+    lot opened or closed in the period is a trade, and an unpriced one is
+    named by :func:`_unpriced_breaks`.
     """
-    started = {leg.position_id: leg for leg in start.legs}
+    started = {leg.position_id: leg for leg in start.legs if leg.priced}
     breaks: list[str] = []
     for leg in end.legs:
         before = started.get(leg.position_id)
-        if before is None:
+        if before is None or not leg.priced:
             continue
-        if (before.volatility_origin in _FEED_IV_ORIGINS) != (
-            leg.volatility_origin in _FEED_IV_ORIGINS
-        ):
+        was = _origin_class(before.volatility_origin)
+        now = _origin_class(leg.volatility_origin)
+        if was != now:
             breaks.append(
                 f"{leg.terms.describe()}: its IV changed source between the "
-                f"{start.mark_date} mark ({before.volatility_origin}) and the "
-                f"{end.mark_date} mark ({leg.volatility_origin}), so part of "
-                "this figure is a re-pricing, not carry",
+                f"{start.mark_date} mark ({was}) and the {end.mark_date} "
+                f"mark ({now}), so part of this figure is a re-pricing, not "
+                "carry",
             )
     return breaks
 
 
-def _spot_age_days(mark: BookMark) -> int | None:
-    if mark.spot_as_of is None:
-        return None
-    return (mark.mark_date - mark.spot_as_of.date()).days
+def _unpriced_breaks(marks: Iterable[BookMark]) -> list[str]:
+    return [
+        f"{leg.terms.describe()} not priced at the {mark.mark_date} mark, so "
+        "that mark leaves its value out"
+        for mark in marks
+        for leg in mark.unpriced_legs
+    ]
 
 
 def _annualised_pct(
@@ -333,6 +352,8 @@ def realized_carry(
     breaks.extend(_expired_breaks((start, end)))
     breaks.extend(_late_fill_breaks(history, start, end))
     breaks.extend(_origin_breaks(start, end))
+    unpriced = _unpriced_breaks((start, end))
+    breaks.extend(unpriced)
 
     v0 = start.hedge_value
     v1 = end.hedge_value
@@ -355,9 +376,9 @@ def realized_carry(
         portfolio_value=portfolio_value,
         gross_annual_pct=_annualised_pct(gross, portfolio_value, days),
         net_annual_pct=_annualised_pct(net, portfolio_value, days),
-        start_spot_age_days=_spot_age_days(start),
-        end_spot_age_days=_spot_age_days(end),
+        end_sessions_behind=end.sessions_behind,
         breaks=tuple(breaks),
+        leaves_out_lots=bool(unpriced),
     )
 
 
@@ -529,7 +550,7 @@ def _events_after(
 
 def reconcile_book(
     history: PositionHistory,
-    positions: Sequence[OptionPosition],
+    positions: Sequence[LegRecord],
 ) -> tuple[str, ...]:
     """Check that the history explains every lot the book holds.
 
@@ -543,7 +564,7 @@ def reconcile_book(
 
     Args:
         history: Everything recorded.
-        positions: The live book's lots.
+        positions: The saved book's lots (priced or not).
 
     Returns:
         One finding per lot that disagrees, or per segment that cannot be

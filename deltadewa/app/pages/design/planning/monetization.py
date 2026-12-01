@@ -65,14 +65,9 @@ def _monetization_panel_view(plan: MonetizationPlan) -> Component:
     write path.
     """
     children: list[Component]
-    if plan.gain_basis == "unknown":
+    if plan.unevaluated_reason is not None:
         children = [
-            html.P(
-                "No entry price is recorded for the protective puts, so "
-                "hedge gain — and this monetization schedule — can't be "
-                "evaluated.",
-                className="plain-language",
-            ),
+            html.P(plan.unevaluated_reason, className="plain-language"),
         ]
     else:
         gain_text = (

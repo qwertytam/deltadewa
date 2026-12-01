@@ -17,6 +17,7 @@ from deltadewa.analysis.crash_repricing import CrashShock
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsConvexity
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 # Representative crash vol shock (IpsConvexity default) for the tests that do
 # not otherwise care about its exact value.
@@ -62,7 +63,7 @@ def _make_spx_portfolio(
     exercise_style: ExerciseStyle = ExerciseStyle.EUROPEAN,
     contract_size: int = 100,
 ) -> OptionPortfolio:
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=spot,
         underlying_quantity=qty,
         volatility=vol,
@@ -76,7 +77,7 @@ def _make_spx_portfolio(
 def _make_appendix_portfolio() -> OptionPortfolio:
     """A §4-style SPX book: spot 6600, 18-month European puts, 20% vol."""
     valuation_date = datetime.datetime(2026, 1, 2, tzinfo=datetime.UTC)
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=_APX_SPOT,
         underlying_quantity=_APX_SPOT,  # arbitrary; candidate is hedge-only
         volatility=_APX_VOL,
@@ -239,36 +240,6 @@ class TestEvaluateCandidate:
             maturity_years=0.50,
         )
         assert result.strike == pytest.approx(4600.0)
-
-    def test_vol_override_changes_premium_and_carry(self) -> None:
-        """vol= override changes both premium and per_contract_carry."""
-        portfolio = _make_spx_portfolio(vol=0.20)
-        r_low = evaluate_candidate(
-            portfolio,
-            shock=CrashShock(
-                crash_scenario_pct=-25.0,
-                crash_vol_shock=_CRASH_VOL_SHOCK,
-                skew_steepening=_SKEW_STEEPENING,
-                skew_reference_delta=_SKEW_REFERENCE_DELTA,
-            ),
-            strike=4750.0,
-            maturity_years=0.25,
-            vol=0.15,
-        )
-        r_high = evaluate_candidate(
-            portfolio,
-            shock=CrashShock(
-                crash_scenario_pct=-25.0,
-                crash_vol_shock=_CRASH_VOL_SHOCK,
-                skew_steepening=_SKEW_STEEPENING,
-                skew_reference_delta=_SKEW_REFERENCE_DELTA,
-            ),
-            strike=4750.0,
-            maturity_years=0.25,
-            vol=0.30,
-        )
-        assert r_high.premium > r_low.premium
-        assert r_high.per_contract_carry > r_low.per_contract_carry
 
     def test_higher_crash_vol_shock_raises_payoff(self) -> None:
         """A larger crash vol shock lifts the repriced payoff (more IV).

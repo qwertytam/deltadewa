@@ -95,6 +95,7 @@ from deltadewa.reporting.program_report import (
     build_protection_section,
 )
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today, program_date
 from tests.ips_sections import policy_sections
 
@@ -148,7 +149,7 @@ def _ips() -> IpsConfig:
 
 def _book() -> OptionPortfolio:
     """A hedged book: 100 units of underlying and one long 90 put."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=_SPOT,
         underlying_quantity=100.0,
         volatility=0.20,
@@ -576,11 +577,33 @@ class TestAZeroBookIsUnmeasuredEverywhere:
         )
         compliance = IpsComplianceSection(rows=rows, all_pass=False)
 
-        verdict = compliance_strip(compliance, DataQuality.LIVE).children[0]
+        verdict = compliance_strip(compliance, stale_mark=None).children[0]
 
         assert verdict.children == (
             "IPS compliance: INCOMPLETE \u2014 nothing is out of policy, "
             "but Crash convexity (-25% shock) could not be measured."
+        )
+        assert "compliance-verdict--incomplete" in verdict.className
+
+    def test_with_nothing_graded_it_does_not_say_all_is_in_policy(
+        self,
+    ) -> None:
+        rows = tuple(
+            IpsComplianceRow(
+                metric=metric,
+                target="a band",
+                actual="\u2014",
+                passes=None,
+            )
+            for metric in ("Annual carry cost", "Vega sufficiency")
+        )
+        compliance = IpsComplianceSection(rows=rows, all_pass=False)
+
+        verdict = compliance_strip(compliance, stale_mark=None).children[0]
+
+        assert verdict.children == (
+            "IPS compliance: INCOMPLETE \u2014 nothing could be checked: "
+            "Annual carry cost, Vega sufficiency could not be measured."
         )
         assert "compliance-verdict--incomplete" in verdict.className
 
@@ -593,7 +616,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
             ),
         )
 
-        verdict = compliance_strip(compliance, DataQuality.LIVE).children[0]
+        verdict = compliance_strip(compliance, stale_mark=None).children[0]
 
         assert verdict.children.startswith("IPS compliance: FAIL")
         assert verdict.children.endswith(
@@ -604,7 +627,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
 
 def _empty_book() -> OptionPortfolio:
     """No underlying and no options: nothing to measure anything against."""
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=_SPOT,
         underlying_quantity=0.0,
         volatility=0.20,
@@ -661,7 +684,7 @@ class TestAnEmptyBookIsUnmeasuredOnVegaToo:
             *compliance_sections_at_ips_anchor(_empty_book(), _ips()),
         )
 
-        verdict = compliance_strip(compliance, DataQuality.LIVE).children[0]
+        verdict = compliance_strip(compliance, stale_mark=None).children[0]
 
         assert verdict.children.startswith("IPS compliance: INCOMPLETE")
         assert "FAIL" not in verdict.children
@@ -1065,6 +1088,7 @@ class TestUnmeasuredIsSaidTheSameWayEverywhere:
                 carry_pct_of_notional=0.0,
                 budget_annual_pct=2.0,
                 within_budget=True,
+                unpriced_lots=0,
             ),
             protection,
             VegaSection(
@@ -1176,7 +1200,7 @@ class TestEveryUnmeasuredSurfaceUsesTheSharedWords:
         compliance = IpsComplianceSection(rows=rows, all_pass=False)
         snapshot = SimpleNamespace(
             ips_compliance_all_pass=False,
-            data_quality_alarm=False,
+            feed_alarm=False,
         )
         diff = SnapshotDiff(
             is_first_run=False,
@@ -1185,7 +1209,7 @@ class TestEveryUnmeasuredSurfaceUsesTheSharedWords:
             material_moves=(),
         )
 
-        headline = _headline(diff, snapshot, compliance, ())  # type: ignore[arg-type]
+        headline = _headline(diff, snapshot, compliance, (), alarm=None)  # type: ignore[arg-type]
 
         assert headline.endswith(COULD_NOT_BE_MEASURED)
 
@@ -1202,5 +1226,5 @@ class TestEveryUnmeasuredSurfaceUsesTheSharedWords:
 
         assert NOT_MEASURED in _standing_md(compliance)
         assert NOT_MEASURED in _standing_html(compliance)
-        strip = compliance_strip(compliance, DataQuality.LIVE).children[0]
+        strip = compliance_strip(compliance, stale_mark=None).children[0]
         assert COULD_NOT_BE_MEASURED in strip.children

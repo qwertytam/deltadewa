@@ -16,6 +16,7 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.history_cli import main, take_mark
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState, patch_flat_state
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,7 +25,7 @@ _IPS = "missing-ips.yaml"
 
 
 def _load(export_dir: Path) -> ProgramState:
-    return ProgramState.load(
+    return FlatFeedState.load(
         export_dir,
         ips_path=export_dir / _IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -43,6 +44,12 @@ def state(tmp_path: Path) -> ProgramState:
         option_type=OptionType.PUT,
     )
     return loaded
+
+
+@pytest.fixture(autouse=True)
+def _cli_on_flat_figures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CLI loads its own state: price it with no feed."""
+    patch_flat_state(monkeypatch, "deltadewa.history_cli", spot=5000.0)
 
 
 def _cli(export_dir: Path, command: str) -> int:
@@ -74,7 +81,7 @@ class TestTakeMark:
     def test_same_day_keeps_the_first(self, state: ProgramState) -> None:
         """A boundary is computed once and reused, not recomputed."""
         first = take_mark(state, written_by="test")
-        state.update_market_conditions(spot_price=4000.0)
+        state.set_market(spot_price=4000.0)
         second = take_mark(state, written_by="test")
         assert not second.written
         assert second.mark == first.mark
@@ -187,7 +194,7 @@ class TestStatusListsEveryReasonSinceInception:
         )
         state = SimpleNamespace(
             history=SimpleNamespace(load=lambda: history),
-            positions_snapshot=lambda: (),
+            record=SimpleNamespace(legs=()),
         )
 
         lines = _status_lines(state)  # type: ignore[arg-type]

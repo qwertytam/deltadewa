@@ -17,9 +17,8 @@ structurally missing input) rather than a failed mutation.
 
 ``BOOK_VERSION_STORE`` and ``MUTATION_STATUS`` are exported because
 every other panel module watches the former, and the PLANNING zone's
-provenance panel writes into both (#308's one cross-zone id straddler:
-its "mark inputs reviewed" control is a BOOK mutation, sitting in
-PLANNING's markup).
+Market data panel writes into both (#308's cross-zone id straddler: its
+override and dividend controls change what prices the book).
 """
 
 from __future__ import annotations
@@ -34,13 +33,14 @@ from typing import TYPE_CHECKING, Any, Final
 from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.development.base_component import Component
 
-from deltadewa.analysis.crash_repricing import is_expired
+from deltadewa.analysis.crash_repricing import is_expiry_reached
 from deltadewa.app import format as fmt
 from deltadewa.app import trade_entry as te
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.panel_guard import status_message as _status
 from deltadewa.app.section_nav import SectionSpec, back_to_top_link
+from deltadewa.app.unpriced import names_unpriced_in_totals
 from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.persistence import PortfolioSerializer
@@ -50,8 +50,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from deltadewa.app.factory import ProgramDashApp
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
-    from deltadewa.portfolio.position import OptionPosition
     from deltadewa.state import ImportCandidate, ProgramState
 
 _logger = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ _ImportSource = dict[str, str | None]
 
 # The two ids every other zone/panel module needs: every PLANNING and
 # EXPLORATION panel watches BOOK_VERSION_STORE as its re-render trigger,
-# and the provenance panel's "mark inputs reviewed" control writes both.
+# and the Market data panel's dividend and override controls write both.
 BOOK_VERSION_STORE = "book-version"
 MUTATION_STATUS = "mutation-status"
 
@@ -115,7 +115,12 @@ def _guarded_mutation(action: Callable[[], None]) -> str | None:
     return None
 
 
-def _position_row(index: int, position: OptionPosition) -> html.Tr:
+def _position_row(
+    index: int,
+    position: LegRecord,
+    *,
+    priced: bool,
+) -> html.Tr:
     """Build one editable <tr>: the position, plus a confirm-gated remove."""
     entry_premium_text = (
         f"{position.entry_premium:,.2f}"
@@ -124,9 +129,9 @@ def _position_row(index: int, position: OptionPosition) -> html.Tr:
     )
     confirm_message = (
         f"Remove position {index}: {position.quantity:,.0f}x "
-        f"{position.option.option_type.value} "
-        f"{position.option.strike_price:,.0f} exp "
-        f"{position.option.maturity_date.strftime('%Y-%m-%d')}? This "
+        f"{position.option_type.value} "
+        f"{position.strike_price:,.0f} exp "
+        f"{position.expiry}? This "
         "records a deletion with no cash, so the period it falls in "
         "cannot be reconciled, and it cannot be turned into a close "
         "later. A lot entered with Add keeps its opening fill in the "
@@ -136,10 +141,13 @@ def _position_row(index: int, position: OptionPosition) -> html.Tr:
     )
     return html.Tr(
         [
-            html.Td(f"{position.option.strike_price:,.0f}"),
-            html.Td(position.option.option_type.value),
+            html.Td(
+                f"{position.strike_price:,.0f}"
+                + ("" if priced else " (not priced)"),
+            ),
+            html.Td(position.option_type.value),
             html.Td(position.exercise_style.value),
-            html.Td(position.option.maturity_date.strftime("%Y-%m-%d")),
+            html.Td(f"{position.expiry}"),
             html.Td(f"{position.quantity:,.0f}"),
             html.Td(entry_premium_text),
             html.Td(
@@ -156,7 +164,8 @@ def _position_row(index: int, position: OptionPosition) -> html.Tr:
     )
 
 
-def _net_delta_readout(portfolio: OptionPortfolio) -> Component:
+@names_unpriced_in_totals
+def _net_delta_readout(*, portfolio: OptionPortfolio) -> Component:
     """Render Part X #10's scalar: net delta, right now.
 
     The grid form survived the Dash rebuild (``net_delta`` is one of the
@@ -175,10 +184,16 @@ def _net_delta_readout(portfolio: OptionPortfolio) -> Component:
             ),
             className="plain-language",
         )
+    exposure = (
+        "the directional exposure of the priced lots and the equity"
+        if portfolio.unpriced_legs
+        else "the book's total directional exposure, options and equity "
+        "combined"
+    )
     return html.P(
         f"Net delta {net_delta:,.0f} against "
-        f"{portfolio.underlying_quantity:,.0f} shares of underlying — the "
-        "book's total directional exposure, options and equity combined.",
+        f"{portfolio.underlying_quantity:,.0f} shares of underlying — "
+        f"{exposure}.",
         className="plain-language",
     )
 
@@ -202,19 +217,18 @@ def _total_underlying_value_readout(portfolio: OptionPortfolio) -> Component:
 
 def _render_position_table_logic(
     *,
-    positions: Sequence[OptionPosition],
+    positions: Sequence[LegRecord],
+    unpriced: frozenset[str] = frozenset(),
 ) -> Component:
-    """Build the position table wholesale from the live portfolio.
+    """Build the position table wholesale from the saved book's lots.
 
     Always a full rebuild, never a ``Patch()`` — removing a position
     shifts every later index, so every remove button's id must be
     recomputed from the current list, not patched in place.
 
-    Takes the positions rather than the portfolio so callers can hand it
-    ``ProgramState.positions_snapshot()``: this is the one place page code
-    iterates the live list, and iterating it directly races a concurrent
-    mutator into ``RuntimeError: list changed size during iteration``
-    (#299).
+    Takes the lots (``ProgramState.record.legs``, immutable, so safe to
+    iterate while another thread edits, #299), not the priced book, so a
+    lot nothing prices is listed and can be removed. *unpriced* names those.
     """
     if not positions:
         return html.P("No positions in the book yet.")
@@ -231,7 +245,11 @@ def _render_position_table_logic(
         ],
     )
     rows = [
-        _position_row(index, position)
+        _position_row(
+            index,
+            position,
+            priced=position.position_id not in unpriced,
+        )
         for index, position in enumerate(positions)
     ]
     return html.Table(
@@ -352,78 +370,6 @@ def _remove_position_logic(
     return version + 1, _status("Removed.", error=False)
 
 
-def _mark_inputs_reviewed_logic(
-    *,
-    version: int,
-    state: ProgramState,
-) -> tuple[Any, Component]:
-    """Confirm every pricing input — the browser's confirm already happened.
-
-    Same ``ConfirmDialogProvider`` idiom as ``_remove_position_logic``:
-    ``submit_n_clicks`` only increments once the native confirm dialog is
-    accepted, so ``confirm=True`` is always correct here.
-    """
-    error = _guarded_mutation(
-        lambda: state.mark_inputs_reviewed(confirm=True),
-    )
-    if error is not None:
-        return no_update, _status(error, error=True)
-    return version + 1, _status(
-        "Pricing inputs marked reviewed.",
-        error=False,
-    )
-
-
-def _record_liquidity_logic(  # pylint: disable=too-many-arguments
-    *,
-    position_id: str | None,
-    bid: float | None,
-    ask: float | None,
-    open_interest: float | None,
-    version: int,
-    state: ProgramState,
-) -> tuple[Any, Component]:
-    """Record a hand-entered quote for one leg (8c, N10).
-
-    The control lives in ``planning/liquidity.py``; the mutation lives here
-    with the other BOOK mutators, the same split as
-    :func:`_mark_inputs_reviewed_logic`.
-    """
-    if position_id is None or bid is None or ask is None:
-        return no_update, _status(
-            "Pick a leg and enter both bid and ask.",
-            error=True,
-        )
-    if not any(
-        position.position_id == position_id
-        for position in state.positions_snapshot()
-    ):
-        return no_update, _status(
-            "That leg is no longer in the book — pick it again.",
-            error=True,
-        )
-    if open_interest is not None and (
-        open_interest < 0 or not float(open_interest).is_integer()
-    ):
-        return no_update, _status(
-            "Open interest must be a whole number of contracts.",
-            error=True,
-        )
-    error = _guarded_mutation(
-        lambda: state.record_liquidity(
-            position_id,
-            bid=float(bid),
-            ask=float(ask),
-            open_interest=(
-                int(open_interest) if open_interest is not None else None
-            ),
-        ),
-    )
-    if error is not None:
-        return no_update, _status(error, error=True)
-    return version + 1, _status("Liquidity quote recorded.", error=False)
-
-
 def _set_underlying_quantity_logic(
     *,
     value: float | None,
@@ -442,84 +388,6 @@ def _set_underlying_quantity_logic(
     return version + 1, _status("Underlying quantity updated.", error=False)
 
 
-def _set_spot_price_logic(
-    *,
-    value: float | None,
-    version: int,
-    state: ProgramState,
-) -> tuple[Any, Component]:
-    """Set the underlying's spot price (#324).
-
-    The BOOK zone's manual write path into
-    ``ProgramState.update_market_conditions`` — every planning panel
-    prices off this value, so it needs an editable control here rather
-    than only being settable by re-importing the whole book. Once a
-    cached market spot is wired up (the ``/monitor`` spot issue), this
-    becomes the manual override rather than the only source.
-    """
-    if value is None:
-        return no_update, _status(
-            "Spot price cannot be blank.",
-            error=True,
-        )
-    if value <= 0:
-        return no_update, _status(
-            "Spot price must be positive.",
-            error=True,
-        )
-    error = _guarded_mutation(
-        lambda: state.update_market_conditions(spot_price=value),
-    )
-    if error is not None:
-        return no_update, _status(error, error=True)
-    spot = state.resolution.spot
-    if spot.from_feed:
-        # 9b: your number is stored, but it is the fallback, not what
-        # prices the book. Saying so here is what stops "I changed it and
-        # nothing moved" being read as a bug.
-        return version + 1, _status(
-            f"Your spot {value:,.2f} is stored as the fallback. The book is "
-            f"priced on the feed's {spot.value:,.2f}; to price on yours, "
-            "override it under Pricing inputs.",
-            error=False,
-        )
-    return version + 1, _status("Spot price updated.", error=False)
-
-
-def _spot_field(state: ProgramState) -> html.Div:
-    """Build the spot box: the typed spot, or a disabled box saying why.
-
-    A box that could not be read is disabled, never offered blank: an
-    operator typing into it would be replacing a value the page failed to
-    show them.
-    """
-    unread: tuple[str, float | None] = ("Spot price", None)
-    (label, spot), notice = safe_value(
-        lambda: (_spot_label(state), state.entered.spot),
-        unread,
-        failed=(
-            "The typed spot price could not be read, so it cannot be edited "
-            "here — see the server log."
-        ),
-    )
-    children: list[Component] = [
-        html.Label(label),
-        dcc.Input(
-            id="book-spot-price",
-            type="number",
-            # What you typed, never the book's effective spot: when the feed
-            # prices it, writing the feed's number back into this box would
-            # store it as yours.
-            value=spot,
-            debounce=True,
-            disabled=notice is not None,
-        ),
-    ]
-    if notice is not None:
-        children.append(notice)
-    return html.Div(children, className="editor-field")
-
-
 def _guarded_position_table(state: ProgramState) -> Component:
     """Render the position table, or a notice in its place (#489).
 
@@ -530,7 +398,8 @@ def _guarded_position_table(state: ProgramState) -> Component:
     """
     return _safe_render(
         lambda: _render_position_table_logic(
-            positions=state.positions_snapshot(),
+            positions=state.record.legs,
+            unpriced=state.resolution.unmeasured_legs,
         ),
     )
 
@@ -557,13 +426,6 @@ def _import_picker_field(state: ProgramState) -> html.Div:
     if notice is not None:
         children.append(notice)
     return html.Div(children, className="editor-field")
-
-
-def _spot_label(state: ProgramState) -> str:
-    """Label the spot box: yours, when the feed prices the book instead."""
-    if state.resolution.spot.from_feed:
-        return "Spot price (your value; the feed prices the book)"
-    return "Spot price"
 
 
 def _decode_upload_contents(contents: str) -> bytes:
@@ -708,8 +570,8 @@ def _import_logic(
     # count is the equivalent advisory for this surface.
     expired_count = sum(
         1
-        for position in state.portfolio.positions
-        if is_expired(position, valuation_date=state.portfolio.valuation_date)
+        for lot in state.record.legs
+        if is_expiry_reached(lot.expiry, valuation_date=state.valuation_date)
     )
     message = "Imported."
     if expired_count:
@@ -912,9 +774,10 @@ def layout(
                 ],
                 className="editor-field",
             ),
-            _spot_field(app.program_state),
             html.Div(
-                _safe_render(lambda: _net_delta_readout(portfolio)),
+                _safe_render(
+                    lambda: _net_delta_readout(portfolio=portfolio),
+                ),
                 id="net-delta-readout",
             ),
             html.Div(
@@ -1160,23 +1023,6 @@ def register(app: ProgramDashApp) -> None:
     @app.callback(
         Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),
         Output(MUTATION_STATUS, "children", allow_duplicate=True),
-        Input("book-spot-price", "value"),
-        State(BOOK_VERSION_STORE, "data"),
-        prevent_initial_call=True,
-    )
-    def _set_spot_price(
-        value: float | None,
-        version: int,
-    ) -> tuple[Any, Component]:
-        return _set_spot_price_logic(
-            value=value,
-            version=version,
-            state=app.program_state,
-        )
-
-    @app.callback(
-        Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),
-        Output(MUTATION_STATUS, "children", allow_duplicate=True),
         Output("import-pending-path", "data"),
         Output("import-confirm-row", "hidden"),
         Input("import-submit", "n_clicks"),
@@ -1234,7 +1080,9 @@ def register(app: ProgramDashApp) -> None:
     )
     def _render_net_delta(_version: int) -> Component:
         portfolio = app.program_state.portfolio
-        return _safe_render(lambda: _net_delta_readout(portfolio))
+        return _safe_render(
+            lambda: _net_delta_readout(portfolio=portfolio),
+        )
 
     @app.callback(
         Output("book-total-underlying-value", "children"),

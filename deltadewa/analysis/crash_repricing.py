@@ -84,9 +84,10 @@ from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import datetime
+    from datetime import date, datetime
 
     from deltadewa.ips_config import IpsConvexity
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.position import OptionPosition
 
@@ -247,7 +248,18 @@ def is_expired(position: OptionPosition, *, valuation_date: datetime) -> bool:
         ``True`` when *position* is at or past expiry on *valuation_date*.
 
     """
-    return position.option.maturity_date.date() <= valuation_date.date()
+    return is_expiry_reached(
+        position.option.maturity_date.date(),
+        valuation_date=valuation_date,
+    )
+
+
+def is_expiry_reached(expiry: date, *, valuation_date: datetime) -> bool:
+    """Whether a contract expiring on *expiry* is expired at *valuation_date*.
+
+    :func:`is_expired`'s boundary, for a saved lot that has no priced leg.
+    """
+    return expiry <= valuation_date.date()
 
 
 def partition_expired_legs(
@@ -301,11 +313,22 @@ def describe_expired_legs(
 
     """
     return tuple(
-        f"{position.option.strike_price:,.0f} "
-        f"{position.option.option_type.value}, expired "
-        f"{position.option.maturity_date.date()}"
+        describe_expired(
+            position.option.strike_price,
+            position.option.option_type,
+            position.option.maturity_date.date(),
+        )
         for position in positions
     )
+
+
+def describe_expired(
+    strike: float,
+    option_type: OptionType,
+    expiry: date,
+) -> str:
+    """Return one expired lot's label: ``234 PUT, expired 2026-07-28``."""
+    return f"{strike:,.0f} {option_type.value}, expired {expiry}"
 
 
 # Bounded: with a fetched smile each candidate has its own float volatility,
@@ -590,7 +613,7 @@ def hedge_value(
 
 
 def gross_quantity(
-    positions: Sequence[OptionPosition],
+    positions: Sequence[OptionPosition | LegRecord],
 ) -> tuple[int, int]:
     """Sum *positions*' quantity, long and short kept apart (#337).
 
@@ -604,7 +627,8 @@ def gross_quantity(
     figure.
 
     Args:
-        positions: The legs to total.
+        positions: The legs to total, priced or not: only their quantity
+            is read.
 
     Returns:
         ``(long_contracts, short_contracts)`` — the sum of positive-
@@ -649,13 +673,15 @@ def crash_convexity_pct(
         when the book is empty (no underlying): the ratio is then undefined,
         and an undefined ratio is *unmeasured*, not a measured ``0.0`` that
         every downstream grader would then read as a below-band miss (#433).
-        The convexity referee
+        Also ``None`` for the book's own figure (no *positions*) while any
+        held lot is unpriced: a ratio over part of the hedge is not the
+        book's. The convexity referee
         (:func:`~deltadewa.analysis.convexity_band.grade_convexity`) turns
         ``None`` into ``UNMEASURED``.
 
     """
     book = abs(portfolio.underlying_quantity * portfolio.spot_price)
-    if book == 0:
+    if book == 0 or (positions is None and portfolio.unpriced_legs):
         return None
     v_today = hedge_value(portfolio, positions=positions)
     v_crash = crash_hedge_value(portfolio, shock=shock, positions=positions)

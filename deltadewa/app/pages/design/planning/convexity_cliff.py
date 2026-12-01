@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 # touches no market input whatsoever: it compares each long put's maturity
 # date against the valuation date. Nothing is priced and no Greek is read,
 # so it cannot honestly carry even the book-Greeks chip.
-_BASIS_MATURITY_CALENDAR = "basis: position maturities (nothing priced)"
+_BASIS_MATURITY_CALENDAR = "basis: position maturities (no price needed)"
 
 #: #357: this panel's TOC entry and heading id, from one source.
 SECTION: Final[SectionSpec] = SectionSpec(

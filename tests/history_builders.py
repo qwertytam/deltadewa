@@ -50,7 +50,8 @@ def leg(
     *,
     contract: ContractTerms | None = None,
     expired_unsettled: bool = False,
-    origin: str = "ENTERED",
+    origin: str = "FETCHED",
+    quote_session: date | None = None,
 ) -> LegMark:
     """Return one lot's mark."""
     contract = contract or terms()
@@ -59,11 +60,11 @@ def leg(
         terms=contract,
         quantity=quantity,
         volatility=0.2,
-        volatility_as_of=None,
         price_per_share=price,
         value=quantity * price * contract.contract_size,
         expired_unsettled=expired_unsettled,
         volatility_origin=origin,
+        quote_session=quote_session,
     )
 
 
@@ -74,7 +75,8 @@ def mark(  # every argument is a mark field a test varies
     spot: float = 5000.0,
     underlying_quantity: float = 1000.0,
     marked_at: datetime | None = None,
-    spot_as_of: datetime | None = None,
+    priced_session: date | None = None,
+    sessions_behind: int | None = None,
     is_opening: bool = False,
 ) -> BookMark:
     """Return a book mark. Taken at 22:00 UTC on *day* unless overridden."""
@@ -84,7 +86,8 @@ def mark(  # every argument is a mark field a test varies
         written_by="test",
         basis=MarkBasis.MODEL,
         spot=spot,
-        spot_as_of=spot_as_of,
+        priced_session=priced_session,
+        sessions_behind=sessions_behind,
         risk_free_rate=0.04,
         dividend_yield=0.015,
         underlying_quantity=underlying_quantity,

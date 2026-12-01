@@ -1,32 +1,26 @@
 """Core portfolio management and mixin composition."""
 
-from dataclasses import replace as dataclass_replace
 from datetime import datetime as dt
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from deltadewa.clock import program_now, program_trading_date
+from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, FDGridResolution, OptionType
 from deltadewa.portfolio.greeks import GreeksMixin
-from deltadewa.portfolio.liquidity import LiquidityObservation
 from deltadewa.portfolio.monte_carlo import MonteCarloMixin
 from deltadewa.portfolio.pnl import PnLMixin
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.portfolio.risk import RiskMixin
-from deltadewa.portfolio.stamps import MarketParameterStamps
-from deltadewa.portfolio.vol_quote import VolOrigin, VolQuote
+from deltadewa.portfolio.vol_quote import NoSurfaceError
 from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
     from datetime import date
 
-    from deltadewa.analysis.pricing_resolution import (
-        ResolvedInputs,
-        TypedInUse,
-    )
     from deltadewa.portfolio._protocols import _PortfolioProtocol
-    from deltadewa.portfolio.vol_quote import VolSource
+    from deltadewa.portfolio.book_record import LegRecord
+    from deltadewa.portfolio.vol_quote import VolQuote, VolSource
 
 
 def rebuilt_position(  # pylint: disable=too-many-arguments  # one leg's whole market input set
@@ -42,10 +36,8 @@ def rebuilt_position(  # pylint: disable=too-many-arguments  # one leg's whole m
 
     The one place a leg is rebuilt for a new rate, yield, spot or
     volatility, so nothing a leg carries can be dropped by one caller and
-    kept by another: identity (``position_id``), cost basis, structure tag,
-    the confirmation stamp, the operator's recorded liquidity quote and the
-    override pin all survive. (The r/q rebuild in
-    ``update_market_conditions`` used to drop the liquidity quote.)
+    kept by another: identity (``position_id``), cost basis and structure
+    tag survive.
 
     Args:
         position: The leg to copy. Never mutated.
@@ -73,29 +65,27 @@ def rebuilt_position(  # pylint: disable=too-many-arguments  # one leg's whole m
         grid_resolution=option.grid_resolution,
         use_closed_form=option.use_closed_form,
     )
-    rebuilt = OptionPosition(
+    return OptionPosition(
         new_option,
         position.quantity,
         contract_size=position.contract_size,
-        custom_volatility=position.custom_volatility,
         exercise_style=position.exercise_style,
         entry_spot=position.entry_spot,
         entry_date=position.entry_date,
         entry_premium=position.entry_premium,
         position_id=position.position_id,
-        volatility_as_of=position.volatility_as_of,
         structure_id=position.structure_id,
     )
-    rebuilt.liquidity = position.liquidity
-    rebuilt.volatility_override = position.volatility_override
-    return rebuilt
 
 
-class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the book's mutators, and its priced view (9b)
+class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the priced book's queries and edits
     """Base class for option portfolio management.
 
     Handles core portfolio functionality including position management,
     market conditions, and basic value calculations.
+
+    This is the **priced** book. What a human records, and what is saved, is
+    a :class:`~deltadewa.portfolio.book_record.BookRecord`.
     """
 
     if TYPE_CHECKING:
@@ -105,21 +95,18 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
         self,
         underlying_quantity: float = 0.0,
         spot_price: float = 100.0,
-        volatility: float = 0.2,
         risk_free_rate: float = 0.05,
         dividend_yield: float = 0.0,
         valuation_date: dt | None = None,
         symbol: str = "UNKNOWN",
         default_exercise_style: ExerciseStyle | None = None,
         contract_size: int = 100,
-        stamps: MarketParameterStamps | None = None,
     ) -> None:
         """Initialize option portfolio.
 
         Args:
             underlying_quantity: The underlying notional position to hedge
             spot_price: Current spot price of the underlying
-            volatility: Market volatility
             risk_free_rate: Risk-free rate
             dividend_yield: Dividend yield
             valuation_date: Valuation date for all options (defaults to now)
@@ -132,19 +119,11 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
                 before adding positions (e.g. in setup_dashboard).
             contract_size: Number of underlying units per contract; used as
                 the default for positions added via add_position()
-            stamps: When each hand-entered book-level pricing input
-                (spot, risk-free rate, dividend yield) was last confirmed
-                — see ``deltadewa.portfolio.stamps.MarketParameterStamps``
-                (#367). Defaults to an all-``None`` stamp set, matching an
-                as-yet-unconfirmed book; callers restoring a serialized
-                portfolio should pass the stored stamps rather than
-                letting a fresh set be assumed.
 
         """
         self.positions: list[OptionPosition] = []
         self.underlying_quantity = underlying_quantity
         self.spot_price = spot_price
-        self.volatility = volatility
         self.risk_free_rate = risk_free_rate
         self.dividend_yield = dividend_yield
         # The program's trading date, not the server's instant: midnight in
@@ -154,16 +133,16 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
         self.symbol = symbol
         self.default_exercise_style = default_exercise_style
         self.contract_size = contract_size
-        self.stamps = stamps if stamps is not None else MarketParameterStamps()
-        # 9b / D7: the operator pinned the typed spot, so a fetched one must
-        # not replace it. The value itself is ``spot_price``; this is only
-        # the pin. A leg's pin is ``OptionPosition.volatility_override``.
-        self.spot_override: bool = False
         # 9b / D3: where a candidate option (a strike the book does not hold)
-        # gets its volatility. ``None`` is the book's flat ``volatility``,
-        # which is what every candidate was priced at before the feed. Not
-        # persisted: it is derived from the chain at start.
+        # gets its volatility: the fetched chain's smile. ``None`` (no chain
+        # cached) leaves every candidate unmeasured. Not persisted: it is
+        # derived from the chain at start.
         self.vol_source: VolSource | None = None
+        # 9c.3: lots the book holds that could not be priced (no usable
+        # quote, and never a fill to price from). They are left out of
+        # ``positions``, so every book-level graded figure must say it is
+        # unmeasured while this is non-empty.
+        self.unpriced_legs: tuple[LegRecord, ...] = ()
         self._monte_carlo_results: dict[str, Any] | None = None
 
         # Monte Carlo staleness tracking
@@ -178,14 +157,14 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
         quantity: int,
         option_type: OptionType = OptionType.CALL,
         contract_size: int | None = None,
-        volatility: float | None = None,
+        *,
+        volatility: float,
         exercise_style: ExerciseStyle | None = None,
         entry_spot: float | None = None,
         entry_date: dt | None = None,
         entry_premium: float | None = None,
-        volatility_as_of: dt | None = None,
         structure_id: str | None = None,
-        *,
+        position_id: str = "",
         reject_expired: bool = True,
     ) -> OptionPosition:
         """Add an option position to the portfolio.
@@ -199,8 +178,7 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
                 ``None`` (the default) the position inherits
                 ``self.contract_size``.  Pass an explicit value only when a
                 specific position needs a different multiplier.
-            volatility: Optional position-specific volatility (uses portfolio
-                default if None)
+            volatility: The volatility this lot is priced at.
             exercise_style: ExerciseStyle.AMERICAN or ExerciseStyle.EUROPEAN
                 (uses self.default_exercise_style if None)
             entry_spot: Spot price at entry (uses self.spot_price if None)
@@ -209,17 +187,10 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
                 unknown. Used as the cost basis for monetization/gain
                 calculations; a position with no recorded entry_premium
                 reports its gain basis as "unknown" rather than "paid".
-            volatility_as_of: When this leg's effective volatility (custom
-                or inherited) was last confirmed. Defaults to
-                ``program_now()`` — a live caller adding a position is
-                confirming its inputs at that instant. A restore path
-                (``persistence.py``'s importers) should overwrite this on
-                the returned position directly with the serialized value,
-                the same way it already does for ``entry_spot``/
-                ``entry_date``, rather than accepting this default.
             structure_id: Opaque tag grouping legs that trade as one
                 structure, so a roll moves them together (#333). ``None``
                 means the leg stands alone. See ``OptionPosition``.
+            position_id: The lot's identity; a fresh one when empty.
             reject_expired: When ``True`` (the default), raise
                 ``ValueError`` rather than add a position whose
                 ``maturity_date`` is already at or before
@@ -245,14 +216,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             contract_size if contract_size is not None else self.contract_size
         )
 
-        # Use position-specific volatility or portfolio default
-        if volatility is not None:
-            option_volatility = volatility
-        else:
-            option_volatility = self.volatility
-
-        custom_volatility = volatility is not None
-
         if exercise_style is None:
             if self.default_exercise_style is None:
                 raise ValueError(
@@ -269,14 +232,12 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             entry_spot = self.spot_price
         if entry_date is None:
             entry_date = self.valuation_date
-        if volatility_as_of is None:
-            volatility_as_of = program_now()
 
         option = OptionValuation(
             spot_price=self.spot_price,
             strike_price=strike_price,
             maturity_date=maturity_date,
-            volatility=option_volatility,
+            volatility=volatility,
             risk_free_rate=self.risk_free_rate,
             dividend_yield=self.dividend_yield,
             exercise_style=exercise_style,
@@ -289,11 +250,10 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             quantity,
             exercise_style=exercise_style,
             contract_size=effective_cs,
-            custom_volatility=custom_volatility,
             entry_spot=entry_spot,
             entry_date=entry_date,
             entry_premium=entry_premium,
-            volatility_as_of=volatility_as_of,
+            position_id=position_id,
             structure_id=structure_id,
         )
         # Local import: analysis/crash_repricing.py sits above this module
@@ -314,40 +274,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             )
         self.positions.append(position)
         return position
-
-    def set_volatility(
-        self,
-        volatility: float,
-        *,
-        stamp_as_of: dt | None = None,
-    ) -> None:
-        """Set portfolio volatility.
-
-        Update positions without custom volatility.
-
-        Args:
-            volatility: The new book-level volatility.
-            stamp_as_of: When this change is deemed confirmed, for
-                ``volatility_as_of`` on every affected position. Defaults
-                to ``program_now()``. Only applied when *volatility*
-                actually differs from the current value — a no-op call
-                (e.g. re-saving an unchanged book) must not refresh a
-                stamp, or every stale input would be laundered fresh the
-                next time the file happens to round-trip (#367).
-
-        """
-        if volatility == self.volatility:
-            return
-        effective_stamp = (
-            stamp_as_of if stamp_as_of is not None else program_now()
-        )
-        self.volatility = volatility
-        for pos in self.positions:
-            if not pos.custom_volatility:
-                # Route through update_volatility() so the QuantLib quote and
-                # the greek cache are updated, not just the Python attribute.
-                pos.option.update_volatility(volatility)
-                pos.volatility_as_of = effective_stamp
 
     def set_underlying_quantity(self, underlying_quantity: float) -> None:
         """Set the underlying notional position being hedged."""
@@ -410,11 +336,11 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             available)
             - total_gamma, total_vega, total_theta, total_rho: Greek totals (if
             available)
-            - volatility_min, volatility_max: Volatility range
-            - custom_volatility_count: Positions with custom volatility
+            - volatility_min, volatility_max: The priced legs' volatility
+            range, or ``None`` with no priced leg
 
         """
-        stats = {
+        stats: dict[str, Any] = {
             "total_positions": len(self.positions),
             "total_value": self.total_value(),
             "total_underlying_value": self.total_underlying_value(),
@@ -467,13 +393,9 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             stats["volatility_max"] = max(
                 pos.option.volatility for pos in self.positions
             )
-            stats["custom_volatility_count"] = sum(
-                1 for pos in self.positions if pos.custom_volatility
-            )
         else:
-            stats["volatility_min"] = self.volatility
-            stats["volatility_max"] = self.volatility
-            stats["custom_volatility_count"] = 0
+            stats["volatility_min"] = None
+            stats["volatility_max"] = None
 
         return stats
 
@@ -500,7 +422,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             f"Symbol: {self.symbol}, "
             f"Underlying Quantity: {self.underlying_quantity:,.0f} shares, "
             f"Spot Price: ${self.spot_price:,.2f}, "
-            f"Volatility: {self.volatility:.2%}, "
             f"Risk-free Rate: {self.risk_free_rate:.2%}, "
             f"Dividend Yield: {self.dividend_yield:.2%}, "
             f"Valuation Date: {self.valuation_date.date()}"
@@ -541,8 +462,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
         contract_size: int | None = None,
         volatility: float | None = None,
         exercise_style: ExerciseStyle | None = None,
-        *,
-        stamp_as_of: dt | None = None,
     ) -> None:
         """Update a position's properties by index.
 
@@ -553,14 +472,8 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             expiry: New maturity date, if changing.
             option_type: New option type, if changing.
             contract_size: New contract size, if changing.
-            volatility: New per-leg volatility, if changing. Passing a
-                value marks the position custom and stamps
-                ``volatility_as_of`` (#367) — a human just confirmed this
-                leg's volatility.
+            volatility: New per-leg volatility, if changing.
             exercise_style: New exercise style, if changing.
-            stamp_as_of: When the volatility change (if any) is deemed
-                confirmed. Defaults to ``program_now()``. Ignored when
-                *volatility* is ``None``.
 
         """
         if index < 0 or index >= len(self.positions):
@@ -585,22 +498,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             exercise_style if exercise_style is not None else pos.exercise_style
         )
 
-        # Handle volatility update
-        if volatility is not None:
-            if volatility != pos.option.volatility:
-                pos.volatility_as_of = (
-                    stamp_as_of if stamp_as_of is not None else program_now()
-                )
-            option_volatility = volatility
-            pos.custom_volatility = True
-        else:
-            # Keep existing volatility
-            option_volatility = pos.option.volatility
-
-        # Strike, maturity and type identify the listed contract; exercise
-        # style is how this program *prices* it (a modelling choice — SPX
-        # is European either way), so changing it reprices without making
-        # the leg a different contract.
         contract_changed = (
             strike_price != pos.option.strike_price
             or maturity_date != pos.option.maturity_date
@@ -615,7 +512,11 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
                 spot_price=self.spot_price,
                 strike_price=strike_price,
                 maturity_date=maturity_date,
-                volatility=option_volatility,
+                volatility=(
+                    volatility
+                    if volatility is not None
+                    else pos.option.volatility
+                ),
                 risk_free_rate=self.risk_free_rate,
                 dividend_yield=self.dividend_yield,
                 option_type=opt_type,
@@ -626,15 +527,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             # Keep OptionPosition.exercise_style in sync with the new
             # OptionValuation
             pos.exercise_style = pos.option.exercise_style
-        if contract_changed:
-            # 8c / N10: a recorded quote described the old contract, not
-            # this one. Keeping it would grade a spread nobody read for
-            # this strike/expiry; dropping it makes the leg read "never
-            # checked" until the operator records the new contract's quote.
-            pos.liquidity = None
-            # 9b / D7: likewise a pinned volatility described the old
-            # contract; pinning a different contract to it would surprise.
-            pos.volatility_override = False
 
     def to_dataframe(self) -> pd.DataFrame:
         """Convert portfolio to pandas DataFrame."""
@@ -655,63 +547,28 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
 
         return df
 
-    def update_market_conditions(  # pylint: disable=too-many-arguments,too-many-branches
+    def update_market_conditions(
         self,
         spot_price: float | None = None,
-        volatility: float | None = None,
         risk_free_rate: float | None = None,
         dividend_yield: float | None = None,
         valuation_date: dt | None = None,
-        override_custom_volatility: bool = False,
-        *,
-        stamp_as_of: dt | None = None,
     ) -> None:
-        """Update market conditions for all positions.
+        """Re-price every position at new market conditions.
+
+        A what-if on this priced book: the saved record is never touched.
 
         Args:
             spot_price: New spot price
-            volatility: New volatility
             risk_free_rate: New risk-free rate
             dividend_yield: New dividend yield
             valuation_date: New valuation date
-            override_custom_volatility: If True, update all positions'
-            volatility including custom ones
-            stamp_as_of: When these changes are deemed confirmed, for
-            ``self.stamps`` (spot/rate/dividend) and any affected
-            position's ``volatility_as_of`` (#367). Defaults to
-            ``program_now()``. Each stamp is only touched when its own
-            value actually changes — a call that repeats the current
-            spot, rate, or dividend yield must not refresh that stamp, or
-            a save→reload cycle would launder a stale input into looking
-            freshly confirmed.
 
         """
-        effective_stamp = (
-            stamp_as_of if stamp_as_of is not None else program_now()
-        )
-
         if spot_price is not None:
-            if spot_price != self.spot_price:
-                self.stamps = dataclass_replace(
-                    self.stamps,
-                    spot_as_of=effective_stamp,
-                )
             self.spot_price = spot_price
             for pos in self.positions:
                 pos.option.update_spot_price(spot_price)
-
-        if volatility is not None:
-            self.volatility = volatility
-            for pos in self.positions:
-                # Only update if not custom volatility, or if override is
-                # requested
-                if override_custom_volatility or not pos.custom_volatility:
-                    if volatility != pos.option.volatility:
-                        pos.volatility_as_of = effective_stamp
-                    pos.option.update_volatility(volatility)
-                    # If overriding, mark as no longer custom
-                    if override_custom_volatility:
-                        pos.custom_volatility = False
 
         if valuation_date is not None:
             self.valuation_date = valuation_date
@@ -721,23 +578,13 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
         # For rate changes, need to recreate options
         if risk_free_rate is not None or dividend_yield is not None:
             if risk_free_rate is not None:
-                if risk_free_rate != self.risk_free_rate:
-                    self.stamps = dataclass_replace(
-                        self.stamps,
-                        risk_free_rate_as_of=effective_stamp,
-                    )
                 self.risk_free_rate = risk_free_rate
             if dividend_yield is not None:
-                if dividend_yield != self.dividend_yield:
-                    self.stamps = dataclass_replace(
-                        self.stamps,
-                        dividend_yield_as_of=effective_stamp,
-                    )
                 self.dividend_yield = dividend_yield
 
             # Recreate all positions with new rates, preserving everything
             # else a leg carries (see rebuilt_position).
-            new_positions = [
+            self.positions = [
                 rebuilt_position(
                     pos,
                     spot_price=self.spot_price,
@@ -748,35 +595,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
                 )
                 for pos in self.positions
             ]
-            self.positions = new_positions
-
-    def _positions_at(
-        self,
-        resolved: "ResolvedInputs",
-    ) -> list[OptionPosition]:
-        """Rebuild every leg at the resolved spot, rate, yield and IVs.
-
-        A leg the resolution has no IV for keeps its own. A leg priced on
-        the feed's IV is marked custom: a book-level volatility edit must
-        not overwrite a number the market gave it.
-        """
-        rebuilt: list[OptionPosition] = []
-        for pos in self.positions:
-            leg = resolved.legs.get(pos.position_id)
-            new = rebuilt_position(
-                pos,
-                spot_price=resolved.spot.value,
-                volatility=(
-                    leg.value if leg is not None else pos.option.volatility
-                ),
-                risk_free_rate=resolved.risk_free_rate.value,
-                dividend_yield=resolved.dividend_yield.value,
-                valuation_date=self.valuation_date,
-            )
-            if leg is not None and leg.from_feed:
-                new.custom_volatility = True
-            rebuilt.append(new)
-        return rebuilt
 
     def candidate_vol(
         self,
@@ -784,14 +602,12 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
         strike: float,
         maturity: "dt | date",
         option_type: OptionType = OptionType.PUT,
-    ) -> VolQuote:
+    ) -> "VolQuote":
         """Return the volatility a *candidate* option is priced at (9b, D3).
 
         The one place a hypothetical option's volatility is decided, so the
         strike grid, the sizing workbench, the ladder composer and a roll's
-        cost cannot read different surfaces. From the fetched chain when the
-        policy adopts volatility and the chain is usable, else the book's
-        flat ``volatility``, labelled as such.
+        cost cannot read different surfaces: the fetched chain's smile.
 
         Args:
             strike: The candidate's strike in index points.
@@ -802,12 +618,12 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             The volatility and how it was decided.
 
         Raises:
-            BeyondChainError: With a fetched chain, *maturity* is past its
-                last listed expiry: the candidate is unmeasured (#521).
+            UnmeasuredVolError: No chain is cached, or it cannot price the
+                candidate (past its last expiry, or a gap in its strikes).
 
         """
         if self.vol_source is None:
-            return VolQuote(self.volatility, VolOrigin.BOOK_FLAT)
+            raise NoSurfaceError
         # Duck-typed, not ``isinstance(maturity, dt)``: only a datetime has
         # ``.date()``, and a datetime built from another class object (a
         # subclass, or a test's clock) must reduce to its day all the same.
@@ -819,219 +635,9 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the boo
             option_type=option_type,
         )
 
-    def apply_resolved_inputs(self, resolved: "ResolvedInputs") -> None:
-        """Price this book on *resolved*, in place, **without stamping**.
-
-        Unlike ``update_market_conditions`` (which stamps a changed value as
-        confirmed by a human) nothing here touches ``stamps`` or a leg's
-        ``volatility_as_of``: a fetched number was not confirmed by anyone,
-        and a typed one is exactly as confirmed as it was. Identity, cost
-        basis, structure tags, recorded liquidity and override pins all
-        survive.
-
-        Meant for a *copy* of the typed book (:meth:`priced_view`); applying
-        it to the book that is saved would write fetched values into the
-        book file.
-        """
-        self.spot_price = resolved.spot.value
-        self.risk_free_rate = resolved.risk_free_rate.value
-        self.dividend_yield = resolved.dividend_yield.value
-        self.positions = self._positions_at(resolved)
-
-    def priced_view(self, resolved: "ResolvedInputs") -> Self:
-        """Return a copy of this book priced on *resolved*.
-
-        This book (the typed one) is not touched. The copy shares the typed
-        book's stamps, pins, symbol, valuation date and exercise-style
-        default, and carries each leg's identity and recorded liquidity, so
-        a reader of the view sees the same book on other inputs.
-        """
-        view = type(self)(
-            underlying_quantity=self.underlying_quantity,
-            spot_price=self.spot_price,
-            volatility=self.volatility,
-            risk_free_rate=self.risk_free_rate,
-            dividend_yield=self.dividend_yield,
-            valuation_date=self.valuation_date,
-            symbol=self.symbol,
-            default_exercise_style=self.default_exercise_style,
-            contract_size=self.contract_size,
-            stamps=self.stamps,
-        )
-        view.spot_override = self.spot_override
-        view.vol_source = self.vol_source
-        view.positions = list(self.positions)
-        view.apply_resolved_inputs(resolved)
-        return view
-
     def clear_positions(self) -> None:
         """Clear all positions from the portfolio."""
         self.positions = []
-
-    def confirm_current_inputs(
-        self,
-        *,
-        as_of: dt | None = None,
-        only: "TypedInUse | None" = None,
-    ) -> None:
-        """Stamp the hand-entered pricing inputs as confirmed *now*.
-
-        Unlike ``update_market_conditions``/``set_volatility``/
-        ``update_position``, this stamps unconditionally — an operator
-        reviewing the book and finding every number still correct has
-        nothing to *change*, but has still performed the confirmation
-        #367's provenance ledger exists to record. The change-gated
-        stamping those other mutators do is for the opposite case: a
-        value that actually moved.
-
-        This is deliberately the only unconditional stamp in the
-        portfolio layer — ``ProgramState.mark_inputs_reviewed`` gates
-        calling it behind ``confirm=True`` (#367), since it erases
-        whatever staleness signal existed before.
-
-        Args:
-            as_of: When this confirmation is deemed to have happened.
-                Defaults to ``program_now()``.
-            only: When the feed prices some inputs (9b), the typed values
-                that actually price the book. A typed value the feed is
-                hiding is **not** stamped: the operator did not look at
-                it, and confirming it would launder a stale fallback into
-                looking freshly checked for the night the feed fails.
-                ``None`` (no feed) stamps every input, as before.
-
-        """
-        effective_stamp = as_of if as_of is not None else program_now()
-        self.stamps = MarketParameterStamps(
-            spot_as_of=(
-                effective_stamp
-                if only is None or only.spot
-                else self.stamps.spot_as_of
-            ),
-            risk_free_rate_as_of=(
-                effective_stamp
-                if only is None or only.risk_free_rate
-                else self.stamps.risk_free_rate_as_of
-            ),
-            dividend_yield_as_of=(
-                effective_stamp
-                if only is None or only.dividend_yield
-                else self.stamps.dividend_yield_as_of
-            ),
-        )
-        for pos in self.positions:
-            if only is None or pos.position_id in only.legs:
-                pos.volatility_as_of = effective_stamp
-        # Deliberately not pos.liquidity: an observation is a quote the
-        # operator read, not a confirmation of a value already held, so
-        # "mark inputs reviewed" cannot refresh it (8c / N10).
-
-    def pin_spot(self, value: float, *, as_of: dt | None = None) -> None:
-        """Pin the typed spot above a fetched one (9b, D7).
-
-        Stamps unconditionally, even when *value* repeats the current spot:
-        choosing to override is a human confirming this number now, which
-        the change-gated stamping of ``update_market_conditions`` would not
-        record.
-        """
-        effective_stamp = as_of if as_of is not None else program_now()
-        self.spot_price = value
-        for pos in self.positions:
-            pos.option.update_spot_price(value)
-        self.stamps = dataclass_replace(self.stamps, spot_as_of=effective_stamp)
-        self.spot_override = True
-
-    def unpin_spot(self) -> None:
-        """Let a fetched spot replace the typed one again.
-
-        The typed value stays, as the fallback; nothing is re-stamped.
-        """
-        self.spot_override = False
-
-    def _leg(self, position_id: str) -> OptionPosition:
-        for pos in self.positions:
-            if pos.position_id == position_id:
-                return pos
-        raise KeyError(f"no position with id {position_id!r}")
-
-    def pin_volatility(
-        self,
-        position_id: str,
-        value: float,
-        *,
-        as_of: dt | None = None,
-    ) -> None:
-        """Pin one leg's typed IV above a fetched one (9b, D7).
-
-        Keyed by ``position_id``, like :meth:`record_liquidity`. Stamps
-        unconditionally for the reason :meth:`pin_spot` does.
-
-        Raises:
-            KeyError: If no position has *position_id*.
-
-        """
-        pos = self._leg(position_id)
-        pos.option.update_volatility(value)
-        pos.custom_volatility = True
-        pos.volatility_as_of = as_of if as_of is not None else program_now()
-        pos.volatility_override = True
-
-    def unpin_volatility(self, position_id: str) -> None:
-        """Let a fetched IV replace this leg's typed one again.
-
-        Raises:
-            KeyError: If no position has *position_id*.
-
-        """
-        self._leg(position_id).volatility_override = False
-
-    def record_liquidity(  # pylint: disable=too-many-arguments
-        self,
-        position_id: str,
-        *,
-        bid: float,
-        ask: float,
-        open_interest: int | None,
-        observed_at: dt | None = None,
-    ) -> LiquidityObservation:
-        """Record the operator's quote for one leg (8c, N10).
-
-        Keyed by ``position_id``, not list index: an index chosen in the
-        browser can point at a different leg by the time the request
-        lands (see ``ProgramState.update_position``).
-
-        Args:
-            position_id: The leg the quote was read for.
-            bid: Per-share bid.
-            ask: Per-share ask.
-            open_interest: Contracts of open interest, or ``None``.
-            observed_at: When the quote was read. Defaults to
-                ``program_now()``.
-
-        Returns:
-            The stored observation.
-
-        Raises:
-            KeyError: If no position has *position_id*.
-            ValueError: If the quote is not one a market could show — see
-                :class:`~deltadewa.portfolio.liquidity.LiquidityObservation`.
-
-        """
-        position = next(
-            (pos for pos in self.positions if pos.position_id == position_id),
-            None,
-        )
-        if position is None:
-            raise KeyError(f"no position with id {position_id!r}")
-        observation = LiquidityObservation(
-            bid=bid,
-            ask=ask,
-            open_interest=open_interest,
-            observed_at=observed_at
-            if observed_at is not None
-            else program_now(),
-        )
-        position.liquidity = observation
-        return observation
 
     def __repr__(
         self: "_PortfolioProtocol",

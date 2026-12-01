@@ -1,21 +1,11 @@
-"""Providers and books at a chosen freshness, for ``/health``'s #393 rule.
+"""Providers at a chosen freshness, for the pages and ``/health``.
 
-``StaticProvider`` — every other app test's provider — grades
-``DataQuality.STATIC``, which #393 makes ``/health`` report as degraded.
-That is the right verdict (a book priced on synthetic numbers is not a
-healthy program), but it means a test that wants a genuinely healthy
-endpoint needs two things this suite had no helper for:
-
-- a provider whose observations carry a real ``Source`` and timestamps,
-  so ``assess_market_environment`` can combine them to ``CACHED`` (or to
-  whichever grade the test is pinning), and
-- a book whose hand-entered pricing inputs are actually *stamped* —
-  ``MarketParameterStamps`` defaults all three to ``None``, which the
-  provenance ledger grades ``UNKNOWN`` rather than fresh (#367), so an
-  unstamped book degrades ``/health`` no matter how good the feed is.
-
-Both are seeded off the program clock (``tests/clock_helpers.py``), never
-``datetime.now``, per CLAUDE.md's rule and #321/#343.
+``StaticProvider`` -- every other app test's provider -- grades
+``DataQuality.STATIC``. A test about how fresh the readings are needs a
+provider whose observations carry a real ``Source`` and timestamps, so
+``assess_market_environment`` can combine them to ``CACHED`` (or to
+whichever grade the test is pinning). Seeded off the program clock
+(``tests/clock_helpers.py``), never ``datetime.now`` (#321/#343).
 """
 
 from __future__ import annotations
@@ -28,8 +18,6 @@ from tests.clock_helpers import days_from_today
 
 if TYPE_CHECKING:
     from datetime import datetime
-
-    from deltadewa.portfolio import OptionPortfolio
 
 
 @dataclass
@@ -105,14 +93,3 @@ def stale_provider() -> GradedProvider:
         vix=18.0,
         source=Source.STALE,
     )
-
-
-def stamp_inputs(portfolio: OptionPortfolio, *, days_ago: int = 0) -> None:
-    """Stamp every hand-entered pricing input *days_ago* days back.
-
-    Goes through ``confirm_current_inputs`` — the same call
-    ``ProgramState.mark_inputs_reviewed`` makes — rather than writing
-    stamps onto the dataclass, so a test exercises the path an operator
-    actually has.
-    """
-    portfolio.confirm_current_inputs(as_of=days_from_today(-days_ago))

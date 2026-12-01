@@ -13,19 +13,20 @@ from typing import TYPE_CHECKING
 import pytest
 
 from deltadewa import history_store
+from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.analysis.realized_carry import reconcile_book
-from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.history_cli import take_mark
 from deltadewa.history_store import HistoryCorruptError, HistoryStore
 from deltadewa.portfolio.history import (
     CloseReason,
     EditKind,
     FillKind,
     OpenOrder,
-    mark_book,
 )
 from deltadewa.state import ConfirmationRequiredError, ProgramState
 from tests.clock_helpers import days_from_today, program_date
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -36,7 +37,7 @@ _LATER_MATURITY = days_from_today(540)
 
 
 def _load(tmp_path: Path) -> ProgramState:
-    return ProgramState.load(
+    return FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / "missing-ips.yaml",
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -116,37 +117,6 @@ class TestExistingMutators:
         (fill,) = _history(state).load().fills
         assert fill.trade_date == traded.date()
 
-    def test_volatility_only_edit_writes_nothing(
-        self,
-        state: ProgramState,
-    ) -> None:
-        """A new volatility moves the marks, not the book."""
-        state.add_position(
-            strike_price=4150.0,
-            maturity_date=_MATURITY,
-            quantity=10,
-            option_type=OptionType.PUT,
-        )
-        state.update_position(0, volatility=0.25)
-        assert _history(state).load().edits == ()
-
-    def test_quantity_edit_is_an_amend(self, state: ProgramState) -> None:
-        """Changing a lot in place is a book edit with before and after."""
-        state.add_position(
-            strike_price=4150.0,
-            maturity_date=_MATURITY,
-            quantity=10,
-            option_type=OptionType.PUT,
-        )
-        state.update_position(0, quantity=12, strike=4300.0)
-        (amend,) = _history(state).load().edits
-        assert amend.kind is EditKind.AMEND
-        assert (amend.quantity_before, amend.quantity_after) == (10, 12)
-        assert amend.before is not None
-        assert amend.after is not None
-        assert (amend.before.strike, amend.after.strike) == (4150.0, 4300.0)
-        assert "edited to +12 x PUT 4300" in amend.detail
-
     def test_remove_and_clear_are_deletes(self, state: ProgramState) -> None:
         """Lots leaving with no proceeds are recorded as such."""
         for strike in (4000.0, 4100.0, 4150.0):
@@ -182,10 +152,10 @@ class TestExistingMutators:
         assert "copy.json" in replace.detail
         assert tmp_path in exported.parents
 
-    def test_market_inputs_write_nothing(self, state: ProgramState) -> None:
-        """Spot, volatility and rates are not book changes."""
-        state.update_market_conditions(spot_price=5100.0)
-        state.set_volatility(0.22)
+    def test_pricing_inputs_write_nothing(self, state: ProgramState) -> None:
+        """The dividend, an override and the holding are not book changes."""
+        state.set_dividend_yield(0.012, confirm=True)
+        state.set_input_override(OverrideKind.SPOT, 5100.0, confirm=True)
         state.set_underlying_quantity(1000.0)
         assert not _history(state).exists()
 
@@ -195,11 +165,8 @@ class TestExistingMutators:
     ) -> None:
         """An expired maturity is refused before anything is journaled."""
         with pytest.raises(ValueError, match="already-expired"):
-            state.add_position(
-                strike_price=4150.0,
-                maturity_date=days_from_today(-1),
-                quantity=1,
-                option_type=OptionType.PUT,
+            state.open_position(
+                _order(1, maturity_date=days_from_today(-1)),
             )
         assert not _history(state).exists()
 
@@ -423,37 +390,6 @@ class TestJournalFailure:
         assert state.dirty
         assert len(state.portfolio.positions) == 1
 
-    def test_a_failed_revert_cannot_mask_the_error_or_skip_the_flag(
-        self,
-        state: ProgramState,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """If reloading the last save fails, the book is flagged, not trusted.
-
-        The journal error is what the operator must see, and ``dirty`` is
-        what /health reads: a raise from the revert would replace the first
-        and skip the second.
-        """
-        state.open_position(_order(1))
-
-        def _disk_full(*_args: object, **_kwargs: object) -> None:
-            raise OSError("No space left on device")
-
-        def _unreadable(*_args: object, **_kwargs: object) -> None:
-            raise ValueError("state file is unreadable")
-
-        monkeypatch.setattr(history_store, "_append_lines", _disk_full)
-        monkeypatch.setattr(
-            state._serializer,
-            "import_from_json",
-            _unreadable,
-        )
-        with pytest.raises(OSError, match="No space"):
-            state.open_position(_order(2, strike_price=4000.0))
-        assert state.dirty
-        # The unjournaled change is still in memory, and flagged as unsaved.
-        assert len(state.portfolio.positions) == 2
-
     def test_a_multi_record_change_is_all_or_nothing(
         self,
         state: ProgramState,
@@ -487,14 +423,7 @@ def test_trades_alone_reconcile_against_the_book(
     """Opening mark plus every journaled trade explains the live book."""
     history = _history(state)
     first = state.open_position(_order(10))
-    history.append_mark(
-        mark_book(
-            state.portfolio,
-            marked_at=program_now(),
-            written_by="test",
-            is_opening=True,
-        ),
-    )
+    assert take_mark(state, written_by="test").written
     # After the opening mark: every change goes through a journaled path.
     state.close_position(
         first.position_id,
@@ -511,5 +440,4 @@ def test_trades_alone_reconcile_against_the_book(
         into=_order(6, strike_price=4400.0, maturity_date=_LATER_MATURITY),
         confirm=True,
     )
-    state.update_position(0, quantity=7)
-    assert reconcile_book(history.load(), state.portfolio.positions) == ()
+    assert reconcile_book(history.load(), state.record.legs) == ()

@@ -1,64 +1,56 @@
-"""#393: which freshness states degrade ``/health``'s ``status``.
+"""What degrades ``/health``'s ``status`` for freshness (9c.3, A3).
 
-One rule, two channels, two cuts on the one ``FRESH < AGING < UNKNOWN <
-MISSING`` ordering — stated with its reasoning in ``health_checks.py``'s
-module docstring, and (since #398) implemented in
-``analysis.provenance.assess_freshness``, shared with the weekly digest.
-The fetched channel degrades at ``STALE_OR_WORSE``; the hand-entered one
-at ``UNKNOWN`` or worse, so a merely ``AGING`` input stays quiet.
+One rule: the feed alarm, graded at the time of the request. It fires when
+the priced session is more than ``pricing_feed.feed_down_after_sessions``
+behind, or nothing is priced. Stale market-environment readings, an active
+override and a due dividend are shown and never degrade it: a permanently
+red dead-man's switch is a false green from the other side.
 
-The boundary that most needs a test is the *quiet* one. With the shipped
-``spot_max_age_days: 1``, ``AGING`` is true on most days of a program
-whose review rhythm is a weekly digest, so a rule that degraded on it
-would leave ``/health`` permanently red — a dead-man's switch nobody
-reads, which is the same false-green failure the endpoint exists to
-prevent, arriving from the other side. ``test_aging_hand_entered_input_
-stays_quiet`` is the pin that stops someone "tightening" that later
-without reading the argument first.
-
-Every test drives the real request path through the Flask test client,
-the same convention ``test_provenance_guard.py`` follows.
+Every test drives the real resolver (a synthetic chain) and the real
+request path.
 """
 
 from __future__ import annotations
 
-import shutil
-from pathlib import Path
+from dataclasses import replace
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
 
-from deltadewa.analysis.market_environment import DataQuality
-from deltadewa.analysis.provenance import (
-    _QUALITY_TO_FRESHNESS,
-    STALE_OR_WORSE,
-    Freshness,
+from deltadewa.analysis.pricing_resolution import (
+    OverrideKind,
+    newer_cached_session,
 )
 from deltadewa.app.factory import create_app
-from deltadewa.constants import ExerciseStyle
-from deltadewa.marketdata import (
-    MarketDataUnavailableError,
-    StaticProvider,
-    default_cache_dir,
-    write_cache_manifest,
+from deltadewa.clock import program_now
+from deltadewa.marketdata import Source, default_cache_dir, write_cache_manifest
+from deltadewa.portfolio.book_record import DividendYield
+from tests.chain_builders import DIVIDEND
+from tests.clock_helpers import days_from_today, program_date
+from tests.feed_fixtures import (
+    FRED_PCT,
+    STRIKES,
+    FedProvider,
+    book_record,
+    earlier_session_day,
+    fed_chain,
+    feed_ips,
+    leg_expiry,
+    load_state,
+    make_provider,
+    session_of,
+    write_book,
 )
-from deltadewa.state import ProgramState
-from tests.test_app.freshness_fixtures import (
-    GradedProvider,
-    cached_provider,
-    stale_provider,
-    stamp_inputs,
-)
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
-    from deltadewa.app.factory import ProgramDashApp
+    from datetime import datetime
+    from pathlib import Path
 
-_EXAMPLE_IPS = (
-    Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
-)
-# ips.example.yaml's own spot_max_age_days, restated so the AGING test
-# says what it is exercising rather than depending on the reader knowing.
-_SPOT_MAX_AGE_DAYS = 1
+    from deltadewa.app.factory import ProgramDashApp
+    from deltadewa.marketdata import MarketDataProvider
+    from deltadewa.portfolio.book_record import BookRecord
 
 
 @pytest.fixture(autouse=True)
@@ -70,218 +62,290 @@ def _isolated_cache_dir(
     monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
 
 
-def _wired_state(tmp_path: Path) -> ProgramState:
-    """A state with the real example IPS loaded — boot wiring all green.
-
-    So a degraded ``status`` in this module can only have come from the
-    freshness half, never from a check that happened to fail too.
-    """
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    ips_path = tmp_path / "ips.yaml"
-    shutil.copy(_EXAMPLE_IPS, ips_path)
-    # Written to the cache dir the route itself resolves, not to a path
-    # rebuilt from tmp_path — #378's check compares the two.
-    write_cache_manifest(default_cache_dir(), {})
-    return ProgramState.load(tmp_path, ips_path=ips_path)
-
-
 def _app(
     tmp_path: Path,
-    provider: object,
+    provider: MarketDataProvider,
     *,
-    stamped_days_ago: int | None = 0,
+    record: BookRecord | None = None,
 ) -> ProgramDashApp:
-    """Build an app whose only variable is its freshness.
+    """A wired app over a saved book, priced through *provider*."""
+    write_book(tmp_path, record)
+    ips = feed_ips(tmp_path)
+    state = load_state(tmp_path, ips, provider)
+    write_cache_manifest(default_cache_dir(), {})
+    return create_app(
+        state=state,
+        market_data=provider,
+        ips_config=state.ips_config,
+    )
 
-    ``stamped_days_ago=None`` leaves the book unstamped — the #367
-    pre-existing-book state that grades ``UNKNOWN``.
-    """
-    state = _wired_state(tmp_path)
-    if stamped_days_ago is not None:
-        stamp_inputs(state.portfolio, days_ago=stamped_days_ago)
-    return create_app(state=state, market_data=provider)  # type: ignore[arg-type]
+
+def _health(app: ProgramDashApp) -> dict:
+    response = app.server.test_client().get("/health")
+    # 200 throughout: degraded means investigate, never restart.
+    assert response.status_code == 200
+    return response.get_json()
 
 
-class TestQuietStates:
-    """What must *not* turn the endpoint red."""
+def _old_chain_provider() -> FedProvider:
+    """The chain cache stopped being renewed two weeks ago."""
+    day = days_from_today(-14)
+    return FedProvider(
+        chains={
+            "SPX": fed_chain(
+                leg_expiry().date(),
+                STRIKES,
+                program_day=day,
+            ),
+        },
+        rates={"DGS1": FRED_PCT},
+    )
 
-    def test_cached_feed_and_confirmed_inputs_read_ok(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        app = _app(tmp_path, cached_provider())
 
-        payload = app.server.test_client().get("/health").get_json()
+class TestOnlyTheFeedAlarmDegrades:
+    def test_current_prices_read_ok(self, tmp_path: Path) -> None:
+        payload = _health(_app(tmp_path, make_provider()))
 
-        assert payload["status"] == "ok"
+        assert payload["status"] == "ok", payload
         assert payload["freshness_reason"] is None
-        assert payload["market_data"]["source"] == "CACHED"
+        assert payload["pricing"]["sessions_behind"] <= 1
 
-    def test_aging_hand_entered_input_stays_quiet(
+    def test_prices_past_the_limit_degrade_and_say_why(
         self,
         tmp_path: Path,
     ) -> None:
-        # The load-bearing one. spot_max_age_days is 1, so a book
-        # confirmed three days ago is AGING — true on most days of a
-        # weekly-rhythm program. Degrading here would leave /health
-        # permanently red; see health_checks.py's module docstring.
-        app = _app(
-            tmp_path,
-            cached_provider(),
-            stamped_days_ago=_SPOT_MAX_AGE_DAYS + 2,
+        payload = _health(_app(tmp_path, _old_chain_provider()))
+
+        assert payload["status"] == "degraded"
+        assert payload["freshness_reason"].startswith("PRICING FEED DOWN")
+        assert payload["pricing"]["sessions_behind"] > 3
+
+    def test_nothing_priced_degrades(self, tmp_path: Path) -> None:
+        payload = _health(
+            _app(tmp_path, FedProvider(chains={}, rates={})),
         )
 
-        payload = app.server.test_client().get("/health").get_json()
+        assert payload["status"] == "degraded"
+        assert "nothing is priced" in payload["freshness_reason"]
+        assert payload["pricing"]["priced"] is False
 
-        assert payload["status"] == "ok"
-        assert payload["freshness_reason"] is None
-        # Quiet in the headline, still reported in full below it — the
-        # omission is from `status`, never from the payload.
-        assert payload["pricing_inputs"]["worst"] == "AGING"
+    def test_stale_market_readings_do_not(self, tmp_path: Path) -> None:
+        """VIX and SKEW do not price the book."""
+        provider = make_provider()
+        provider.source = Source.STALE
+        provider.feed_source = Source.CACHED
 
+        payload = _health(_app(tmp_path, provider))
 
-class TestDegradingStates:
-    """What must turn the endpoint red, and how it says why."""
+        assert payload["status"] == "ok", payload
+        assert payload["market_data"]["source"] == "STALE"
 
-    def test_stale_feed_degrades_and_names_market_data(
+    def test_an_override_and_a_due_dividend_do_not(
         self,
         tmp_path: Path,
     ) -> None:
-        app = _app(tmp_path, stale_provider())
-
-        response = app.server.test_client().get("/health")
-
-        # 200 throughout: degraded means investigate, never restart.
-        assert response.status_code == 200
-        payload = response.get_json()
-        assert payload["status"] == "degraded"
-        assert payload["freshness_reason"].startswith("market_data STALE")
-
-    def test_static_feed_degrades(self, tmp_path: Path) -> None:
-        # StaticProvider is every other app test's provider, so this is
-        # also the record of why those tests now read degraded: a book
-        # priced on synthetic numbers is not a healthy program.
+        overdue = DividendYield(DIVIDEND, confirmed_at=days_from_today(-400))
         app = _app(
             tmp_path,
-            StaticProvider(spot_prices={"SPX": 5000.0}, vix=18.0),
+            make_provider(),
+            record=replace(book_record(), dividend_yield=overdue),
+        )
+        app.program_state.set_input_override(
+            OverrideKind.SPOT,
+            4900.0,
+            confirm=True,
         )
 
-        payload = app.server.test_client().get("/health").get_json()
+        payload = _health(app)
+
+        assert payload["status"] == "ok", payload
+        assert payload["pricing"]["overrides"]
+
+    def test_it_is_aged_at_the_request_with_no_restart(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A refresh that stopped must show without an app restart."""
+        app = _app(tmp_path, make_provider())
+        assert _health(app)["status"] == "ok"
+
+        later = program_now() + timedelta(days=10)
+        monkeypatch.setattr(
+            "deltadewa.app.factory.program_now",
+            lambda *_args: later,
+        )
+
+        payload = _health(app)
 
         assert payload["status"] == "degraded"
-        assert payload["freshness_reason"].startswith("market_data STATIC")
+        assert payload["freshness_reason"].startswith("PRICING FEED DOWN")
 
-    def test_never_confirmed_inputs_degrade_and_name_the_input(
+
+def _chain_provider(program_day: datetime) -> FedProvider:
+    """Return a provider whose chain was cached on *program_day*."""
+    return FedProvider(
+        chains={
+            "SPX": fed_chain(
+                leg_expiry().date(),
+                STRIKES,
+                program_day=program_day,
+            ),
+        },
+        rates={"DGS1": FRED_PCT},
+    )
+
+
+class TestLegOriginsAreCountedAsOfTheRequest:
+    def test_fetched_lots_read_last_good_once_sessions_pass(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        app = _app(tmp_path, make_provider())
+        assert _health(app)["pricing"]["legs_by_origin"] == {"FETCHED": 2}
+        later = program_now() + timedelta(days=10)
+        monkeypatch.setattr(
+            "deltadewa.app.factory.program_now",
+            lambda *_args: later,
+        )
+
+        pricing = _health(app)["pricing"]
+
+        assert pricing["legs_by_origin"] == {"LAST_GOOD": 2}
+
+
+class TestANewerCachedClose:
+    """The prices are read once; a later close waits for a restart."""
+
+    def test_it_is_reported_and_not_adopted(self, tmp_path: Path) -> None:
+        write_book(tmp_path)
+        state = load_state(
+            tmp_path,
+            feed_ips(tmp_path),
+            _chain_provider(earlier_session_day()),
+        )
+        priced = state.resolution.priced_session
+        assert priced is not None
+        write_cache_manifest(default_cache_dir(), {})
+        app = create_app(
+            state=state,
+            market_data=make_provider(),
+            ips_config=state.ips_config,
+        )
+
+        pricing = _health(app)["pricing"]
+
+        assert pricing["priced_session"] == priced.isoformat()
+        assert pricing["newer_cached_session"] > priced.isoformat()
+        assert state.resolution.priced_session == priced
+
+    def test_the_priced_close_is_not_newer_than_itself(
         self,
         tmp_path: Path,
     ) -> None:
-        # The #367 pre-existing book: no stamp at all, which is a
-        # different and worse thing than a stamp that has gone overdue.
-        app = _app(tmp_path, cached_provider(), stamped_days_ago=None)
+        """Past the limit too: a restart would price the same close."""
+        payload = _health(_app(tmp_path, _old_chain_provider()))
 
-        payload = app.server.test_client().get("/health").get_json()
+        assert payload["pricing"]["newer_cached_session"] is None
 
-        assert payload["status"] == "degraded"
-        assert payload["freshness_reason"].startswith("pricing_inputs UNKNOWN")
-        # The two channels stay separate: an unconfirmed hand-entered
-        # input must not make the endpoint claim the *feed* is stale
-        # (#368's confusion, which worst_of() exists to prevent).
-        assert payload["market_data"]["source"] == "CACHED"
-        assert payload["pricing_inputs"]["worst"] == "UNKNOWN"
-
-    def test_both_channels_bad_gives_one_reason_not_two(
+    def test_a_start_with_no_chain_reports_the_one_that_landed(
         self,
         tmp_path: Path,
     ) -> None:
-        app = _app(tmp_path, stale_provider(), stamped_days_ago=None)
+        write_book(tmp_path)
+        state = load_state(
+            tmp_path,
+            feed_ips(tmp_path),
+            make_provider(with_chain=False),
+        )
 
-        payload = app.server.test_client().get("/health").get_json()
+        newer = newer_cached_session(
+            make_provider(),
+            state.ips_config,
+            state.resolution,
+        )
+
+        assert newer == session_of(program_date())
+
+
+class TestFaultsAreNamedNeverA500:
+    """A fault in the program's own code degrades, and says which."""
+
+    def test_a_resolver_fault(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def boom(**_kwargs: object) -> object:
+            raise RuntimeError("resolver fault")
+
+        monkeypatch.setattr(
+            "deltadewa.analysis.pricing_resolution.resolve_pricing_inputs",
+            boom,
+        )
+
+        payload = _health(_app(tmp_path, make_provider()))
 
         assert payload["status"] == "degraded"
-        # The fetched channel is named first — it is the half an operator
-        # acts on first, and the other is still rendered below.
-        assert payload["freshness_reason"].startswith("market_data STALE")
-        assert payload["pricing_inputs"]["worst"] == "UNKNOWN"
+        assert payload["resolution_error"] == "RuntimeError: resolver fault"
+
+    def test_a_candidate_surface_fault(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Held lots are still priced; candidates are not, and it shows."""
+
+        def boom(*_args: object, **_kwargs: object) -> object:
+            raise RuntimeError("surface fault")
+
+        monkeypatch.setattr("deltadewa.state.ChainVolSource", boom)
+        app = _app(tmp_path, make_provider())
+
+        payload = _health(app)
+
+        assert payload["status"] == "degraded"
+        assert payload["surface_error"] == "RuntimeError: surface fault"
+        assert payload["resolution_error"] is None
+        assert payload["pricing"]["legs_by_origin"] == {"FETCHED": 2}
+        assert app.program_state.portfolio.vol_source is None
+
+    def test_a_fault_describing_the_pricing_stays_in_its_block(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def boom(*_args: object, **_kwargs: object) -> object:
+            raise RuntimeError("spot check fault")
+
+        monkeypatch.setattr(
+            "deltadewa.app.factory._spot_check_payload",
+            boom,
+        )
+
+        payload = _health(_app(tmp_path, make_provider()))
+
+        assert payload["pricing"] == {
+            "error": "RuntimeError: spot check fault",
+        }
 
 
 class TestStatusStaysTwoValued:
-    """One field, two words; the distinction lives in the reason fields."""
-
     def test_a_wiring_fault_leaves_freshness_reason_null(
         self,
         tmp_path: Path,
     ) -> None:
-        # A missing IPS fails ips_loaded, so status is degraded for the
-        # #309 reason. freshness_reason must not fire for it — otherwise
-        # the field stops distinguishing anything.
-        state = ProgramState.load(
+        """The reason fields keep the causes apart under one word."""
+        state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / "does-not-exist-ips.yaml",
-            default_exercise_style=ExerciseStyle.EUROPEAN,
         )
-        stamp_inputs(state.portfolio)
         write_cache_manifest(default_cache_dir(), {})
-        app = create_app(state=state, market_data=cached_provider())
+        app = create_app(state=state, market_data=make_provider())
 
-        payload = app.server.test_client().get("/health").get_json()
+        payload = _health(app)
 
         assert payload["status"] == "degraded"
         assert payload["freshness_reason"] is None
         assert payload["boot_wiring"]["ips_loaded"]["ok"] is False
-
-    def test_status_is_only_ever_ok_or_degraded(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        # #393 asked for no third status word; this is that promise, held
-        # across every freshness state the rule distinguishes.
-        providers = (
-            cached_provider(),
-            stale_provider(),
-            StaticProvider(spot_prices={"SPX": 5000.0}, vix=18.0),
-        )
-        seen = set()
-        for index, provider in enumerate(providers):
-            app = _app(tmp_path / f"case{index}", provider)
-            payload = app.server.test_client().get("/health").get_json()
-            seen.add(payload["status"])
-
-        assert seen <= {"ok", "degraded"}
-
-
-class TestOneDefinitionOfNotFresh:
-    """``STALE_OR_WORSE`` and ``Freshness`` must not drift apart."""
-
-    def test_stale_or_worse_is_exactly_the_not_fresh_qualities(self) -> None:
-        # #393 asked for the existing definition to be reused rather than
-        # a second one invented; #398 then generalized it out of
-        # health_checks.py into analysis/provenance.py so the weekly
-        # digest could reuse it too, rather than mirroring it a second
-        # time. This is what keeps that one definition honest: the set
-        # must stay exactly "every DataQuality the provenance layer does
-        # not call FRESH".
-        not_fresh = {
-            quality
-            for quality in DataQuality
-            if _QUALITY_TO_FRESHNESS[quality] is not Freshness.FRESH
-        }
-
-        assert not_fresh == STALE_OR_WORSE
-
-    def test_unavailable_feed_degrades(self, tmp_path: Path) -> None:
-        # The set's remaining member, reached the way the real provider
-        # reaches it: the fetch raising, which assess_market_environment
-        # catches into UNAVAILABLE rather than propagating.
-        provider = GradedProvider(vix_history=[])
-
-        def _raise(*_args: object, **_kwargs: object) -> float:
-            raise MarketDataUnavailableError("feed down")
-
-        provider.get_vix = _raise  # type: ignore[method-assign]
-        app = _app(tmp_path, provider)
-
-        payload = app.server.test_client().get("/health").get_json()
-
-        assert payload["status"] == "degraded"
-        assert payload["market_data"]["source"] == "UNAVAILABLE"
-        assert payload["freshness_reason"].startswith("market_data UNAVAILABLE")

@@ -15,12 +15,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from deltadewa.analysis.market_environment import DataQuality
-from deltadewa.analysis.spot_reading import SpotReading
 from deltadewa.app.chrome import build_chrome
 from deltadewa.app.factory import create_app
-from deltadewa.app.pages.monitor import _spot_headline
-from deltadewa.app.provenance_panel import build_provenance_panel
 from deltadewa.clock import describe_stamp, is_date_only, program_now
 from deltadewa.marketdata import Observation, Source
 from tests.test_app.freshness_fixtures import GradedProvider
@@ -129,34 +125,16 @@ def test_the_banner_prints_the_date_health_reports_for_the_oldest_series(
             provider,
             state.ips_config.market_environment,
         ),
-        state.portfolio,
-        state.ips_config.pricing_inputs,
+        state.record,
+        state.ips_config.review,
+        resolution=state.resolution,
         as_of=program_now().date(),
+        now=program_now(),
     )
     banner = _collect_text(build_chrome(ledger))
-    panel = _collect_text(build_provenance_panel(ledger))
 
     wanted = f"{reported:%Y-%m-%d}"
     assert reported == dated.replace(day=dated.day - 1)
-    assert f"Data as of {wanted} (" in banner
-    assert wanted in panel
-    for text in (banner, panel):
-        assert "19:00" not in text
-        assert "20:00" not in text
-
-
-@pytest.mark.parametrize("dated", [_WINTER, _SUMMER], ids=["winter", "summer"])
-def test_monitors_observed_spot_line_prints_the_date(
-    dated: datetime,
-) -> None:
-    reading = SpotReading(
-        book_spot=5000.0,
-        observed_spot=5010.0,
-        quality=DataQuality.CACHED,
-        as_of=dated,
-        fetched_at=program_now(),
-    )
-
-    text = _collect_text(_spot_headline(reading, "SPX", 2.0))
-
-    assert f"as of {dated:%Y-%m-%d})" in text
+    assert f"Market readings as of {wanted} (" in banner
+    assert "19:00" not in banner
+    assert "20:00" not in banner

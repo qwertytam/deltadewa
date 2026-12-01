@@ -11,10 +11,14 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
+from deltadewa.analysis.convexity_band import (
+    NOT_MEASURED,
+    UNMEASURED_NOT_BREACHING,
+)
 from deltadewa.clock import describe_stamp
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from datetime import datetime
 
 
@@ -85,7 +89,7 @@ def unmeasured_candidate(reason: str) -> str:
 
     Args:
         reason: Why it cannot be priced
-            (``str(BeyondChainError)``).
+            (``str(UnmeasuredVolError)``).
 
     Returns:
         ``UNMEASURED``, the reason, and that it is not a breach.
@@ -114,8 +118,8 @@ def action_lines(label: str) -> str:
 def as_of_local(value: datetime) -> str:
     """Format an observation's ``as_of`` or any stored instant for a reader.
 
-    The same rule ``chrome.py``'s provenance stamp and the provenance panel
-    apply (:func:`~deltadewa.clock.describe_stamp`): a market reading's date
+    The same rule ``chrome.py``'s market-readings stamp applies
+    (:func:`~deltadewa.clock.describe_stamp`): a market reading's date
     stays a date (#506), and a real instant is shown in the program's
     timezone with the zone named (#182).
 
@@ -194,3 +198,24 @@ def signed_compact_currency(value: float) -> str:
     scaled, suffix, decimals = _compact_parts(abs(value))
     sign = "+" if value >= 0 else "-"
     return f"{sign}${scaled:,.{decimals}f}{suffix}"
+
+
+def roll_cost(
+    cost: float | None,
+    gap: str | None,
+    *,
+    show: Callable[[float], str],
+) -> str:
+    """Show a roll's cost, why it is unmeasured, or that none applies.
+
+    Args:
+        cost: The estimate, or ``None``.
+        gap: Why a wanted estimate is unmeasured, or ``None``.
+        show: Formats an estimate.
+
+    """
+    if cost is not None:
+        return show(cost)
+    if gap is not None:
+        return f"{NOT_MEASURED}: {gap}"
+    return "n/a"

@@ -1,4 +1,4 @@
-"""A fed book for tests: a chain dated to the program's own day (9b).
+"""A fed book for tests: a chain dated to the program's own day.
 
 ``tests/chain_builders.py`` pins its session to an absolute 2026 date, which
 suits the pure chain tests. A test that loads a ``ProgramState`` has a
@@ -25,7 +25,13 @@ from deltadewa.marketdata import (
 )
 from deltadewa.marketdata.chain import ChainSnapshot, is_trading_day
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
-from deltadewa.state import ProgramState
+from deltadewa.persistence import PortfolioSerializer
+from deltadewa.portfolio.book_record import (
+    BookRecord,
+    DividendYield,
+    LegRecord,
+)
+from deltadewa.state import STATE_FILENAME, ProgramState
 from tests.chain_builders import (
     DIVIDEND,
     RATE,
@@ -46,28 +52,14 @@ FRED_PCT = 200.0 * (math.exp(RATE / 2.0) - 1.0)
 EXAMPLE_IPS = Path(__file__).parent.parent / "config" / "ips.example.yaml"
 
 
-def adopting_ips(
-    tmp_path: Path,
-    adopt: tuple[str, ...] = ("spot", "risk_free_rate", "volatility"),
-    *,
-    max_quote_age_sessions: int = 3,
-    chain_source: str = "marketdata",
-) -> Path:
-    """Write the example IPS with ``adopt`` set; return the file's path.
-
-    The synthetic chains are in MarketData's layout, so the chain source is
-    ``marketdata`` unless a test asks for ``none``.
-    """
+def feed_ips(tmp_path: Path, *, feed_down_after_sessions: int = 3) -> Path:
+    """Write the example IPS with the feed limit set; return its path."""
     text = EXAMPLE_IPS.read_text()
-    text = text.replace("  adopt: []", f"  adopt: [{', '.join(adopt)}]", 1)
+    old = "  feed_down_after_sessions: 3"
+    assert old in text
     text = text.replace(
-        "  chain_source: none ",
-        f"  chain_source: {chain_source} ",
-        1,
-    )
-    text = text.replace(
-        "  max_quote_age_sessions: 3",
-        f"  max_quote_age_sessions: {max_quote_age_sessions}",
+        old,
+        f"  feed_down_after_sessions: {feed_down_after_sessions}",
         1,
     )
     path = tmp_path / "ips.yaml"
@@ -204,16 +196,12 @@ class FedProvider(GradedProvider):
         )
 
 
-#: The typed book the feed tests start from: typed values that differ from
-#: the chain's, so every adoption is visible.
-TYPED_SPOT = 4800.0
-TYPED_RATE = 0.03
-TYPED_VOL = 0.19
+#: The held lots the feed tests start from: one put per strike.
 STRIKES = (3500.0, 4000.0)
 
 
 def leg_expiry() -> datetime:
-    """Return the held legs' expiry: a year out on the program clock."""
+    """Return the held lots' expiry: a year out on the program clock."""
     return days_from_today(365)
 
 
@@ -222,7 +210,7 @@ def make_provider(
     with_chain: bool = True,
     feed_source: Source | None = None,
 ) -> FedProvider:
-    """Return a provider whose cache holds a chain listing the held legs."""
+    """Return a provider whose cache holds a chain listing the held lots."""
     chains = (
         {"SPX": fed_chain(leg_expiry().date(), STRIKES)} if with_chain else {}
     )
@@ -233,27 +221,34 @@ def make_provider(
     )
 
 
-def write_typed_book(tmp_path: Path, ips: Path) -> None:
-    """Write a typed book to ``tmp_path`` with no feed involved."""
-    state = ProgramState.load(
-        tmp_path,
-        ips_path=ips,
-        default_exercise_style=ExerciseStyle.EUROPEAN,
-        examples_dir=tmp_path / "none",
+def held_lot(strike: float, quantity: int = 10) -> LegRecord:
+    """Return a saved European put lot expiring on :func:`leg_expiry`."""
+    return LegRecord(
+        position_id=f"lot-{strike:g}",
+        option_type=OptionType.PUT,
+        strike_price=strike,
+        maturity_date=leg_expiry(),
+        quantity=quantity,
+        contract_size=100,
+        exercise_style=ExerciseStyle.EUROPEAN,
     )
-    state.update_market_conditions(
-        spot_price=TYPED_SPOT,
-        risk_free_rate=TYPED_RATE,
-        dividend_yield=DIVIDEND,
+
+
+def book_record(strikes: tuple[float, ...] = STRIKES) -> BookRecord:
+    """Return the feed tests' saved book."""
+    return BookRecord(
+        legs=tuple(held_lot(strike) for strike in strikes),
+        underlying_quantity=1000.0,
+        dividend_yield=DividendYield(DIVIDEND, confirmed_at=program_now()),
     )
-    for strike in STRIKES:
-        state.add_position(
-            strike_price=strike,
-            maturity_date=leg_expiry(),
-            quantity=10,
-            option_type=OptionType.PUT,
-            volatility=TYPED_VOL,
-        )
+
+
+def write_book(tmp_path: Path, record: BookRecord | None = None) -> None:
+    """Save *record* (default :func:`book_record`) as the state file."""
+    PortfolioSerializer(tmp_path).export_to_json(
+        book_record() if record is None else record,
+        filename=STATE_FILENAME,
+    )
 
 
 def load_state(
@@ -261,7 +256,7 @@ def load_state(
     ips: Path,
     provider: MarketDataProvider | None,
 ) -> ProgramState:
-    """Load the typed book in ``tmp_path`` through *provider* (or none)."""
+    """Load the saved book in ``tmp_path`` through *provider* (or none)."""
 
     def factory(_ips: IpsConfig | None) -> MarketDataProvider:
         assert provider is not None

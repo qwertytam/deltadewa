@@ -21,6 +21,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import with_unpriced_note
 
 from ..book import BOOK_VERSION_STORE
 
@@ -299,8 +300,12 @@ def _render_position_aging_panel_logic(
 ) -> Component:
     """Render the per-leg expiry buckets and expiration calendar."""
     return _safe_render(
-        lambda: _position_aging_panel_view(
-            evaluate_position_aging(portfolio, ips_config),
+        lambda: with_unpriced_note(
+            portfolio,
+            "Left out of the buckets and the calendar:",
+            lambda: _position_aging_panel_view(
+                evaluate_position_aging(portfolio, ips_config),
+            ),
         ),
     )
 

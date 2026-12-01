@@ -21,13 +21,16 @@ from deltadewa.app.pages.design.planning.book_changes import (
 from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
-from deltadewa.portfolio.history import CloseReason, OpenOrder, mark_book
-from deltadewa.state import ProgramState
-from tests.clock_helpers import days_from_today
+from deltadewa.portfolio.history import CloseReason, EditKind, OpenOrder
+from tests.clock_helpers import days_from_today, program_date
+from tests.history_builders import edit
+from tests.state_helpers import FlatFeedState, mark_of
 from tests.test_app.test_design import _collect_text
 
 if TYPE_CHECKING:
     from dash.development.base_component import Component
+
+    from deltadewa.portfolio.history import BookEdit
 
 _EXAMPLE_IPS_YAML = (
     Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
@@ -35,7 +38,7 @@ _EXAMPLE_IPS_YAML = (
 
 
 def _app(tmp_path: Path) -> ProgramDashApp:
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -58,6 +61,18 @@ def _order(quantity: int = 10, **overrides: object) -> OpenOrder:
     }
     fields.update(overrides)
     return OpenOrder(**fields)  # type: ignore[arg-type]
+
+
+def _amendment(position_id: str) -> BookEdit:
+    today = program_date().date()
+    return edit(
+        EditKind.AMEND,
+        position_id,
+        day=today,
+        quantity_before=10,
+        quantity_after=12,
+        recorded_at=program_now(),
+    )
 
 
 def _panel(app: ProgramDashApp) -> Component:
@@ -127,20 +142,28 @@ class TestPopulated:
         assert "$0.00" not in text
 
     def test_edits_show_no_cash(self, tmp_path: Path) -> None:
+        """A 2.x amendment kept in a converted history still renders."""
         app = _app(tmp_path)
-        app.program_state.open_position(_order(10))
-        app.program_state.update_position(0, quantity=12)
+        lot = app.program_state.open_position(_order(10))
+        store = app.program_state.history
+        assert store is not None
+        store.append_edit(_amendment(lot.position_id))
+
         text = _text(app)
+
         assert "2 changes recorded" in text
         assert "AMEND" in text
-        assert "edited to +12 x PUT 4150" in text
+        assert "AMEND in a test" in text
 
     def test_newest_change_is_listed_first(self, tmp_path: Path) -> None:
         app = _app(tmp_path)
         app.program_state.open_position(_order(10))
-        app.program_state.update_position(0, quantity=12)
+        app.program_state.open_position(_order(2, strike_price=4000.0))
+        app.program_state.remove_position(1, confirm=True)
+
         text = _text(app)
-        assert text.index("AMEND") < text.index("Bought 10")
+
+        assert text.index("DELETE") < text.index("Bought 10")
 
     def test_a_new_change_appears_on_the_next_render(
         self,
@@ -220,19 +243,14 @@ class TestMarksAndReconciliation:
         state.open_position(_order(10))
         assert state.history is not None
         state.history.append_mark(
-            mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-                is_opening=True,
-            ),
+            mark_of(state, is_opening=True),
         )
         before = _text(app)
         assert "0 since the" in before
         assert "Every lot in the book is explained by the history." in before
         assert "No position history before" in before
 
-        state.update_position(0, quantity=12)
+        state.open_position(_order(2, strike_price=4000.0))
         after = _text(app)
         assert "2 changes recorded, 1 since the" in after
         assert "After last mark" in after
@@ -241,20 +259,15 @@ class TestMarksAndReconciliation:
         self,
         tmp_path: Path,
     ) -> None:
-        """Mutating the portfolio directly, not via ProgramState, is caught."""
+        """A lot in the book that no record explains is caught."""
         app = _app(tmp_path)
         state = app.program_state
         state.open_position(_order(10))
         assert state.history is not None
         state.history.append_mark(
-            mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-                is_opening=True,
-            ),
+            mark_of(state, is_opening=True),
         )
-        state.portfolio.add_position(
+        state.seed_lot(
             strike_price=4000.0,
             maturity_date=days_from_today(365),
             quantity=3,

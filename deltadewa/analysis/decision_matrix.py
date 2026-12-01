@@ -75,8 +75,8 @@ def _withheld_quality_note(quality: DataQuality, what: str) -> str:
     """Explain, in operator terms, why *what* was withheld for *quality*."""
     meaning = _WITHHELD_QUALITY_MEANING.get(quality, "it is not usable")
     return (
-        f"Market data is {quality.value}: {meaning}. {what} needs live or "
-        "recently cached data."
+        f"Market readings are {quality.value}: {meaning}. {what} needs live "
+        "or recently cached readings."
     )
 
 
@@ -405,7 +405,7 @@ def decision_matrix(
                 " cannot be assessed. " + UNMEASURED_NOT_BREACHING
             ),
             # Not a data-quality note: the reports render this field as
-            # "withheld: data quality", and the market data is not the
+            # "withheld: market readings", and the readings are not the
             # problem here. The rationale carries the reason.
             data_quality_note=None,
             hedge_adequacy=None,
