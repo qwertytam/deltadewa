@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
 from deltadewa.constants import OptionType
+from deltadewa.marketdata import Observation, Source
 from deltadewa.marketdata.chain_history import (
     HeldContract,
+    RecordedRate,
     append_daily_record,
     market_quotes,
     read_held_contracts,
+    read_recent_sessions,
 )
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.chain_builders import (
@@ -37,6 +40,28 @@ def _snapshot():
 
 def _rows(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def _rate(value_pct: float, observed: date) -> Observation[float]:
+    """Return a cached FRED reading observed on *observed*."""
+    stamp = datetime(observed.year, observed.month, observed.day, tzinfo=UTC)
+    return Observation(
+        value=value_pct,
+        source=Source.CACHED,
+        as_of=stamp,
+        fetched_at=stamp,
+    )
+
+
+def _record(history_dir: Path, session: date, value_pct: float) -> None:
+    """Record one session of the standard chain with its rate."""
+    append_daily_record(
+        parse_marketdata_chain(standard_chain(session=session)),
+        [_HELD],
+        history_dir,
+        rate=_rate(value_pct, session),
+        rate_series="DGS1",
+    )
 
 
 class TestMarketQuotes:
@@ -230,6 +255,130 @@ class TestAppendDailyRecord:
     ) -> None:
         """Guards the builder: the fixtures describe the 2026-11-16 close."""
         assert snapshot.session_date == SESSION
+
+
+class TestTheRateRow:
+    """9c.3: the rate is recorded beside the quotes it prices."""
+
+    def test_it_is_written_once_with_its_observation_date(
+        self,
+        snapshot,
+        tmp_path: Path,
+    ) -> None:
+        append_daily_record(
+            snapshot,
+            [_HELD],
+            tmp_path,
+            rate=_rate(4.1, SESSION),
+            rate_series="DGS1",
+        )
+
+        (row,) = [
+            r for r in _rows(tmp_path / "SPX-2026.jsonl") if r["kind"] == "rate"
+        ]
+        assert row == {
+            "session": SESSION.isoformat(),
+            "kind": "rate",
+            "series": "DGS1",
+            "value": 4.1,
+            "observed": SESSION.isoformat(),
+        }
+
+    def test_no_rate_writes_no_rate_row(
+        self,
+        snapshot,
+        tmp_path: Path,
+    ) -> None:
+        append_daily_record(snapshot, [_HELD], tmp_path)
+
+        kinds = {r["kind"] for r in _rows(tmp_path / "SPX-2026.jsonl")}
+        assert "rate" not in kinds
+
+
+class TestReadRecentSessions:
+    """The history is read back as sessions: where last good prices are."""
+
+    def test_sessions_come_back_newest_first_with_spot_rate_and_quotes(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        _record(tmp_path, SESSION, 4.1)
+        _record(tmp_path, date(2026, 11, 17), 4.2)
+
+        newest, older = read_recent_sessions(tmp_path)
+
+        assert newest.session == date(2026, 11, 17)
+        assert older.session == SESSION
+        assert newest.spot == pytest.approx(5000.0)
+        assert newest.rate == RecordedRate("DGS1", 4.2, date(2026, 11, 17))
+        assert older.rate == RecordedRate("DGS1", 4.1, SESSION)
+        held = [q for q in older.quotes if q.strike == pytest.approx(4000.0)]
+        assert any(q.expiry == DECEMBER for q in held)
+
+    def test_a_quote_read_back_is_the_quote_recorded(
+        self,
+        snapshot,
+        tmp_path: Path,
+    ) -> None:
+        append_daily_record(snapshot, [_HELD], tmp_path)
+
+        (session,) = read_recent_sessions(tmp_path)
+
+        original = {quote.symbol: quote for quote in snapshot.quotes}
+        assert session.quotes
+        assert all(quote == original[quote.symbol] for quote in session.quotes)
+        assert session.snapshot().spot == snapshot.spot
+
+    def test_it_reads_across_a_year_boundary(self, tmp_path: Path) -> None:
+        _record(tmp_path, date(2026, 12, 31), 4.1)
+        _record(tmp_path, date(2027, 1, 4), 4.0)
+
+        days = [s.session for s in read_recent_sessions(tmp_path)]
+
+        assert days == [date(2027, 1, 4), date(2026, 12, 31)]
+
+    def test_the_limit_and_the_cut_off_day(self, tmp_path: Path) -> None:
+        for day in (SESSION, date(2026, 11, 17), date(2026, 11, 18)):
+            _record(tmp_path, day, 4.1)
+
+        (only,) = read_recent_sessions(tmp_path, limit=1)
+        assert only.session == date(2026, 11, 18)
+
+        earlier = read_recent_sessions(tmp_path, on_or_before=SESSION)
+        assert [s.session for s in earlier] == [SESSION]
+
+    def test_a_torn_row_costs_only_itself(self, tmp_path: Path) -> None:
+        """One unreadable line must not leave the book unpriced."""
+        _record(tmp_path, SESSION, 4.1)
+        path = tmp_path / "SPX-2026.jsonl"
+        path.write_text(path.read_text() + '{"session": "2026-11-1')
+
+        (session,) = read_recent_sessions(tmp_path)
+
+        assert session.session == SESSION
+        assert session.quotes
+
+    def test_a_session_with_only_a_rate_has_no_spot_and_is_left_out(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        (tmp_path / "SPX-2026.jsonl").write_text(
+            json.dumps(
+                {
+                    "session": SESSION.isoformat(),
+                    "kind": "rate",
+                    "series": "DGS1",
+                    "value": 4.1,
+                    "observed": SESSION.isoformat(),
+                },
+            )
+            + "\n",
+        )
+
+        assert read_recent_sessions(tmp_path) == ()
+
+    def test_no_directory_reads_as_empty(self, tmp_path: Path) -> None:
+        assert read_recent_sessions(tmp_path / "missing") == ()
 
 
 class TestReadHeldContracts:
