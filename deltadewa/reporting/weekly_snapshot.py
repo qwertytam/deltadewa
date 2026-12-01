@@ -40,23 +40,12 @@ class WeeklySnapshot:
         first_as_of: The ``as_of`` of the very first snapshot ever taken —
             carried forward unchanged on every subsequent run. The origin
             date for "since inception" framing.
-        data_quality: ``MarketContextSection.data_quality`` —
-            ``provenance_ledger.combined_quality.value`` (#367): the
-            worst grade across both the fetched market-data channel
-            *and* every hand-entered pricing input, not market data
-            alone. Always rendered verbatim; see ``data_quality_alarm``
-            for whether it should actually alarm a reader.
-        data_quality_alarm: ``MarketContextSection.needs_alarm`` —
-            whether ``data_quality`` should trip the digest's "STALE
-            DATA —" headline/caveat (#393/#398,
-            ``analysis.provenance.assess_freshness``). Deliberately a
-            separate field rather than re-derived from ``data_quality``
-            downstream: a hand-entered input that is merely ``AGING``
-            maps onto ``data_quality == "STALE"`` through
-            ``combined_quality``'s lossy channel merge but must not
-            alarm — computing that distinction requires the
-            ``ProvenanceLedger`` itself, which this snapshot does not
-            carry.
+        market_readings_quality: ``MarketContextSection.
+            market_readings_quality``: the grade of the VIX, term-structure
+            and SKEW readings. ``None`` on a snapshot converted from 2.x,
+            which did not record it.
+        feed_alarm: Whether PRICING FEED DOWN was showing. ``None`` on a
+            snapshot converted from 2.x, whose alarm followed another rule.
         carry_pct_of_notional: ``CostSection.carry_pct_of_notional``.
         within_budget: ``CostSection.within_budget``.
         convexity_pct: ``ProtectionSection.convexity_pct``.
@@ -134,10 +123,10 @@ class WeeklySnapshot:
 
     as_of: date
     first_as_of: date
-    data_quality: str
-    data_quality_alarm: bool
+    market_readings_quality: str | None
+    feed_alarm: bool | None
     carry_pct_of_notional: float
-    within_budget: bool
+    within_budget: bool | None
     convexity_pct: float | None
     payoff_vs_premium: float | None
     meets_target: bool | None
@@ -168,8 +157,8 @@ class WeeklySnapshot:
         return {
             "as_of": self.as_of.isoformat(),
             "first_as_of": self.first_as_of.isoformat(),
-            "data_quality": self.data_quality,
-            "data_quality_alarm": self.data_quality_alarm,
+            "market_readings_quality": self.market_readings_quality,
+            "feed_alarm": self.feed_alarm,
             "carry_pct_of_notional": self.carry_pct_of_notional,
             "within_budget": self.within_budget,
             "convexity_pct": self.convexity_pct,
@@ -210,8 +199,8 @@ class WeeklySnapshot:
         return cls(
             as_of=date.fromisoformat(data["as_of"]),
             first_as_of=date.fromisoformat(data["first_as_of"]),
-            data_quality=data["data_quality"],
-            data_quality_alarm=data["data_quality_alarm"],
+            market_readings_quality=data["market_readings_quality"],
+            feed_alarm=data["feed_alarm"],
             carry_pct_of_notional=data["carry_pct_of_notional"],
             within_budget=data["within_budget"],
             convexity_pct=data["convexity_pct"],
@@ -278,10 +267,12 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
     return WeeklySnapshot(
         as_of=report.header.as_of,
         first_as_of=first_as_of,
-        data_quality=mc.data_quality,
-        data_quality_alarm=mc.needs_alarm,
+        market_readings_quality=mc.market_readings_quality,
+        feed_alarm=mc.alarm is not None,
         carry_pct_of_notional=c.carry_pct_of_notional,
-        within_budget=bool(c.within_budget),
+        within_budget=(
+            None if c.within_budget is None else bool(c.within_budget)
+        ),
         convexity_pct=p.convexity_pct,
         payoff_vs_premium=p.payoff_vs_premium,
         meets_target=(
@@ -487,35 +478,6 @@ def _skew_percentile_move(
     )
 
 
-def _data_quality_detail(
-    prior: WeeklySnapshot,
-    current: WeeklySnapshot,
-) -> str:
-    """Word the data-quality crossing from what actually crossed (#462).
-
-    The crossing is gated on ``data_quality_alarm``, so the alarm flipping
-    is the event: it was raised or it was cleared. The merged
-    ``data_quality`` string is context, and it can stay put while the alarm
-    flips (the two-channel rule turns the alarm on for a stale feed whose
-    merged grade was already ``STALE`` because a hand-entered input was
-    ageing). Printing it on both sides, as this used to, read
-    ``STALE -> STALE`` and described no change.
-
-    The string appears only when it moved, as an arrow. When it did not, it
-    adds nothing the alarm does not say, and can mislead: the alarm may come
-    from a hand-entered input that is ageing (which the merged grade reports
-    as ``STALE``), so printing ``STALE`` beside "alarm raised" reads as a dead
-    feed. The snapshot records no channel to say which it was, so the line
-    claims only what it knows.
-    """
-    event = "alarm raised" if current.data_quality_alarm else "alarm cleared"
-    if prior.data_quality == current.data_quality:
-        return event
-    return (
-        f"{event} (data quality {prior.data_quality} → {current.data_quality})"
-    )
-
-
 def _worst_roll_crossing(
     prior: WeeklySnapshot,
     current: WeeklySnapshot,
@@ -614,7 +576,7 @@ def diff_snapshots(
             true_word="in band",
             false_word="out of band",
         ),
-        _bool_crossing(
+        _optional_bool_crossing(
             "Carry budget",
             prior.within_budget,
             current.within_budget,
@@ -653,18 +615,15 @@ def diff_snapshots(
             ),
         )
 
-    # Gated on data_quality_alarm (#393/#398's two-channel rule), not on
-    # data_quality's own STALE_OR_WORSE membership: the latter also flips
-    # for a hand-entered input that merely goes AGING (maps to "STALE"
-    # via combined_quality) and must not read as a crossing worth a line
-    # in the digest — see WeeklySnapshot.data_quality_alarm's docstring.
-    if prior.data_quality_alarm != current.data_quality_alarm:
-        crossings.append(
-            SnapshotChange(
-                label="Data quality",
-                detail=_data_quality_detail(prior, current),
-            ),
-        )
+    feed = _optional_bool_crossing(
+        "Pricing feed",
+        prior.feed_alarm,
+        current.feed_alarm,
+        true_word="down",
+        false_word="current",
+    )
+    if feed is not None:
+        crossings.append(feed)
 
     material_move_candidates = (
         _material_move(
@@ -688,7 +647,11 @@ def diff_snapshots(
             unit="%",
         ),
         _skew_percentile_move(prior, current),
-        _relative_material_move(
+        # A week that left a lot out of carry is not comparable with one
+        # that did not.
+        None
+        if prior.within_budget is None or current.within_budget is None
+        else _relative_material_move(
             "Carry as % of notional",
             prior.carry_pct_of_notional,
             current.carry_pct_of_notional,
