@@ -1703,6 +1703,66 @@ def _expired_caveat_html(legs: tuple[str, ...]) -> str:
     return f'<div class="caveat">{escape(caveat)}</div>'
 
 
+def _market_context_markdown(mc: MarketContextSection) -> list[str]:
+    """Render §3: the feed alarm if up, the readings, what priced the book."""
+    lines = ["## 3. Market Context", ""]
+    if mc.alarm is not None:
+        lines += [f"> ⚠ **{mc.alarm.headline}**", ""]
+    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "—"
+    skew_str = (
+        describe_skew_percentile(mc.skew_percentile, mc.skew_lookback_days)
+        if mc.skew_percentile is not None
+        else "—"
+    )
+    lines += [
+        "| Metric | Value |",
+        "|--------|-------|",
+        f"| VIX | {vix_str} |",
+        f"| VIX regime | {mc.regime_label or '—'} |",
+        f"| SKEW percentile | {skew_str} |",
+        f"| Hedge-cost verdict | {mc.hedge_cost_verdict or '—'} |",
+        f"| Data quality | {mc.freshness} |",
+        f"| Market readings | {mc.market_readings_quality} |",
+        "",
+    ]
+    return lines + _input_lines_markdown(mc.input_lines)
+
+
+def _market_context_html(mc: MarketContextSection) -> str:
+    """Render §3 as HTML: the same content as the markdown."""
+    caveat_html = ""
+    if mc.alarm is not None:
+        caveat_html = (
+            '<div class="caveat">&#9888;&#160;'
+            f"<strong>{escape(mc.alarm.headline)}</strong></div>"
+        )
+    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "&mdash;"
+    skew_str = (
+        escape(
+            describe_skew_percentile(
+                mc.skew_percentile,
+                mc.skew_lookback_days,
+            ),
+        )
+        if mc.skew_percentile is not None
+        else "&mdash;"
+    )
+    return f"""<h2>3. Market Context</h2>
+{caveat_html}
+<table>
+<tr><th>Metric</th><th>Value</th></tr>
+<tr><td>VIX</td><td>{vix_str}</td></tr>
+<tr><td>VIX regime</td><td>{_html_or_dash(mc.regime_label)}</td></tr>
+<tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
+<tr><td>Hedge-cost verdict</td>\
+<td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
+<tr><td>Data quality</td><td>{escape(mc.freshness)}</td></tr>
+<tr><td>Market readings</td>\
+<td>{escape(mc.market_readings_quality)}</td></tr>
+</table>
+{_input_lines_html(mc.input_lines)}"""
+
+
 # ── Markdown renderer ─────────────────────────────────────────────────────
 
 
@@ -1804,30 +1864,8 @@ def render_markdown(report: ProgramReport) -> str:
     if expired_caveat is not None:
         lines += [f"> {expired_caveat}", ""]
 
-    # ── 3. Market Context ────────────────────────────────────────────────
-    mc = report.market_context
-    lines.append("## 3. Market Context")
-    lines.append("")
-    if mc.alarm is not None:
-        lines += [f"> ⚠ **{mc.alarm.headline}**", ""]
-    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "—"
-    skew_str = (
-        describe_skew_percentile(mc.skew_percentile, mc.skew_lookback_days)
-        if mc.skew_percentile is not None
-        else "—"
-    )
-    lines += [
-        "| Metric | Value |",
-        "|--------|-------|",
-        f"| VIX | {vix_str} |",
-        f"| VIX regime | {mc.regime_label or '—'} |",
-        f"| SKEW percentile | {skew_str} |",
-        f"| Hedge-cost verdict | {mc.hedge_cost_verdict or '—'} |",
-        f"| Data quality | {mc.freshness} |",
-        f"| Market readings | {mc.market_readings_quality} |",
-        "",
-    ]
-    lines += _input_lines_markdown(mc.input_lines)
+    # ── 3. Market Context ───────────────────────────────────────────
+    lines += _market_context_markdown(report.market_context)
 
     # ── 4. Return Framing ──────────────────────────────────────
     rf = report.return_framing
@@ -2084,13 +2122,6 @@ def render_html_body(report: ProgramReport) -> str:
     ic = report.ips_compliance
 
     # ── Pre-compute per-section fragments ──────────────────────────────
-    caveat_html = ""
-    if mc.alarm is not None:
-        caveat_html = (
-            '<div class="caveat">&#9888;&#160;'
-            f"<strong>{escape(mc.alarm.headline)}</strong></div>"
-        )
-
     expired_caveat_html = _expired_caveat_html(p.excluded_expired_legs)
     unpriced_cost_html = (
         f'<p class="note">{escape(_unpriced_cost_note(c.unpriced_lots))}</p>'
@@ -2113,18 +2144,6 @@ def render_html_body(report: ProgramReport) -> str:
         if p.convexity is not None
         else "&mdash;"
     )
-    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "&mdash;"
-    skew_str = (
-        escape(
-            describe_skew_percentile(
-                mc.skew_percentile,
-                mc.skew_lookback_days,
-            ),
-        )
-        if mc.skew_percentile is not None
-        else "&mdash;"
-    )
-
     compliance_rows_html = "\n".join(
         f"<tr>"
         f"<td>{escape(r.metric)}</td>"
@@ -2260,20 +2279,7 @@ offset) shown on <code>/monitor</code>. See the handbook's \
 <a href="{_RATIO_DISAMBIGUATION_URL}">Ratio Disambiguation</a> page.</p>
 {expired_caveat_html}
 
-<h2>3. Market Context</h2>
-{caveat_html}
-<table>
-<tr><th>Metric</th><th>Value</th></tr>
-<tr><td>VIX</td><td>{vix_str}</td></tr>
-<tr><td>VIX regime</td><td>{_html_or_dash(mc.regime_label)}</td></tr>
-<tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
-<tr><td>Hedge-cost verdict</td>\
-<td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
-<tr><td>Data quality</td><td>{escape(mc.freshness)}</td></tr>
-<tr><td>Market readings</td>\
-<td>{escape(mc.market_readings_quality)}</td></tr>
-</table>
-{_input_lines_html(mc.input_lines)}
+{_market_context_html(mc)}
 
 <h2>4. Return Framing</h2>
 {return_framing_html}
