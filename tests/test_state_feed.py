@@ -411,6 +411,11 @@ class TestANewLotsFirstIv:
             _UNLISTED,
         ]
         assert list(_priced_vols(state)) == [STRIKES[0]]
+        # /design counts unpriced lots off the resolution, and /monitor and
+        # the digest off the priced book: the two must be one set.
+        assert state.resolution.unmeasured_legs == {
+            leg.position_id for leg in state.portfolio.unpriced_legs
+        }
 
 
 class TestTheFileCarriesNoMarketInput:
