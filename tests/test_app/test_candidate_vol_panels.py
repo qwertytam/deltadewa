@@ -1,14 +1,16 @@
 """The planning panels say what their candidates were priced on (9b, D3).
 
-With a fetched smile each candidate has its own IV, so a panel that showed
-them as if priced at the book's one volatility would be telling the reader
-something false. Without one (no feed, or the feed does not price volatility)
-the panels say nothing new, as before.
+Each candidate is read off the fetched chain's smile at its own strike and
+expiry, and the panel says how each was read. Without a chain a candidate is
+unmeasured (``test_unmeasured_candidates.py``); only the Monte Carlo has a
+labelled stand-in.
 """
 
 from __future__ import annotations
 
 from datetime import date, timedelta
+
+import pytest
 
 from deltadewa.analysis.ladder import (
     LadderSource,
@@ -18,13 +20,19 @@ from deltadewa.analysis.ladder import (
 )
 from deltadewa.analysis.sizing import size_hedge
 from deltadewa.analysis.strike_ladder import build_candidate_grid
+from deltadewa.app.pages.design.exploration import monte_carlo
 from deltadewa.app.pages.design.planning import (
     ladder,
     ladder_composer,
     sizing,
 )
 from deltadewa.constants import OptionType
-from deltadewa.portfolio.vol_quote import VolOrigin, VolQuote
+from deltadewa.marketdata import StaticProvider
+from deltadewa.portfolio.vol_quote import (
+    UnmeasuredVolError,
+    VolOrigin,
+    VolQuote,
+)
 from tests.test_analysis.test_convexity_agreement import _SPOT, _ips, _portfolio
 from tests.test_app.test_design import _collect_text
 
@@ -66,33 +74,6 @@ class TestSizing:
         assert "between strikes" in text
         assert "between listed strikes" in text
 
-    def test_a_flat_candidate_says_nothing_new(self) -> None:
-        result = size_hedge(
-            _portfolio(10_000.0),
-            _ips(),
-            candidate_pct_otm=20.0,
-            candidate_maturity_years=1.0,
-        )
-
-        assert sizing._vol_basis_children(result) == []
-
-    def test_an_override_says_nothing_about_the_chain(self) -> None:
-        book = _portfolio(10_000.0)
-        book.vol_source = _Smile()
-        result = size_hedge(
-            book,
-            _ips(),
-            candidate_pct_otm=20.0,
-            candidate_maturity_years=1.0,
-            vol=0.30,
-        )
-
-        text = _collect_text(sizing._vol_basis_children(result))
-
-        assert "30.0%" in text
-        assert "override" in text
-        assert "fetched chain" not in text
-
 
 class TestStrikeGrid:
     def test_the_grid_counts_its_candidates_by_basis(self) -> None:
@@ -110,16 +91,6 @@ class TestStrikeGrid:
         assert "Candidates are priced from the fetched chain" in text
         assert "between listed strikes" in text
 
-    def test_a_flat_grid_says_nothing_new(self) -> None:
-        result = build_candidate_grid(
-            _portfolio(10_000.0),
-            _ips(),
-            target_deltas=[0.05, 0.10],
-            maturities_years=[0.5, 1.0],
-        )
-
-        assert ladder._vol_basis_children(result) == []
-
 
 class TestComposer:
     def test_the_paragraph_reports_the_rungs_origins(self) -> None:
@@ -127,18 +98,10 @@ class TestComposer:
         book.vol_source = _Smile()
         sized = size_ladder(book, _ips(), _ladder())
 
-        text = ladder_composer._rung_vol_text(book, sized)
+        text = ladder_composer._rung_vol_text(sized)
 
         assert "priced from the fetched chain" in text
         assert "2 between listed strikes" in text
-
-    def test_a_flat_book_keeps_the_old_sentence(self) -> None:
-        book = _portfolio(10_000.0)
-        sized = size_ladder(book, _ips(), _ladder())
-
-        text = ladder_composer._rung_vol_text(book, sized)
-
-        assert "Rungs are priced at the book's volatility" in text
 
     def test_the_rung_table_shows_each_rungs_iv_and_basis(self) -> None:
         book = _portfolio(10_000.0)
@@ -174,20 +137,49 @@ class TestComposer:
 
 
 class TestMonteCarloSaysWhatItDiffuses:
-    def test_it_names_the_typed_book_vol_when_a_surface_prices_the_legs(
-        self,
-    ) -> None:
-        from deltadewa.app.pages.design.exploration import monte_carlo
+    """A5: the chain's ATM IV, else VIX, and the note names which."""
 
+    def test_the_chains_atm_iv_at_the_horizon(self) -> None:
         book = _portfolio(100.0)
         book.vol_source = _Smile()
 
-        text = _collect_text(monte_carlo._diffusion_note(book))
+        vol, label = monte_carlo._diffusion_vol(
+            book,
+            90,
+            market_data=None,
+            chain_session=date(2026, 11, 16),
+        )
 
-        assert "diffuse the underlying at the book's volatility" in text
-        assert "a typed value" in text
+        assert vol == pytest.approx(0.18)
+        assert label == "ATM IV, 90 days out, from the 2026-11-16 close"
+        text = _collect_text(monte_carlo._diffusion_note(vol, label))
+        assert "18.0%: ATM IV" in text.replace("18.00%", "18.0%")
+        assert "own IVs" in text
 
-    def test_it_says_nothing_without_a_surface(self) -> None:
-        from deltadewa.app.pages.design.exploration import monte_carlo
+    def test_without_a_chain_vix_is_a_labelled_proxy(self) -> None:
+        book = _portfolio(100.0)
+        book.vol_source = None
+        market = StaticProvider(spot_prices={"SPX": 5000.0}, vix=22.0)
 
-        assert monte_carlo._diffusion_note(_portfolio(100.0)) == []
+        vol, label = monte_carlo._diffusion_vol(
+            book,
+            90,
+            market_data=market,
+            chain_session=None,
+        )
+
+        assert vol == pytest.approx(0.22)
+        assert label.startswith("VIX as a 30-day proxy")
+        assert "chain is unavailable" in label
+
+    def test_with_neither_it_is_unmeasured(self) -> None:
+        book = _portfolio(100.0)
+        book.vol_source = None
+
+        with pytest.raises(UnmeasuredVolError):
+            monte_carlo._diffusion_vol(
+                book,
+                90,
+                market_data=None,
+                chain_session=None,
+            )

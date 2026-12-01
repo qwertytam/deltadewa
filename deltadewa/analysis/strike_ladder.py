@@ -19,7 +19,7 @@ as three composable pieces:
 from __future__ import annotations
 
 import itertools
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING
@@ -34,7 +34,7 @@ from deltadewa.analysis.candidate import (
 )
 from deltadewa.analysis.convexity_band import grade_convexity
 from deltadewa.analysis.sizing import size_from_unit, sizing_basis
-from deltadewa.portfolio.vol_quote import UnmeasuredVolError
+from deltadewa.portfolio.vol_quote import ChainGapError, UnmeasuredVolError
 
 if TYPE_CHECKING:
     from deltadewa.analysis.convexity_band import ConvexityGrading
@@ -193,6 +193,32 @@ class CandidateGridResult:
 # Delta solver
 # ---------------------------------------------------------------------------
 
+#: How finely the solver looks for the chain's own edge inside its bracket: a
+#: search resolution (one part in sixty of the bracket), not policy.
+_BRACKET_STEPS = 60
+
+
+def _first_priced(
+    delta_at: Callable[[float], float],
+    strikes: Iterable[float],
+) -> tuple[float, float]:
+    """Return the first of *strikes* the surface can price, with its delta.
+
+    Raises:
+        ChainGapError: If it can price none of them. An expiry past the
+            chain's last, or no chain at all, raises at the first strike.
+
+    """
+    gap: ChainGapError | None = None
+    for strike in strikes:
+        try:
+            return strike, delta_at(strike)
+        except ChainGapError as exc:
+            gap = gap or exc
+    if gap is None:  # pragma: no cover - the walk always has a strike
+        raise ValueError("no strike to price")
+    raise gap
+
 
 def strike_for_delta(
     portfolio: OptionPortfolio,
@@ -229,8 +255,11 @@ def strike_for_delta(
         ``None`` when the target falls outside the solvable OTM range
         (e.g. *target_delta* ≥ 0.5).
 
-        With no *vol*, a candidate the chain cannot price raises
-        :class:`~deltadewa.portfolio.vol_quote.UnmeasuredVolError`.
+        With no *vol*, a strike the chain cannot price raises
+        :class:`~deltadewa.portfolio.vol_quote.UnmeasuredVolError`. The
+        bracket is narrowed to the strikes the chain can price, so a chain
+        that does not quote as deep as the bracket still solves a target
+        inside it.
 
     Raises:
         ValueError: Only when *target_delta* is non-positive (programmer
@@ -266,15 +295,31 @@ def strike_for_delta(
         )
         return v.delta()
 
-    lo = spot * 0.40
-    hi = spot * 0.9999
-
     # f(strike) = |put_delta(strike)| - target_delta
     # f(lo) should be < 0 (very OTM, |delta| ≈ 0)
     # f(hi) should be > 0 (near ATM, |delta| ≈ 0.5)
-    f_lo = abs(_put_delta_at(lo)) - target_delta
-    f_hi = abs(_put_delta_at(hi)) - target_delta
+    #
+    # The chain need not quote usably as far out as the bracket reaches (deep
+    # strikes are often too wide to solve), so each end is the first strike
+    # the surface can price, walking inwards.
+    steps = range(_BRACKET_STEPS + 1)
+    floor, ceiling = spot * 0.40, spot * 0.9999
+    width = (ceiling - floor) / _BRACKET_STEPS
+    lo, delta_lo = _first_priced(
+        _put_delta_at,
+        (floor + width * step for step in steps),
+    )
+    hi, delta_hi = _first_priced(
+        _put_delta_at,
+        (ceiling - width * step for step in steps),
+    )
+    f_lo = abs(delta_lo) - target_delta
+    f_hi = abs(delta_hi) - target_delta
 
+    if f_lo >= 0.0 and lo > floor:
+        # The strike sought is beyond what the chain prices: unmeasured, not
+        # unsolvable.
+        raise ChainGapError(floor, maturity_date.date())
     if f_lo >= 0.0 or f_hi <= 0.0:
         return None
 

@@ -23,10 +23,10 @@ from deltadewa.app import format as fmt
 from deltadewa.app.pages.design.planning import ladder as grid_panel
 from deltadewa.app.pages.design.planning import ladder_composer, sizing
 from deltadewa.constants import OptionType
-from deltadewa.ips_config import ChainSource, IpsPricingFeed
+from deltadewa.ips_config import IpsPricingFeed
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.vol_quote import BeyondChainError
+from deltadewa.portfolio.vol_quote import BeyondChainError, ChainGapError
 from tests.chain_builders import (
     DIVIDEND,
     RATE,
@@ -67,34 +67,29 @@ def _chain_source(book: OptionPortfolio) -> ChainVolSource:
         risk_free_rate=RATE,
         dividend_yield=DIVIDEND,
         feed=IpsPricingFeed(
-            adopt=("volatility",),
             rate_series="DGS1",
-            chain_source=ChainSource.MARKETDATA,
-            max_quote_age_sessions=3,
+            feed_down_after_sessions=3,
             max_spread_pct=25.0,
             override_warn_vol_points=2.0,
         ),
         now=program_date() + timedelta(hours=21),
-        book_vol=book.volatility,
     )
 
 
 def _book(*, fed: bool = True) -> OptionPortfolio:
     book = _portfolio()
     book.update_market_conditions(spot_price=SPOT)
-    if fed:
-        book.vol_source = _chain_source(book)
+    book.vol_source = _chain_source(book) if fed else None
     return book
 
 
-def _sizing_text(book: OptionPortfolio, years: float, **kwargs: float) -> str:
+def _sizing_text(book: OptionPortfolio, years: float) -> str:
     return _collect_text(
         sizing._render_sizing_panel_logic(
             portfolio=book,
             ips_config=_ips(),
             pct_otm=20.0,
             maturity_years=years,
-            vol_override=kwargs.get("vol_override"),
         ),
     )
 
@@ -162,7 +157,7 @@ class TestTheThreeCandidateSurfacesAgree:
         assert sentence in _composer_text(book, f"20@{_PAST}:100")
 
 
-class TestNothingIsPricedOnTheTypedVolatility:
+class TestNothingIsPricedOffTheChain:
     def test_the_grid_keeps_the_measured_cells_and_names_the_others(
         self,
     ) -> None:
@@ -201,19 +196,17 @@ class TestNothingIsPricedOnTheTypedVolatility:
 
 
 class TestWhatStaysAsItWas:
-    def test_a_volatility_you_type_is_a_what_if_and_is_priced(self) -> None:
-        text = _sizing_text(_book(), _PAST, vol_override=0.25)
-
-        assert "contracts needed" in text
-        assert "UNMEASURED" not in text
-
-    def test_with_no_fetched_chain_candidates_use_the_books_volatility(
-        self,
-    ) -> None:
+    def test_with_no_chain_every_candidate_is_unmeasured(self) -> None:
+        """9c.3: there is no typed volatility to price one on."""
         book = _book(fed=False)
 
-        assert "UNMEASURED" not in _grid_text(book, f"{_PAST}")
-        assert "contracts needed" in _sizing_text(book, _PAST)
+        for text in (
+            _grid_text(book, f"{_INSIDE}"),
+            _sizing_text(book, _INSIDE),
+            _composer_text(book, f"20@{_INSIDE}:100"),
+        ):
+            assert "UNMEASURED" in text
+            assert "no option chain" in text
 
     def test_a_roll_past_the_chain_prices_on_the_held_legs_volatility(
         self,
@@ -247,3 +240,32 @@ class TestWhatStaysAsItWas:
         )
         with pytest.raises(BeyondChainError):
             strike_for_delta(book, target_delta=0.10, maturity_years=_PAST)
+
+
+class TestTheDeltaSolveStaysInsideTheChain:
+    """The solver's bracket reaches 40% of spot; a chain often does not.
+
+    The chain here lists strikes from 2,500 (50% of spot) up.
+    """
+
+    def test_a_target_inside_the_chain_is_solved(self) -> None:
+        book = _book()
+
+        strike = strike_for_delta(
+            book,
+            target_delta=0.10,
+            maturity_years=_INSIDE,
+        )
+
+        assert strike is not None
+        assert 2500.0 < strike < SPOT
+
+    def test_a_target_beyond_the_chain_is_unmeasured_not_unsolvable(
+        self,
+    ) -> None:
+        with pytest.raises(ChainGapError):
+            strike_for_delta(
+                _book(),
+                target_delta=1e-6,
+                maturity_years=_INSIDE,
+            )
