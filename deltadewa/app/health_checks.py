@@ -98,7 +98,9 @@ switch is a false green from the other side:
   they do not price the book;
 - the dividend yield being due for confirmation, and any active override:
   both are shown on every page and in the digest;
-- last good prices inside the limit.
+- last good prices inside the limit;
+- one lot on a quote or fill past the limit while the other prices are
+  newer: ``pricing.lots_on_old_quotes`` counts it.
 
 A resolver fault and a candidate-surface fault degrade ``status`` through
 their own fields.

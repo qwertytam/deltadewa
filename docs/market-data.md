@@ -318,6 +318,15 @@ longer exists. A permanently red dead-man's switch is a false green from the
 other side, so the following are said but never raise it: stale
 market-environment readings, an active override, a due dividend.
 
+**One lot on an old quote is warned, not alarmed.** The alarm reads the close
+and the rate. A contract the chain stops quoting usably is priced on its last
+good quote, or its opening fill, with no age limit. When that is past the
+limit and older than the close, `old_quotes` says so in the header and digest
+§3, beside the compliance verdict and in digest §6 and §7, and `/health`
+counts the lots. It is not the alarm: the feed is delivering, and one thinly
+quoted lot would otherwise hold the alarm up for weeks and hide a real
+outage.
+
 ### Fetched readings
 
 `Observation` carries two timestamps, and they answer different

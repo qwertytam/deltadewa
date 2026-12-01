@@ -21,6 +21,7 @@ from deltadewa.analysis.cache import ScenarioGridCache
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import (
     newer_cached_session,
+    oldest_quote_sessions,
     origin_at,
 )
 from deltadewa.analysis.provenance import build_provenance_ledger
@@ -150,6 +151,15 @@ def _pricing_payload(
             "sessions_behind": ledger.sessions_behind,
             "limit": ledger.feed_down_after_sessions,
             "legs_by_origin": legs,
+            # A lot can rest on an old quote while the feed is current. Said
+            # here and on every surface; it does not move ``status``.
+            "oldest_quote_sessions_behind": oldest_quote_sessions(
+                resolution,
+                now=now,
+            ),
+            "lots_on_old_quotes": (
+                0 if ledger.old_quotes is None else ledger.old_quotes.lots
+            ),
             "overrides": [
                 {
                     "key": note.key,

@@ -57,7 +57,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import (
     compliance_sections_at_ips_anchor,
     compliance_strip,
-    feed_stale_mark,
+    verdict_stale_mark,
 )
 from deltadewa.app.ips_notice import build_no_ips_layout
 from deltadewa.app.market_data import build_market_data, heading_sentence
@@ -894,7 +894,7 @@ def _build_compliance_panel(
         )
         return compliance_strip(
             compliance,
-            stale_mark=feed_stale_mark(
+            stale_mark=verdict_stale_mark(
                 app.program_state.resolution,
                 now=program_now(ips_config.program.timezone),
             ),

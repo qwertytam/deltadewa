@@ -39,6 +39,7 @@ from deltadewa.analysis.decision_matrix import (
 )
 from deltadewa.analysis.market_environment import describe_skew_percentile
 from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.pricing_resolution import stale_verdict_mark
 from deltadewa.analysis.realized_carry import (
     HedgedReturn,
     RealizedCarry,
@@ -58,7 +59,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.crash_payoff import CrashConvexityResult
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.monetization import MonetizationPlan
-    from deltadewa.analysis.pricing_resolution import FeedAlarm
+    from deltadewa.analysis.pricing_resolution import FeedAlarm, OldQuotes
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.ips_config import IpsConfig, IpsVega
     from deltadewa.portfolio.core import OptionPortfolio
@@ -244,6 +245,8 @@ class MarketContextSection:
             section shows. They do not price the book, so this never raises
             the feed alarm.
         alarm: PRICING FEED DOWN, or ``None``: the one freshness alarm (A3).
+        old_quotes: The lots on an old quote or fill while the other prices
+            are newer, or ``None``: a warning, never the alarm.
             The digest's headline prefix and caveat, and the mark beside the
             §6 and §7 verdicts, all read it.
         freshness: The freshness header's sentence, verbatim: what the
@@ -264,6 +267,7 @@ class MarketContextSection:
     freshness: str
     skew_lookback_days: int | None = None
     input_lines: tuple[str, ...] = ()
+    old_quotes: OldQuotes | None = None
 
 
 class RealizedStatus(StrEnum):
@@ -1033,6 +1037,7 @@ def _build_market_context(
         ),
         market_readings_quality=provenance_ledger.market_data_quality.value,
         alarm=provenance_ledger.alarm,
+        old_quotes=provenance_ledger.old_quotes,
         freshness=provenance_ledger.freshness_sentence,
         skew_lookback_days=market_env.skew_lookback_days,
         input_lines=_input_lines(provenance_ledger),
@@ -1617,10 +1622,9 @@ def _input_lines_html(lines: tuple[str, ...]) -> str:
 
 
 def _stale_suffix(mc: MarketContextSection) -> str:
-    """Return the mark beside a verdict computed on stale prices, or ""."""
-    if mc.alarm is None or mc.alarm.stale_mark is None:
-        return ""
-    return f" ({mc.alarm.stale_mark})"
+    """Return the mark beside a verdict computed on old prices, or ""."""
+    mark = stale_verdict_mark(mc.alarm, mc.old_quotes)
+    return "" if mark is None else f" ({mark})"
 
 
 def _section_leaves_out_note(count: int) -> str:
@@ -1768,6 +1772,8 @@ def _market_context_markdown(mc: MarketContextSection) -> list[str]:
         f"| Market readings | {mc.market_readings_quality} |",
         "",
     ]
+    if mc.old_quotes is not None:
+        lines += [f"> ⚠ {mc.old_quotes.sentence}", ""]
     return lines + _input_lines_markdown(mc.input_lines)
 
 
@@ -1790,6 +1796,12 @@ def _market_context_html(mc: MarketContextSection) -> str:
         if mc.skew_percentile is not None
         else "&mdash;"
     )
+    old_quotes_html = (
+        ""
+        if mc.old_quotes is None
+        else '<div class="caveat">&#9888;&#160;'
+        f"{escape(mc.old_quotes.sentence)}</div>"
+    )
     return f"""<h2>3. Market Context</h2>
 {caveat_html}
 <table>
@@ -1803,6 +1815,7 @@ def _market_context_html(mc: MarketContextSection) -> str:
 <tr><td>Market readings</td>\
 <td>{escape(mc.market_readings_quality)}</td></tr>
 </table>
+{old_quotes_html}
 {_input_lines_html(mc.input_lines)}"""
 
 

@@ -27,7 +27,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import (
     compliance_sections_at_ips_anchor,
     compliance_strip,
-    feed_stale_mark,
+    verdict_stale_mark,
 )
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
@@ -75,7 +75,7 @@ def _render_compliance_panel_logic(
         )
         return compliance_strip(
             compliance,
-            stale_mark=feed_stale_mark(
+            stale_mark=verdict_stale_mark(
                 resolution,
                 now=program_now(ips_config.program.timezone),
             ),

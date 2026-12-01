@@ -37,7 +37,11 @@ from deltadewa.analysis.monitor_scenario import (
     build_scenario,
     ips_anchor_dials,
 )
-from deltadewa.analysis.pricing_resolution import feed_alarm
+from deltadewa.analysis.pricing_resolution import (
+    feed_alarm,
+    old_quotes,
+    stale_verdict_mark,
+)
 from deltadewa.reporting.program_report import (
     ComplianceStanding,
     CostSection,
@@ -166,14 +170,21 @@ def metric_list(compliance: IpsComplianceSection) -> str:
     return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def feed_stale_mark(resolution: ResolvedInputs, *, now: datetime) -> str | None:
+def verdict_stale_mark(
+    resolution: ResolvedInputs,
+    *,
+    now: datetime,
+) -> str | None:
     """Return what a verdict on *resolution*'s prices says beside itself.
 
-    ``None`` while the one feed alarm is quiet; "on prices n sessions old"
-    while it is up. Aged at *now*, never at the start-up instant.
+    The feed alarm's mark ("on prices n sessions old") and that of any lot
+    on an old quote or fill, or ``None`` for neither. Aged at *now*, never
+    at the start-up instant.
     """
-    alarm = feed_alarm(resolution, now=now)
-    return None if alarm is None else alarm.stale_mark
+    return stale_verdict_mark(
+        feed_alarm(resolution, now=now),
+        old_quotes(resolution, now=now),
+    )
 
 
 def compliance_strip(
@@ -199,7 +210,7 @@ def compliance_strip(
     Args:
         compliance: This week's compliance result, computed at the IPS
             anchor via ``build_ips_compliance``.
-        stale_mark: :func:`feed_stale_mark` for the prices the book was
+        stale_mark: :func:`verdict_stale_mark` for the prices the book was
             graded on, or ``None``. It marks the verdict and never gates
             it: a breach on old prices is still shown as a breach.
         excluded_expired: ``ProtectionSection.excluded_expired_legs``

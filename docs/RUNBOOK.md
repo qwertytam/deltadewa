@@ -374,6 +374,7 @@ shows without a restart. The rule for each series is in
 |Past `feed_down_after_sessions`|**Still** the last good close|The amber PRICING FEED DOWN banner; `/health` `degraded`; the digest headline starts `PRICING FEED DOWN (n sessions)`; the compliance strip and digest §6 and §7 say "on prices n sessions old". When only the rate lags, the banner names it and they say "on a rate n sessions old"|
 |No chain cached or recorded, and a spot override pricing the book|Your spot, the rate, and any lot's opening fill|`PRICING FEED DOWN (no chain)`; `/health` `degraded`; the same places say "with no chain close"|
 |Nothing priced|Nothing|Both pages say so under a red banner; `/health` `degraded`. The digest still sends a short notice and pings, and writes no snapshot|
+|One lot's quote or opening fill is past the limit and older than the other prices|That lot's last good quote or fill, however old; everything else on current prices|**No alarm, and `/health` stays `ok`.** A warning in the header and digest §3, and the compliance strip and digest §6 and §7 say, for example, "1 lot on a quote 12 sessions old". `/health` counts them in `pricing.lots_on_old_quotes`. A thinly quoted contract can stay like this for weeks; **Market data** shows why its newer quotes are unusable. If its IV is badly wrong, that is what the emergency override is for|
 |One contract has no usable quote|That lot: `LAST_GOOD`, else `FILL`, else `UNMEASURED`|The Market data panel names the reason. An unmeasured lot leaves every whole-book verdict unmeasured|
 |The resolving code raises|The recorded history alone; if that raises too, nothing|`/health` `resolution_error` and `degraded`; the header says so; **the app still boots and the weekly email still sends and pings**|
 |The candidate surface cannot be built|Held lots are priced; candidates are not|`/health` `surface_error` and `degraded`|
@@ -1767,8 +1768,11 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   `FILL`, `OVERRIDE`, `EXPIRED`, `UNMEASURED`); `overrides`, each with your
   value and the feed's; `dividend_confirmed_at`; `spot_check`, the chain's
   spot against the CBOE index close (a check only, never a price);
-  `resolved_at`, when the app read the prices; and `newer_cached_session`
-  when the cache holds a later close: restart the app to price on it (§4.1).
+  `resolved_at`, when the app read the prices; `newer_cached_session`
+  when the cache holds a later close: restart the app to price on it (§4.1);
+  `oldest_quote_sessions_behind`, the age of the oldest quote or fill pricing
+  a lot; and `lots_on_old_quotes`, how many are past the limit while the
+  other prices are newer. Neither moves `status`.
 - **`resolution_error` is non-null when resolving the pricing inputs
   failed.** The book is then priced on the recorded history alone, or not at
   all; `status` reads `"degraded"`, and the app still boots and the weekly

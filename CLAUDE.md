@@ -543,7 +543,10 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
 - **One alarm, PRICING FEED DOWN** (`feed_alarm`), graded when asked, past
   `pricing_feed.feed_down_after_sessions`, with no chain close at all, or
   with nothing priced. The book is still priced on the last good close. Stale market readings, an active
-  override and a due dividend are said, never alarmed.
+  override and a due dividend are said, never alarmed. **One lot on a quote
+  or fill past the limit, among newer prices, is its own warning**
+  (`old_quotes`): header, the verdict marks and digest §3, and counted in
+  `/health`, which stays `ok`.
 - Prices are read **once, at start**: the 15:00 UTC refresh is followed by
   `docker compose restart app` (RUNBOOK §9). The chain is MarketData.app
   (`MARKETDATA_TOKEN`, read by the refresh job alone; one IP at a time, so

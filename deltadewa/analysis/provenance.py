@@ -15,7 +15,10 @@ Two neighbouring cases are stated but never raise that alarm:
   TTL: they feed the timing verdict, which already withholds itself on bad
   data, not the prices;
 - the dividend yield's confirmation age and any active override: review
-  items, not data quality.
+  items, not data quality;
+- a lot on a quote or fill past the limit while the other prices are newer:
+  warned, and marked beside the verdicts (:func:`~deltadewa.analysis.
+  pricing_resolution.old_quotes`).
 
 **Ages are computed when they are shown.** The app reads the feed once, at
 start; a process that is not restarted after a refresh fails must still
@@ -34,9 +37,11 @@ from deltadewa.analysis.market_environment import DataQuality
 from deltadewa.analysis.pricing_resolution import (
     FeedAlarm,
     InputOrigin,
+    OldQuotes,
     SeriesUse,
     feed_alarm,
     lagging_rate,
+    old_quotes,
     sessions_behind,
 )
 
@@ -168,6 +173,8 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
         alarm: PRICING FEED DOWN, or ``None``.
         lagging_rate: The rate's observation date when its age is what
             ``sessions_behind`` reports, else ``None``.
+        old_quotes: The lots on a quote or fill past the limit while the
+            other prices are newer, or ``None``.
         overrides: Every active override.
         dividend: The dividend yield's confirmation.
         unmeasured: One line per lot nothing prices, which every total
@@ -189,6 +196,7 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
     feed_down_after_sessions: int | None
     alarm: FeedAlarm | None
     lagging_rate: date | None = None
+    old_quotes: OldQuotes | None = None
     overrides: tuple[OverrideNote, ...] = ()
     dividend: DividendReview | None = None
     unmeasured: tuple[str, ...] = ()
@@ -337,6 +345,7 @@ def build_provenance_ledger(
         feed_down_after_sessions=resolution.feed_down_after_sessions,
         alarm=feed_alarm(resolution, now=now),
         lagging_rate=lagging_rate(resolution, now=now),
+        old_quotes=old_quotes(resolution, now=now),
         overrides=_override_notes(resolution, record, as_of),
         dividend=DividendReview(
             value=dividend.value,

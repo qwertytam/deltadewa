@@ -68,6 +68,12 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   with it. Stale market readings, an active override and a due dividend are
   said and no longer set `/health` to `degraded`. `/health` has a `pricing`
   block in place of `pricing_inputs` and `market_data.resolution`.
+- **A lot on an old quote is said, apart from the alarm.** A contract the
+  chain stops quoting is priced on its last good quote, or its opening fill,
+  however old. Past `feed_down_after_sessions`, and older than the other
+  prices, the header and digest §3 say so, the compliance strip and digest §6
+  and §7 are marked ("1 lot on a quote n sessions old"), and `/health` counts
+  it in `pricing.lots_on_old_quotes` with `status` unchanged.
 - **With nothing priced, the program says so.** Both pages show only the
   Market data panel and what to do, and the digest sends a short notice,
   pings its heartbeat and writes no snapshot.

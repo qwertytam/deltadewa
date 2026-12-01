@@ -255,6 +255,8 @@ def build_chrome(
                 "unmeasured",
             ),
         )
+    if ledger.old_quotes is not None:
+        children.append(_warning(ledger.old_quotes.sentence, "old-quote"))
     children.extend(
         _warning(note.sentence(), "override") for note in ledger.overrides
     )

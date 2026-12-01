@@ -590,6 +590,145 @@ def feed_alarm(
     )
 
 
+#: Origins whose volatility is read off a dated quote or fill, so it has an
+#: age of its own beside the prices'.
+_DATED_ORIGINS: Final = frozenset(
+    {InputOrigin.FETCHED, InputOrigin.LAST_GOOD, InputOrigin.FILL},
+)
+
+
+def _dated_lots(
+    resolution: ResolvedInputs,
+    *,
+    now: datetime,
+) -> list[tuple[int, date, InputOrigin]]:
+    """Each priced lot's quote or fill: its age at *now*, date and origin."""
+    return [
+        (
+            chain_sessions_behind(value.session, now=now),
+            value.session,
+            value.origin,
+        )
+        for value in resolution.legs.values()
+        if value.origin in _DATED_ORIGINS and value.session is not None
+    ]
+
+
+def oldest_quote_sessions(
+    resolution: ResolvedInputs,
+    *,
+    now: datetime,
+) -> int | None:
+    """Return the age in sessions of the oldest quote or fill pricing a lot.
+
+    ``None`` when no priced lot rests on a dated quote or fill.
+    """
+    ages = [age for age, _, _ in _dated_lots(resolution, now=now)]
+    return max(ages) if ages else None
+
+
+@dataclass(frozen=True)
+class OldQuotes:
+    """Lots priced on a quote or fill past the limit, among newer prices.
+
+    A warning of its own, not the feed alarm: the prices around these lots
+    are newer, so the feed is delivering. A thinly quoted contract can stay
+    like this for weeks, and an alarm that stayed up for it would hide a
+    real outage.
+
+    Attributes:
+        lots: How many.
+        oldest_sessions: The oldest one's age in sessions.
+        quotes: Whether any of them is priced on a quote.
+        fills: Whether any is priced on its opening fill.
+        limit: ``pricing_feed.feed_down_after_sessions``.
+
+    """
+
+    lots: int
+    oldest_sessions: int
+    quotes: bool
+    fills: bool
+    limit: int
+
+    @property
+    def _source(self) -> str:
+        if self.quotes and self.fills:
+            return "quotes or fills"
+        if self.fills:
+            return "its opening fill" if self.lots == 1 else "opening fills"
+        return "a quote" if self.lots == 1 else "quotes"
+
+    @property
+    def _age(self) -> str:
+        unit = "session" if self.oldest_sessions == 1 else "sessions"
+        age = f"{self.oldest_sessions} {unit} old"
+        return age if self.lots == 1 else f"up to {age}"
+
+    @property
+    def mark(self) -> str:
+        """What a verdict says beside itself."""
+        count = "1 lot" if self.lots == 1 else f"{self.lots} lots"
+        return f"{count} on {self._source} {self._age}"
+
+    @property
+    def sentence(self) -> str:
+        """The warning in one sentence, for a header or a report."""
+        count = "1 lot is" if self.lots == 1 else f"{self.lots} lots are"
+        return (
+            f"{count} priced on {self._source} {self._age}, past the limit "
+            f"of {self.limit}. See Market data."
+        )
+
+
+def old_quotes(
+    resolution: ResolvedInputs,
+    *,
+    now: datetime,
+) -> OldQuotes | None:
+    """Return the lots resting on an old quote or fill, or ``None``.
+
+    A lot counts when its quote or fill is more than
+    ``feed_down_after_sessions`` old at *now* **and** older than the close
+    the other prices are from. A lot as old as that close is the feed's
+    age, which :func:`feed_alarm` says.
+    """
+    limit = resolution.feed_down_after_sessions
+    if not resolution.priced or limit is None:
+        return None
+    close = resolution.priced_session
+    old = [
+        (age, origin)
+        for age, session, origin in _dated_lots(resolution, now=now)
+        if age > limit and (close is None or session < close)
+    ]
+    if not old:
+        return None
+    return OldQuotes(
+        lots=len(old),
+        oldest_sessions=max(age for age, _ in old),
+        quotes=any(origin is not InputOrigin.FILL for _, origin in old),
+        fills=any(origin is InputOrigin.FILL for _, origin in old),
+        limit=limit,
+    )
+
+
+def stale_verdict_mark(
+    alarm: FeedAlarm | None,
+    old: OldQuotes | None,
+) -> str | None:
+    """Return what a verdict says beside itself about its prices' age."""
+    parts = [
+        part
+        for part in (
+            None if alarm is None else alarm.stale_mark,
+            None if old is None else old.mark,
+        )
+        if part is not None
+    ]
+    return "; ".join(parts) or None
+
+
 def newer_cached_session(
     provider: MarketDataProvider,
     ips_config: IpsConfig | None,

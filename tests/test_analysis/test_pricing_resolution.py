@@ -7,6 +7,7 @@ so every IV the resolver solves has an exact expected answer.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -19,15 +20,19 @@ from deltadewa.analysis.pricing_resolution import (
     FeedInputs,
     InputOrigin,
     LegTerms,
+    OldQuotes,
     OpeningFill,
     ResolvedInputs,
     aged_origin,
     feed_alarm,
     lagging_rate,
+    old_quotes,
+    oldest_quote_sessions,
     origin_at,
     resolve_pricing_inputs,
     resolve_safely,
     sessions_behind,
+    stale_verdict_mark,
 )
 from deltadewa.constants import OptionType
 from deltadewa.ips_config import IpsPricingFeed
@@ -470,6 +475,81 @@ class TestTheAlarmNamesWhatIsOld:
             f"{SESSION} close.",
         )
         assert alarm.stale_mark == f"on a rate {alarm.sessions} sessions old"
+
+
+class TestOldQuotes:
+    """A lot past the limit among newer prices (decided 2026-12-01)."""
+
+    def test_a_quote_inside_the_limit_is_not_warned(self) -> None:
+        """The earlier session is one behind the chain's: within three."""
+        resolved = _resolve(
+            (_UNLISTED,),
+            feed=_feed(history=(_earlier_session(),)),
+        )
+
+        assert resolved.legs["old"].origin is InputOrigin.LAST_GOOD
+        assert old_quotes(resolved, now=_NEXT_DAY) is None
+        assert oldest_quote_sessions(resolved, now=_NEXT_DAY) == 1
+
+    def test_a_fill_past_the_limit_is_warned_as_a_fill(self) -> None:
+        stale_fill = replace(_fill(_UNLISTED), session=date(2026, 11, 2))
+        resolved = _resolve((_UNLISTED,), fills={"old": stale_fill})
+        assert resolved.legs["old"].origin is InputOrigin.FILL
+
+        old = old_quotes(resolved, now=_NEXT_DAY)
+
+        assert old is not None
+        assert (old.fills, old.quotes) == (True, False)
+        assert old.mark.startswith("1 lot on its opening fill ")
+
+    def test_when_everything_is_old_it_is_the_feeds_age_not_a_lots(
+        self,
+    ) -> None:
+        """A week on, the lot is exactly as old as the close: the alarm."""
+        resolved = _resolve()
+
+        assert feed_alarm(resolved, now=_A_WEEK_ON) is not None
+        assert old_quotes(resolved, now=_A_WEEK_ON) is None
+
+    @pytest.mark.parametrize(
+        ("lots", "quotes", "fills", "mark"),
+        [
+            (1, True, False, "1 lot on a quote 9 sessions old"),
+            (1, False, True, "1 lot on its opening fill 9 sessions old"),
+            (2, True, False, "2 lots on quotes up to 9 sessions old"),
+            (2, False, True, "2 lots on opening fills up to 9 sessions old"),
+            (
+                2,
+                True,
+                True,
+                "2 lots on quotes or fills up to 9 sessions old",
+            ),
+        ],
+    )
+    def test_the_wording(
+        self,
+        lots: int,
+        quotes: bool,
+        fills: bool,
+        mark: str,
+    ) -> None:
+        old = OldQuotes(lots, 9, quotes, fills, limit=3)
+
+        assert old.mark == mark
+        assert old.sentence.endswith(
+            "9 sessions old, past the limit of 3. See Market data.",
+        )
+
+    def test_the_mark_joins_the_feeds_own(self) -> None:
+        alarm = feed_alarm(_resolve(), now=_A_WEEK_ON)
+        assert alarm is not None
+        old = OldQuotes(1, 20, quotes=True, fills=False, limit=3)
+
+        assert stale_verdict_mark(alarm, old) == (
+            f"{alarm.stale_mark}; 1 lot on a quote 20 sessions old"
+        )
+        assert stale_verdict_mark(None, old) == old.mark
+        assert stale_verdict_mark(None, None) is None
 
 
 class TestAFault:
