@@ -96,17 +96,23 @@ class OverrideNote:
             return f"{value:,.2f}"
         return f"{value:.2%}"
 
+    @property
+    def _feed_words(self) -> str:
+        if self.fetched is None:
+            return "the feed has no figure"
+        return f"the feed says {self.show(self.fetched)}"
+
     def sentence(self) -> str:
         """Say what is pinned, how old it is, and what the feed says."""
-        feed = (
-            f"the feed says {self.show(self.fetched)}"
-            if self.fetched is not None
-            else "the feed has no figure"
-        )
         return (
             f"Override active: {self.label} is your "
-            f"{self.show(self.value)}, set {self.age_days}d ago; {feed}."
+            f"{self.show(self.value)}, set {self.age_days}d ago; "
+            f"{self._feed_words}."
         )
+
+    def row_words(self) -> str:
+        """Say it in the input's own table row, beside the pinned value."""
+        return f"Override, set {self.age_days}d ago; {self._feed_words}"
 
 
 @dataclass(frozen=True)

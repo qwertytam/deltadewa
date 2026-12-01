@@ -48,8 +48,8 @@ from deltadewa.marketdata import StaticProvider
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.layout_helpers import collect_text
 from tests.state_helpers import FlatFeedState
-from tests.test_app.test_design import _collect_text
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -664,9 +664,9 @@ class TestMarketDataSection:
 
         details = _find_by_class(layout, "market-data-details")
         assert details is not None
-        summary = _collect_text(details.children[0])
+        summary = collect_text(details.children[0])
         assert summary.startswith("What is the book priced on? Prices from")
-        body = _collect_text(details.children[1:])
+        body = collect_text(details.children[1:])
         assert "What is the book priced on?" not in body
 
     def test_one_heading_and_one_toc_link(

@@ -45,7 +45,7 @@ from tests.feed_fixtures import (
     session_of,
     write_book,
 )
-from tests.test_app.test_design import _collect_text, _find_by_class
+from tests.layout_helpers import collect_text, find_by_class
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -98,7 +98,7 @@ def _table_rows(node: object) -> list[list[str]]:
         if type(child).__name__ == "Tr":
             cells = child.children  # type: ignore[attr-defined]
             if cells and type(cells[0]).__name__ == "Td":
-                rows.append([_collect_text(cell) for cell in cells])
+                rows.append([collect_text(cell) for cell in cells])
             return
         nested = getattr(child, "children", None)
         if nested is not None and not isinstance(nested, str):
@@ -109,7 +109,7 @@ def _table_rows(node: object) -> list[list[str]]:
 
 
 def _market_data(page: Component) -> list[list[str]]:
-    view = _find_by_class(page, "market-data")
+    view = find_by_class(page, "market-data")
     return [] if view is None else _table_rows(view)
 
 
@@ -158,9 +158,9 @@ def _surfaces(tmp_path: Path, provider: MarketDataProvider) -> _Surfaces:
     return _Surfaces(
         monitor_market_data=_market_data(monitor_page),
         design_market_data=_market_data(design_page),
-        monitor=_collect_text(monitor_page),
-        design=_collect_text(design_page),
-        header=_collect_text(app.layout()),
+        monitor=collect_text(monitor_page),
+        design=collect_text(design_page),
+        header=collect_text(app.layout()),
         health=app.server.test_client().get("/health").get_json(),
         digest=digest,
         page_compliance=page_compliance,

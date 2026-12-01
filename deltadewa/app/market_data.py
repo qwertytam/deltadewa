@@ -38,7 +38,7 @@ from deltadewa.marketdata.releases import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import date, datetime
+    from datetime import datetime
 
     from dash.development.base_component import Component
 
@@ -47,11 +47,13 @@ if TYPE_CHECKING:
         ResolvedInputs,
         ResolvedValue,
     )
-    from deltadewa.analysis.provenance import ProvenanceLedger
+    from deltadewa.analysis.provenance import OverrideNote, ProvenanceLedger
     from deltadewa.ips_config import IpsConfig, IpsLiquidity
     from deltadewa.portfolio.book_record import BookRecord, LegRecord
 
 _DASH: Final = "—"
+#: The ledger's key for a spot override.
+_SPOT_KEY: Final = "book.spot"
 
 #: What the feed cannot measure, said beside the table that grades the rest.
 _UNMEASURED_LIQUIDITY: Final = (
@@ -127,13 +129,21 @@ def rate_words(value: ResolvedValue, *, now: datetime) -> str:
     return f"Last good, observed {value.session} ({behind} {unit} old)"
 
 
-def _origin_cell(value: ResolvedValue | None, *, now: datetime) -> html.Td:
+def _origin_cell(
+    value: ResolvedValue | None,
+    *,
+    now: datetime,
+    override: OverrideNote | None = None,
+) -> html.Td:
+    """Say where *value* came from; an override says its age and the feed's."""
     if value is None:
         return html.Td(_DASH)
-    return html.Td(
-        origin_words(value, now=now),
-        className=f"origin {ORIGIN_CLASS[value.origin]}",
+    text = (
+        override.row_words()
+        if override is not None and value.origin is InputOrigin.OVERRIDE
+        else origin_words(value, now=now)
     )
+    return html.Td(text, className=f"origin {ORIGIN_CLASS[value.origin]}")
 
 
 def _iv_text(value: ResolvedValue | None) -> str:
@@ -187,6 +197,7 @@ def _lot_row(
     leg: LegRecord,
     resolution: ResolvedInputs,
     policy: IpsLiquidity | None,
+    override: OverrideNote | None,
     *,
     now: datetime,
 ) -> html.Tr:
@@ -205,7 +216,7 @@ def _lot_row(
         [
             html.Td(lot_name(leg)),
             html.Td(_iv_text(value)),
-            _origin_cell(value, now=now),
+            _origin_cell(value, now=now, override=override),
             html.Td(bid_ask),
             html.Td(_spread_text(quote, policy)),
             html.Td(_open_interest_text(quote, policy, leg.quantity)),
@@ -262,7 +273,11 @@ def _book_rows(
                     if spot is None or spot.value is None
                     else f"{spot.value:,.2f}",
                 ),
-                _origin_cell(spot, now=now),
+                _origin_cell(
+                    spot,
+                    now=now,
+                    override=_overrides_by_key(ledger).get(_SPOT_KEY),
+                ),
                 html.Td(
                     "no chain cached or recorded"
                     if spot is None
@@ -317,11 +332,42 @@ def _book_rows(
     return rows
 
 
-def override_lines(ledger: ProvenanceLedger) -> list[Component]:
-    """List every active override, with its age and the feed's figure."""
+def _overrides_by_key(ledger: ProvenanceLedger) -> dict[str, OverrideNote]:
+    return {note.key: note for note in ledger.overrides}
+
+
+def _lot_key(position_id: str) -> str:
+    return f"leg.{position_id}.iv"
+
+
+def _rows_showing_an_override(resolution: ResolvedInputs) -> set[str]:
+    """Return the override keys a table row already says."""
+    shown: set[str] = set()
+    spot = resolution.spot
+    if spot is not None and spot.origin is InputOrigin.OVERRIDE:
+        shown.add(_SPOT_KEY)
+    shown.update(
+        _lot_key(position_id)
+        for position_id, value in resolution.legs.items()
+        if value.origin is InputOrigin.OVERRIDE
+    )
+    return shown
+
+
+def _unshown_overrides(
+    resolution: ResolvedInputs,
+    ledger: ProvenanceLedger,
+) -> list[Component]:
+    """List each override no row says, so none can be hidden.
+
+    A pin on an input that is not priced (an unpriced book) has no row
+    showing it.
+    """
+    shown = _rows_showing_an_override(resolution)
     return [
         html.P(note.sentence(), className="market-data-override")
         for note in ledger.overrides
+        if note.key not in shown
     ]
 
 
@@ -332,7 +378,6 @@ def build_market_data(
     ips_config: IpsConfig,
     *,
     now: datetime,
-    priced_session: date | None = None,
     heading: bool = True,
 ) -> html.Div:
     """Build the read-only Market data view.
@@ -343,8 +388,6 @@ def build_market_data(
         ledger: The provenance ledger for this request.
         ips_config: The policy (its ``liquidity`` grading).
         now: The instant ages are shown at (aware).
-        priced_session: Overrides the ledger's session in the lot table's
-            caption; ``None`` uses the ledger's.
         heading: Whether the view starts with :func:`heading_sentence`.
             ``False`` where the caller already shows it, as ``/monitor``
             does in its collapsed summary.
@@ -353,7 +396,8 @@ def build_market_data(
         The view.
 
     """
-    session = priced_session or ledger.priced_session
+    session = ledger.priced_session
+    overrides = _overrides_by_key(ledger)
     children: list[Component] = []
     if heading:
         children.append(
@@ -368,7 +412,13 @@ def build_market_data(
             _table(
                 _LOT_HEADER,
                 [
-                    _lot_row(leg, resolution, ips_config.liquidity, now=now)
+                    _lot_row(
+                        leg,
+                        resolution,
+                        ips_config.liquidity,
+                        overrides.get(_lot_key(leg.position_id)),
+                        now=now,
+                    )
                     for leg in record.legs
                 ],
             ),
@@ -392,7 +442,7 @@ def build_market_data(
             _book_rows(resolution, ledger, now=now),
         ),
     )
-    children.extend(override_lines(ledger))
+    children.extend(_unshown_overrides(resolution, ledger))
     children.extend(
         html.P(note, className="market-data-note") for note in ledger.notes
     )
