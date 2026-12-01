@@ -323,6 +323,7 @@ class _Report:
     snapshots: int = 0
     changed: list[Path] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    yaml_files: list[str] = field(default_factory=list)
 
     def lines(self, export_dir: Path, *, wrote: bool) -> list[str]:
         out = [
@@ -335,6 +336,12 @@ class _Report:
             ),
         ]
         out.extend(f"  {path.relative_to(export_dir)}" for path in self.changed)
+        if self.yaml_files:
+            out.append(
+                f"not converted: {len(self.yaml_files)} YAML file(s). A book "
+                "exported to YAML by 2.x will not import into 3.0.0:",
+            )
+            out.extend(f"  {name}" for name in self.yaml_files)
         out.extend(f"PROBLEM: {problem}" for problem in self.problems)
         return out
 
@@ -395,6 +402,11 @@ def _plan(export_dir: Path) -> tuple[_Report, dict[Path, str]]:
     report.books = len(books)
     report.history_files = len(history)
     report.snapshots = len(snapshots)
+    report.yaml_files = sorted(
+        path.name
+        for pattern in ("*.yaml", "*.yml")
+        for path in export_dir.glob(pattern)
+    )
     plans: tuple[tuple[list[Path], Callable[[str], str]], ...] = (
         (books, _convert_json_text(convert_book)),
         (history, _convert_history_text),

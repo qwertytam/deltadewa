@@ -240,6 +240,30 @@ class TestADryRun:
         assert "history/marks.jsonl" in out
         assert "Dry run: nothing was written" in out
 
+    def test_a_yaml_export_is_named_as_not_converted(
+        self,
+        exports: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The picker lists YAML books too; none is converted or judged."""
+        _write(exports / "designexport.yaml", "positions: []\n")
+
+        assert main(["--export-dir", str(exports), "--write"]) == 0
+
+        out = capsys.readouterr().out
+        assert "not converted: 1 YAML file(s)" in out
+        assert "  designexport.yaml" in out
+        assert (exports / "designexport.yaml").read_text() == "positions: []\n"
+
+    def test_with_no_yaml_nothing_is_said_of_it(
+        self,
+        exports: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        main(["--export-dir", str(exports)])
+
+        assert "YAML" not in capsys.readouterr().out
+
     def test_it_lists_the_policy_keys_to_change(
         self,
         exports: Path,

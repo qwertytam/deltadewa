@@ -157,7 +157,7 @@ curl -m 5 http://<droplet-public-ip>:8050/health
 # From a machine ON the tailnet: must succeed
 curl http://<tailscale-ip>:8050/health
 # expected: {"status":"ok", ...} — read past "status" though: check
-# boot_wiring.ips_loaded too (§12, #309). /health returns 200 even when
+# boot_wiring.ips_loaded.ok too (§12, #309). /health returns 200 even when
 # degraded, by design, so a bare 200 here doesn't confirm the IPS policy
 # actually loaded.
 ```
@@ -250,7 +250,7 @@ docker compose logs -f app
 # Restart (no rebuild)
 docker compose restart app
 
-# Health check — read past "status": "ok"; check boot_wiring.ips_loaded
+# Health check — read past "status": "ok"; check boot_wiring.ips_loaded.ok
 # too (§12, #309). /health returns 200 even when degraded, by design, so
 # a bare 200 here doesn't confirm the policy actually loaded.
 curl http://<tailscale-ip>:8050/health
@@ -512,7 +512,7 @@ docker compose up -d
 curl http://<tailscale-ip>:8050/health
 # expect: "state_loaded": true; "pricing": priced true, priced_session the
 # latest close, legs_by_origin with no UNMEASURED. After an ips.yaml edit, check
-# boot_wiring.ips_loaded too (§12, #309): /health returns 200 even when
+# boot_wiring.ips_loaded.ok too (§12, #309): /health returns 200 even when
 # degraded, by design, so a bare 200 here won't catch a policy file that
 # failed to load or a rebuild that was never cut over.
 ```
@@ -802,7 +802,7 @@ curl http://<new-tailscale-ip>:8050/health   # state_loaded should be true
 # it once, at start). A refresh exit of 1 is normal when FRED's VIXCLS lags
 # (§11), so read the market_data.series qualities, not just the exit code.
 # Then check `pricing`: priced true, priced_session the latest close. Check
-# boot_wiring.ips_loaded too (§12, #309): /health returns 200 even when
+# boot_wiring.ips_loaded.ok too (§12, #309): /health returns 200 even when
 # degraded, by design, so 200 alone doesn't confirm the restored
 # config/ips.yaml actually loaded.
 
@@ -1085,8 +1085,8 @@ one problem per run; work through it rather than guessing:
      rename, carry the OLD value across under the NEW name — never
      substitute the example's placeholder for a value you actually have.
 5. **Rebuild and re-run §4's pre-flight**, then confirm `/health` shows
-   both `boot_wiring.ips_loaded` and no unrecognised-key warning you
-   didn't knowingly accept.
+   `boot_wiring.ips_loaded.ok: true`, and that §4's check printed no
+   unrecognised-key warning you didn't knowingly accept.
 6. **Every value tagged PROVISIONAL is an open policy decision, not a
    closed recovery step.** File it (an issue, or however this program
    normally tracks open decisions) so it doesn't quietly stay a guess.
@@ -1286,11 +1286,30 @@ neither needs adjusting.
 3.0.0 prices the program on the feed. It keeps no reader for a 2.x file, so
 the saved book, the position history and the weekly snapshots are converted
 once. The converter backs up every file it changes and checks that each one
-loads. It prints file names and counts, never a value.
+loads. It prints file names and counts. A `PROBLEM:` line also quotes the
+error, which can repeat a stored value: do not paste one anywhere public.
+It converts JSON only, and names any YAML file in `exports/`: a book
+exported to YAML by 2.x will not import into 3.0.0.
 
-**Before you start:** pick a time when no weekly digest is due, and check
-that today's `/health` reads `ok` and `.env` carries `MARKETDATA_TOKEN`. Note
-today's `history_cli status` start date.
+**Before you start:**
+
+- Pick a time when no weekly digest is due.
+- Check that today's `/health` reads `ok` and `.env` carries
+  `MARKETDATA_TOKEN`.
+- Note what `history_cli status` prints: the start date, and the counts of
+  marks, fills and book edits.
+- **Pause both crontabs** until the end: comment out the refresh and digest
+  lines (`crontab -e`) and the backup line (`sudo crontab -e`). The refresh
+  line ends in `restart app`, which starts a stopped app, here against files
+  half converted. The converter takes no history lock, so a job that writes
+  while it runs can be lost, and the backup would push a half-converted tree.
+- **Keep your 2.x policy.** Step 2 deletes keys that 2.x requires, so going
+  back needs this copy. Keep it outside the checkout, so it is never
+  committed or built into an image:
+
+  ```bash
+  cp -p ~/deltadewa/config/ips.yaml ~/ips-2.x.yaml
+  ```
 
 ```bash
 cd ~/deltadewa
@@ -1298,16 +1317,20 @@ cd ~/deltadewa
 git fetch --tags
 git checkout <tag>
 
-# 2. Edit config/ips.yaml (it is yours: nothing edits it for you). The dry
-#    run in step 5 prints every key to remove or rename and every new one.
-#    In short: delete pricing_inputs, pricing_feed.adopt,
-#    pricing_feed.chain_source and liquidity.observation_max_age_days;
-#    rename pricing_feed.max_quote_age_sessions to feed_down_after_sessions
-#    and market_environment.spot_divergence_warn_pct to
-#    index_spot_divergence_warn_pct; add review.dividend_yield_max_age_days.
+# 2. Edit config/ips.yaml (it is yours: nothing edits it for you).
+#    Delete: pricing_inputs, pricing_feed.adopt, pricing_feed.chain_source
+#      and liquidity.observation_max_age_days.
+#    Rename: pricing_feed.max_quote_age_sessions to feed_down_after_sessions,
+#      and market_environment.spot_divergence_warn_pct to
+#      index_spot_divergence_warn_pct.
+#    Add: review.dividend_yield_max_age_days.
+#    pricing_feed is now required, with rate_series,
+#      feed_down_after_sessions, max_spread_pct and
+#      override_warn_vol_points. If you had no such section, copy it.
 #    config/ips.example.yaml shows each.
 
-# 3. Build both, and check the baked policy before cutover.
+# 3. Build both, and check the baked policy before cutover. If the check
+#    fails it names the key: fix config/ips.yaml, build again, check again.
 docker compose build app jobs
 docker compose run --rm app python -m deltadewa.ips_config \
     --check config/ips.yaml
@@ -1322,20 +1345,20 @@ docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_3
 docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_3 \
     --write
 
-# 7. Refresh, so the chain history has today's quotes and rate.
+# 7. Refresh. This also adds today's rate to the chain history when 2.x had
+#    already recorded the session without one.
 docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh
 
 # 8. Cut over.
 docker compose up -d
 ```
 
-- Step 5 exits `0` and ends "Dry run: nothing was written". A `PROBLEM:` line
-  names a file it cannot convert; step 6 then writes nothing. A file saved by
-  1.x is converted with tag `v2.0.1` first (§7).
+- Step 5 ends "Dry run: nothing was written". It exits `0` when it prints no
+  `PROBLEM:` line and `1` when it does. A `PROBLEM:` line names a file it
+  cannot convert, and step 6 then writes nothing. A file saved by 1.x is
+  converted with tag `v2.0.1` first (§7).
 - Step 6 exits `0`. If it exits `1` with "Converted, but some files do not
-  load", **do not start the app**: copy the files in
-  `exports/upgrade-backup-3.0.0/` back over the converted ones (same relative
-  paths), keep the printed names, and check out the previous tag.
+  load", **do not start the app**: keep the printed names and go back, below.
 - Step 8 starts the app, which reads the cache step 7 wrote.
 
 **Verify:**
@@ -1347,18 +1370,33 @@ docker compose up -d
 2. `/design` → **Market data**: every lot has an IV and a quote. Confirm the
    dividend yield there if it is due.
 3. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
-   status`: the same start date as before.
-4. The crontab's refresh line is the 15:00 UTC one above, with the restart.
+   status`: the same start date and the same counts of marks, fills and book
+   edits as before.
+4. **Restore both crontabs.** The refresh line is the 15:00 UTC one above,
+   with the restart.
 
 **Expect in the first digest:** §4 names each lot whose IV went from a typed
 value to the feed as re-priced, not carry, and the week-over-week comparison
 has no feed status to compare with.
 
 **Going back** is safe only before the first change under 3.0.0 (a trade, an
-override, a dividend edit or a weekly mark): stop the app, copy
-`exports/upgrade-backup-3.0.0/` back, check out the previous tag, `docker
-compose build app jobs` and `docker compose up -d`. Delete the backup folder
-once you are satisfied.
+override, a dividend edit or a weekly mark). With the crontabs still paused:
+
+```bash
+cd ~/deltadewa
+docker compose stop app
+# The files under exports/ belong to the container's user (§1), so copy as
+# root. -a keeps their owner.
+sudo cp -a exports/upgrade-backup-3.0.0/. exports/
+cp -p ~/ips-2.x.yaml config/ips.yaml
+git checkout <previous tag>
+docker compose build app jobs
+docker compose up -d
+```
+
+Then check `/health` as above and restore both crontabs. Once you are
+satisfied with 3.0.0, delete `exports/upgrade-backup-3.0.0/` (with `sudo`)
+and `~/ips-2.x.yaml`.
 
 **Log rotation (#244)** — install once, as root:
 
@@ -1669,7 +1707,8 @@ ls -la ~/deltadewa/exports/reports/weekly/ | tail -5
 ls -la ~/deltadewa/cache/
 
 # Last backup commit actually pushed
-cd ~/deltadewa/exports && git log -1 --format='%H %ci'
+# (exports/ is a root-owned git repo, so ask as root.)
+sudo git -C ~/deltadewa/exports log -1 --format='%H %ci'
 
 # The app's own view of data freshness AND boot-wiring health (#309)
 curl http://<tailscale-ip>:8050/health

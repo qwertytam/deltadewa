@@ -11,10 +11,10 @@
 #     policy choice with no code fallback (deltadewa/ips_config.py has no
 #     default for it). Change these; the numbers here are illustrative, not
 #     a recommendation.
-#   - unmarked, in market_environment, sizing, vega, pricing_inputs,
-#     maturity_buckets or maturity_selection — required, with no code
-#     fallback either (2.0.0, #527): every key in these six sections must be
-#     written. The value shown is a reasoned starting point, not your policy.
+#   - unmarked, in market_environment, sizing, vega, maturity_buckets or
+#     maturity_selection — required, with no code fallback either (2.0.0,
+#     #527): every key in these five sections must be written. The value
+#     shown is a reasoned starting point, not your policy.
 #   - unmarked elsewhere — identical to the built-in default
 #     deltadewa/ips_config.py falls back to if the field is omitted. Shown
 #     explicitly so the template is a complete, working file. Still yours to

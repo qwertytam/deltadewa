@@ -488,6 +488,19 @@ a decision.
 - An active override is said in its own Market data row. The list under the
   tables keeps only an override no row can show.
 - `/monitor`'s collapsed Market data summary is the panel's heading line.
+- Ages are worked out when a page or `/health` is built, and no label fixed
+  at start states one. When the rate is what is old, the alarm, the header
+  and the verdict mark name it ("on a rate n sessions old"): A3 worded only
+  the close.
+- With no compliance row measured, the strip says nothing could be checked.
+
+**Kept, and worth knowing**
+
+- A history session with no rate row, as every 2.x one is, is solved at
+  today's rate when its quote prices a lot. A later refresh of the same
+  session adds the row.
+- The roll cost estimate alone still falls back to the held lot's IV where a
+  chain is cached but cannot price the new strike (A5's "as today").
 
 **Removed earlier or in addition**
 
@@ -1057,8 +1070,9 @@ About 30 minutes, unaided, ending in the review-session confirm:
 
 **Cold reader.**
 
-- The 9c.1 baseline book was net short. Its tranche-two short put outweighed
-  the spread's long leg, which is why the reader saw a negative hedge gain.
+- The invented 9c.1 baseline book was net short. Its tranche-two short put
+  outweighed the spread's long leg, which is why the reader saw a negative
+  hedge gain.
   The offset ratio's sign is correct (`analysis/monitor_scenario.py:176`), so
   the book was not realistic.
 - **Re-baseline before 9c.3** on a realistic invented book: an invented

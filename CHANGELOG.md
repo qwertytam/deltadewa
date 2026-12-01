@@ -63,6 +63,10 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   at-the-money IV, or at VIX as a labelled proxy.
 - **`/monitor`'s collapsed Market data section says what the book is priced
   on** in its summary line.
+- **Wording.** With no compliance row measured, the strip says nothing could
+  be checked, not that nothing is out of policy. A withheld timing verdict
+  says "market readings" (VIX, term structure, SKEW), so "market data" means
+  only what prices the book.
 
 ### Added
 

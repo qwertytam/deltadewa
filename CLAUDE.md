@@ -531,7 +531,10 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
   fill), EXPIRED, else UNMEASURED. With no spot or no rate the book is
   unpriced and every page and the digest say so.
 - **A lot nothing prices is left out of the priced book and every whole-book
-  verdict reads unmeasured.** Candidates the chain cannot price are unmeasured.
+  verdict reads unmeasured.** Candidates the chain cannot price are unmeasured
+  (the roll cost estimate alone falls back to the held lot's IV, #521).
+- **Say an age as of the reader's instant.** The feed is read once, so no
+  label fixed at start may state one.
 - **One alarm, PRICING FEED DOWN** (`feed_alarm`), graded when asked, past
   `pricing_feed.feed_down_after_sessions` or with nothing priced. The book is
   still priced on the last good close. Stale market readings, an active
