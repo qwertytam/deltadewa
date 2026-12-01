@@ -1,505 +1,286 @@
-"""Tests for deltadewa.analysis.provenance (Batch 3d / #367)."""
+"""The one freshness channel (9c.3, A3): what the ledger says, and when.
+
+The ledger is what the pages' header, the Market data panel, ``/health`` and
+the digest all read. One alarm: the feed's prices past the limit, or nothing
+priced. Everything else it states without alarming.
+"""
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
-from deltadewa.portfolio.stamps import MarketParameterStamps
+import pytest
 
-from deltadewa.analysis.market_environment import DataQuality, MarketEnvironment
+from deltadewa.analysis.market_environment import (
+    DataQuality,
+    MarketEnvironment,
+)
+from deltadewa.analysis.pricing_resolution import (
+    InputOrigin,
+    ResolvedInputs,
+    ResolvedValue,
+)
 from deltadewa.analysis.provenance import (
-    Freshness,
-    InputKind,
     ProvenanceLedger,
     build_provenance_ledger,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.ips_config import IpsPricingInputs
-from deltadewa.portfolio.core import OptionPortfolio
-from tests.book_helpers import FlatVolPortfolio
-from tests.clock_helpers import days_from_today
-
-_AS_OF_DATE = date(2026, 8, 26)
-_POLICY = IpsPricingInputs(
-    spot_max_age_days=1,
-    volatility_max_age_days=7,
-    risk_free_rate_max_age_days=30,
-    dividend_yield_max_age_days=90,
+from deltadewa.ips_config import IpsReview
+from deltadewa.portfolio.book_record import (
+    BookRecord,
+    DividendYield,
+    LegRecord,
+    Override,
 )
 
+_NEW_YORK = ZoneInfo("America/New_York")
+_NOW = datetime(2026, 11, 17, 12, tzinfo=_NEW_YORK)
+_A_WEEK_ON = datetime(2026, 11, 24, 12, tzinfo=_NEW_YORK)
+_SESSION = date(2026, 11, 16)
+_AS_OF = date(2026, 11, 17)
+_REVIEW = IpsReview(dividend_yield_max_age_days=105)
 
-def _make_environment(
+
+def _stamp(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, 12, tzinfo=_NEW_YORK)
+
+
+def _lot(position_id: str, override: Override | None = None) -> LegRecord:
+    return LegRecord(
+        position_id=position_id,
+        option_type=OptionType.PUT,
+        strike_price=4000.0,
+        maturity_date=_stamp(date(2027, 12, 17)),
+        quantity=5,
+        contract_size=100,
+        exercise_style=ExerciseStyle.EUROPEAN,
+        volatility_override=override,
+    )
+
+
+def _value(
+    value: float | None,
+    origin: InputOrigin = InputOrigin.FETCHED,
     *,
-    data_quality: DataQuality = DataQuality.LIVE,
-    as_of: datetime | None = None,
+    detail: str = "detail",
+    fetched: float | None = None,
+) -> ResolvedValue:
+    return ResolvedValue(
+        value,
+        origin,
+        detail,
+        session=_SESSION,
+        fetched=fetched,
+    )
+
+
+def _resolution(
+    legs: dict[str, ResolvedValue] | None = None,
+    *,
+    spot: ResolvedValue | None = None,
+    priced: bool = True,
+    error: str | None = None,
+    surface_error: str | None = None,
+) -> ResolvedInputs:
+    return ResolvedInputs(
+        spot=(spot or _value(5000.0)) if priced else None,
+        risk_free_rate=_value(0.045) if priced else None,
+        dividend_yield=0.013,
+        legs=legs or {},
+        readings={},
+        series=(),
+        priced_session=_SESSION if priced else None,
+        rate_session=_SESSION if priced else None,
+        feed_down_after_sessions=3,
+        error=error,
+        resolved_at=_NOW,
+        surface_error=surface_error,
+    )
+
+
+def _environment(
+    quality: DataQuality = DataQuality.CACHED,
 ) -> MarketEnvironment:
     return MarketEnvironment(
         vix=18.0,
-        regime_band_position_pct=50.0,
+        regime_band_position_pct=30.0,
         regime_label=None,
-        skew_index=120.0,
-        skew_percentile=0.5,
-        term_structure={"VIX": 18.0, "VIX3M": 19.0, "VIX6M": 20.0},
+        skew_index=None,
+        skew_percentile=None,
+        term_structure=None,
         term_shape=None,
         forward_vol_front_3m=None,
         hedge_cost_verdict=None,
-        data_quality=data_quality,
+        data_quality=quality,
+        as_of=_stamp(_SESSION),
+        oldest_series="skew",
+    )
+
+
+def _ledger(
+    record: BookRecord | None = None,
+    resolution: ResolvedInputs | None = None,
+    *,
+    quality: DataQuality = DataQuality.CACHED,
+    now: datetime = _NOW,
+    as_of: date = _AS_OF,
+) -> ProvenanceLedger:
+    return build_provenance_ledger(
+        _environment(quality),
+        record or BookRecord(),
+        _REVIEW,
+        resolution=resolution or _resolution(),
         as_of=as_of,
+        now=now,
     )
 
 
-def _make_portfolio(
-    *,
-    stamps: MarketParameterStamps | None = None,
-) -> OptionPortfolio:
-    return FlatVolPortfolio(
-        spot_price=5000.0,
-        volatility=0.2,
-        risk_free_rate=0.04,
-        dividend_yield=0.01,
-        default_exercise_style=ExerciseStyle.EUROPEAN,
-        stamps=stamps,
+class TestTheFreshnessLine:
+    def test_current_prices_name_their_close(self) -> None:
+        ledger = _ledger()
+
+        assert ledger.alarm is None
+        assert ledger.freshness_sentence == (
+            f"Prices from the {_SESSION} close."
+        )
+
+    def test_behind_inside_the_limit_says_how_far(self) -> None:
+        ledger = _ledger(now=datetime(2026, 11, 18, 12, tzinfo=_NEW_YORK))
+
+        assert ledger.alarm is None
+        assert "(1 session behind)" in ledger.freshness_sentence
+
+    def test_past_the_limit_it_is_the_alarm(self) -> None:
+        ledger = _ledger(now=_A_WEEK_ON)
+
+        assert ledger.alarm is not None
+        assert ledger.freshness_sentence == ledger.alarm.sentence
+        assert ledger.freshness_sentence.startswith("PRICING FEED DOWN")
+
+    def test_unpriced_says_so(self) -> None:
+        ledger = _ledger(resolution=_resolution(priced=False))
+
+        assert not ledger.priced
+        assert "nothing is priced" in ledger.freshness_sentence
+
+
+class TestOnlyTheFeedAlarms:
+    @pytest.mark.parametrize(
+        "quality",
+        [DataQuality.STALE, DataQuality.STATIC, DataQuality.UNAVAILABLE],
     )
-
-
-class TestFreshnessSeverity:
-    """UNKNOWN must outrank AGING — unbounded damage beats bounded damage."""
-
-    def test_unknown_outranks_aging(self) -> None:
-        environment = _make_environment(data_quality=DataQuality.LIVE)
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                # 40 days stale against a 30-day policy: AGING.
-                risk_free_rate_as_of=datetime(2026, 7, 17, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        # spot/dividend were never stamped at all: UNKNOWN, and must win.
-        assert ledger.worst is not None
-        assert ledger.worst.freshness is Freshness.UNKNOWN
-        assert ledger.worst.key in {"book.spot", "book.dividend_yield"}
-
-
-class TestHandEnteredGrading:
-    """Each hand-entered input is graded independently, on its own band."""
-
-    def test_never_stamped_book_inputs_are_unknown_not_fresh(self) -> None:
-        """A book that predates #367 must not read as freshly confirmed."""
-        environment = _make_environment()
-        portfolio = _make_portfolio()  # no stamps at all
-
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-
-        book_entries = {
-            entry.key: entry
-            for entry in ledger.by_kind(InputKind.HAND_ENTERED)
-            if entry.key.startswith("book.")
-        }
-        assert len(book_entries) == 3
-        for entry in book_entries.values():
-            assert entry.freshness is Freshness.UNKNOWN
-            assert entry.as_of is None
-            assert entry.age_days is None
-
-    def test_stamp_within_policy_is_fresh(self) -> None:
-        environment = _make_environment()
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 8, 25, tzinfo=UTC),  # 1 day ago
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        spot = next(e for e in ledger.entries if e.key == "book.spot")
-        assert spot.freshness is Freshness.FRESH
-        assert spot.age_days == 1
-
-    def test_stamp_past_policy_is_aging(self) -> None:
-        environment = _make_environment()
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                # 5 days ago, past the 1-day spot policy.
-                spot_as_of=datetime(2026, 8, 21, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        spot = next(e for e in ledger.entries if e.key == "book.spot")
-        assert spot.freshness is Freshness.AGING
-        assert spot.age_days == 5
-
-    def test_per_leg_iv_is_graded_independently(self) -> None:
-        environment = _make_environment()
-        portfolio = _make_portfolio()
-        # Maturity only needs to be unexpired at add-time (#365) — the
-        # provenance grading below is entirely driven by volatility_as_of
-        # vs. the absolute _AS_OF_DATE, so the maturity itself is seeded
-        # off the program clock rather than pinned.
-        maturity = days_from_today(365)
-        portfolio.add_position(
-            strike_price=4500.0,
-            maturity_date=maturity,
-            quantity=10,
-            option_type=OptionType.PUT,
-            volatility_as_of=datetime(2026, 8, 25, tzinfo=UTC),  # fresh
-        )
-        portfolio.add_position(
-            strike_price=4000.0,
-            maturity_date=maturity,
-            quantity=10,
-            option_type=OptionType.PUT,
-            volatility_as_of=datetime(2026, 8, 1, tzinfo=UTC),  # stale
-        )
-
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-
-        leg_entries = ledger.by_kind(InputKind.HAND_ENTERED)
-        legs = [e for e in leg_entries if e.key.startswith("leg.")]
-        assert len(legs) == 2
-        freshnesses = {e.freshness for e in legs}
-        assert freshnesses == {Freshness.FRESH, Freshness.AGING}
-
-    def test_no_positions_yields_no_leg_entries(self) -> None:
-        environment = _make_environment()
-        portfolio = _make_portfolio()
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        assert not any(e.key.startswith("leg.") for e in ledger.entries)
-
-
-class TestMarketDataEntry:
-    """The fetched market-data channel is one entry among the others."""
-
-    def test_live_market_data_is_fresh(self) -> None:
-        environment = _make_environment(
-            data_quality=DataQuality.LIVE,
-            as_of=datetime(2026, 8, 26, tzinfo=UTC),
-        )
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                risk_free_rate_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                dividend_yield_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        market = next(e for e in ledger.entries if e.key == "market_data")
-        assert market.freshness is Freshness.FRESH
-        assert market.quality is DataQuality.LIVE
-
-    def test_unavailable_market_data_is_missing(self) -> None:
-        environment = _make_environment(data_quality=DataQuality.UNAVAILABLE)
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                risk_free_rate_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                dividend_yield_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        assert ledger.worst is not None
-        assert ledger.worst.key == "market_data"
-        assert ledger.worst.freshness is Freshness.MISSING
-        assert ledger.needs_banner is True
-
-
-class TestNeedsBanner:
-    """The banner mounts only for actionable conditions, never CACHED alone."""
-
-    def test_all_fresh_needs_no_banner(self) -> None:
-        environment = _make_environment(
-            data_quality=DataQuality.LIVE,
-            as_of=datetime(2026, 8, 26, tzinfo=UTC),
-        )
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                risk_free_rate_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                dividend_yield_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        assert ledger.needs_banner is False
-
-    def test_cached_market_data_alone_does_not_mount_banner(self) -> None:
-        """#368: a normal CACHED read (e.g. VIX's routine FRED lag) is fine."""
-        environment = _make_environment(
-            data_quality=DataQuality.CACHED,
-            as_of=datetime(2026, 8, 20, tzinfo=UTC),
-        )
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                risk_free_rate_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                dividend_yield_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        assert ledger.needs_banner is False
-
-    def test_one_unconfirmed_hand_entered_input_mounts_banner(self) -> None:
-        environment = _make_environment(
-            data_quality=DataQuality.LIVE,
-            as_of=datetime(2026, 8, 26, tzinfo=UTC),
-        )
-        portfolio = _make_portfolio()  # no stamps: UNKNOWN
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        assert ledger.needs_banner is True
-
-
-class TestCombinedQuality:
-    """The digest and /health read this without a new grade vocabulary."""
-
-    def test_all_fresh_reports_market_data_quality(self) -> None:
-        environment = _make_environment(data_quality=DataQuality.LIVE)
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                risk_free_rate_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                dividend_yield_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        assert ledger.combined_quality is DataQuality.LIVE
-
-    def test_stale_hand_entered_input_turns_combined_quality(self) -> None:
-        """#367's acceptance: a stale hand-entered input can turn the grade."""
-        environment = _make_environment(
-            data_quality=DataQuality.LIVE,
-            as_of=datetime(2026, 8, 26, tzinfo=UTC),
-        )
-        portfolio = _make_portfolio()  # UNKNOWN book inputs
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        # UNKNOWN maps to STATIC, worse than the LIVE market data alone.
-        assert ledger.combined_quality is DataQuality.STATIC
-
-    def test_market_data_worse_than_hand_entered_wins(self) -> None:
-        environment = _make_environment(data_quality=DataQuality.STALE)
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                risk_free_rate_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                dividend_yield_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        assert ledger.combined_quality is DataQuality.STALE
-
-
-class TestByKind:
-    def test_filters_to_requested_kind(self) -> None:
-        environment = _make_environment()
-        portfolio = _make_portfolio()
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
-        fetched = ledger.by_kind(InputKind.FETCHED)
-        hand_entered = ledger.by_kind(InputKind.HAND_ENTERED)
-        assert {e.key for e in fetched} == {"market_data"}
-        assert all(e.kind is InputKind.HAND_ENTERED for e in hand_entered)
-        assert len(fetched) + len(hand_entered) == len(ledger.entries)
-
-
-class TestWorstOf:
-    """/health's pricing_inputs object must never borrow market_data's grade."""
-
-    def test_worst_of_hand_entered_ignores_a_worse_market_data_channel(
+    def test_stale_market_readings_are_noted_not_alarmed(
         self,
+        quality: DataQuality,
     ) -> None:
-        environment = _make_environment(data_quality=DataQuality.UNAVAILABLE)
-        portfolio = _make_portfolio(
-            stamps=MarketParameterStamps(
-                spot_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                risk_free_rate_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-                dividend_yield_as_of=datetime(2026, 8, 26, tzinfo=UTC),
-            ),
-        )
-        ledger = build_provenance_ledger(
-            environment,
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        )
+        ledger = _ledger(quality=quality)
 
-        assert ledger.worst is not None
-        assert ledger.worst.key == "market_data"  # the true overall worst
-        worst_hand_entered = ledger.worst_of(InputKind.HAND_ENTERED)
-        assert worst_hand_entered is not None
-        assert worst_hand_entered.freshness is Freshness.FRESH
+        assert ledger.alarm is None
+        assert ledger.market_readings_note is not None
+        assert "they do not price the book" in ledger.market_readings_note
 
-    def test_worst_of_returns_none_for_an_empty_kind(self) -> None:
-        """A ledger built with no hand-entered entries reports None, not a
-        crash — worst_of must not assume every kind is represented.
-        """
-        environment = _make_environment(data_quality=DataQuality.LIVE)
-        market_entry = build_provenance_ledger(
-            environment,
-            _make_portfolio(),
-            _POLICY,
-            as_of=_AS_OF_DATE,
-        ).entries[0]  # the synthetic "market_data" FETCHED entry
+    def test_current_market_readings_say_nothing(self) -> None:
+        assert _ledger().market_readings_note is None
 
-        ledger = ProvenanceLedger(
-            entries=(market_entry,),
-            market_data_as_of=None,
-            market_data_fetched_at=None,
-            market_data_quality=DataQuality.LIVE,
-            oldest_series=None,
+    def test_a_due_dividend_and_an_override_do_not_alarm(self) -> None:
+        record = BookRecord(
+            spot_override=Override(4900.0, _stamp(date(2026, 1, 2))),
+            dividend_yield=DividendYield(0.013, _stamp(date(2026, 1, 2))),
         )
 
-        assert ledger.worst_of(InputKind.HAND_ENTERED) is None
+        ledger = _ledger(record)
+
+        assert ledger.alarm is None
 
 
-def _add_put(
-    portfolio: OptionPortfolio,
-    *,
-    strike: float,
-    volatility: float,
-    maturity_days: int = 365,
-) -> None:
-    portfolio.add_position(
-        strike_price=strike,
-        maturity_date=days_from_today(maturity_days),
-        quantity=10,
-        option_type=OptionType.PUT,
-        volatility=volatility,
+class TestTheDividend:
+    @pytest.mark.parametrize(
+        ("confirmed", "due", "words"),
+        [
+            (date(2026, 11, 1), False, "confirmed 2026-11-01"),
+            (date(2026, 7, 1), True, "due for review"),
+            (None, True, "never confirmed"),
+        ],
+        ids=["recent", "past the cadence", "never"],
     )
+    def test_graded_by_the_review_cadence(
+        self,
+        confirmed: date | None,
+        due: bool,
+        words: str,
+    ) -> None:
+        stamp = None if confirmed is None else _stamp(confirmed)
 
-
-class TestFlatIvNudge:
-    """N7 (8f): all legs at one IV is a "really?", never a grade or a fix."""
-
-    def _ledger(self, portfolio: OptionPortfolio) -> ProvenanceLedger:
-        return build_provenance_ledger(
-            _make_environment(),
-            portfolio,
-            _POLICY,
-            as_of=_AS_OF_DATE,
+        ledger = _ledger(
+            BookRecord(dividend_yield=DividendYield(0.013, stamp)),
         )
 
-    def test_flat_surface_across_strikes_is_flagged(self) -> None:
-        portfolio = _make_portfolio()
-        for strike in (4500.0, 4300.0, 4100.0):
-            _add_put(portfolio, strike=strike, volatility=0.22)
+        assert ledger.dividend is not None
+        assert ledger.dividend.due is due
+        assert words in ledger.dividend.detail
 
-        note = self._ledger(portfolio).flat_iv_note
 
-        assert note is not None
-        assert "22.00%" in note
-        assert "range 0.00% wide" in note
-        assert "really?" in note
-        assert "Re-mark" in note
+class TestOverrides:
+    def test_each_is_listed_with_its_age_and_the_feeds_figure(self) -> None:
+        record = BookRecord(
+            legs=(_lot("a", Override(0.31, _stamp(date(2026, 11, 10)))),),
+            spot_override=Override(4900.0, _stamp(date(2026, 11, 16))),
+        )
+        resolution = _resolution(
+            {"a": _value(0.31, InputOrigin.OVERRIDE, fetched=0.27)},
+            spot=_value(4900.0, InputOrigin.OVERRIDE, fetched=5000.0),
+        )
 
-    def test_skewed_surface_is_not_flagged(self) -> None:
-        portfolio = _make_portfolio()
-        _add_put(portfolio, strike=4500.0, volatility=0.22)
-        _add_put(portfolio, strike=4100.0, volatility=0.23)
+        spot, leg = _ledger(record, resolution).overrides
 
-        assert self._ledger(portfolio).flat_iv_note is None
+        assert spot.sentence() == (
+            "Override active: Spot is your 4,900.00, set 1d ago; "
+            "the feed says 5,000.00."
+        )
+        assert "is your 31.00%, set 7d ago; the feed says 27.00%" in (
+            leg.sentence()
+        )
 
-    def test_same_strike_and_maturity_may_share_an_iv(self) -> None:
-        """Two lots of one contract are one market point — not suspicious."""
-        portfolio = _make_portfolio()
-        maturity = days_from_today(365)
-        for _ in range(2):
-            portfolio.add_position(
-                strike_price=4500.0,
-                maturity_date=maturity,
-                quantity=5,
-                option_type=OptionType.PUT,
-                volatility=0.22,
-            )
+    def test_one_on_an_unpriced_book_is_still_listed(self) -> None:
+        """Read off the saved book: an unpriced book cannot hide a pin."""
+        record = BookRecord(
+            spot_override=Override(4900.0, _stamp(date(2026, 11, 16))),
+        )
 
-        assert self._ledger(portfolio).flat_iv_note is None
+        (note,) = _ledger(record, _resolution(priced=False)).overrides
 
-    def test_empty_and_single_leg_books_are_not_flagged(self) -> None:
-        portfolio = _make_portfolio()
-        assert self._ledger(portfolio).flat_iv_note is None
-        _add_put(portfolio, strike=4500.0, volatility=0.22)
-        assert self._ledger(portfolio).flat_iv_note is None
+        assert "the feed has no figure" in note.sentence()
 
-    def test_nudge_never_moves_the_grade_or_the_values(self) -> None:
-        flat = _make_portfolio()
-        for strike in (4500.0, 4100.0):
-            _add_put(flat, strike=strike, volatility=0.22)
-        skewed = _make_portfolio()
-        _add_put(skewed, strike=4500.0, volatility=0.22)
-        _add_put(skewed, strike=4100.0, volatility=0.23)
 
-        flat_ledger = self._ledger(flat)
-        skewed_ledger = self._ledger(skewed)
+class TestWhatEveryLotIsPricedOn:
+    def test_unmeasured_and_fallback_lots_are_named(self) -> None:
+        record = BookRecord(
+            legs=(_lot("none"), _lot("fill"), _lot("old"), _lot("new")),
+        )
+        resolution = _resolution(
+            {
+                "none": _value(None, InputOrigin.UNMEASURED, detail="gone"),
+                "fill": _value(0.2, InputOrigin.FILL, detail="from fill"),
+                "old": _value(0.2, InputOrigin.LAST_GOOD, detail="old"),
+                "new": _value(0.2),
+            },
+        )
 
-        assert flat_ledger.flat_iv_note is not None
-        assert flat_ledger.worst == skewed_ledger.worst
-        assert flat_ledger.needs_banner == skewed_ledger.needs_banner
-        assert [p.option.volatility for p in flat.positions] == [0.22, 0.22]
+        ledger = _ledger(record, resolution)
+
+        assert [line.split(": ", 1)[1] for line in ledger.unmeasured] == [
+            "gone.",
+        ]
+        assert [line.split(": ", 1)[1] for line in ledger.notes] == [
+            "from fill.",
+            "old.",
+        ]
+
+    def test_faults_are_said_in_words(self) -> None:
+        ledger = _ledger(
+            resolution=_resolution(error="boom", surface_error="no surface"),
+        )
+
+        assert ledger.faults[0] == "Pricing fault: boom."
+        assert "no surface" in ledger.faults[1]

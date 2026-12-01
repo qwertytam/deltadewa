@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from deltadewa.analysis.chain_quotes import read_contract, rung_readings
+from deltadewa.analysis.chain_quotes import read_contract
 from deltadewa.constants import OptionType
 from deltadewa.ips_config import IpsConfig, load_ips_config
 from deltadewa.marketdata.chain import (
@@ -19,7 +19,6 @@ from tests.chain_builders import (
     BOTH_ROOTS,
     DECEMBER,
     DIVIDEND,
-    JUNE_THURSDAY,
     RATE,
     SESSION,
     occ,
@@ -54,7 +53,7 @@ def _read(snapshot, **overrides):
         "risk_free_rate": RATE,
         "dividend_yield": DIVIDEND,
         "max_spread_pct": 25.0,
-        "max_quote_age_sessions": 3,
+        "stale_after_sessions": 3,
         "now": _GRADED_AT,
     }
     arguments.update(overrides)
@@ -168,68 +167,6 @@ class TestReadContract:
         reading = _read(snapshot, now=graded_at)
 
         assert (MatchFlag.STALE_QUOTE in reading.flags) is stale
-        assert reading.usable is (not stale)
-
-
-class TestRungReadings:
-    """The IPS ladder rungs read off the chain."""
-
-    def test_no_ladder_gives_no_readings(self, snapshot, ips) -> None:
-        """Without a ``strike_ladder`` section there is nothing to read."""
-        bare = ips.__class__(**{**ips.__dict__, "strike_ladder": None})
-
-        assert (
-            rung_readings(
-                snapshot,
-                bare,
-                bare.pricing_feed,
-                risk_free_rate=RATE,
-                dividend_yield=DIVIDEND,
-                now=_GRADED_AT,
-            )
-            == ()
-        )
-
-    def test_rungs_snap_to_listed_strike_and_nearest_expiry(
-        self,
-        snapshot,
-        ips,
-    ) -> None:
-        """20/30/40% OTM of 5,000 snapped to the 100-point grid, 1.5y out."""
-        readings = rung_readings(
-            snapshot,
-            ips,
-            ips.pricing_feed,
-            risk_free_rate=RATE,
-            dividend_yield=DIVIDEND,
-            now=_GRADED_AT,
-        )
-
-        assert [r.quote.strike for r in readings if r.quote] == [
-            4000.0,
-            3500.0,
-            3000.0,
-        ]
-        # The 2027-12-17 expiry is the closest listed SPX expiry to 1.5y.
-        assert {r.quote.expiry for r in readings if r.quote} == {DECEMBER}
-        assert all(r.usable for r in readings)
-        assert readings[0].label.startswith("20% OTM")
-
-    def test_no_standard_expiries_is_absent(self, ips) -> None:
-        """A chain with only weeklies has no expiry near the rung's tenor."""
-        symbol = occ("SPXW", JUNE_THURSDAY, OptionType.PUT, 4000.0)
-        chain = parse_marketdata_chain(
-            payload([raw_contract(symbol, bid=10.0, ask=11.0, iv=0.3)]),
-        )
-
-        readings = rung_readings(
-            chain,
-            ips,
-            ips.pricing_feed,
-            risk_free_rate=RATE,
-            dividend_yield=DIVIDEND,
-            now=_GRADED_AT,
-        )
-
-        assert len(readings) == 3
-        assert all(r.flags == frozenset({MatchFlag.ABSENT}) for r in readings)
+        # Feed-only never rejects a value for its age: it is flagged, and
+        # the feed alarm says the prices are old.
+        assert reading.usable
