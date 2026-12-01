@@ -64,7 +64,7 @@ from tests.feed_fixtures import (
     make_provider,
     write_book,
 )
-from tests.layout_helpers import collect_text
+from tests.layout_helpers import collect_text, find_by_class
 from tests.test_app.conftest import EXAMPLE_IPS
 
 if TYPE_CHECKING:
@@ -358,6 +358,60 @@ class TestMonitorAndDigest:
             "The hedge figures leave a part out: 1 lot is not priced." in text
         )
         assert f"({_DAYS_LEFT}d to expiry): not priced. Check" in text
+
+    def test_the_ungraded_carry_is_labelled_and_draws_no_band(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """The bar would colour the figure as inside the budget."""
+        state = _state(tmp_path)
+        app = create_app(
+            state=state,
+            market_data=make_provider(),
+            ips_config=state.ips_config,
+        )
+
+        panel = find_by_class(monitor.render(app), "cost-panel")
+
+        assert panel is not None
+        text = collect_text(panel)
+        assert "1 lot is not priced: the carry figures leave it out." in text
+        assert "not graded" in text
+        assert find_by_class(panel, "band-bar") is None
+
+    def test_a_graded_carry_keeps_its_band(self, tmp_path: Path) -> None:
+        write_book(tmp_path)
+        state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
+        app = create_app(
+            state=state,
+            market_data=make_provider(),
+            ips_config=state.ips_config,
+        )
+
+        panel = find_by_class(monitor.render(app), "cost-panel")
+
+        assert panel is not None
+        assert find_by_class(panel, "band-bar") is not None
+        assert "leave" not in collect_text(panel)
+
+    def test_with_nothing_priced_the_scenario_shows_no_figure(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path, priced=False)
+        app = create_app(
+            state=state,
+            market_data=make_provider(),
+            ips_config=state.ips_config,
+        )
+
+        panel = find_by_class(monitor.render(app), "scenario-explorer")
+
+        assert panel is not None
+        text = collect_text(panel)
+        assert text.startswith("Crash scenario These figures leave out")
+        for figure in ("Annual carry", "Hedge value", "Offset ratio"):
+            assert figure not in text
 
     def test_the_digest_labels_the_sections_with_partial_figures(
         self,

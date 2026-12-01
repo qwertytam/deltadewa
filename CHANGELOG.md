@@ -56,7 +56,9 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   NOW count that stops at such a week says it may be longer. Totals are
   still shown for the priced lots, and each panel and digest section that
   shows one names or counts what it leaves out. A running carry total that
-  includes such a week says it is short.
+  includes such a week says it is short. `/monitor` draws no carry band for
+  an ungraded figure, and with no lot priced its crash scenario shows no
+  figure.
 - **One freshness alarm: PRICING FEED DOWN.** It fires when the prices are
   more than `feed_down_after_sessions` sessions old, there is no chain close
   at all, or nothing is priced. It

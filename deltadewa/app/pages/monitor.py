@@ -70,7 +70,12 @@ from deltadewa.app.section_nav import (
     section_wrapper,
 )
 from deltadewa.app.shape_notice import shape_notice_text
-from deltadewa.app.unpriced import build_unpriced_layout, name_with_days
+from deltadewa.app.unpriced import (
+    TOTALS_LEAD,
+    build_unpriced_layout,
+    name_with_days,
+    with_unpriced_note,
+)
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.visualization.crash_charts_plotly import plot_scenario_curve
@@ -442,14 +447,25 @@ def _cost_panel(
     check (#304) — see that function's docstring.
     """
     budget_pct = ips_config.budget.annual_carry_pct
+    graded = result.carry.within_budget is not None
+    left_out: list[Component] = []
     if result.carry.within_budget is None:
         verdict = f"not graded: {lots_not_priced(result.unpriced_lots)}"
         verdict_class = "unmeasured"
+        them = "it" if result.unpriced_lots == 1 else "them"
+        left_out.append(
+            html.P(
+                f"{lots_not_priced(result.unpriced_lots)}: the carry figures "
+                f"leave {them} out.",
+                className="env-verdict env-verdict--warn",
+            ),
+        )
     elif result.carry.within_budget:
         verdict, verdict_class = "within budget", "within"
     else:
         verdict, verdict_class = "over budget", "over"
     return [
+        *left_out,
         html.Div(
             [
                 html.Span(
@@ -480,11 +496,19 @@ def _cost_panel(
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
-                band_bar(
-                    value=result.carry.carry_pct_of_notional,
-                    low=0.0,
-                    high=budget_pct,
-                    fmt=fmt.percent,
+                # The bar colours its marker by comparing the number, so
+                # an ungraded figure would still read as inside the budget.
+                *(
+                    [
+                        band_bar(
+                            value=result.carry.carry_pct_of_notional,
+                            low=0.0,
+                            high=budget_pct,
+                            fmt=fmt.percent,
+                        ),
+                    ]
+                    if graded
+                    else []
                 ),
             ],
         ),
@@ -897,6 +921,16 @@ def _build_scenario_explorer_panel(
     """
 
     def _build() -> Component:
+        if portfolio.unpriced_legs and not portfolio.positions:
+            # No hedge to put through the scenario: its figures would be
+            # zeros that read as a hedge worth nothing and costing nothing.
+            return html.Div(
+                [
+                    html.H2("Crash scenario"),
+                    with_unpriced_note(portfolio, TOTALS_LEAD, html.Div),
+                ],
+                className="scenario-explorer",
+            )
         convexity = ips_config.convexity
         spot_pct, vol_points, quantity = ips_anchor_dials(portfolio, ips_config)
 
