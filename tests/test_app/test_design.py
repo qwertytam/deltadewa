@@ -74,10 +74,9 @@ from deltadewa.app.pages.design.planning.market_env import (
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
 from deltadewa.persistence import PortfolioSerializer
-from deltadewa.reporting import PortfolioLogger
+from deltadewa.portfolio.book_record import BookRecord, LegRecord
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.state import ProgramState
-from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 from tests.state_helpers import FlatFeedState
 
@@ -221,25 +220,23 @@ def _unwrap_graph(component: Component) -> dcc.Graph:
 
 
 def _write_other_export(tmp_path: Path) -> Path:
-    """Write a standalone portfolio export, independent of any ProgramState."""
-    portfolio = FlatVolPortfolio(
-        spot_price=200.0,
-        volatility=0.25,
+    """Write a standalone book export, independent of any ProgramState."""
+    record = BookRecord(
         symbol="OTHER",
-        default_exercise_style=ExerciseStyle.EUROPEAN,
-    )
-    portfolio.add_position(
-        strike_price=190.0,
-        maturity_date=_MATURITY,
-        quantity=3,
-        option_type=OptionType.CALL,
+        legs=(
+            LegRecord(
+                position_id="other-lot",
+                option_type=OptionType.CALL,
+                strike_price=190.0,
+                maturity_date=_MATURITY,
+                quantity=3,
+                contract_size=100,
+                exercise_style=ExerciseStyle.EUROPEAN,
+            ),
+        ),
     )
     serializer = PortfolioSerializer(export_dir=tmp_path)
-    return serializer.export_to_json(
-        portfolio,
-        PortfolioLogger(),
-        filename="import_me.json",
-    )
+    return serializer.export_to_json(record, filename="import_me.json")
 
 
 def _raise_mid_write(*_args: object, **_kwargs: object) -> None:
@@ -354,90 +351,6 @@ class TestMutationsPersist:
         assert version == 1
         assert state.portfolio.underlying_quantity == pytest.approx(500.0)
         assert state.dirty is False
-
-    def test_set_spot_price_persists(self, tmp_path: Path) -> None:
-        app = _app_with_ips(tmp_path)
-        state = app.program_state
-
-        version, _status = design._set_spot_price_logic(
-            value=4321.0,
-            version=0,
-            state=state,
-        )
-
-        assert version == 1
-        assert state.portfolio.spot_price == pytest.approx(4321.0)
-        assert state.dirty is False
-
-    def test_set_spot_price_rejects_non_positive(self, tmp_path: Path) -> None:
-        app = _app_with_ips(tmp_path)
-        state = app.program_state
-        before = state.portfolio.spot_price
-
-        version, status = design._set_spot_price_logic(
-            value=0.0,
-            version=0,
-            state=state,
-        )
-
-        assert version is no_update
-        assert "positive" in _collect_text(status).lower()
-        assert state.portfolio.spot_price == pytest.approx(before)
-
-
-class TestMarkInputsReviewed:
-    """Batch 3d / #367: the /design 'Mark pricing inputs reviewed' control."""
-
-    def test_stamps_every_input_and_persists(self, tmp_path: Path) -> None:
-        app = _app_with_ips(tmp_path)
-        state = app.program_state
-        state.add_position(
-            strike_price=100.0,
-            maturity_date=_MATURITY,
-            quantity=1,
-            option_type=OptionType.CALL,
-        )
-        assert state.portfolio.stamps.spot_as_of is None
-
-        version, _status = design._mark_inputs_reviewed_logic(
-            version=0,
-            state=state,
-        )
-
-        assert version == 1
-        assert state.portfolio.stamps.spot_as_of is not None
-        assert state.portfolio.stamps.risk_free_rate_as_of is not None
-        assert state.portfolio.stamps.dividend_yield_as_of is not None
-        assert state.portfolio.positions[0].volatility_as_of is not None
-        assert state.dirty is False
-
-    def test_reloaded_book_carries_the_stamps(self, tmp_path: Path) -> None:
-        """The stamps survive the same autosave/reload round-trip as any
-        other mutation.
-        """
-        app = _app_with_ips(tmp_path)
-        state = app.program_state
-
-        design._mark_inputs_reviewed_logic(version=0, state=state)
-
-        reloaded = FlatFeedState.load(
-            tmp_path,
-            ips_path=_EXAMPLE_IPS_YAML,
-            default_exercise_style=ExerciseStyle.EUROPEAN,
-        )
-        assert reloaded.portfolio.stamps.spot_as_of is not None
-
-    def test_panel_and_control_are_present_on_the_page(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        app = _app_with_ips(tmp_path)
-
-        layout = design.render(app)
-
-        assert _find_component(layout, "plan-provenance-panel") is not None
-        confirm = _find_component(layout, "mark-inputs-reviewed-confirm")
-        assert confirm is not None
 
 
 class TestExerciseStyleDefault:
@@ -878,9 +791,7 @@ class TestImportSourcesAndExportFormat:
             reimported = PortfolioSerializer(
                 export_dir=tmp_path,
             ).import_portfolio(exported_path)
-            assert len(reimported["portfolio"].positions) == len(
-                state.portfolio.positions,
-            )
+            assert reimported["record"] == state.record
 
 
 class TestBasisChip:
@@ -998,14 +909,12 @@ class TestSizingPanel:
             ips_config=ips_config,
             pct_otm=5.0,
             maturity_years=0.5,
-            vol_override=None,
         )
         wide = design._render_sizing_panel_logic(
             portfolio=state.portfolio,
             ips_config=ips_config,
             pct_otm=30.0,
             maturity_years=0.5,
-            vol_override=None,
         )
 
         assert _collect_text(narrow) != _collect_text(wide)
@@ -1025,7 +934,6 @@ class TestSizingPanel:
             ips_config=ips_config,
             pct_otm=None,
             maturity_years=0.5,
-            vol_override=None,
         )
 
         text = _collect_text(panel)
@@ -1047,7 +955,6 @@ class TestSizingPanel:
             ips_config=ips_config,
             pct_otm=20.0,
             maturity_years=0.5,
-            vol_override=None,
         )
 
         text = _collect_text(panel).lower()
@@ -1066,7 +973,6 @@ class TestSizingPanel:
             ips_config=ips_config,
             pct_otm=20.0,
             maturity_years=0.5,
-            vol_override=None,
         )
         expected = size_hedge(
             state.portfolio,
@@ -1095,7 +1001,6 @@ class TestSizingPanel:
             ips_config=ips_config,
             pct_otm=20.0,
             maturity_years=0.5,
-            vol_override=None,
         )
         expected = size_hedge(
             state.portfolio,
@@ -1138,7 +1043,6 @@ class TestSizingPanel:
             ips_config=opted_out,
             pct_otm=20.0,
             maturity_years=0.5,
-            vol_override=None,
         )
         expected = size_hedge(
             state.portfolio,
@@ -1156,18 +1060,6 @@ class TestSizingPanel:
 
 class TestSizingWorkbenchLegibility:
     """#356: a bare '20' has no unit; a blank override has no empty cue."""
-
-    def test_vol_override_has_an_auto_placeholder(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        app = _app_with_ips(tmp_path)
-
-        layout = design.render(app)
-
-        vol_override = _find_component(layout, "sizing-vol-override")
-        assert vol_override is not None
-        assert vol_override.placeholder == "auto"
 
     def test_pct_otm_input_carries_a_percent_suffix(
         self,
@@ -2654,7 +2546,7 @@ class TestCompliancePanel:
         return design._render_compliance_panel_logic(
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
-            market_env=_make_market_env(),
+            resolution=app.program_state.resolution,
         )
 
     def test_renders_the_compliance_strip(self, tmp_path: Path) -> None:
@@ -2683,7 +2575,7 @@ class TestCompliancePanel:
         layout = compliance_panel.layout(
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
-            market_env=_make_market_env,
+            resolution=app.program_state.resolution,
         )
 
         text = _collect_text(layout)
@@ -2715,8 +2607,8 @@ class TestCompliancePanel:
         reference = build_ips_compliance(cost, protection, vega)
         reference_strip = compliance_strip(
             reference,
-            DataQuality.LIVE,
-            protection.excluded_expired_legs,
+            stale_mark=None,
+            excluded_expired=protection.excluded_expired_legs,
         )
         reference_text = _collect_text(reference_strip)
 
@@ -2877,15 +2769,15 @@ class TestDeltaDriftPanel:
         shows zero drift) so the shock actually moves the reading.
         """
         app = _app_with_ips(tmp_path)
-        portfolio = app.program_state.portfolio
-        portfolio.add_position(
-            strike_price=portfolio.spot_price,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=180),
+        state = app.program_state
+        state.add_position(
+            strike_price=state.portfolio.spot_price,
+            maturity_date=days_from_today(180),
             quantity=10,
             option_type=OptionType.PUT,
         )
 
-        drift = PortfolioAnalyzer(portfolio).calculate_delta_drift()
+        drift = PortfolioAnalyzer(state.portfolio).calculate_delta_drift()
 
         assert drift.drift < 0.0
         assert len(drift.legs) == 1
@@ -3075,7 +2967,6 @@ class TestVegaSufficiency:
             ips_config=ips_config,
             pct_otm=dials.get("pct_otm", 20.0),
             maturity_years=dials.get("maturity_years", 0.5),
-            vol_override=None,
         )
 
     def test_renders_beside_the_sized_candidate(
@@ -3278,17 +3169,17 @@ class TestVolatilityProfilePanel:
         tmp_path: Path,
     ) -> None:
         app = _app_with_ips(tmp_path)
-        portfolio = app.program_state.portfolio
-        portfolio.add_position(
+        state = app.program_state
+        state.add_position(
             strike_price=4500.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=180),
+            maturity_date=days_from_today(180),
             quantity=10,
             option_type=OptionType.PUT,
             volatility=0.30,
         )
-        portfolio.add_position(
+        state.add_position(
             strike_price=4700.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=180),
+            maturity_date=days_from_today(180),
             quantity=5,
             option_type=OptionType.CALL,
         )
@@ -3297,7 +3188,7 @@ class TestVolatilityProfilePanel:
 
         assert "Vega-weighted average" in text
         assert "% of avg" in text
-        assert "(custom)" in text
+        assert "30.00%" in text
         assert "PUT 4,500" in text
         assert "CALL 4,700" in text
 
@@ -3610,19 +3501,14 @@ class TestVegaTermPanel:
         tmp_path: Path,
     ) -> None:
         app = _app_with_ips(tmp_path)
-        portfolio = app.program_state.portfolio
-        portfolio.add_position(
-            strike_price=portfolio.spot_price,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=5),
-            quantity=1,
-            option_type=OptionType.PUT,
-        )
-        portfolio.add_position(
-            strike_price=portfolio.spot_price,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=200),
-            quantity=1,
-            option_type=OptionType.PUT,
-        )
+        state = app.program_state
+        for days in (5, 200):
+            state.add_position(
+                strike_price=state.portfolio.spot_price,
+                maturity_date=days_from_today(days),
+                quantity=1,
+                option_type=OptionType.PUT,
+            )
 
         text = _collect_text(self._panel(app))
 
@@ -4064,18 +3950,17 @@ class TestImportUploadFromBrowser:
     ) -> None:
         upload_path = tmp_path / "upload_me.yaml"
         upload_path.write_text(
-            "market_parameters:\n"
-            "  spot_price: 4500.0\n"
-            "  volatility: 0.2\n"
-            "  risk_free_rate: 0.03\n"
-            "  dividend_yield: 0.015\n"
+            "book:\n"
             "  contract_size: 100\n"
             "  symbol: UPLOADED\n"
+            "  dividend_yield:\n"
+            "    value: 0.015\n"
             "positions:\n"
             "  - option_type: PUT\n"
             "    strike_price: 4000.0\n"
             f'    maturity_date: "{_MATURITY.isoformat()}"\n'
-            "    quantity: 2\n",
+            "    quantity: 2\n"
+            "    exercise_style: EUROPEAN\n",
         )
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
@@ -4123,14 +4008,13 @@ class TestPlanningZoneRendersClientSide:
 
         assert js_errors == []
         assert "Traceback" not in page.content()
-        # 17 PLANNING panels + 5 EXPLORATION panels share the .panel class
-        # (Batch 8a.4 added the compliance panel, #298 on /design for the
-        # first time; 8c the liquidity check (N10) and skew beta (N9); 8d
-        # the ladder composer, #410; #262 the book changes log; 9b the
-        # fetched inputs panel). A count, not a list, so a panel
-        # disappearing fails loudly; update it when a panel is
-        # deliberately added or removed.
-        assert page.locator(".panel").count() == 22
+        # 15 PLANNING panels + 5 EXPLORATION panels share the .panel class
+        # (9c.3 replaced Pricing inputs, Pricing input provenance and the
+        # Liquidity check with the one Market data panel). A count, not a
+        # list, so a panel disappearing fails loudly; update it when a
+        # panel is deliberately added or removed.
+        assert page.locator(".panel").count() == 20
+        assert page.locator("#plan-market-data-panel").count() == 1
         assert page.locator("#plan-book-changes-panel").count() == 1
         # Named explicitly because the count alone can't tell a lost panel
         # from a renamed one, and this panel closed a real regression.
@@ -4140,7 +4024,6 @@ class TestPlanningZoneRendersClientSide:
         # count alone would be satisfied by either one twice.
         assert page.locator("#plan-roll-plan-panel").count() == 1
         assert page.locator("#plan-roll-panel").count() == 1
-        assert page.locator("#plan-liquidity-panel").count() == 1
         assert page.locator("#plan-skew-beta-panel").count() == 1
         assert page.locator("#plan-ladder-composer-panel").count() == 1
 
