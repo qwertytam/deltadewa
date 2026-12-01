@@ -261,154 +261,155 @@ needs one extra step: the new cache folder starts empty, so `/health` reads
 `market_data` `UNAVAILABLE` (and `status` degraded) until the refresh job
 has run once. Run it by hand right after `up -d` (§11; `.env` must already
 carry the SMTP block, §10) instead of waiting for the scheduled run, then remove
-the old `exports/marketdata-cache` (§1). Later deploys need neither. If the
-policy adopts anything from the feed (§4.1), also `docker compose restart
-app` after that refresh: the app reads the cache once, when it starts.
+the old `exports/marketdata-cache` (§1). Later deploys need neither. Then
+`docker compose restart app`: the app reads the cache once, when it starts
+(§4.1).
 
 Host cron drives the market-data refresh, the weekly digest email, and the
 `exports/` backup push automatically — see §9 for the crontab lines, §11 to
 run any of them by hand.
 
-### 4.1. The pricing feed: turning it on, overriding it, turning it off (9b)
+### 4.1. The pricing feed: what prices the book, and when it fails
 
-With a `pricing_feed:` section in `config/ips.yaml` and a non-empty `adopt:`
-list, the book is priced on the nightly feed instead of on numbers you typed:
-spot and each option's implied volatility from the SPX option chain that
-`pricing_feed.chain_source` names, and the risk-free rate from one FRED Treasury series. The dividend
-yield is never fetched (put-call parity cannot separate it from funding and
-timing) and stays yours. Your typed values stay in `program_state.json`
-untouched, as the override and the fallback; a fetched number is never
-written to it.
+**The feed prices the program.** The nightly refresh fetches the SPX option
+chain (MarketData.app, a licensed API) and one FRED Treasury yield
+(`pricing_feed.rate_series`). From them come:
 
-**The data path, and why the app restarts nightly.**
+- **spot**: the chain's own index level;
+- **the risk-free rate**: that FRED series, converted to continuous;
+- **each held option's implied volatility**: solved from the contract's close
+  mid with this program's own European engine, at the book's rate and
+  dividend yield.
+
+**The dividend yield is the one pricing input you type.** Put-call parity
+cannot separate it from funding and timing, so no feed supplies it. The saved
+book (`program_state.json`) holds no spot, rate or volatility, and a fetched
+number is never written to it. Your only other control is an **emergency
+override** (below). There is no way to turn the feed off.
+
+**The data path, and why the app restarts after each refresh.**
 
 ```text
-daily    refresh job -> ./cache  (the chain, the rate; §9: 15:00 UTC with
-                        marketdata, else 02:30)
-then     restart app -> the app reads ./cache ONCE, decides each input's
-                        value, and prices every page on it
-Mon 15:30 digest job -> reads the same ./cache in its own process and
-                        decides the same way
+15:00 UTC  refresh job -> ./cache  (the chain, the rate)
+                       -> exports/chain-history/  (held and market quotes,
+                          the index level and the rate, per session)
+then       restart app -> the app reads both ONCE, decides each input's
+                          value, and prices every page on it
+Mon 15:30  digest job  -> reads the same files in its own process and
+                          decides the same way
 ```
 
 **The app reads new prices only when it restarts.** Refreshing a page does
-not update them: every page renders the one reading the process took at
-start. That is why the cron line in §9 restarts the app right after the
-refresh, and why a manual `docker compose run ... refresh` during the day
-changes nothing on the pages until the next restart (the Pricing inputs panel
-says "A newer chain is cached", names its session and tells you to restart
-the app when that is so). The header on `/monitor` and `/design` says when the prices were read
-and which close they are from. The restart takes a few seconds; the app is
-unavailable for that long, a minute after the refresh.
+not update them. That is why the cron line in §9 restarts the app right after
+the refresh, and why a manual refresh during the day changes nothing on the
+pages until the next restart. When the cache holds a later close than the one
+the app priced on, the header says "A newer close (<date>) is cached; it
+prices after the app restarts." The restart takes a few seconds.
 
-**Turning it on** (the first time, or after a deploy that changed policy):
+**Setting it up** (a new host, or after a change to these keys):
 
-1. Edit `config/ips.yaml` on the droplet. If it has no `pricing_feed:`
-   section yet, paste the whole section from `config/ips.example.yaml`: all
-   six keys (`adopt`, `chain_source`, `rate_series`, `max_quote_age_sessions`,
-   `max_spread_pct`, `override_warn_vol_points`) are required, and the
-   loader refuses a partial section. Then set `pricing_feed.adopt: [spot,
-   risk_free_rate, volatility]` (any subset; `dividend_yield` is refused)
-   and `pricing_feed.chain_source`: `marketdata` (MarketData.app, the
-   licensed source; needs `MARKETDATA_TOKEN` in `.env`, §10) or `none` (no
-   chain: `volatility` cannot be adopted, spot comes from the index close).
-   The policy is baked into the image (§4), so rebuild, validate the baked
-   file before cutover, then bring it up:
+1. `config/ips.yaml` needs the `pricing_feed:` section (`rate_series`,
+   `feed_down_after_sessions`, `max_spread_pct`, `override_warn_vol_points`),
+   `review.dividend_yield_max_age_days` and
+   `market_environment.index_spot_divergence_warn_pct`. All are required, with
+   no code defaults: paste them from `config/ips.example.yaml` and set your own
+   values. Rebuild and check the **baked** file before cutover (§4):
    `docker compose build app jobs`, then
    `docker compose run --rm app python -m deltadewa.ips_config --check
-   config/ips.yaml` (a missing required `pricing_feed` key shows up here, not
-   as a live "No IPS policy is loaded" page), then
-   `docker compose up -d`.
-2. With `chain_source: marketdata`, put the token in `.env` first (the
-   "MarketData.app, once" paragraph below), or the chain series will fail.
-   Run the refresh once by hand so there is a cache (§11; `.env` must carry
-   the SMTP block, §10, or the `jobs` service will not start), then
-   `docker compose restart app`: the app reads the cache once, when it
-   starts, so it prices on nothing it has not been restarted to see.
-3. Check: `curl http://<tailscale-ip>:8050/health` shows
-   `market_data.resolution.adopting: true`, `book` giving where spot, the
-   rate and the dividend yield each came from and `legs` counting the
-   options by origin, `resolution_error: null`, and `status: "ok"`;
-   `/design`'s **Pricing inputs** panel shows, per input, what prices the
-   book, where it came from, what you typed and what the feed says now.
-4. Add `; docker compose restart app` after the refresh line in your
-   crontab (§9) if you have not already. **With `chain_source:
-   marketdata`, move that line to the morning** (§9): MarketData serves a
-   session only from 09:30 New York the next trading day, so a run then
-   prices the day on the previous close, and a 21:30 run would price it on
-   the close before that.
+   config/ips.yaml`.
+2. Put the MarketData.app API token in the host's `.env` as
+   `MARKETDATA_TOKEN=...` (§10; the `jobs` container reads it, the app never
+   needs it). Use the token from **one machine only**: using it from a second
+   one can block it for a while.
+3. `docker compose up -d`, run the refresh once by hand (§11) and look for
+   `chain: refreshed live`. Then `docker compose restart app`.
+4. Check `curl http://<tailscale-ip>:8050/health`: `status: "ok"`, and in
+   `pricing`, `priced: true`, `priced_session` the latest close,
+   `legs_by_origin` all `FETCHED`, and `error: null`. `/design`'s **Market
+   data** panel shows, per lot, the IV that prices it, where it came from and
+   the quote behind it.
+5. Put the §9 refresh line in your crontab. It runs at 15:00 UTC because
+   MarketData serves a session only from 09:30 New York the next trading day:
+   a run then prices the day on the previous close.
 
-**MarketData.app, once** (with `chain_source: marketdata`): put the API
-token in the host's `.env` as `MARKETDATA_TOKEN=...` (§10; the `jobs`
-container reads it, the app never needs it), then run the refresh by hand
-(§11) and look for `chain: refreshed live` and `mdchain_SPX` in `./cache`.
-Use the token from **one machine only**: using it from a second one can
-block it for a while.
-A missing or rejected token is a failed `chain` series (exit `1`, the
-heartbeat still pings) whose log line names the cause; the book then
-prices on the last good chain, and then on your values (the table below).
-The chain is the **last fully closed session**: on a trading day after
-09:30 New York that is yesterday's close; over a weekend it is Thursday's
-until Monday 09:30. The header says which close the book is priced on.
+The chain is the **last fully closed session**: on a trading day after 09:30
+New York that is yesterday's close; over a weekend it is Thursday's until
+Monday 09:30. The header says which close the book is priced on. A missing or
+rejected token is a failed `chain` series (exit `1`, the heartbeat still
+pings) whose log line names the cause; the book then prices on the last good
+close.
 
-**What each input is priced on, and what you are told when the feed fails.**
-One effective value per input, each labelled with its origin
-(`FETCHED`, `LAST_GOOD`, `OVERRIDE`, `FALLBACK`, `ENTERED`).
+**Where each lot's IV comes from.** One source per lot, the first that has
+it. The Market data panel's "From" column names it.
 
-A fed value's age is counted in **sessions** behind the newest one its source
-could have released (`pricing_feed.max_quote_age_sessions`), never in days:
-a weekend, a holiday and the hours before a release add nothing. A healthy
-feed reads 0 and each missed session adds 1; `/health` shows
-`market_data.feed.<series>.sessions_behind`. The rule for each series is in
+|Origin|What prices the lot|
+|---|---|
+|`OVERRIDE`|Your emergency override, until you clear it|
+|`FETCHED`|The newest session its source could have released|
+|`LAST_GOOD`|The newest earlier session in which **that contract** quoted usably, from the cache or the chain history; shown with its age|
+|`FILL`|A contract never quoted (a lot opened today): the IV solved from its own opening fill price|
+|`EXPIRED`|A lot at or past expiry: intrinsic value|
+|`UNMEASURED`|None of the above. The lot is **not priced**, and every whole-book figure reads "not measured" until it is|
+
+Spot and the rate come from an override (spot only), else the newest session
+in the cache or the history. **With no spot or no rate at all** (a new host
+before its first refresh), nothing is priced: both pages show only the Market
+data panel and say what to do.
+
+A quote is unusable if it has no bid or no ask, is crossed, is wider than
+`max_spread_pct`, or has no IV that reproduces its mid.
+
+**There is one alarm: PRICING FEED DOWN.** It fires when the prices are more
+than `pricing_feed.feed_down_after_sessions` sessions behind, or nothing is
+priced. Age is counted in **sessions** the source could have released, never
+in days: a weekend, a holiday and the hours before a release add nothing. It
+is worked out when a page or `/health` is asked, so a refresh that stops
+shows without a restart. The rule for each series is in
 `docs/market-data.md`, "Age in sessions".
 
 |Situation|The book is priced on|What you are told|
 |---|---|---|
-|Normal|Last night's fetched value|The close it is from, in the header and the panel|
-|A night's download failed|The last good value, labelled with its date|`STALE` once the cache is older than `market_environment.data_ttl_minutes`: the banner, `/health`, and the digest's `STALE DATA` headline|
-|The last good value is more than `pricing_feed.max_quote_age_sessions` behind|Your typed value, graded by when you last confirmed it|The banner: "PRICING FEED DOWN — feed down since <date>; pricing on your value from <date>"; `/health` `status` degraded|
-|One option's quote has no bid or ask, is wider than `max_spread_pct`, or cannot be solved|That option alone falls back to your typed IV|The panel names the reason; a never-confirmed typed IV alarms through the existing hand-entered rule|
-|The resolving code itself raises|Your typed values, for everything|`/health` `resolution_error` and `status: "degraded"`; the Pricing inputs panel says so; **the app still boots and the weekly email still sends and pings**|
+|Normal|Last night's close|"Prices from the <session> close." in the header|
+|A night or two missed, within the limit|The newest session held|The same line with "(n sessions behind)". Nothing alarms|
+|Past `feed_down_after_sessions`|**Still** the last good close|The red PRICING FEED DOWN banner; `/health` `degraded`; the digest headline starts `PRICING FEED DOWN (n sessions)`; verdicts say "on prices n sessions old"|
+|Nothing priced|Nothing|Both pages say so; `/health` `degraded`. The digest still sends a short notice and pings, and writes no snapshot|
+|One contract has no usable quote|That lot: `LAST_GOOD`, else `FILL`, else `UNMEASURED`|The Market data panel names the reason. An unmeasured lot leaves every whole-book verdict unmeasured|
+|The resolving code raises|The recorded history alone; if that raises too, nothing|`/health` `resolution_error` and `degraded`; the header says so; **the app still boots and the weekly email still sends and pings**|
+|The candidate surface cannot be built|Held lots are priced; candidates are not|`/health` `surface_error` and `degraded`|
+
+Stale market-environment readings (VIX, SKEW) and a dividend yield due for
+review are said in the header and the digest. They do **not** set `/health`
+to `degraded`.
 
 A feed that is only partly down does not stop the dead-man's-switch pings:
-the refresh job pings on a partial run (exit `1`, §11), so one failed series
-does not read as a dead job. A **total** outage (every series failed, exit
-`2`) pings nothing, and the refresh heartbeat alarms (§13): that is the job
-telling you it fetched nothing, and the book is meanwhile priced on the last
-good data, then on your values (the table above).
+the refresh job pings on a partial run (exit `1`, §11). A **total** outage
+(every series failed, exit `2`) pings nothing, and the refresh heartbeat
+alarms (§13).
 
-**Overriding a number.** On `/design`, **Pricing inputs**: pick the input
-(spot, or one option's IV), type your value (spot as an index level, an IV in
-percent), **Review**, then **Confirm**. The review says what confirming does
-and warns when your number is further from the feed's than
-`market_environment.spot_divergence_warn_pct` (spot) or
+**The emergency override.** For a feed number you know is wrong, never as a
+routine. On `/design`, **Market data**, open **Emergency override**: pick the
+input (spot, or one lot's IV), type your value (spot as an index level, an IV
+in percent), **Review**, then **Confirm**. The review says what confirming
+does and warns when your number is further from the feed's than
+`market_environment.index_spot_divergence_warn_pct` (spot) or
 `pricing_feed.override_warn_vol_points` (an IV). An override lasts **until
-you clear it** (pick it again, **Clear my override**, Review, Confirm); it
-does not expire. Every active override is listed on `/monitor` and in the
-weekly digest with its age and what the feed says today, so it cannot be
-forgotten. Overriding spot does not re-solve the options' IVs. To price on
-your own risk-free rate, take `risk_free_rate` out of `adopt`.
+you clear it** (pick it again, **Clear my override**, Review, Confirm). Every
+active one is listed in the header on both pages and in the weekly digest,
+with its age and the feed's figure. Overriding spot does not re-solve the
+lots' IVs. The rate cannot be overridden.
 
-**Editing the dividend yield.** The same panel, **Dividend yield**: it is
-never fetched, so confirm it against the published yield each quarter.
-Changing it re-solves every adopted IV at the new yield. The **Mark pricing
-inputs reviewed** button (on the provenance panel, not this one) stamps only
-the typed values that are pricing the book: it will not stamp a typed number
-the feed is hiding.
+**The dividend yield.** Same panel, **Dividend yield**. Check it against the
+published yield each quarter: **Confirm dividend yield** records that you
+did, or type a new value, **Review yield** and **Confirm**. A new value
+re-solves every IV. It is due for review
+`review.dividend_yield_max_age_days` after its last confirmation.
 
-**Turning it off.** Remove the `pricing_feed:` section (nothing is fetched
-and every input is typed), or set `adopt: []` (the feed is fetched and shown,
-and nothing is priced on it). Rebuild and bring it up (§4: `docker compose
-build app jobs`, then `docker compose up -d`; a plain `restart` keeps the old
-image and its old policy). Your typed values
-were never touched, so the book prices exactly as before. Drop the
-`; docker compose restart app` from the crontab if you like: it does no harm
-without a feed.
-
-**Realized carry.** An option whose IV changed source between two weekly
-marks (the feed failed, or came back, or this is the first week after
-adoption) was re-priced with no trade. Digest section 4 names it and says
-part of the figure is a re-pricing, not carry; the figure is still printed.
+**Realized carry.** A lot whose IV changed source between two weekly marks
+(from its fill to the feed, an override set or cleared, or the first week
+after the 3.0.0 upgrade) was re-priced with no trade. Digest section 4 names
+it and says part of the figure is a re-pricing, not carry. `FETCHED` and
+`LAST_GOOD` are the same source. A period whose end mark was taken on prices
+past the limit says so too.
 
 ## 5. Loading your positions
 
@@ -454,6 +455,14 @@ docker compose exec app python -m deltadewa.app.import_portfolio \
 #    above never reaches it
 docker compose restart app
 ```
+
+**A book carries no market input.** The file has a `book:` section (the
+underlying holding, the contract size, the dividend yield and its
+confirmation) and a `positions:` list. A file that names a spot, a rate or a
+volatility is refused by name. A 2.x book is converted first (§9,
+"Upgrading 2.x to 3.0.0"). An imported lot has no recorded opening fill, so
+it is priced only if the chain or the chain history quotes its contract
+(§4.1).
 
 Fields worth getting right before importing, or specific panels degrade to
 an explicit "unavailable" rather than a number:
@@ -501,8 +510,8 @@ docker compose up -d
 
 ```bash
 curl http://<tailscale-ip>:8050/health
-# expect: "state_loaded": true, and market_data.source/as_of reflecting
-# the data's actual freshness. After an ips.yaml edit, check
+# expect: "state_loaded": true; "pricing": priced true, priced_session the
+# latest close, legs_by_origin with no UNMEASURED. After an ips.yaml edit, check
 # boot_wiring.ips_loaded too (§12, #309): /health returns 200 even when
 # degraded, by design, so a bare 200 here won't catch a policy file that
 # failed to load or a rebuild that was never cut over.
@@ -516,9 +525,8 @@ Reload `http://<tailscale-ip>:8050/monitor` and confirm:
 - the monetization panel shows an actual gain percentage if `entry_premium`
   was set on the puts, or its explicit "No entry price is recorded..."
   sentence if it wasn't
-- the as-of stamp under the top banner reflects the data's actual
-  freshness, with no STALE/SYNTHETIC/UNAVAILABLE banner unless that's
-  genuinely the feed's current state
+- the header says which close the book is priced on, with no PRICING FEED
+  DOWN banner unless the feed really is behind (§4.1)
 
 ### 5.1. Start the position history — once, after the first load (#313)
 
@@ -569,6 +577,9 @@ Bookmark `http://<tailscale-ip>:8050/design`. This is the operator's editor
   once, with no review step: a trade dated on or before the latest weekly mark
   is recorded and the status line carries the warning beside "Added." (see
   "What a back-dated trade does", §6.1).
+- You type no volatility. A new lot is priced from the chain's quote for its
+  contract; until there is one, from the IV your entry premium implies (the
+  Market data panel says "From your fill").
 - **A lot you already hold is not entered here.** It comes in through §5's
   importer, which starts the history at an opening mark. Adding it here would
   record a purchase that did not happen in this period.
@@ -781,20 +792,19 @@ docker compose up -d
 
 # 4. Confirm state actually came back
 curl http://<new-tailscale-ip>:8050/health   # state_loaded should be true
-# market_data.source reads UNAVAILABLE until the refresh job has run once:
-# the market-data cache lives in ~/deltadewa/cache, outside the backup, so
-# a restored box starts without it. Populate .env first (§10: the jobs
-# service will not start without its SMTP block, and .env is not part of
-# the backup), run the refresh by hand (§11), then restart the app so it
-# reads the cache (it reads it once, at start; §4.1), and /health reads CACHED —
-# a refresh exit of 1 is normal when FRED's VIXCLS lags (§11), so read
-# the market_data.series qualities, not just the exit code. Check
+# The market-data cache lives in ~/deltadewa/cache, outside the backup, so a
+# restored box starts without it. Until the first refresh the book is priced
+# from the chain history that came back in exports/chain-history/, and
+# `pricing.sessions_behind` says how old that is (§4.1). Populate .env first
+# (§10: the jobs service will not start without its SMTP block, the chain
+# needs MARKETDATA_TOKEN, and .env is not part of the backup), run the
+# refresh by hand (§11), then restart the app so it reads the cache (it reads
+# it once, at start). A refresh exit of 1 is normal when FRED's VIXCLS lags
+# (§11), so read the market_data.series qualities, not just the exit code.
+# Then check `pricing`: priced true, priced_session the latest close. Check
 # boot_wiring.ips_loaded too (§12, #309): /health returns 200 even when
 # degraded, by design, so 200 alone doesn't confirm the restored
-# config/ips.yaml actually loaded. If the policy adopts from the feed, also
-# read market_data.resolution: adopting should be true and session_date the
-# latest close; a restored box that was not restarted after the refresh still
-# prices on your typed values, and /health CACHED alone would not show it.
+# config/ips.yaml actually loaded.
 
 # 5. Confirm the position history came back with exports/ (#313). It
 #    should report the SAME start date as before the outage. Do NOT run
@@ -824,7 +834,11 @@ backup." Recreate it from the private ops doc's own copy (kept current
 there per §14's quarterly review) before the jobs service can send email
 or the backup cron can run on this new droplet.
 
-**A backup taken under 1.x needs converting first.** This version cannot
+**A backup taken under 2.x** loads on the commit it was captured under
+(step 2b). Upgrading it to 3.0.0 afterwards is a normal deploy plus §9's
+"Upgrading 2.x to 3.0.0".
+
+**A backup taken under 1.x needs converting first.** No later version can
 read a book or weekly snapshot that 1.x saved. The converter was removed
 after 2.0.1, so run it from that tag, with the app stopped
 (`docker compose stop app`). The `jobs` container needs `.env`'s SMTP
@@ -843,7 +857,8 @@ loads. Expect exit 0; a file it cannot read is named, and nothing is
 written. If it exits 1 with "Converted, but some files do not load", do
 not start the app: copy the backed-up files over the converted ones and
 keep the names it printed. Otherwise, check out the tag you are deploying
-again, then `docker compose build app jobs` and `docker compose up -d`.
+again and follow §9's "Upgrading 2.x to 3.0.0": 1.x's converter writes the
+2.x format.
 
 ### 7.1. Recovery drill — run this before you need it
 
@@ -1085,12 +1100,14 @@ one problem per run; work through it rather than guessing:
   below is state, but rebuildable). Bind-mounted (not a named
   volume, so `ops/backup-exports.sh` can read it directly off the host
   filesystem — see `compose.yaml`). Contains `program_state.json` (the
-  live portfolio + IPS state: **what you typed**, plus your override pins;
-  a number fetched from the feed is never written to it, §4.1),
+  saved book: contracts, the underlying holding, the dividend yield and its
+  confirmation, and any override; no market input, and a fetched number is
+  never written to it, §4.1),
   `exports/chain-history/` (a small daily
-  extract of the option chain, written by the refresh job when
-  `ips.yaml` has a `pricing_feed` section — about 9 MB a year, backed
-  up), `exports/reports/weekly/` (digest + snapshot history),
+  extract of the option chain and the rate, written by the refresh job after
+  each live chain fetch, about 9 MB a year, backed up: it is where the book
+  gets its last good prices after a restore),
+  `exports/reports/weekly/` (digest + snapshot history),
   `exports/history/` (see below), `exports/config-backup/` (see below),
   and any autosaves.
 - **`cache/`** — the market-data cache, **outside `exports/` on
@@ -1165,29 +1182,26 @@ crontab -e
 # but a weekend run still re-observes Friday's close and refreshes
 # fetched_at; a weekdays-only schedule would leave a 72h gap the TTL
 # can't absorb — see deltadewa/marketdata/refresh.py's own docstring).
-# The restart after it (9b, §4.1) is how the app picks up each night's
-# prices: it reads the cache ONCE, at start, so a page reload does not.
+# 15:00 UTC (10:00 New York in winter, 11:00 in summer) is always after the
+# 09:30 release of the previous session's chain (§4.1). A run whose newest
+# released session is already cached (a weekend, a holiday) makes no chain
+# request, logs it, and still counts the chain as refreshed (§11 says how to
+# force one).
+# The restart after it is how the app picks up the new prices: it reads them
+# ONCE, at start, so a page reload does not.
 # `;` not `&&`: restart even when the refresh failed, so the app's date
-# still rolls forward and it still prices on the last good data.
-30 2 * * * cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh >> /home/deploy/deltadewa/logs/refresh.log 2>&1 ; docker compose restart app >> /home/deploy/deltadewa/logs/refresh.log 2>&1
-# With pricing_feed.chain_source: marketdata, run it at 15:00 UTC instead
-# (10:00 New York in winter, 11:00 in summer: always after the 09:30
-# release of the previous session's chain, §4.1). One line, not both.
-# MarketData releases a session at 09:30 New York on the next trading day, so
-# over a weekend or a holiday there is nothing newer to ask for: a run whose
-# newest released session is already cached makes no chain request, logs it,
-# and still counts the chain as refreshed (§11 says how to force one).
-# 0 15 * * * cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh >> /home/deploy/deltadewa/logs/refresh.log 2>&1 ; docker compose restart app >> /home/deploy/deltadewa/logs/refresh.log 2>&1
+# still rolls forward and it still prices on the last good close.
+0 15 * * * cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh >> /home/deploy/deltadewa/logs/refresh.log 2>&1 ; docker compose restart app >> /home/deploy/deltadewa/logs/refresh.log 2>&1
 
 # Weekly digest, with delivery — Mondays 15:30 UTC (10:30 New York in winter,
-# 11:30 in summer), 30 minutes after the 15:00 refresh and after the 09:30
+# 11:30 in summer), 30 minutes after the refresh and after the 09:30
 # release, so an ordinary Monday prices Friday's close. On a Monday market
 # holiday Friday's is not released yet: it prices Thursday's close and says
-# so. If the refresh is late or has failed it prices what is cached and says
-# how many sessions behind that is (and headlines STALE DATA once the cache is
-# older than data_ttl_minutes). With the 02:30 line, that run is 13 hours
-# earlier. It takes the week's boundary mark during market hours (§6.1), and
-# the nightly backup picks the mark up the next morning.
+# so. If the refresh is late or has failed it prices what it has and says how
+# many sessions behind that is; past pricing_feed.feed_down_after_sessions
+# the headline starts PRICING FEED DOWN. It takes the week's boundary mark
+# during market hours (§6.1), and the nightly backup picks the mark up the
+# next morning.
 30 15 * * 1 cd /home/deploy/deltadewa && docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --send-email >> /home/deploy/deltadewa/logs/weekly_report.log 2>&1
 ```
 
@@ -1267,6 +1281,85 @@ The first period after the move is **8 days**. Weekly and realized carry use
 the actual number of days, and the "Nth week" counts count digests, so
 neither needs adjusting.
 
+### Upgrading 2.x to 3.0.0 (once)
+
+3.0.0 prices the program on the feed. It keeps no reader for a 2.x file, so
+the saved book, the position history and the weekly snapshots are converted
+once. The converter backs up every file it changes and checks that each one
+loads. It prints file names and counts, never a value.
+
+**Before you start:** pick a time when no weekly digest is due, and check
+that today's `/health` reads `ok` and `.env` carries `MARKETDATA_TOKEN`. Note
+today's `history_cli status` start date.
+
+```bash
+cd ~/deltadewa
+# 1. The tag to deploy.
+git fetch --tags
+git checkout <tag>
+
+# 2. Edit config/ips.yaml (it is yours: nothing edits it for you). The dry
+#    run in step 5 prints every key to remove or rename and every new one.
+#    In short: delete pricing_inputs, pricing_feed.adopt,
+#    pricing_feed.chain_source and liquidity.observation_max_age_days;
+#    rename pricing_feed.max_quote_age_sessions to feed_down_after_sessions
+#    and market_environment.spot_divergence_warn_pct to
+#    index_spot_divergence_warn_pct; add review.dividend_yield_max_age_days.
+#    config/ips.example.yaml shows each.
+
+# 3. Build both, and check the baked policy before cutover.
+docker compose build app jobs
+docker compose run --rm app python -m deltadewa.ips_config \
+    --check config/ips.yaml
+
+# 4. Stop the app, so nothing writes the files while they are converted.
+docker compose stop app
+
+# 5. Dry run: writes nothing.
+docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_3
+
+# 6. Convert. Backs up first, into exports/upgrade-backup-3.0.0/.
+docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_3 \
+    --write
+
+# 7. Refresh, so the chain history has today's quotes and rate.
+docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh
+
+# 8. Cut over.
+docker compose up -d
+```
+
+- Step 5 exits `0` and ends "Dry run: nothing was written". A `PROBLEM:` line
+  names a file it cannot convert; step 6 then writes nothing. A file saved by
+  1.x is converted with tag `v2.0.1` first (§7).
+- Step 6 exits `0`. If it exits `1` with "Converted, but some files do not
+  load", **do not start the app**: copy the files in
+  `exports/upgrade-backup-3.0.0/` back over the converted ones (same relative
+  paths), keep the printed names, and check out the previous tag.
+- Step 8 starts the app, which reads the cache step 7 wrote.
+
+**Verify:**
+
+1. `curl http://<tailscale-ip>:8050/health`: `status: "ok"`, `pricing.priced:
+   true`, `pricing.priced_session` the latest close, `pricing.legs_by_origin`
+   all `FETCHED` (anything else: the Market data panel names why),
+   `boot_wiring.ips_loaded.ok: true`.
+2. `/design` → **Market data**: every lot has an IV and a quote. Confirm the
+   dividend yield there if it is due.
+3. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
+   status`: the same start date as before.
+4. The crontab's refresh line is the 15:00 UTC one above, with the restart.
+
+**Expect in the first digest:** §4 names each lot whose IV went from a typed
+value to the feed as re-priced, not carry, and the week-over-week comparison
+has no feed status to compare with.
+
+**Going back** is safe only before the first change under 3.0.0 (a trade, an
+override, a dividend edit or a weekly mark): stop the app, copy
+`exports/upgrade-backup-3.0.0/` back, check out the previous tag, `docker
+compose build app jobs` and `docker compose up -d`. Delete the backup folder
+once you are satisfied.
+
 **Log rotation (#244)** — install once, as root:
 
 ```bash
@@ -1286,8 +1379,8 @@ needed here.
   `REPORT_EMAIL_TO`, `REPORT_EMAIL_FROM`, `REPORT_EMAIL_FROM_NAME`
   (optional, #319 — a friendlier digest From display name; see below),
   `FRED_API_KEY` (reserved, safe to leave blank), `MARKETDATA_TOKEN` (the
-  MarketData.app API token, only with `pricing_feed.chain_source:
-  marketdata`, §4.1; read by the refresh job alone, never logged),
+  MarketData.app API token for the option chain, §4.1; read by the refresh
+  job alone, never logged),
   `REFRESH_HEARTBEAT_URL`, `DIGEST_HEARTBEAT_URL`. Read into the `jobs`
   container via `env_file: .env`; the six required-for-email vars (not
   `REPORT_EMAIL_FROM_NAME`, which is cosmetic-only) are also declared
@@ -1477,26 +1570,21 @@ docker compose run --rm --no-deps jobs python -m deltadewa.history_cli mark
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
 ```
 
-**The pricing feed (9b).** With a `pricing_feed:` section in
-`config/ips.yaml` the refresh run adds the FRED yield the policy names
-(`rate`), and with a chain source also the SPX option chain (`chain`):
-seven or eight series instead of six. With `marketdata` the chain is the
-last fully closed session, cached raw as `mdchain_SPX` (a few MB), with the
-previous session's copy beside it as `.prev`. When the newest released
-session is already cached (a weekend, a holiday, a second run the same day)
-no chain request is made: the log says `no chain request made`, the entry's
+**The pricing feed.** A refresh run fetches eight series: the six
+market-environment readings, the FRED yield `pricing_feed.rate_series` names
+(`rate`) and the SPX option chain (`chain`). The chain is the last fully
+closed session, cached raw as `mdchain_SPX` (a few MB), with the previous
+session's copy beside it as `.prev`. When the newest released session is
+already cached (a weekend, a holiday, a second run the same day) no chain
+request is made: the log says `no chain request made`, the entry's
 `fetched_at` moves to now, and the series counts as refreshed. To ask again
 anyway (the vendor corrected a session you hold), add `--refetch-chain` to
-the refresh command. With `chain_source: none`
-nothing calls a chain host. A chain download failing
-is a partial run (exit `1`): it does not stop the other series or the
-heartbeat. After a live
-chain fetch the job appends a small daily record to
-`exports/chain-history/`; a failure there is logged and never changes the
-exit code. With no `pricing_feed:` section neither series is fetched and
-nothing is written to `chain-history/`. What the book is priced on, and when
-the app reads it, is §4.1: the app reads the cache once, when it starts, so
-a refresh run by hand changes nothing on the pages until the app restarts.
+the refresh command. A chain download failing is a partial run (exit `1`): it
+does not stop the other series or the heartbeat. After a live chain fetch the
+job appends the session to `exports/chain-history/`; a failure there is
+logged and never changes the exit code. What the book is priced on, and when
+the app reads it, is §4.1: the app reads once, when it starts, so a refresh
+run by hand changes nothing on the pages until the app restarts.
 To prove the failure path, point the Cboe host at nothing for one run.
 `docker compose run` has no `--add-host` flag, so use an override file kept
 outside the repo, with `compose.yaml` first so the mounts resolve as usual:
@@ -1516,8 +1604,8 @@ rm ~/block-cboe.yaml
 Every Cboe reading fails (spot, the skew index, the skew percentile and the
 VIX term structure); FRED's (`vix`, `vix_history`, `rate`) do not, and
 neither does the chain, which does not come from Cboe. Expect `NOT refreshed`
-for the four Cboe series, then `Fetched 4/8 series live` (`Fetched 3/7` with
-`chain_source: none`), exit `1` and a heartbeat ping. (`--refetch-chain`
+for the four Cboe series, then `Fetched 4/8 series live`, exit `1` and a
+heartbeat ping. (`--refetch-chain`
 makes the count the same every time: without it, a chain already held counts
 as refreshed with no request.) This is a real run: the series that succeed are
 written to the live cache, and the refresh heartbeat is pinged. The failed
@@ -1541,16 +1629,17 @@ authoritative version of this table.
 
 **A chain that never works does not trip the dead-man's switch.** A missing or
 rejected `MARKETDATA_TOKEN` leaves the `chain` series failing
-every night: exit `1`, and the heartbeat still pings. After any deploy, and
-weekly, look for `chain: NOT refreshed` in `logs/refresh.log` and for a
-`freshness_reason` naming the chain in `/health` (§12).
+every night: exit `1`, and the heartbeat still pings. The PRICING FEED DOWN
+alarm catches it once the prices are past `feed_down_after_sessions`
+(`/health` `degraded`, §12). Sooner than that, look after any deploy, and
+weekly, for `chain: NOT refreshed` in `logs/refresh.log`.
 
 **Weekly digest exit codes** — a manual `echo $?` after the command above
 is a documented diagnosis, not a guess:
 
 |Exit|Meaning|Files written?|Heartbeat pinged?|
 |---|---|---|---|
-|`0`|Sent (or, without `--send-email`, built and written)|md/html/snapshot, + the week's mark|Yes — the *only* outcome that pings `DIGEST_HEARTBEAT_URL`|
+|`0`|Sent (or, without `--send-email`, built and written). When nothing is priced, the message is the short PRICING FEED DOWN notice|md/html/snapshot, + the week's mark (nothing priced: md/html only, no snapshot and no mark)|Yes — the *only* outcome that pings `DIGEST_HEARTBEAT_URL`|
 |`1`|Refused — no IPS policy, or an empty book|Only the week's mark|No|
 |`2`|Built and written, but `--send-email` delivery failed (missing/invalid env var, or the SMTP relay rejected it)|md/html/snapshot, + the week's mark|No|
 |`3`|Build itself failed (#364) — an input this module does not control raised partway through (provider outage, a repricing edge case)|**No digest file — not even a partial one**, so next week's digest still compares against last week's real snapshot. The week's mark is still written|No. With `--send-email`, a best-effort plain-language failure alert is sent instead (subject `Weekly Hedge Digest — FAILED to build (<date>)`)|
@@ -1594,22 +1683,22 @@ two panels rendered dead. `boot_wiring` is the fix — six explicit,
 post-boot assertions on the objects the app actually built (see
 `deltadewa/app/health_checks.py` for the full list and why these six):
 
-`status` now covers two things, not one (#393): the boot wiring below,
-**and** data freshness. It is still only ever `"ok"` or `"degraded"` —
-whichever of the two is at fault, the distinguishing detail is in one of
-three sibling fields, all `null` when there is nothing to say:
+`status` covers two things (#393): the boot wiring below, **and** the one
+feed alarm (§4.1). It is still only ever `"ok"` or `"degraded"`. Which one is
+at fault is in the sibling fields, all `null` when there is nothing to say:
 `provenance_error` and `boot_wiring_error` name a *fault while assessing*
-(#381/#395), and `freshness_reason` names a *condition that was assessed
-successfully*.
+(#381/#395), `resolution_error` and `surface_error` a fault while pricing,
+and `freshness_reason` the feed alarm.
 
-An excerpt — the response also carries `state_loaded`, `state`, and the
-two never-merged freshness objects `market_data` and `pricing_inputs`
-(the latter two are what the `freshness_reason` bullets below send you
-to read):
+An excerpt. The response also carries `state_loaded`, `state`,
+`market_data` (the VIX-family readings, with `market_data.feed` for the
+cached chain and rate and their `sessions_behind`) and `pricing`:
 
 ```json
 "status": "ok",
 "freshness_reason": null,
+"resolution_error": null,
+"surface_error": null,
 "provenance_error": null,
 "boot_wiring_error": null,
 "boot_wiring": {
@@ -1625,47 +1714,29 @@ to read):
 - **`status` can read `"degraded"` while HTTP still returns 200** —
   `/health` stays a liveness probe (never restart-loop the container over
   it); `degraded` means *investigate*, not *the app is down*.
-- **`freshness_reason` is non-null when data freshness is what degraded
-  `status` (#393).** Two shapes, and they send you to different places:
-  `"market_data STALE (oldest series: vix)"` (also `STATIC` or
-  `UNAVAILABLE`) is the *machine* half — the refresh job or the provider;
-  start at §11's refresh command and its exit code, and at the REFRESH
-  heartbeat (§13), which would normally have alarmed first.
-  `"market_data STALE (oldest series: chain (pricing feed))"` (or `rate`)
-  is the pricing feed (9b, §4.1): an input in `pricing_feed.adopt` is
-  priced on that series and it is stale, or more than
-  `max_quote_age_sessions` behind and so `UNAVAILABLE` (the book is then priced on your typed values, and the
-  banner says so). A chain no input adopts is only listed under
-  `market_data.feed`, never counted.
-  `"pricing_inputs UNKNOWN (...)"` is the *book* half — a hand-entered
-  input (spot, the risk-free rate, the dividend yield, or a leg's IV)
-  that has **never** been confirmed, which is what a book predating #367
-  looks like. Clear it by reviewing the numbers and using `/design`'s
-  confirm-gated *Mark pricing inputs reviewed* control; it will not come
-  back on its own, since new positions are stamped at entry.
-- **`"status": "ok"` still does not mean the book's hand-entered inputs
-  are current — this blind spot is deliberate (#393).** An input that is
-  merely *overdue* against `ips.yaml`'s `pricing_inputs` cadence grades
-  `AGING`, and `AGING` is intentionally left out of `status`: with the
-  shipped `spot_max_age_days: 1`, it is true on most days of a program
-  reviewed weekly, so putting it in the headline would leave `/health`
-  permanently degraded and train you to stop reading the field. It is
-  still reported in full — read `pricing_inputs.worst` and
-  `pricing_inputs.entries[*].freshness` in the same response, or just
-  look at the provenance banner on `/monitor`. See
-  `deltadewa/app/health_checks.py`'s module docstring before changing
-  where that line sits.
+- **`freshness_reason` is non-null when the feed alarm is up.** It is the
+  alarm's own sentence, the same one the header shows: "PRICING FEED DOWN:
+  prices from the <session> close, n sessions old…", or "nothing is priced".
+  Start at §11's refresh command and its exit code, check
+  `logs/refresh.log` for the `chain` and `rate` lines, then restart the app.
+  It is worked out on each request, so it appears without a restart.
+- **Stale market-environment readings, an active override and a due dividend
+  do not set `status`** (§4.1). They are in the header and the digest.
+- **`pricing` says what prices the book:** `priced`, `priced_session`,
+  `sessions_behind` and `limit`; `legs_by_origin` (`FETCHED`, `LAST_GOOD`,
+  `FILL`, `OVERRIDE`, `EXPIRED`, `UNMEASURED`); `overrides`, each with your
+  value and the feed's; `dividend_confirmed_at`; `spot_check`, the chain's
+  spot against the CBOE index close (a check only, never a price);
+  `resolved_at`, when the app read the prices; and `newer_cached_session`
+  when the cache holds a later close: restart the app to price on it (§4.1).
 - **`resolution_error` is non-null when resolving the pricing inputs
-  itself failed (9b).** The book is then priced on your typed values for
-  everything, `status` reads `"degraded"`, and the app still boots and the
-  weekly email still sends. The message names the fault; the log has the
-  traceback. `market_data.resolution` reports what the app priced on: how
-  many inputs came from each origin (`FETCHED`, `LAST_GOOD`, `OVERRIDE`,
-  `FALLBACK`, `ENTERED`), when it read the prices (`resolved_at`, once, at
-  start), and `newer_cached_session` when the cache holds a later close
-  than the one the app priced on: restart the app to price on it (§4.1).
-- **`exercise_style_wired: false`** means `add_position()` will raise for
-  any leg with no explicit `exercise_style` — check `pricing.
+  failed.** The book is then priced on the recorded history alone, or not at
+  all; `status` reads `"degraded"`, and the app still boots and the weekly
+  email still sends. The message names the fault; the log has the traceback.
+- **`surface_error` is non-null when candidates cannot be priced** from the
+  chain. Held lots are still priced.
+- **`exercise_style_wired: false`** means a new lot with no explicit
+  `exercise_style` will be refused — check `pricing.
   exercise_style` is actually present in `config/ips.yaml` (§5).
 - **`state_file_undisturbed: false`** is §5's importer notice, restated
   here: `exports/program_state.json` changed since this worker last

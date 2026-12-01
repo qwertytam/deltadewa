@@ -111,10 +111,13 @@ deltadewa/reporting/` has zero commits before #307. This line's earlier
 claim that the digest already carried both was an overclaim, not a
 regression: nothing here was ever built and then removed.
 
-Shared **chrome** (`deltadewa/app/chrome.py`) renders the as-of stamp and the
-STATIC/STALE/UNAVAILABLE provenance banner above both pages. It reads
-`MarketEnvironment.data_quality`/`.as_of` only — never the environment's
-metric values.
+Shared **chrome** (`deltadewa/app/chrome.py`) renders the freshness header
+above both pages: which close the book is priced on and how many sessions
+behind it is, the one PRICING FEED DOWN banner, and the lines that must not
+hide (overrides, unpriced lots, faults, stale market readings, a due
+dividend). Since 9c.3 it reads the one provenance ledger and never the
+environment's metric values. See
+[Feed-only pricing (9c.3)](#feed-only-pricing-9c3).
 
 ### Basis chips
 
@@ -158,7 +161,7 @@ default is chipped:
 | 9 | Skew Exposure / Beta | 3 | `/design` PLANNING — **Skew exposure (skew beta)** | `analysis/skew_beta.calculate_skew_beta` | **PRESENT** (8c, N9) — ungraded: the handbook gives no band |
 | 10 | Net Delta Exposure | 3 | `/design` BOOK — `_net_delta_readout`; grid form via the `net_delta` heatmap metric | `portfolio/greeks.net_delta` via `summary_stats()` | **PRESENT** (M2.7) |
 | 11 | Hedge Rebalance Triggers | 3 | `/monitor` — *Decisions*; `/design` PLANNING — *Roll plan*, *Roll status by tranche*, **Hedge rebalance triggers**, *Monetization* | `analysis/roll_status.evaluate_roll_status`, `analysis/roll_planner.build_roll_plan`, `analysis/hedge_triggers.evaluate_hedge_trigger_set`, `analysis/monetization` | **PRESENT** — both trigger sets now live (see note); `roll_planner` gained its consumer in #258 |
-| 12 | Liquidity Risk | 4 | `/design` PLANNING — **Liquidity check**, **Pricing inputs** | `analysis/liquidity.assess_liquidity` over operator-recorded and chain-derived `LiquidityObservation`s | **PARTIAL** (8c, N10; 9b) — a checklist per held leg from your own quote or last night's close; depth, volume and stress-time widening are not measurable on the free feed |
+| 12 | Liquidity Risk | 4 | `/design` PLANNING — **Market data** (read-only on `/monitor`) | `analysis/liquidity` (`quoted_liquidity`, `grade_spread`, `grade_open_interest`) over the priced chain's quotes | **PARTIAL** (8c, N10; 9b; 9c.3) — the close quote of each held lot; depth and stress-time widening are not measurable on the free feed |
 | 13 | Delta Drift | 4 | `/design` PLANNING — **Delta drift** | `analysis/scenarios.ScenariosMixin.calculate_delta_drift` | **PRESENT** (M2.8) |
 | 14 | Vega Term Exposure | 4 | `/design` EXPLORATION — **Vega term exposure** | `analysis/maturity.MaturityMixin.calculate_vega_by_maturity` | **PRESENT** (M2.8) |
 | 15 | Hedge Efficiency Ratio | 4 | `/monitor` `_cost_panel`; digest `ProtectionSection.payoff_vs_premium` | Same function as #5 — see below | **PRESENT** (M2.7) |
@@ -324,25 +327,21 @@ express but nothing currently drives.
 
 ## Outstanding
 
-**#12 Liquidity Risk** — **partial since 8c (N10), and filled from the
-chain since 9b**. The full metric would need per-strike bid/ask spreads
-and open interest. The nightly chain fetch (9b, when `ips.yaml` has a
-`pricing_feed` section) supplies bid, ask and open interest for every held
-leg; what no free source gives is depth, traded volume beyond the payload's
-own, or the in-session and stress-time widening the handbook says matters
-most. Paid history for backtesting stays #156's open question.
+**#12 Liquidity Risk** — **partial**. The full metric would need per-strike
+bid/ask spreads and open interest over time. The nightly chain fetch
+supplies bid, ask, open interest and volume for every held lot at the close;
+what no free source gives is depth, or the in-session and stress-time
+widening the handbook says matters most. Paid history for backtesting stays
+#156's open question.
 
-`/design`'s **Liquidity check** panel grades one quote per held leg: the
-one the operator recorded from their broker, or last night's close from the
-chain, whichever was read later, with the other shown beside it.
-`ips.yaml`'s optional `liquidity:` section grades its spread (and, if a
-minimum is set, its open interest), and its age is graded by #367's
-hand-entry rule. The panel states what it cannot see on every render. The
-**Pricing inputs** panel shows the `strike_ladder` rungs' quotes too, which
-the checklist does not grade. See `docs/market-data.md`, "Liquidity",
-including why it stays out of the provenance ledger and its alarm. #416's
-structural "deep-OTM + long-dated" proxy was not built; a measured quote
-supersedes a heuristic about one.
+Since 9c.3 `/design`'s **Market data** panel (read-only and collapsed on
+`/monitor`) shows each held lot's quote beside the IV it priced, graded
+against `ips.yaml`'s optional `liquidity:` section. The hand-entered broker
+quote 8c added, and its **Liquidity check** panel, are retired: the chain
+gives every held lot a daily quote, and the operator quote only duplicated
+it. See `docs/market-data.md`, "Liquidity". #416's structural "deep-OTM +
+long-dated" proxy was not built; a measured quote supersedes a heuristic
+about one.
 
 **#13 Delta Drift** and **#14 Vega Term Exposure** were surfacing gaps, not
 data gaps — both closed in M2.8. See the coverage table above:
@@ -375,7 +374,7 @@ which the app instantiates, so the module is on a shipping path:
 | Method | Reachable from |
 | --- | --- |
 | `calculate_crash_convexity_pct` | `crash_payoff`, `roll_status`, `crash_repricing`, `/design`'s market-environment panel — **live** |
-| `calculate_vol_regime_percentile` | `market_environment` — **live** |
+| `calculate_vol_regime_percentile` | **retired in 9c.3** — no production caller (the book volatility it ranked is gone) |
 | `calculate_vega_sufficiency_pct` | `/design` sizing panel — **live since M2.7** |
 | `calculate_health_metrics` | **retired in #435** — its one caller, `widgets/health_dashboard.py`, was deleted in Stage 4.3, and the aggregator itself went with #435 (no consumer for two stages; its single-source test now reads `calculate_crash_convexity_pct` directly) |
 | `calculate_overall_health_score` | **nothing** — same |
@@ -754,7 +753,8 @@ numbers" would have found it and trusted it (it reported a crash convexity of
 `0.0` for a book with no underlying, the figure #433 retired). The other two
 stay, annotated at the function as having no product consumer; so do the
 methods only it called (`calculate_delta_ratio_deviation_pct`,
-`calculate_vol_regime_percentile`, `calculate_hedge_success_pct`). The tests
+`calculate_vol_regime_percentile`, which 9c.3 later retired, and
+`calculate_hedge_success_pct`). The tests
 that exercised the dict now call those methods directly; the live convexity
 gauge is `calculate_crash_convexity_pct`, which roll status, `/monitor`,
 `/design` and the digest all call.
@@ -1262,7 +1262,7 @@ quarters-sum-to-the-year and reconciliation.
 - **Periods are spans between marks.** A quarter uses the nearest marks and
   states their dates; there is no interpolation.
 - **One basis at both ends.** Only `MODEL` exists today (the analytic engine at
-  the hand-entered IVs). A future mid-market basis would be a new enum value,
+  each lot's priced IV, with where that IV came from recorded per lot). A future mid-market basis would be a new enum value,
   and mixed-basis periods are refused.
 - **After-hedge return uses net carry.** Monetization proceeds are cash the
   hedged portfolio received. Before-hedge return is a price return, ex-dividends
@@ -1427,3 +1427,39 @@ decision from this panel.
 **A convention worth knowing.** Negative money renders `$-50,006.50`, sign
 after the dollar sign. That is the app-wide convention (`fmt.currency`,
 pinned by `test_formatters.py`), not a bug in this panel.
+
+## Feed-only pricing (9c.3)
+
+Part A of the quarterly-operator design (`docs/quarterly-operator.md`). The
+feed prices spot, the rate and every held lot. The only typed pricing inputs
+are the dividend yield and an emergency override. #525's N3 and the last-good
+question are closed by it.
+
+**Panels retired**, replaced by one `/design` PLANNING panel, **Market
+data**, and its read-only, collapsed copy on `/monitor`:
+
+- **Pricing inputs** (9b): its override and dividend forms moved into Market
+  data, the override into a closed "Emergency override" disclosure.
+- **Pricing input provenance** (3d): there is one channel left, so the
+  header's freshness line and Market data's origin column say it.
+- **Liquidity check** (8c, N10), with the hand-entered broker quote.
+
+**Retired with them:** the BOOK zone's spot box and the per-lot volatility
+input, "Mark pricing inputs reviewed" and its confirmation stamps, the
+sizing workbench's volatility override, `/monitor`'s book-versus-observed
+spot line (the cross-check is `/health`'s `pricing.spot_check` now), the
+strike candidates' rung quote table, and the CSV export. **Do not re-add a
+typed spot, rate or volatility**, or any fallback to one.
+
+**What changed on the surfaces:**
+
+- `/design` has 15 PLANNING and 5 EXPLORATION panels.
+- A lot nothing prices is listed as unpriced, left out of totals, and every
+  whole-book verdict reads unmeasured.
+- With nothing priced, both pages show the Market data view and what to do,
+  and the digest sends a notice and writes no snapshot.
+- A candidate the chain cannot price is unmeasured; there is no flat book
+  volatility to fall back on. Monte Carlo diffuses at the chain's
+  at-the-money IV, or at VIX as a labelled proxy.
+
+The full rules are in `docs/market-data.md`, "Pricing inputs: the feed".

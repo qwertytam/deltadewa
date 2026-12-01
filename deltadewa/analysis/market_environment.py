@@ -275,10 +275,8 @@ def _interpolate_band_position(value: float, low: float, high: float) -> float:
     """Linear-interpolate *value* between *low* and *high* into 0-100.
 
     A position inside the band, not a percentile — see
-    ``classify_vix_regime``.
-
-    Same approach as ``HealthMixin.calculate_vol_regime_percentile``:
-    0 = at/below low, 100 = at/above high, linear in between.
+    ``classify_vix_regime``. 0 = at/below low, 100 = at/above high, linear
+    in between.
     """
     if value <= low:
         return 0.0
