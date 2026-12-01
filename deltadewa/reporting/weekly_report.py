@@ -734,15 +734,17 @@ def _monitor_url() -> str | None:
     return f"http://{bind_addr}:{_MONITOR_PORT}/monitor"
 
 
-def _footer_facts() -> tuple[str, ...]:
+def _footer_facts(*, glossary: bool = True) -> tuple[str, ...]:
     """Facts appended to the digest footer, one per line (#319, Batch 6).
 
-    Everything here is either always true (the version) or ties to a
-    section (Cost, Protection, IPS Compliance) that renders on every
-    digest — see :data:`_GLOSSARY` — so nothing risks describing a term
-    or a link the reader in front of a particular week's digest can't
-    actually use. A tuple, not a hardcoded string, so a further fact can
-    be added without restructuring this function or its callers.
+    Everything here is either always true (the version, the dashboard) or,
+    with *glossary*, explains a term by pointing at a section (Cost,
+    Protection, IPS Compliance) that a full digest renders — see
+    :data:`_GLOSSARY`. A message with no sections (the unpriced notice,
+    the build-failure alert) passes ``glossary=False``, so it never points
+    a reader at something that is not there. A tuple, not a hardcoded
+    string, so a further fact can be added without restructuring this
+    function or its callers.
     """
     monitor_url = _monitor_url()
     dashboard_fact = (
@@ -763,7 +765,8 @@ def _footer_facts() -> tuple[str, ...]:
             f"{_CONTINUITY_ANNEX_URL}"
         ),
     ]
-    facts.extend(f"{term}: {definition}" for term, definition in _GLOSSARY)
+    if glossary:
+        facts.extend(f"{term}: {definition}" for term, definition in _GLOSSARY)
     return tuple(facts)
 
 
@@ -1433,7 +1436,7 @@ def build_unpriced_notice(
     backup = _read_backup_heartbeat_warning(export_dir)
     if backup is not None:
         facts.append(backup)
-    footer = _footer_facts()
+    footer = _footer_facts(glossary=False)
     markdown = "\n".join(
         [
             f"# Weekly Digest — {alarm.headline}",
@@ -1530,7 +1533,7 @@ def _send_build_failure_alert(exc: Exception, *, as_of: date) -> None:
     detail = escape(f"{type(exc).__name__}: {exc}")
     footer_html = "\n".join(
         f'<p class="note">{_linkify_urls(escape(fact))}</p>'
-        for fact in _footer_facts()
+        for fact in _footer_facts(glossary=False)
     )
     subject = f"Weekly Hedge Digest — FAILED to build ({as_of})"
     body_html = f"""<!DOCTYPE html>
