@@ -36,6 +36,7 @@ from deltadewa.analysis.crash_repricing import (
 )
 from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
 from deltadewa.analysis.monitor_scenario import ScenarioResult, build_scenario
+from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.app import compliance as compliance_module
 from deltadewa.app.compliance import compliance_sections_at_ips_anchor
 from deltadewa.app.factory import ProgramDashApp, create_app
@@ -180,20 +181,14 @@ def _app_with_spot(
 ) -> ProgramDashApp:
     """Build a minimal /monitor app with a real IPS and a chosen spot pair.
 
-    *market_spot* of ``None`` builds a ``StaticProvider`` carrying no SPX
-    entry at all, so ``observe_spot`` degrades to ``UNAVAILABLE`` — the
-    same shape a missing cache key produces in the deployed app (#293).
+    *market_spot* is the index close the provider caches (``None`` caches
+    none). It never prices anything.
     """
     state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
-    # An empty book defaults to symbol="UNKNOWN" (OptionPortfolio's own
-    # default) — a real deployment's imported portfolio YAML sets its own
-    # symbol (e.g. examples/portfolios/spx_protective_put.yaml), which is
-    # what observe_spot's cache-key lookup keys off. Set it explicitly so
-    # market_spot below is actually reachable.
     state.set_market(spot_price=book_spot)
     state.add_position(
         strike_price=book_spot * 0.9,
@@ -631,7 +626,7 @@ class TestSectionNav:
             "#section-crash-scenario",
             "#section-decisions",
             "#section-position-detail",
-            "#section-provenance",
+            "#section-market-data",
         ]
 
     def test_h1_carries_the_shared_top_anchor(
@@ -643,18 +638,23 @@ class TestSectionNav:
         assert _find_component(layout, "page-top") is not None
 
 
-class TestProvenancePanel:
-    """Batch 3d / #367: the full pricing-input breakdown, on /monitor."""
+class TestMarketDataSection:
+    """A4: /monitor shows the Market data view, read-only and collapsed."""
 
-    def test_provenance_panel_is_present(
+    def test_it_is_collapsed_and_has_no_controls(
         self,
         monitor_app: MonitorAppHandle,
     ) -> None:
         layout = monitor.render(monitor_app.app)
 
-        assert _find_component(layout, "provenance-panel") is not None
+        details = _find_by_class(layout, "market-data-details")
+        assert details is not None
+        assert type(details).__name__ == "Details"
+        assert not getattr(details, "open", False)
+        assert _find_component(layout, "market-data-apply") is None
+        assert _find_component(layout, "market-data-target") is None
 
-    def test_provenance_title_renders_once_and_toc_links_it_once(
+    def test_one_heading_and_one_toc_link(
         self,
         monitor_app: MonitorAppHandle,
     ) -> None:
@@ -667,7 +667,7 @@ class TestProvenancePanel:
                 children = getattr(node, "children", None)
                 if (
                     type(node).__name__ in {"H2", "H3", "Summary"}
-                    and children == "Pricing input provenance"
+                    and children == "Market data"
                 ):
                     found.append(children)
                 found.extend(titles(children))
@@ -676,9 +676,9 @@ class TestProvenancePanel:
                     found.extend(titles(child))
             return found
 
-        assert titles(layout) == ["Pricing input provenance"]
+        assert titles(layout) == ["Market data"]
         toc = _find_by_class(layout, "section-nav")
-        assert _hrefs(toc).count("#section-provenance") == 1
+        assert _hrefs(toc).count("#section-market-data") == 1
 
 
 class TestComplianceStrip:
@@ -917,10 +917,10 @@ class TestPanelIsolation:
         """assess_market_environment is called independently by two panels.
 
         Each panel's own call sits inside its own ``safe_render`` closure
-        (#363's isolation), so both the compliance strip and the
-        decisions section degrade independently — but the scenario
-        explorer, shape notice, and position table, none of which call
-        ``assess_market_environment``, are unaffected.
+        (#363's isolation), so the decisions section and the Market data
+        section degrade independently. The compliance strip reads only the
+        priced book, and the scenario explorer, shape notice and position
+        table call none of it.
         """
 
         def _raise(*_args: object, **_kwargs: object) -> None:
@@ -931,8 +931,9 @@ class TestPanelIsolation:
 
         layout = monitor.render(monitor_app.app)
 
-        assert _find_component(layout, "compliance-strip") is None
         assert _find_component(layout, "monetization-panel") is None
+        assert _find_by_class(layout, "market-data-details") is None
+        assert _find_component(layout, "compliance-strip") is not None
         assert _find_component(layout, "shape-notice") is not None
         assert _find_component(layout, "spot-slider") is not None
         assert "Position detail" in str(layout)
@@ -1021,104 +1022,39 @@ class TestExpiredLegDoesNotBreakMonitor:
         assert "Position detail" in str(layout)
 
 
-class TestSpotCrossCheck:
-    """#336: /monitor cross-checks the book spot against the observed one.
+class TestOneSpotLine:
+    """A2: one spot everywhere, and no page cross-checks it.
 
-    Structural checks on ``render()``'s own component tree, matching
-    ``TestSliderTooltips``/``TestBasisChip``'s style — no browser needed to
-    confirm which sentence a given ``SpotReading`` quality produces.
+    The index-close cross-check is on ``/health`` alone: even a divergent
+    index close puts no second figure on the page.
     """
 
-    def test_book_spot_line_always_present(self, tmp_path: Path) -> None:
-        """The hand-entered book spot renders regardless of the feed."""
+    def test_it_names_the_priced_close(self, tmp_path: Path) -> None:
+        app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=5250.0)
+        session = app.program_state.resolution.spot.session
+
+        text = str(monitor.render(app))
+
+        assert (
+            f"Book SPX spot: $5,000.00, the index level at the {session} "
+            "close. The shocks below move from it." in text
+        )
+        assert "vs book" not in text
+        assert "5,250" not in text
+
+    def test_an_override_is_named_as_yours(self, tmp_path: Path) -> None:
         app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=None)
-
-        layout_text = str(monitor.render(app))
-
-        assert "Book SPX spot: $5,000.00" in layout_text
-
-    def test_unavailable_reading_says_so_plainly(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """A missing cache key (the #293 drift mode) reads UNAVAILABLE."""
-        app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=None)
-
-        layout_text = str(monitor.render(app))
-
-        assert "No market spot reading is available" in layout_text
-        assert "spot-crosscheck--unavailable" in layout_text
-
-    def test_static_provider_reads_synthetic_not_unavailable(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """StaticProvider's STATIC quality must not collapse to UNAVAILABLE.
-
-        ``Observation.static`` carries a real value with no ``as_of``,
-        which is exactly the shape ``_spot_headline`` must not mistake for
-        a missing cache entry.
-        """
-        app = _app_with_spot(
-            tmp_path,
-            book_spot=5000.0,
-            market_spot=5000.0,
+        app.program_state.set_input_override(
+            OverrideKind.SPOT,
+            4900.0,
+            confirm=True,
         )
 
-        layout_text = str(monitor.render(app))
+        text = str(monitor.render(app))
 
-        assert "SYNTHETIC" in layout_text
-        assert "No market spot reading is available" not in layout_text
-
-    def test_divergence_within_threshold_is_not_flagged(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """A 1% divergence, under the 2% default, gets no --diverged class."""
-        app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=5050.0)
-
-        layout_text = str(monitor.render(app))
-
-        assert "+1.0% vs book" in layout_text
-        assert "spot-crosscheck--diverged" not in layout_text
-
-    def test_divergence_past_threshold_is_flagged(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """A 5% divergence, past the 2% default, gets the --diverged class."""
-        app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=5250.0)
-
-        layout_text = str(monitor.render(app))
-
-        assert "+5.0% vs book" in layout_text
-        assert "spot-crosscheck--diverged" in layout_text
-
-    def test_a_book_with_the_default_symbol_still_reads_the_observed_spot(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """#509: the observed spot is keyed on the policy's instrument.
-
-        A book that never set a symbol reads ``"UNKNOWN"``; the refresh job
-        warms ``spot_<program.instrument>``. Before the fix /monitor looked
-        up ``spot_UNKNOWN`` and showed the reading as unavailable while the
-        right key was warm and fresh.
-        """
-        app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=5050.0)
-        app.program_state.portfolio.symbol = "UNKNOWN"
-
-        layout_text = str(monitor.render(app))
-
-        assert "+1.0% vs book" in layout_text
-
-    def test_observed_below_book_reads_negative(self, tmp_path: Path) -> None:
-        """A lower observed spot than book renders a signed negative."""
-        app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=4900.0)
-
-        layout_text = str(monitor.render(app))
-
-        assert "-2.0% vs book" in layout_text
+        assert "Book SPX spot: $4,900.00, your override of the feed's." in (
+            text
+        )
 
 
 class TestAgreement:
