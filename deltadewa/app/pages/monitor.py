@@ -39,31 +39,29 @@ from deltadewa.analysis.crash_repricing import (
     hedge_value,
 )
 from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
-from deltadewa.analysis.market_environment import (
-    DataQuality,
-    assess_market_environment,
-)
+from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.analysis.monitor_scenario import (
     build_scenario,
     build_scenario_curve,
     ips_anchor_dials,
 )
+from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import InputOrigin
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.roll_planner import leg_action_label, leg_reason
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
-from deltadewa.analysis.spot_reading import observe_spot
 from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import (
     compliance_sections_at_ips_anchor,
     compliance_strip,
+    feed_stale_mark,
 )
 from deltadewa.app.ips_notice import build_no_ips_layout
+from deltadewa.app.market_data import build_market_data
 from deltadewa.app.panel_guard import safe_render
-from deltadewa.app.provenance_panel import build_provenance_panel
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
     SectionGroup,
@@ -72,20 +70,20 @@ from deltadewa.app.section_nav import (
     section_wrapper,
 )
 from deltadewa.app.shape_notice import shape_notice_text
-from deltadewa.clock import program_trading_date
+from deltadewa.app.unpriced import build_unpriced_layout
+from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.visualization.crash_charts_plotly import plot_scenario_curve
 
 if TYPE_CHECKING:
-    from datetime import date
-
     from deltadewa.analysis.convexity_band import ConvexityGrading
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.monitor_scenario import ScenarioResult
+    from deltadewa.analysis.pricing_resolution import ResolvedInputs
     from deltadewa.analysis.roll_status import RollStatusRecord
-    from deltadewa.analysis.spot_reading import SpotReading
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig, IpsTriggers
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.state import ProgramState
 
@@ -143,27 +141,17 @@ _SECTION_POSITION_DETAIL: Final = SectionSpec(
     anchor_id="section-position-detail",
     title="Position detail",
 )
-_SECTION_PROVENANCE: Final = SectionSpec(
-    anchor_id="section-provenance",
-    title="Pricing input provenance",
+_SECTION_MARKET_DATA: Final = SectionSpec(
+    anchor_id="section-market-data",
+    title="Market data",
 )
 _SECTIONS: Final = (
     _SECTION_COMPLIANCE,
     _SECTION_CRASH_SCENARIO,
     _SECTION_DECISIONS,
     _SECTION_POSITION_DETAIL,
-    _SECTION_PROVENANCE,
+    _SECTION_MARKET_DATA,
 )
-
-# Labels for the spot cross-check line (#336). STATIC reads "SYNTHETIC" —
-# matching chrome.py's own STATIC banner wording — rather than "STATIC",
-# since a reader who has never seen the enum should still understand it.
-_SPOT_QUALITY_LABEL: dict[DataQuality, str] = {
-    DataQuality.LIVE: "LIVE",
-    DataQuality.CACHED: "CACHED",
-    DataQuality.STALE: "STALE",
-    DataQuality.STATIC: "SYNTHETIC",
-}
 
 
 def _no_ips_layout(state: ProgramState) -> html.Div:
@@ -179,133 +167,33 @@ def _no_ips_layout(state: ProgramState) -> html.Div:
     )
 
 
-def _spot_headline(
-    reading: SpotReading,
-    symbol: str,
-    warn_pct: float,
-    *,
-    fed_session: date | None = None,
-    fed_last_good: bool = False,
-) -> html.Div:
-    """Build the spot headline: book spot plus the #336 observed cross-check.
+def _spot_line(resolution: ResolvedInputs, symbol: str) -> html.P:
+    """Say the one spot every number on the page is priced on (A2).
 
-    The book-spot sentence is unconditional — every shock below moves from
-    ``reading.book_spot`` regardless of the cross-check's quality, since
-    that value (never the observed one) is what every number on this page
-    is actually computed from (#322). The second line is new: at
-    ``UNAVAILABLE`` — today's default state, since nothing has wired this
-    reading before #336 — it says so plainly rather than the page's prior
-    silence on a distinction it never drew.
-
-    Branches on ``reading.observed_spot`` being ``None``, not on
-    ``reading.as_of`` — a ``STATIC`` reading (``StaticProvider``, tests and
-    offline use only) carries a real value with no ``as_of`` by the
-    ``Observation`` invariant, and must not be mistaken for
-    ``UNAVAILABLE``.
+    One spot everywhere: the feed's chain index level, or the operator's
+    override of it. The index-close cross-check is on ``/health``, never
+    here.
 
     Args:
-        reading: The book spot beside the observed market spot, from
-            ``analysis.spot_reading.observe_spot``.
-        symbol: The program's instrument (``program.instrument``), for the
-            label and the cache key behind *reading*.
-        warn_pct: ``ips.market_environment.spot_divergence_warn_pct`` — the
-            divergence, in percent, past which the cross-check line flags
-            rather than merely reports.
-        fed_session: The chain session the book's spot came from, when the
-            feed prices it (9b); ``None`` when it is a typed value. A
-            fetched spot is struck at the close of its own session, and
-            the observed figure is the index history's close, which after
-            hours is one session behind it, so comparing across sessions
-            would report a one-day move as a divergence. They are only
-            compared when they are the same session's.
-        fed_last_good: Whether that fetched spot is the last good one (the
-            cache served past its TTL because a night's download failed), so
-            the sentence does not read the same as a fresh fetch.
+        resolution: What priced the book.
+        symbol: The program's instrument (``program.instrument``).
 
     Returns:
-        The headline ``html.Div``.
+        The line above the scenario dials.
 
     """
-    origin = (
-        f"fetched from the {fed_session} close"
-        + (" (last good: the feed was not refreshed)" if fed_last_good else "")
-        if fed_session is not None
-        else "hand-entered"
+    spot = resolution.spot
+    if spot is None or spot.value is None:
+        return html.P("There is no spot.", className="plain-language")
+    source = (
+        "your override of the feed's"
+        if spot.origin is InputOrigin.OVERRIDE
+        else f"the index level at the {spot.session} close"
     )
-    book_line = html.P(
-        f"Book {symbol} spot: "
-        f"{fmt.currency(reading.book_spot, decimals=2)} — the shocks "
-        f"below move from this {origin} reference point.",
+    return html.P(
+        f"Book {symbol} spot: {fmt.currency(spot.value, decimals=2)}, "
+        f"{source}. The shocks below move from it.",
         className="plain-language",
-    )
-    observed = reading.observed_spot
-    if observed is None:
-        return html.Div(
-            [
-                book_line,
-                html.P(
-                    "No market spot reading is available to cross-check "
-                    "against — the value above is "
-                    + (
-                        "the fetched chain's index level only."
-                        if fed_session is not None
-                        else "hand-entered only."
-                    ),
-                    className="spot-crosscheck spot-crosscheck--unavailable",
-                ),
-            ],
-            className="spot-headline",
-        )
-
-    as_of_text = (
-        f"as of {fmt.as_of_local(reading.as_of)}"
-        if reading.as_of is not None
-        else "no as-of date"
-    )
-    quality_label = _SPOT_QUALITY_LABEL[reading.quality]
-    if (
-        fed_session is not None
-        and reading.as_of is not None
-        and reading.as_of.date() != fed_session
-    ):
-        return html.Div(
-            [
-                book_line,
-                html.P(
-                    f"Observed {symbol} spot ({quality_label}, {as_of_text}): "
-                    f"{fmt.currency(observed, decimals=2)}. Not compared: it "
-                    f"is the {reading.as_of.date()} close and the book spot "
-                    f"is the {fed_session} close.",
-                    className=(
-                        f"spot-crosscheck "
-                        f"spot-crosscheck--{reading.quality.value.lower()}"
-                    ),
-                ),
-            ],
-            className="spot-headline",
-        )
-    divergence = reading.divergence_pct
-    diverged = divergence is not None and abs(divergence) >= warn_pct
-    modifier = " spot-crosscheck--diverged" if diverged else ""
-    divergence_text = (
-        f", {fmt.signed_percent(divergence)} vs book"
-        if divergence is not None
-        else ""
-    )
-    return html.Div(
-        [
-            book_line,
-            html.P(
-                f"Observed {symbol} spot ({quality_label}, {as_of_text}): "
-                f"{fmt.currency(observed, decimals=2)}{divergence_text}.",
-                className=(
-                    f"spot-crosscheck "
-                    f"spot-crosscheck--{reading.quality.value.lower()}"
-                    f"{modifier}"
-                ),
-            ),
-        ],
-        className="spot-headline",
     )
 
 
@@ -463,6 +351,13 @@ def _efficiency_sentence(
 
     """
     efficiency = result.efficiency
+    if result.unpriced_lots:
+        return html.P(
+            "Hedge efficiency (the payoff bought per dollar of carry) is "
+            f"not measured: {lots_not_priced(result.unpriced_lots)}, so "
+            "both the payoff and the carry leave it out.",
+            className="plain-language",
+        )
     # ``verdict`` is None exactly when ``ratio`` is (see HedgeEfficiency), but
     # that invariant lives in a docstring, so both are checked here rather
     # than asserted — a renderer should not be the thing that trusts it.
@@ -547,8 +442,13 @@ def _cost_panel(
     check (#304) — see that function's docstring.
     """
     budget_pct = ips_config.budget.annual_carry_pct
-    verdict = "within budget" if result.carry.within_budget else "over budget"
-    verdict_class = "within" if result.carry.within_budget else "over"
+    if result.carry.within_budget is None:
+        verdict = f"not graded: {lots_not_priced(result.unpriced_lots)}"
+        verdict_class = "unmeasured"
+    elif result.carry.within_budget:
+        verdict, verdict_class = "within budget", "within"
+    else:
+        verdict, verdict_class = "over budget", "over"
     return [
         html.Div(
             [
@@ -694,10 +594,25 @@ def _decision_row(
     )
 
 
+def _unpriced_decisions_note(portfolio: OptionPortfolio) -> list[Component]:
+    """Say which lots have no roll verdict because nothing prices them."""
+    if not portfolio.unpriced_legs:
+        return []
+    names = "; ".join(leg.label() for leg in portfolio.unpriced_legs)
+    return [
+        html.P(
+            f"No roll verdict for {names}: not priced. Check its roll date "
+            "by hand; Market data below says why.",
+            className="env-verdict env-verdict--warn",
+        ),
+    ]
+
+
 def _decisions_section(
     records: list[RollStatusRecord],
     plan: MonetizationPlan,
     ips_triggers: IpsTriggers,
+    unpriced_note: list[Component],
 ) -> html.Div:
     """Build the DECISIONS section: roll verdicts plus monetization."""
     roll_rows = [_decision_row(record, ips_triggers) for record in records]
@@ -751,6 +666,7 @@ def _decisions_section(
                 className="plain-language",
             ),
             html.Div(roll_rows, className="decision-list"),
+            *unpriced_note,
             html.Div(
                 monetization_children,
                 id="monetization-panel",
@@ -788,6 +704,20 @@ def _position_row(
     )
 
 
+def _unpriced_position_row(leg: LegRecord) -> html.Tr:
+    """Build the row of a held lot nothing prices: terms, and no value."""
+    return html.Tr(
+        [
+            html.Td(f"{leg.strike_price:,.0f}"),
+            html.Td(leg.option_type.value),
+            html.Td(leg.maturity_date.strftime("%Y-%m-%d")),
+            html.Td("—"),
+            html.Td(f"{leg.quantity:,.0f}"),
+            html.Td("not priced"),
+        ],
+    )
+
+
 def _position_detail_footer(
     records: list[RollStatusRecord],
     portfolio: OptionPortfolio,
@@ -816,10 +746,11 @@ def _position_detail_footer(
         quantity_text = f"{long_contracts + short_contracts:,.0f}"
 
     total_value = hedge_value(portfolio)
+    label = "Total of priced lots" if portfolio.unpriced_legs else "Total"
     return html.Tfoot(
         html.Tr(
             [
-                html.Td("Total", colSpan=4),
+                html.Td(label, colSpan=4),
                 html.Td(quantity_text),
                 html.Td(
                     fmt.signed_compact_currency(total_value),
@@ -847,6 +778,7 @@ def _position_detail_table(
         ],
     )
     rows = [_position_row(record, portfolio) for record in records]
+    rows += [_unpriced_position_row(leg) for leg in portfolio.unpriced_legs]
     return html.Details(
         [
             html.Summary("Position detail"),
@@ -921,14 +853,13 @@ def _build_compliance_panel(
             protection_section,
             vega_section,
         )
-        market_env = assess_market_environment(
-            app.market_data,
-            ips_config.market_environment,
-        )
         return compliance_strip(
             compliance,
-            market_env.data_quality,
-            protection_section.excluded_expired_legs,
+            stale_mark=feed_stale_mark(
+                app.program_state.resolution,
+                now=program_now(ips_config.program.timezone),
+            ),
+            excluded_expired=protection_section.excluded_expired_legs,
         )
 
     return safe_render(_build)
@@ -973,15 +904,6 @@ def _build_scenario_explorer_panel(
             marker_hedge_value=result.hedge_value_shocked,
             ips_crash_pct=convexity.crash_scenario_pct,
         )
-        # #509: the key the refresh job warms is the policy's instrument,
-        # not the book's free-text symbol (which defaults to "UNKNOWN" and
-        # so read a key nothing ever wrote).
-        instrument = ips_config.program.instrument
-        spot_reading = observe_spot(
-            app.market_data,
-            symbol=instrument,
-            book_spot=portfolio.spot_price,
-        )
         # Book-level facts for the efficiency sentence's "cheap but too
         # small" combination (#304) — this panel's own copy of the same
         # convexity_pct and vega sufficiency the compliance strip grades.
@@ -998,19 +920,9 @@ def _build_scenario_explorer_panel(
                         basis_chip("basis: crash-skew (IPS anchor)"),
                     ],
                 ),
-                _spot_headline(
-                    spot_reading,
-                    instrument,
-                    ips_config.market_environment.spot_divergence_warn_pct,
-                    fed_session=(
-                        app.program_state.resolution.spot.session
-                        if app.program_state.resolution.spot.from_feed
-                        else None
-                    ),
-                    fed_last_good=(
-                        app.program_state.resolution.spot.origin
-                        is InputOrigin.LAST_GOOD
-                    ),
+                _spot_line(
+                    app.program_state.resolution,
+                    ips_config.program.instrument,
                 ),
                 html.Div(
                     [
@@ -1129,7 +1041,12 @@ def _build_decisions_panel(
             ips_config,
             market_env=market_env,
         )
-        return _decisions_section(records, plan, ips_config.triggers)
+        return _decisions_section(
+            records,
+            plan,
+            ips_config.triggers,
+            _unpriced_decisions_note(portfolio),
+        )
 
     return safe_render(_build)
 
@@ -1147,34 +1064,66 @@ def _build_position_detail_panel(
     return safe_render(_build)
 
 
-def _build_provenance_panel(
+def _build_market_data_panel(
     app: ProgramDashApp,
     ips_config: IpsConfig,
-    portfolio: OptionPortfolio,
 ) -> Component:
-    """Build the pricing-input provenance panel; degrades independently.
+    """Build the read-only, collapsed Market data view; degrades alone.
 
-    #367/#368: reassesses market data and rebuilds the ledger fresh in
-    this closure — the same isolation rule ``_build_compliance_panel``
-    follows — rather than reusing the chrome's ledger, so a failure here
-    cannot take chrome or any other panel down with it.
+    Reassesses the market environment and rebuilds the ledger in its own
+    closure (#363): it shares nothing with the header's, so a raise in
+    either cannot take the other down. It needs no priced book, so the
+    unpriced page shows it too.
     """
 
     def _build() -> Component:
+        state = app.program_state
         environment = assess_market_environment(
             app.market_data,
             ips_config.market_environment,
         )
+        now = program_now(ips_config.program.timezone)
         ledger = build_provenance_ledger(
             environment,
-            portfolio,
-            ips_config.pricing_inputs,
+            state.record,
+            ips_config.review,
+            resolution=state.resolution,
             as_of=program_trading_date(ips_config.program.timezone).date(),
-            resolution=app.program_state.resolution,
+            now=now,
         )
-        return build_provenance_panel(ledger)
+        return html.Details(
+            [
+                html.Summary("What is the book priced on?"),
+                build_market_data(
+                    state.record,
+                    state.resolution,
+                    ledger,
+                    ips_config,
+                    now=now,
+                ),
+            ],
+            className="market-data-details",
+        )
 
     return safe_render(_build)
+
+
+def _market_data_section(
+    app: ProgramDashApp,
+    ips_config: IpsConfig,
+) -> Component:
+    """Wrap the Market data view with its heading and anchor."""
+    # The heading sits outside the panel's safe_render so a degraded panel
+    # keeps its title (N8a).
+    return section_wrapper(
+        _SECTION_MARKET_DATA,
+        html.Div(
+            [
+                html.H2(_SECTION_MARKET_DATA.title),
+                _build_market_data_panel(app, ips_config),
+            ],
+        ),
+    )
 
 
 def render(app: ProgramDashApp) -> html.Div:
@@ -1195,6 +1144,13 @@ def render(app: ProgramDashApp) -> html.Div:
         return _no_ips_layout(app.program_state)
 
     ips_config = app.ips_config
+    if not app.program_state.priced:
+        return build_unpriced_layout(
+            app.program_state,
+            title="Monitor",
+            page_class="page-monitor",
+            body=[_market_data_section(app, ips_config), _page_footer()],
+        )
     portfolio = app.program_state.portfolio
 
     # #357: each anchor wraps the panel's already-built (safe_render'd)
@@ -1225,18 +1181,7 @@ def render(app: ProgramDashApp) -> html.Div:
                 _SECTION_POSITION_DETAIL,
                 _build_position_detail_panel(ips_config, portfolio),
             ),
-            section_wrapper(
-                _SECTION_PROVENANCE,
-                # The heading sits outside the panel's safe_render so a
-                # degraded panel keeps its title; the panel's own
-                # <summary> no longer repeats it (N8a).
-                html.Div(
-                    [
-                        html.H2(_SECTION_PROVENANCE.title),
-                        _build_provenance_panel(app, ips_config, portfolio),
-                    ],
-                ),
-            ),
+            _market_data_section(app, ips_config),
             _page_footer(),
         ],
         className="page page-monitor",

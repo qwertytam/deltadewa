@@ -202,7 +202,7 @@ def _book_changes_view(app: ProgramDashApp) -> Component:
     ]
     findings = reconcile_book(
         history,
-        app.program_state.positions_snapshot(),
+        app.program_state.record.legs,
     )
     body += _reconcile_block(findings, has_marks=bool(history.marks))
     return html.Div(body)

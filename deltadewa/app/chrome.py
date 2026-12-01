@@ -1,11 +1,11 @@
-"""Shared chrome: cross-page nav, the as-of stamp, and the provenance banner.
+"""Shared chrome: cross-page nav and the freshness header.
 
 Rendered once, above the page content, so it appears identically on every
 page regardless of route — a reader who lands on either page sees the same
-honest answer to "how fresh is this."
+honest answer to "what is this priced on, and how old is it".
 
 #323: :func:`build_page_nav` is the cross-page nav, added alongside the
-provenance banner rather than folded into it. ``app/factory.py`` mounts
+freshness header rather than folded into it. ``app/factory.py`` mounts
 them as siblings inside one ``.chrome-shell`` — nav is never wrapped in
 :func:`~deltadewa.app.panel_guard.safe_chrome`, because it has no data
 dependency to guard: it renders a fixed pair of links and cannot raise.
@@ -17,29 +17,13 @@ from the router's own pathname via a separate callback
 (``factory._render_nav``) — sharing ``_render_page``'s callback would let
 a nav-side failure take routing down with it.
 
-Batch 3d / #367: the banner used to grade only ``MarketEnvironment`` — the
-six *fetched* market readings — and said nothing about the four inputs a
-book is actually **priced** on when they are hand-entered (spot, the
-risk-free rate, the dividend yield, and per-leg implied volatility). It
-now takes a ``ProvenanceLedger`` (``analysis.provenance``), which grades
-both kinds of input side by side, so a stale hand-entered rate can turn
-the banner the same way a stale VIX reading already does.
-
-Two tiers, deliberately:
-
-- The **stamp** is always present and never alarming — it names the
-  fetched market data's own as-of/quality plus how many hand-entered
-  inputs are within policy, so a healthy program shows a quiet line and
-  no banner, indefinitely.
-- The **banner** mounts only when ``ledger.needs_banner`` — the worst
-  input across *both* channels is not ``Freshness.FRESH``. It never
-  mounts for a merely ``CACHED`` fetched reading (the normal steady
-  state), because #367 adding four more graded inputs must not make an
-  already-conservative banner (#368) permanently on: every addition
-  making the banner louder is the same false-green failure arriving by
-  the opposite route — operators stop reading a banner that never turns
-  off. One line, the single worst channel, naming the remedy — not one
-  line per input.
+**One freshness header (A3).** The feed prices the book, so there is one
+question: how old are the prices? The first line answers it, as a quiet
+stamp while the feed is healthy and as the banner **PRICING FEED DOWN** when
+the one feed alarm fires. Below it, only what else a reader must not miss:
+a lot nothing prices, an active override, a fault, the market readings being
+stale, and the dividend yield being due. Nothing else mounts, so a healthy
+program shows two quiet lines and no banner, indefinitely.
 
 Pure functions of an already-built ``ProvenanceLedger``; no market-data,
 policy, or grading logic lives here.
@@ -52,8 +36,6 @@ from typing import TYPE_CHECKING, Final
 
 from dash import dcc, html
 
-from deltadewa.analysis.market_environment import DataQuality
-from deltadewa.analysis.provenance import Freshness, InputKind
 from deltadewa.clock import describe_stamp, program_now
 
 if TYPE_CHECKING:
@@ -145,161 +127,146 @@ def build_page_nav(
     )
 
 
-_FETCHED_BANNER_TEXT: Final[dict[DataQuality, str]] = {
-    DataQuality.STATIC: (
-        "SYNTHETIC DATA — this reading was not observed from any market "
-        "data source."
-    ),
-    DataQuality.STALE: (
-        "STALE DATA — the live market feed is unavailable; showing the "
-        "last cached reading."
-    ),
-    DataQuality.UNAVAILABLE: (
-        "MARKET DATA UNAVAILABLE — no cached reading exists for this value."
-    ),
-}
-
-_FALLBACK_BANNER_TEXT: Final[str] = "MARKET DATA DEGRADED"
-
-#: The ledger key prefix of an adopted feed series (``feed.chain``).
-_FEED_KEY_PREFIX: Final[str] = "feed."
-
-#: The ledger key of a fault in the resolving code itself.
-_RESOLUTION_KEY: Final[str] = "feed.resolution"
-
-_FEED_BANNER_PREFIX: Final[dict[DataQuality, str]] = {
-    DataQuality.STALE: "PRICING ON THE LAST GOOD FEED DATA",
-    DataQuality.STATIC: "SYNTHETIC PRICING DATA",
-    DataQuality.UNAVAILABLE: "PRICING FEED DOWN",
-}
-
-
-def _stamp_text(ledger: ProvenanceLedger) -> str:
-    """Return the quiet, always-present as-of/quality/review-count line."""
-    if ledger.market_data_as_of is None:
-        market_part = f"No as-of date ({ledger.market_data_quality.value})"
-    else:
-        # A fetched series gives a date, shown as that date (#506); a real
-        # instant is shown in the program's timezone with the zone named
-        # rather than assumed (#182).
-        as_of_text = describe_stamp(ledger.market_data_as_of)
-        market_part = (
-            f"Data as of {as_of_text} ({ledger.market_data_quality.value}"
-        )
-        # #368: as_of is the *oldest* series' observation date — a fine
-        # thing for VIX to lag behind on its own routine FRED schedule.
-        # Naming when the pipeline itself last ran, and which series is
-        # the laggard, is what let a 2026-08-25 field test tell that
-        # apart from "the pipeline stopped": /health read 08-21, the
-        # banner 08-20, /monitor's spot 08-23, and nothing said which of
-        # those was merely a normal lag.
-        if (
-            ledger.market_data_fetched_at is not None
-            and ledger.oldest_series is not None
-        ):
-            fetched_local = ledger.market_data_fetched_at.astimezone(
-                program_now().tzinfo,
-            )
-            market_part += (
-                f" · refreshed {fetched_local:%Y-%m-%d %H:%M %Z} "
-                f"· oldest series: {ledger.oldest_series}"
-            )
-        market_part += ")"
-
-    hand_entered = ledger.by_kind(InputKind.HAND_ENTERED)
-    fresh_count = sum(
-        1 for entry in hand_entered if entry.freshness is Freshness.FRESH
-    )
-    pricing_part = (
-        f"Pricing inputs: {fresh_count}/{len(hand_entered)} reviewed "
-        "within policy"
-    )
-    return f"{market_part} · {pricing_part}"
-
-
-def priced_notice(read_at: datetime, session: date | None) -> str:
+def priced_notice(read_at: datetime) -> str:
     """Say when the prices were read, and that a reload does not re-read them.
 
-    The app resolves its inputs **once, at start** (9b, D1-B): a page reload
+    The app reads the feed **once, at start** (9b, D1-B): a page reload
     re-renders the same readings, and only a restart (the nightly one, after
     the refresh) reads new ones. A viewer who reloads expecting fresh prices
     must be told they will not get them, on every page that shows a price.
     """
     local = read_at.astimezone(program_now().tzinfo)
-    close = f" from the {session} close" if session is not None else ""
     return (
-        f"Prices read at {local:%Y-%m-%d %H:%M %Z}{close}. The app reads "
-        "new prices only when it restarts (nightly, after the refresh); "
-        "refreshing this page does not update them."
+        f"Prices read at {local:%Y-%m-%d %H:%M %Z}. The app reads new prices "
+        "only when it restarts (nightly, after the refresh); refreshing this "
+        "page does not update them."
     )
 
 
-def _priced_text(ledger: ProvenanceLedger) -> str | None:
-    """Return the header's priced-at notice, or ``None`` without a feed."""
-    if ledger.priced_at is None:
+def newer_close_notice(session: date) -> str:
+    """Say a newer close is cached that only a restart would price."""
+    return (
+        f"A newer close ({session}) is cached; it prices after the app "
+        "restarts."
+    )
+
+
+def _market_stamp(ledger: ProvenanceLedger) -> str | None:
+    """Return the market readings' quiet as-of line, while they are current."""
+    if ledger.market_readings_note is not None:
         return None
-    return priced_notice(ledger.priced_at, ledger.priced_session)
+    if ledger.market_data_as_of is None:
+        return (
+            "Market readings: no as-of date "
+            f"({ledger.market_data_quality.value})."
+        )
+    # A fetched series gives a date, shown as that date (#506); a real
+    # instant is shown in the program's timezone with the zone named
+    # rather than assumed (#182).
+    line = (
+        f"Market readings as of {describe_stamp(ledger.market_data_as_of)} "
+        f"({ledger.market_data_quality.value}"
+    )
+    # #368: as_of is the *oldest* series' observation date. Naming when the
+    # pipeline last ran, and which series lags, tells a normal lag apart
+    # from "the pipeline stopped".
+    if (
+        ledger.market_data_fetched_at is not None
+        and ledger.oldest_series is not None
+    ):
+        fetched_local = ledger.market_data_fetched_at.astimezone(
+            program_now().tzinfo,
+        )
+        line += (
+            f" · refreshed {fetched_local:%Y-%m-%d %H:%M %Z} "
+            f"· oldest series: {ledger.oldest_series}"
+        )
+    return line + ")."
 
 
-def _banner_text(ledger: ProvenanceLedger) -> str:
-    """Return the banner text for the ledger's single worst channel."""
-    worst = ledger.worst
-    if worst is None:
-        # Unreachable given needs_banner's own check, but build_chrome is
-        # unguarded chrome shared by every page and /health — degrade to
-        # a plain statement rather than ever raising here.
-        return _FALLBACK_BANNER_TEXT
-    if worst.key == _RESOLUTION_KEY:
-        return f"PRICING INPUTS NOT RESOLVED — {worst.detail}."
-    if worst.key.startswith(_FEED_KEY_PREFIX) and worst.quality is not None:
-        # An adopted feed series (9b): its own entry says what is wrong and
-        # what the book is priced on instead, e.g. "feed down since
-        # 2026-11-14; pricing on your value from 2026-11-01".
-        return (
-            f"{_FEED_BANNER_PREFIX.get(worst.quality, 'PRICING FEED')} — "
-            f"{worst.detail}."
-        )
-    if worst.kind is InputKind.FETCHED and worst.quality is not None:
-        return _FETCHED_BANNER_TEXT.get(worst.quality, _FALLBACK_BANNER_TEXT)
-    if worst.freshness is Freshness.AGING:
-        return (
-            f"STALE PRICING INPUT — {worst.label} was last confirmed "
-            f"{worst.age_days}d ago (policy: {worst.max_age_days}d). "
-            "Review and re-confirm it."
-        )
-    # HAND_ENTERED entries are never MISSING (see Freshness.MISSING's
-    # docstring), so the only remaining case is UNKNOWN.
-    return (
-        f"UNCONFIRMED PRICING INPUT — {worst.label} has never been "
-        "confirmed. Review and confirm it."
+def _warning(text: str, modifier: str) -> html.Div:
+    return html.Div(text, className=f"chrome-notice chrome-notice--{modifier}")
+
+
+def build_no_policy_chrome() -> html.Div:
+    """Build the header when no IPS policy loaded: nothing can be priced."""
+    return html.Div(
+        html.Div(
+            "No IPS policy is loaded, so nothing is priced.",
+            className="chrome-banner chrome-banner--unavailable",
+        ),
+        className="chrome",
     )
 
 
-def build_chrome(ledger: ProvenanceLedger) -> html.Div:
-    """Build the shared header: an as-of stamp plus an unmissable banner.
-
-    The stamp is always present. The banner mounts in addition, with a
-    CSS class keyed to ``ledger.combined_quality`` (so an aging
-    hand-entered input reads visually the same as a stale fetched one,
-    and an unconfirmed one the same as a synthetic one), only when
-    ``ledger.needs_banner`` is true.
+def build_chrome(
+    ledger: ProvenanceLedger,
+    *,
+    newer_session: date | None = None,
+) -> html.Div:
+    """Build the shared header: one freshness line, then what must not hide.
 
     Args:
         ledger: The provenance ledger for this request — see
             ``analysis.provenance.build_provenance_ledger``.
+        newer_session: A cached close newer than the priced one, or ``None``.
 
     Returns:
         The chrome ``html.Div``, meant to be placed above page content.
 
     """
-    children: list[html.Div] = [
-        html.Div(_stamp_text(ledger), className="chrome-stamp"),
-    ]
-    priced = _priced_text(ledger)
-    if priced is not None:
-        children.append(html.Div(priced, className="chrome-priced"))
-    if ledger.needs_banner:
-        suffix = ledger.combined_quality.value.lower()
-        banner_class = f"chrome-banner chrome-banner--{suffix}"
-        children.append(html.Div(_banner_text(ledger), className=banner_class))
+    children: list[Component] = []
+    if ledger.alarm is None:
+        children.append(
+            html.Div(ledger.freshness_sentence, className="chrome-stamp"),
+        )
+    else:
+        modifier = "unavailable" if not ledger.priced else "stale"
+        children.append(
+            html.Div(
+                ledger.freshness_sentence,
+                className=f"chrome-banner chrome-banner--{modifier}",
+            ),
+        )
+    if ledger.priced and ledger.priced_at is not None:
+        children.append(
+            html.Div(
+                priced_notice(ledger.priced_at),
+                className="chrome-priced",
+            ),
+        )
+    if newer_session is not None:
+        children.append(
+            html.Div(
+                newer_close_notice(newer_session),
+                className="chrome-priced",
+            ),
+        )
+    if ledger.unmeasured:
+        count = len(ledger.unmeasured)
+        children.append(
+            _warning(
+                f"{count} lot{'' if count == 1 else 's'} not priced: every "
+                "total leaves it out. See Market data.",
+                "unmeasured",
+            ),
+        )
+    children.extend(
+        _warning(note.sentence(), "override") for note in ledger.overrides
+    )
+    children.extend(_warning(fault, "fault") for fault in ledger.faults)
+    if ledger.market_readings_note is not None:
+        children.append(_warning(ledger.market_readings_note, "market"))
+    else:
+        stamp = _market_stamp(ledger)
+        if stamp is not None:
+            children.append(html.Div(stamp, className="chrome-priced"))
+    if ledger.dividend is not None and ledger.dividend.due:
+        children.append(
+            _warning(
+                f"Dividend yield {ledger.dividend.detail}: confirm it under "
+                "Market data on /design.",
+                "dividend",
+            ),
+        )
     return html.Div(children, className="chrome")

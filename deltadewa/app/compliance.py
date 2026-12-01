@@ -32,12 +32,12 @@ from deltadewa.analysis.convexity_band import (
 )
 from deltadewa.analysis.crash_payoff import compute_crash_convexity
 from deltadewa.analysis.crash_repricing import CrashShock
-from deltadewa.analysis.market_environment import DataQuality
 from deltadewa.analysis.maturity import MaturityBuckets
 from deltadewa.analysis.monitor_scenario import (
     build_scenario,
     ips_anchor_dials,
 )
+from deltadewa.analysis.pricing_resolution import feed_alarm
 from deltadewa.reporting.program_report import (
     ComplianceStanding,
     CostSection,
@@ -51,18 +51,13 @@ from deltadewa.reporting.program_report import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from deltadewa.analysis.hedge_efficiency import HedgeEfficiency
+    from deltadewa.analysis.pricing_resolution import ResolvedInputs
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.reporting.program_report import IpsComplianceSection
-
-# Mirrors chrome._BANNER_QUALITIES and program_report._STALE_OR_WORSE
-# locally rather than importing either module-private name — the
-# established convention (see weekly_snapshot.py's own copy) for a set
-# every module that reads DataQuality needs but none owns.
-_STALE_OR_WORSE: frozenset[DataQuality] = frozenset(
-    {DataQuality.STALE, DataQuality.STATIC, DataQuality.UNAVAILABLE},
-)
 
 
 def compliance_sections_at_ips_anchor(
@@ -92,6 +87,7 @@ def compliance_sections_at_ips_anchor(
             abs(portfolio.underlying_quantity) * portfolio.spot_price
         ),
         budget_annual_pct=ips_config.budget.annual_carry_pct,
+        unpriced_lots=len(portfolio.unpriced_legs),
     )
     protection_section = build_protection_section(crash_result)
     vega_section = build_vega_section(
@@ -170,9 +166,20 @@ def metric_list(compliance: IpsComplianceSection) -> str:
     return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
+def feed_stale_mark(resolution: ResolvedInputs, *, now: datetime) -> str | None:
+    """Return what a verdict on *resolution*'s prices says beside itself.
+
+    ``None`` while the one feed alarm is quiet; "on prices n sessions old"
+    while it is up. Aged at *now*, never at the start-up instant.
+    """
+    alarm = feed_alarm(resolution, now=now)
+    return None if alarm is None else alarm.stale_mark
+
+
 def compliance_strip(
     compliance: IpsComplianceSection,
-    data_quality: DataQuality,
+    *,
+    stale_mark: str | None,
     excluded_expired: tuple[str, ...] = (),
 ) -> html.Div:
     """Build the one-line IPS compliance strip (#298).
@@ -192,12 +199,9 @@ def compliance_strip(
     Args:
         compliance: This week's compliance result, computed at the IPS
             anchor via ``build_ips_compliance``.
-        data_quality: The page's ``MarketEnvironment.data_quality`` —
-            used only to add a caveat line, never to gate the verdict
-            itself (carry and crash convexity are QuantLib repricing of
-            the book's own hand-entered inputs; market data is not one
-            of their inputs, so a stale market-data week must not hide a
-            real breach).
+        stale_mark: :func:`feed_stale_mark` for the prices the book was
+            graded on, or ``None``. It marks the verdict and never gates
+            it: a breach on old prices is still shown as a breach.
         excluded_expired: ``ProtectionSection.excluded_expired_legs``
             (#375) — long-put leg labels dropped from the convexity
             figures for being already expired. Empty ``()`` (the
@@ -211,6 +215,11 @@ def compliance_strip(
 
     """
     standing = compliance.standing
+    lead = (
+        "IPS compliance"
+        if stale_mark is None
+        else f"IPS compliance ({stale_mark})"
+    )
     if standing is ComplianceStanding.PASS:
         # The metrics are named from the rows themselves, never spelled out
         # here (#409). The old wording enumerated "carry and crash
@@ -220,16 +229,13 @@ def compliance_strip(
         # see the sentence was describing a smaller question than they
         # were asking. Deriving it means the line cannot narrow again
         # without the row disappearing too.
-        text = (
-            f"IPS compliance: PASS — {metric_list(compliance)} all "
-            "within policy."
-        )
+        text = f"{lead}: PASS — {metric_list(compliance)} all within policy."
         modifier = "pass"
     elif standing is ComplianceStanding.INCOMPLETE:
         # Nothing is breached, but a banded metric could not be read: not a
         # PASS (it was not checked) and not a FAIL (nothing breached).
         text = (
-            "IPS compliance: INCOMPLETE — nothing is out of policy, but "
+            f"{lead}: INCOMPLETE — nothing is out of policy, but "
             f"{', '.join(compliance.unmeasured_metrics)} "
             f"{COULD_NOT_BE_MEASURED}."
         )
@@ -240,7 +246,7 @@ def compliance_strip(
             for row in compliance.rows
             if row.passes is False
         ]
-        text = "IPS compliance: FAIL — " + "; ".join(clauses) + "."
+        text = f"{lead}: FAIL — " + "; ".join(clauses) + "."
         if compliance.unmeasured_metrics:
             text += (
                 f" {NOT_MEASURED.capitalize()}: "
@@ -255,15 +261,6 @@ def compliance_strip(
             className=f"compliance-verdict compliance-verdict--{modifier}",
         ),
     ]
-    if data_quality in _STALE_OR_WORSE:
-        children.append(
-            html.P(
-                f"Market data is {data_quality.value} — this verdict is "
-                "computed from the book and the IPS policy, not from "
-                "market data.",
-                className="plain-language",
-            ),
-        )
     expired_caveat = expired_legs_caveat(excluded_expired)
     if expired_caveat is not None:
         children.append(

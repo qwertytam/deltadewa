@@ -583,6 +583,11 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         return self._market_data
 
     @property
+    def default_exercise_style(self) -> ExerciseStyle | None:
+        """The style the priced book is built with (#295)."""
+        return self._default_exercise_style
+
+    @property
     def ips_config(self) -> IpsConfig | None:
         """The hedge program policy, loaded once at startup. Read-only."""
         return self._ips_config

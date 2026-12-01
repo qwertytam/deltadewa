@@ -85,7 +85,7 @@ def unmeasured_candidate(reason: str) -> str:
 
     Args:
         reason: Why it cannot be priced
-            (``str(BeyondChainError)``).
+            (``str(UnmeasuredVolError)``).
 
     Returns:
         ``UNMEASURED``, the reason, and that it is not a breach.
@@ -114,8 +114,8 @@ def action_lines(label: str) -> str:
 def as_of_local(value: datetime) -> str:
     """Format an observation's ``as_of`` or any stored instant for a reader.
 
-    The same rule ``chrome.py``'s provenance stamp and the provenance panel
-    apply (:func:`~deltadewa.clock.describe_stamp`): a market reading's date
+    The same rule ``chrome.py``'s market-readings stamp applies
+    (:func:`~deltadewa.clock.describe_stamp`): a market reading's date
     stays a date (#506), and a real instant is shown in the program's
     timezone with the zone named (#182).
 
