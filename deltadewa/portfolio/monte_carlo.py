@@ -55,6 +55,13 @@ class MonteCarloMixin:
         dict[str, float | int | np.ndarray[Any, np.dtype[Any]]] | None
     )
 
+    def default_horizon_days(self: "_PortfolioProtocol") -> int:
+        """Return the horizon used when none is given: the nearest expiry."""
+        if not self.positions:
+            return const.CALENDAR_DAYS_PER_MONTH
+        nearest = min(pos.option.maturity_date for pos in self.positions)
+        return max(1, days_between(self.valuation_date, nearest))
+
     def _calculate_theoretical_max_loss(
         self: "_PortfolioProtocol",
     ) -> float | None:
@@ -283,18 +290,8 @@ class MonteCarloMixin:
 
         """
         # 1. Determine time horizon (days to expiry)
-        min_time_horizon = 1
         if days_to_expiry is None:
-            if len(self.positions) > 0:
-                min_maturity = min(
-                    pos.option.maturity_date for pos in self.positions
-                )
-                days_to_expiry = max(
-                    min_time_horizon,
-                    days_between(self.valuation_date, min_maturity),
-                )
-            else:
-                days_to_expiry = const.CALENDAR_DAYS_PER_MONTH  # Default
+            days_to_expiry = self.default_horizon_days()
 
         year_frac_to_expiry = days_to_expiry / const.DAYS_PER_YEAR
 

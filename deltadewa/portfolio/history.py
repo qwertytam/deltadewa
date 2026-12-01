@@ -122,8 +122,9 @@ class MarkBasis(StrEnum):
     """How a mark was priced.
 
     The identity is only meaningful when both ends of a period share a
-    basis. ``MODEL`` (the analytic engine at the book's hand-entered
-    volatilities) is the only basis the program can produce today. A
+    basis. ``MODEL`` (the analytic engine at each lot's own volatility,
+    whose source the mark records) is the only basis the program can
+    produce today. A
     future mid-market basis would be a new member, and a period whose two
     marks disagree is refused rather than compared.
     """

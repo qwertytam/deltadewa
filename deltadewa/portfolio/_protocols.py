@@ -34,6 +34,7 @@ class _PortfolioProtocol(Protocol):
     )
 
     # OptionPortfolioBase methods
+    def default_horizon_days(self) -> int: ...
     def candidate_vol(
         self,
         *,

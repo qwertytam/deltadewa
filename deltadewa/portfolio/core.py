@@ -340,7 +340,7 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
             range, or ``None`` with no priced leg
 
         """
-        stats = {
+        stats: dict[str, Any] = {
             "total_positions": len(self.positions),
             "total_value": self.total_value(),
             "total_underlying_value": self.total_underlying_value(),
