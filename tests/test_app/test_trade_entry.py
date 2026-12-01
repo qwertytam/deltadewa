@@ -784,12 +784,11 @@ class TestUnsettledLotsAreWhatTheMarkFlags:
     def test_agree_with_mark_book(self, state: ProgramState) -> None:
         """One definition of expired: the prompt fires iff the mark flags."""
         live = state.open_position(_order(5))
-        expired = state.portfolio.add_position(
+        expired = state.add_position(
             strike_price=3900.0,
             maturity_date=days_from_today(-3),
             quantity=2,
             option_type=OptionType.PUT,
-            reject_expired=False,
         )
 
         flagged = {

@@ -65,7 +65,7 @@ def trade_app(tmp_path: Path) -> Iterator[TradeApp]:
         ips_path=EXAMPLE_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
-    add = state.portfolio.add_position
+    add = state.add_position
     held = add(
         strike_price=4500.0,
         maturity_date=days_from_today(365),
@@ -91,7 +91,6 @@ def trade_app(tmp_path: Path) -> Iterator[TradeApp]:
         maturity_date=days_from_today(-3),
         quantity=2,
         option_type=OptionType.PUT,
-        reject_expired=False,
     )
     app = create_app(
         state=state,

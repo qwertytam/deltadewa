@@ -194,8 +194,7 @@ def _app_with_spot(
     # symbol (e.g. examples/portfolios/spx_protective_put.yaml), which is
     # what observe_spot's cache-key lookup keys off. Set it explicitly so
     # market_spot below is actually reachable.
-    state.portfolio.symbol = "SPX"
-    state.portfolio.spot_price = book_spot
+    state.set_market(spot_price=book_spot)
     state.add_position(
         strike_price=book_spot * 0.9,
         maturity_date=days_from_today(180),
@@ -232,7 +231,7 @@ def _app_with_convexity_band(
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
-    state.portfolio.spot_price = 5000.0
+    state.set_market(spot_price=5000.0)
     # 5,000 shares against 10 puts keeps carry comfortably within the
     # example IPS's 1% budget (~0.5%) regardless of which way the
     # convexity band is forced below — otherwise a forced-PASS convexity
@@ -299,7 +298,7 @@ def _app_with_expired_long_put(tmp_path: Path) -> ProgramDashApp:
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
-    state.portfolio.spot_price = 5000.0
+    state.set_market(spot_price=5000.0)
     state.set_underlying_quantity(5_000.0)
     state.add_position(
         strike_price=4500.0,
@@ -307,13 +306,11 @@ def _app_with_expired_long_put(tmp_path: Path) -> ProgramDashApp:
         quantity=10,
         option_type=OptionType.PUT,
     )
-    state.portfolio.add_position(
+    state.add_position(
         strike_price=4000.0,
         maturity_date=days_from_today(-5),
         quantity=5,
         option_type=OptionType.PUT,
-        # #365: this fixture deliberately wants an already-expired leg.
-        reject_expired=False,
     )
     market_data = StaticProvider(spot_prices={"SPX": 5000.0}, vix=18.0)
     return create_app(
@@ -348,7 +345,7 @@ def monitor_app(
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
-    state.portfolio.spot_price = 5000.0
+    state.set_market(spot_price=5000.0)
     # Mixed legs: long puts plus a covered call, so the all-legs-vs-
     # long-puts-only distinction between crash_value_curve and
     # compute_crash_convexity is actually exercised.
@@ -406,7 +403,7 @@ def monitor_app_paid_gain(
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
-    state.portfolio.spot_price = 5000.0
+    state.set_market(spot_price=5000.0)
     state.add_position(
         strike_price=4500.0,
         maturity_date=datetime.now(tz=UTC) + timedelta(days=180),
@@ -452,7 +449,7 @@ def monitor_app_conforming(
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
     )
-    state.portfolio.spot_price = 5000.0
+    state.set_market(spot_price=5000.0)
     state.set_underlying_quantity(1_000.0)
     state.add_position(
         strike_price=4500.0,
@@ -1008,13 +1005,11 @@ class TestExpiredLegDoesNotBreakMonitor:
         app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=5000.0)
         # Mirrors the reported incident's shape: a strike/expiry pair that
         # reads as a stale scratch value, 27 days past its own expiry.
-        app.program_state.portfolio.add_position(
+        app.program_state.add_position(
             strike_price=234.0,
             maturity_date=days_from_today(-27),
             quantity=3,
             option_type=OptionType.PUT,
-            # #365: this fixture deliberately reproduces an expired leg.
-            reject_expired=False,
         )
 
         layout = monitor.render(app)

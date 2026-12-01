@@ -690,7 +690,7 @@ class TestAMaturityTheProgramDayHasReachedIsNotRecorded:
         """Control: the guard the forms used to rely on lets it through."""
         state = _app(tmp_path).program_state
         self._lag(state)
-        lot = state.portfolio.add_position(
+        lot = state.add_position(
             strike_price=3900.0,
             maturity_date=program_date() - timedelta(days=1),
             quantity=1,
@@ -815,12 +815,11 @@ class TestAddWarnsWhenItIsBackdated:
 class TestTheUnsettledExpiryPrompt:
     def _book_with_an_expired_lot(self, state: ProgramState) -> OptionPosition:
         state.open_position(_order(5))
-        return state.portfolio.add_position(
+        return state.add_position(
             strike_price=3900.0,
             maturity_date=days_from_today(-3),
             quantity=2,
             option_type=OptionType.PUT,
-            reject_expired=False,
         )
 
     def test_is_silent_when_nothing_has_expired(self, tmp_path: Path) -> None:
@@ -885,12 +884,11 @@ class TestThePromptAgreesWithTheMarkTheJobTakes:
     ) -> None:
         state = _app(tmp_path).program_state
         state.open_position(_order(5))
-        expiring = state.portfolio.add_position(
+        expiring = state.add_position(
             strike_price=3900.0,
             maturity_date=program_date(),
             quantity=2,
             option_type=OptionType.PUT,
-            reject_expired=False,
         )
         # The running app's date three days behind the program's.
         state.set_market(
@@ -975,7 +973,7 @@ class TestDigestSectionFourReconciles:
 
     def _book(self, state: ProgramState) -> dict[str, OptionPosition]:
         """A pre-history book: legs already held enter at the opening mark."""
-        add = state.portfolio.add_position
+        add = state.add_position
         book: dict[str, OptionPosition] = {}
         book["held"] = add(
             strike_price=4150.0,

@@ -254,7 +254,7 @@ class TestMarksAndReconciliation:
                 is_opening=True,
             ),
         )
-        state.portfolio.add_position(
+        state.add_position(
             strike_price=4000.0,
             maturity_date=days_from_today(365),
             quantity=3,

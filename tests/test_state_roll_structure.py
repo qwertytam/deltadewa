@@ -20,12 +20,11 @@ import pytest
 
 from deltadewa import history_store
 from deltadewa.analysis.realized_carry import reconcile_book
-from deltadewa.clock import program_now
+from deltadewa.history_cli import take_mark
 from deltadewa.portfolio.history import (
     CloseReason,
     FillKind,
     RollLeg,
-    mark_book,
 )
 from deltadewa.state import ConfirmationRequiredError
 from tests.clock_helpers import days_from_today, program_date
@@ -409,14 +408,7 @@ def test_a_rolled_spread_reconciles_against_the_book(
     """Opening mark plus the rolled spread's four fills explains the book."""
     long_leg, short_leg = _spread(state)
     history = _history(state)
-    history.append_mark(
-        mark_book(
-            state.portfolio,
-            marked_at=program_now(),
-            written_by="test",
-            is_opening=True,
-        ),
-    )
+    assert take_mark(state, written_by="test").written
 
     state.roll_structure(
         _legs(long_leg, short_leg),
@@ -424,4 +416,4 @@ def test_a_rolled_spread_reconciles_against_the_book(
         confirm=True,
     )
 
-    assert reconcile_book(history.load(), state.portfolio.positions) == ()
+    assert reconcile_book(history.load(), state.record.legs) == ()

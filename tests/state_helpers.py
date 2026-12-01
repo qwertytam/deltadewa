@@ -40,6 +40,8 @@ from tests.feed_fixtures import session_of
 if TYPE_CHECKING:
     from datetime import datetime
 
+    import pytest
+
     from deltadewa.portfolio.book_record import BookRecord
 
 #: The market figures a state starts on: the old typed book's defaults.
@@ -257,3 +259,32 @@ def flat_state_class(
         start_vol = vol
 
     return _Stated
+
+
+def patch_flat_state(
+    monkeypatch: pytest.MonkeyPatch,
+    *modules: str,
+    spot: float = DEFAULT_SPOT,
+    rate: float = DEFAULT_RATE,
+    vol: float = DEFAULT_VOL,
+) -> type[FlatFeedState]:
+    """Make each module's ``ProgramState`` load on flat figures.
+
+    For a CLI that loads its own state (the weekly digest, the history CLI,
+    the importer).
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        *modules: Dotted module names whose ``ProgramState`` to replace.
+        spot: The spot those states are priced on.
+        rate: The rate.
+        vol: Every lot's and candidate's volatility.
+
+    Returns:
+        The class they now load.
+
+    """
+    stated = flat_state_class(spot=spot, rate=rate, vol=vol)
+    for module in modules:
+        monkeypatch.setattr(f"{module}.ProgramState", stated)
+    return stated

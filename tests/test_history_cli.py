@@ -16,7 +16,7 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.history_cli import main, take_mark
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
-from tests.state_helpers import FlatFeedState
+from tests.state_helpers import FlatFeedState, patch_flat_state
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -44,6 +44,12 @@ def state(tmp_path: Path) -> ProgramState:
         option_type=OptionType.PUT,
     )
     return loaded
+
+
+@pytest.fixture(autouse=True)
+def _cli_on_flat_figures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CLI loads its own state: price it with no feed."""
+    patch_flat_state(monkeypatch, "deltadewa.history_cli", spot=5000.0)
 
 
 def _cli(export_dir: Path, command: str) -> int:
@@ -188,7 +194,7 @@ class TestStatusListsEveryReasonSinceInception:
         )
         state = SimpleNamespace(
             history=SimpleNamespace(load=lambda: history),
-            positions_snapshot=lambda: (),
+            record=SimpleNamespace(legs=()),
         )
 
         lines = _status_lines(state)  # type: ignore[arg-type]

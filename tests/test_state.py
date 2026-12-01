@@ -4,7 +4,6 @@ import json
 import logging
 import threading
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -12,13 +11,12 @@ import pytest
 from deltadewa import create_empty_portfolio
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.persistence import PortfolioSerializer
-from deltadewa.reporting import PortfolioLogger
+from deltadewa.portfolio.book_record import BookRecord, LegRecord
 from deltadewa.state import (
     STATE_FILENAME,
     ConfirmationRequiredError,
     ProgramState,
 )
-from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 from tests.state_helpers import FlatFeedState
 
@@ -183,25 +181,23 @@ def _force_autosave_failure(
 
 
 def _other_portfolio_export(tmp_path: Path, filename: str) -> Path:
-    """Write a standalone portfolio export, independent of any ProgramState."""
-    portfolio = FlatVolPortfolio(
-        spot_price=200.0,
-        volatility=0.25,
+    """Write a standalone book export, independent of any ProgramState."""
+    record = BookRecord(
         symbol="OTHER",
-        default_exercise_style=ExerciseStyle.EUROPEAN,
-    )
-    portfolio.add_position(
-        strike_price=190.0,
-        maturity_date=_MATURITY,
-        quantity=3,
-        option_type=OptionType.CALL,
+        legs=(
+            LegRecord(
+                position_id="other-lot",
+                option_type=OptionType.CALL,
+                strike_price=190.0,
+                maturity_date=_MATURITY,
+                quantity=3,
+                contract_size=100,
+                exercise_style=ExerciseStyle.EUROPEAN,
+            ),
+        ),
     )
     other_serializer = PortfolioSerializer(export_dir=tmp_path)
-    return other_serializer.export_to_json(
-        portfolio,
-        PortfolioLogger(),
-        filename=filename,
-    )
+    return other_serializer.export_to_json(record, filename=filename)
 
 
 class TestLoad:
@@ -352,30 +348,6 @@ class TestNonDestructiveMutatorsAutosave:
             12.34
         )
 
-    def test_update_position(self, tmp_path: Path) -> None:
-        state = _load(tmp_path)
-        state.add_position(
-            strike_price=100.0,
-            maturity_date=_MATURITY,
-            quantity=1,
-            option_type=OptionType.CALL,
-        )
-
-        state.update_position(0, quantity=7)
-
-        assert state.dirty is False
-        reloaded = _load(tmp_path)
-        assert reloaded.portfolio.positions[0].quantity == 7
-
-    def test_set_volatility(self, tmp_path: Path) -> None:
-        state = _load(tmp_path)
-
-        state.set_volatility(0.42)
-
-        assert state.dirty is False
-        reloaded = _load(tmp_path)
-        assert reloaded.portfolio.flat_volatility == pytest.approx(0.42)
-
     def test_set_underlying_quantity(self, tmp_path: Path) -> None:
         state = _load(tmp_path)
 
@@ -385,14 +357,15 @@ class TestNonDestructiveMutatorsAutosave:
         reloaded = _load(tmp_path)
         assert reloaded.portfolio.underlying_quantity == pytest.approx(500.0)
 
-    def test_update_market_conditions(self, tmp_path: Path) -> None:
+    def test_set_dividend_yield(self, tmp_path: Path) -> None:
         state = _load(tmp_path)
 
-        state.set_market(spot_price=123.0)
+        state.set_dividend_yield(0.021, confirm=True)
 
         assert state.dirty is False
         reloaded = _load(tmp_path)
-        assert reloaded.portfolio.spot_price == pytest.approx(123.0)
+        assert reloaded.record.dividend_yield.value == pytest.approx(0.021)
+        assert reloaded.record.dividend_yield.confirmed_at is not None
 
 
 class TestExportSnapshot:
@@ -423,7 +396,7 @@ class TestExportSnapshot:
         reimported = PortfolioSerializer(
             export_dir=tmp_path,
         ).import_from_json(written)
-        assert len(reimported["portfolio"].positions) == 1
+        assert len(reimported["record"].legs) == 1
 
     def test_yaml_format_writes_and_round_trips(
         self,
@@ -445,7 +418,7 @@ class TestExportSnapshot:
         reimported = PortfolioSerializer(
             export_dir=tmp_path,
         ).import_from_yaml(written)
-        assert len(reimported["portfolio"].positions) == 1
+        assert len(reimported["record"].legs) == 1
 
 
 class TestListImportCandidates:
@@ -466,7 +439,7 @@ class TestListImportCandidates:
 
         older = state.export_snapshot("older.json")
         time.sleep(0.01)
-        (examples_dir / "example.yaml").write_text("market_parameters: {}\n")
+        (examples_dir / "example.yaml").write_text("book: {}\n")
         newer = examples_dir / "example.yaml"
 
         candidates = state.list_import_candidates()
@@ -582,36 +555,6 @@ class TestDestructiveOpsRequireConfirm:
         assert state.dirty is False
 
 
-class TestMarkInputsReviewed:
-    """#367: confirm-gated because it erases an existing staleness signal."""
-
-    def test_without_confirm_is_refused(self, tmp_path: Path) -> None:
-        state = _load(tmp_path)
-
-        with pytest.raises(ConfirmationRequiredError):
-            state.mark_inputs_reviewed()
-
-        assert state.portfolio.stamps.spot_as_of is None
-
-    def test_with_confirm_stamps_every_input(self, tmp_path: Path) -> None:
-        state = _load(tmp_path)
-        state.add_position(
-            strike_price=100.0,
-            maturity_date=_MATURITY,
-            quantity=1,
-            option_type=OptionType.CALL,
-        )
-        fixed_now = datetime(2026, 8, 26, 12, 0, tzinfo=UTC)
-
-        state.mark_inputs_reviewed(as_of=fixed_now, confirm=True)
-
-        assert state.portfolio.stamps.spot_as_of == fixed_now
-        assert state.portfolio.stamps.risk_free_rate_as_of == fixed_now
-        assert state.portfolio.stamps.dividend_yield_as_of == fixed_now
-        assert state.portfolio.positions[0].volatility_as_of == fixed_now
-        assert state.dirty is False  # the mutation autosaved
-
-
 class TestAtomicAutosave:
     """A failed autosave never leaves a partial file, and dirty stays True."""
 
@@ -657,7 +600,7 @@ class TestImportOverUnsavedChanges:
         state.import_portfolio(import_source, confirm=True)
 
         assert state.dirty is False
-        assert state.portfolio.symbol == "OTHER"
+        assert state.record.symbol == "OTHER"
 
     def test_import_without_confirm_succeeds_when_clean(
         self,
@@ -669,7 +612,7 @@ class TestImportOverUnsavedChanges:
 
         state.import_portfolio(import_source)
 
-        assert state.portfolio.symbol == "OTHER"
+        assert state.record.symbol == "OTHER"
 
 
 class TestSharedObjectIdentity:
@@ -961,7 +904,7 @@ class TestConcurrency:
         # turn — the mutation is applied after the swap, not silently
         # dropped onto the discarded portfolio.
         assert len(state.portfolio.positions) == 2
-        assert state.portfolio.get_symbol() == "OTHER"
+        assert state.record.symbol == "OTHER"
 
     def test_nested_mutate_and_save_does_not_deadlock(
         self,
@@ -1021,7 +964,7 @@ class TestConcurrency:
                     # Interleave the locked reader too: this is the path
                     # that used to raise "list changed size during
                     # iteration" against a concurrent append.
-                    assert isinstance(list(state.portfolio.positions), tuple)
+                    assert isinstance(state.record.legs, tuple)
             except BaseException as exc:  # pylint: disable=broad-exception-caught
                 with errors_lock:
                     errors.append(exc)

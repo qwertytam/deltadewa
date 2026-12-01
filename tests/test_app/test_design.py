@@ -2751,7 +2751,7 @@ class TestHedgeTriggersPanel:
         tested below, but not what the reading tests are about.
         """
         app = _app_with_ips(tmp_path)
-        app.program_state.portfolio.underlying_quantity = 1_000.0
+        app.program_state.set_underlying_quantity(1_000.0)
         _add_starter_position(app.program_state)
         return app
 
@@ -2794,7 +2794,7 @@ class TestHedgeTriggersPanel:
     ) -> None:
         """No underlying means three metrics are unavailable, not OK."""
         app = _app_with_ips(tmp_path)
-        app.program_state.portfolio.underlying_quantity = 0.0
+        app.program_state.set_underlying_quantity(0.0)
 
         text = _collect_text(self._panel(app))
 
@@ -3157,7 +3157,7 @@ class TestVegaSufficiency:
     ) -> None:
         """size_hedge raises without an underlying; this reading doesn't."""
         app = _app_with_ips(tmp_path)
-        app.program_state.portfolio.underlying_quantity = 0.0
+        app.program_state.set_underlying_quantity(0.0)
         _add_starter_position(app.program_state)
 
         text = _collect_text(self._panel(app))
