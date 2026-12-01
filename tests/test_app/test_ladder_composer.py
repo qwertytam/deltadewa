@@ -380,46 +380,18 @@ class TestRender:
 
         notes = composer._comparability_notes(book, ladder)
 
-        assert len(notes) == 1
-        assert "2 leg(s)" in notes[0]
-        assert "short, call or expired" in notes[0]
+        excluded, basis = notes
+        assert "2 leg(s)" in excluded
+        assert "short, call or expired" in excluded
+        assert "volatility basis" in basis
 
-    def test_a_book_of_only_long_puts_has_nothing_to_flag(self) -> None:
+    def test_only_long_puts_leave_just_the_basis_note(self) -> None:
         ladder, _ = _parse("20@1.5:35, 30@1.5:40")
         assert ladder is not None
 
-        assert composer._comparability_notes(_held_book(), ladder) == []
+        (note,) = composer._comparability_notes(_held_book(), ladder)
 
-    def test_a_leg_at_a_different_volatility_is_flagged_not_hidden(
-        self,
-    ) -> None:
-        book = _held_book()
-        book.positions[0].option.volatility = book.volatility + 0.05
-        ladder, _ = _parse("20@1.5:35, 30@1.5:40")
-        assert ladder is not None
-
-        notes = composer._comparability_notes(book, ladder)
-
-        assert len(notes) == 1
-        assert "own entered volatility" in notes[0]
-        assert "not on one volatility basis" in notes[0]
-
-    def test_a_leg_entered_at_the_book_volatility_is_not_a_warning(
-        self,
-    ) -> None:
-        """The §4 golden book states vol on every leg, equal to the book's.
-
-        That is an explicit entry, not a different basis; flagging it would
-        be a false alarm on the program's own reference book.
-        """
-        book = _held_book()
-        for position in book.positions:
-            position.custom_volatility = True
-            position.option.volatility = book.volatility
-        ladder, _ = _parse("20@1.5:35, 30@1.5:40")
-        assert ladder is not None
-
-        assert composer._comparability_notes(book, ladder) == []
+        assert "rungs are priced from the fetched chain" in note
 
     def test_the_panel_shows_the_notes_for_a_book_with_shorts(self) -> None:
         book = _held_book()

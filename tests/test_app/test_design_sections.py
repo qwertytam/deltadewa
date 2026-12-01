@@ -150,13 +150,11 @@ def _title_like_texts(node: object, needle: str) -> list[str]:
     return found
 
 
-class TestProvenanceTitleAppearsOnce:
-    """N8a: one heading and one TOC entry for the provenance panel."""
+class TestMarketDataTitleAppearsOnce:
+    """N8a: one heading and one TOC entry for the Market data panel."""
 
     def test_single_heading_and_single_toc_entry(self, tmp_path: Path) -> None:
         layout = design.render(_app_with_ips(tmp_path))
 
-        assert _title_like_texts(layout, "Pricing input provenance") == [
-            "Pricing input provenance",
-        ]
-        assert _toc_href_ids(layout).count("section-provenance") == 1
+        assert _title_like_texts(layout, "Market data") == ["Market data"]
+        assert _toc_href_ids(layout).count("section-market-data") == 1

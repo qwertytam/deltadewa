@@ -577,7 +577,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
         )
         compliance = IpsComplianceSection(rows=rows, all_pass=False)
 
-        verdict = compliance_strip(compliance, DataQuality.LIVE).children[0]
+        verdict = compliance_strip(compliance, stale_mark=None).children[0]
 
         assert verdict.children == (
             "IPS compliance: INCOMPLETE \u2014 nothing is out of policy, "
@@ -594,7 +594,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
             ),
         )
 
-        verdict = compliance_strip(compliance, DataQuality.LIVE).children[0]
+        verdict = compliance_strip(compliance, stale_mark=None).children[0]
 
         assert verdict.children.startswith("IPS compliance: FAIL")
         assert verdict.children.endswith(
@@ -662,7 +662,7 @@ class TestAnEmptyBookIsUnmeasuredOnVegaToo:
             *compliance_sections_at_ips_anchor(_empty_book(), _ips()),
         )
 
-        verdict = compliance_strip(compliance, DataQuality.LIVE).children[0]
+        verdict = compliance_strip(compliance, stale_mark=None).children[0]
 
         assert verdict.children.startswith("IPS compliance: INCOMPLETE")
         assert "FAIL" not in verdict.children
@@ -1178,7 +1178,7 @@ class TestEveryUnmeasuredSurfaceUsesTheSharedWords:
         compliance = IpsComplianceSection(rows=rows, all_pass=False)
         snapshot = SimpleNamespace(
             ips_compliance_all_pass=False,
-            data_quality_alarm=False,
+            feed_alarm=False,
         )
         diff = SnapshotDiff(
             is_first_run=False,
@@ -1187,7 +1187,7 @@ class TestEveryUnmeasuredSurfaceUsesTheSharedWords:
             material_moves=(),
         )
 
-        headline = _headline(diff, snapshot, compliance, ())  # type: ignore[arg-type]
+        headline = _headline(diff, snapshot, compliance, (), alarm=None)  # type: ignore[arg-type]
 
         assert headline.endswith(COULD_NOT_BE_MEASURED)
 
@@ -1204,5 +1204,5 @@ class TestEveryUnmeasuredSurfaceUsesTheSharedWords:
 
         assert NOT_MEASURED in _standing_md(compliance)
         assert NOT_MEASURED in _standing_html(compliance)
-        strip = compliance_strip(compliance, DataQuality.LIVE).children[0]
+        strip = compliance_strip(compliance, stale_mark=None).children[0]
         assert COULD_NOT_BE_MEASURED in strip.children
