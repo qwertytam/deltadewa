@@ -1324,7 +1324,7 @@ def _parse_pricing_feed(config: dict[str, Any]) -> IpsPricingFeed:
 
 #: Keys feed-only removed or renamed (9c.3). A file that still carries one is
 #: refused by name, so a key that reads as policy cannot be silently ignored.
-_REMOVED_KEYS: Final[dict[str, str]] = {
+REMOVED_KEYS: Final[dict[str, str]] = {
     "pricing_inputs": (
         "pricing inputs are no longer typed; the dividend yield's review age "
         "is review.dividend_yield_max_age_days"
@@ -1352,14 +1352,14 @@ def _refuse_removed_keys(config: dict[str, Any]) -> None:
     """Raise, naming every removed key the file still carries.
 
     Raises:
-        IpsConfigError: If any key in :data:`_REMOVED_KEYS` is present.
+        IpsConfigError: If any key in :data:`REMOVED_KEYS` is present.
 
     """
     present = _flatten_keys(config)
-    found = [key for key in _REMOVED_KEYS if key in present]
+    found = [key for key in REMOVED_KEYS if key in present]
     if not found:
         return
-    lines = "; ".join(f"{key} ({_REMOVED_KEYS[key]})" for key in found)
+    lines = "; ".join(f"{key} ({REMOVED_KEYS[key]})" for key in found)
     raise IpsConfigError(
         f"ips.yaml carries keys feed-only pricing removed: {lines}. See "
         "docs/RUNBOOK.md §9, the 3.0.0 migration step.",
