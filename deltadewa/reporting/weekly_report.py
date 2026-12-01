@@ -475,8 +475,9 @@ def _roll_now_clause(standing: StandingRollNow) -> str:
 
 _STANDING_ROLL_NOTE: Final[str] = (
     "The ROLL NOW count may be longer than shown: it stops at an earlier week"
-    " whose worst leg was at REVIEW with no roll action recorded, and"
-    " snapshots written before actions were stored carry none."
+    " that could not show every leg at ROLL NOW, because a lot was not priced"
+    " then, or its worst leg was at REVIEW in a snapshot written before roll"
+    " actions were stored."
 )
 
 

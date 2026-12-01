@@ -10,6 +10,7 @@ skipped it would come out comfortably inside its band.
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -42,6 +43,11 @@ from deltadewa.app.pages.design.planning import (
 )
 from deltadewa.clock import program_trading_date
 from deltadewa.reporting.weekly_report import build_and_render
+from deltadewa.reporting.weekly_snapshot import (
+    WeeklySnapshot,
+    diff_snapshots,
+    standing_roll_now,
+)
 from tests.clock_helpers import days_from_today
 from tests.feed_fixtures import (
     STRIKES,
@@ -304,3 +310,71 @@ class TestMonitorAndDigest:
             assert "1 lot is not priced (a held long put)" in body
             assert "Estimated value to harvest" not in body
             assert "cost basis unavailable" not in body
+
+
+class TestWeekOverWeek:
+    """A lot that stops being priced must not read as a roll resolved."""
+
+    @pytest.fixture
+    def week(self, tmp_path: Path) -> WeeklySnapshot:
+        state = _state(tmp_path)
+        ips = _ips(state)
+        rendered = build_and_render(
+            state=state,
+            ips_config=ips,
+            as_of=program_trading_date(ips.program.timezone).date(),
+            period_label="unpriced",
+            export_dir=tmp_path,
+        )
+        return rendered.digest.snapshot
+
+    def test_the_snapshot_records_the_lot_left_out(
+        self,
+        week: WeeklySnapshot,
+    ) -> None:
+        assert week.unpriced_lots == 1
+        assert WeeklySnapshot.from_json_dict(week.to_json_dict()) == week
+
+    def test_a_falling_roll_verdict_says_a_lot_was_left_out(
+        self,
+        week: WeeklySnapshot,
+    ) -> None:
+        before = replace(
+            week,
+            as_of=week.as_of - timedelta(days=7),
+            worst_roll_verdict="ROLL",
+            unpriced_lots=0,
+        )
+        now = replace(week, worst_roll_verdict="HOLD")
+
+        (crossing,) = [
+            change
+            for change in diff_snapshots(before, now).crossings
+            if change.label == "Worst roll verdict"
+        ]
+
+        assert crossing.detail.startswith("ROLL \u2192 HOLD")
+        assert "this week 1 lot is not priced" in crossing.detail
+        assert "the week before" not in crossing.detail
+
+    @pytest.mark.parametrize(("unpriced", "longer"), [(1, True), (0, False)])
+    def test_a_run_that_stops_on_an_unpriced_week_may_be_longer(
+        self,
+        week: WeeklySnapshot,
+        unpriced: int,
+        longer: bool,
+    ) -> None:
+        current = replace(week, roll_now_legs=("PUT 3500",), unpriced_lots=0)
+        before = replace(
+            week,
+            as_of=week.as_of - timedelta(days=7),
+            roll_now_legs=(),
+            worst_roll_verdict="HOLD",
+            unpriced_lots=unpriced,
+        )
+
+        run = standing_roll_now((before,), current)
+
+        assert run is not None
+        assert run.weeks == 1
+        assert run.may_be_longer is longer

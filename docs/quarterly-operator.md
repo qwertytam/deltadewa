@@ -501,7 +501,9 @@ a decision.
 - A1's "every book-level graded row reads unmeasured" covers the net delta,
   theta and gamma triggers and the monetization schedule too. Expiry, rally
   since entry and the convexity cliff need no price and count the unpriced
-  lot; the per-lot panels name it.
+  lot; the per-lot panels name it. The weekly snapshot gains
+  `unpriced_lots`, so that a week-over-week change can say a lot was left
+  out.
 
 **Kept, and worth knowing**
 

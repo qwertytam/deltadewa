@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.market_environment import describe_lookback
+from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_status import RollVerdict
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ _SKEW_MATERIAL_MOVE_FRACTION: Final[float] = 0.10
 
 
 @dataclass(frozen=True)
-class WeeklySnapshot:
+class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one field per persisted key
     """One week's comparison baseline.
 
     Attributes:
@@ -115,6 +116,9 @@ class WeeklySnapshot:
             context only; never summed across snapshots (a roll would show
             as a jump, not an accumulation — see ``cumulative_carry_cost``
             for the genuine flow this digest tracks instead).
+        unpriced_lots: How many held lots nothing priced that week. No
+            roll verdict is given for one, so neither ``worst_roll_verdict``
+            nor ``roll_now_legs`` could see it.
         cumulative_carry_cost: Running dollar total of carry (theta) cost
             consumed since ``first_as_of`` — a genuine flow, integrated
             week over week from ``CostSection.total_theta_annual``.
@@ -148,6 +152,7 @@ class WeeklySnapshot:
     skew_lookback_days: int | None
     worst_roll_action: str | None
     roll_now_legs: tuple[str, ...] | None
+    unpriced_lots: int
 
     def to_json_dict(self) -> dict[str, Any]:
         """Serialize to a JSON-safe dict (dates as ISO strings).
@@ -186,6 +191,7 @@ class WeeklySnapshot:
             "roll_now_legs": (
                 None if self.roll_now_legs is None else list(self.roll_now_legs)
             ),
+            "unpriced_lots": self.unpriced_lots,
         }
 
     @classmethod
@@ -228,6 +234,7 @@ class WeeklySnapshot:
             roll_now_legs=(
                 None if roll_now_legs is None else tuple(roll_now_legs)
             ),
+            unpriced_lots=data["unpriced_lots"],
         )
 
 
@@ -301,6 +308,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
         cumulative_carry_cost=cumulative_carry_cost,
         worst_roll_action=worst_roll_action,
         roll_now_legs=roll_now_legs,
+        unpriced_lots=c.unpriced_lots,
     )
 
 
@@ -493,6 +501,10 @@ def _worst_roll_crossing(
     already-decided change: ``worst_roll_reason`` carries a live day
     count, so comparing it would fire a crossing every week on a book that
     had not moved.
+
+    Where either week left a lot unpriced, the change says so: the word is
+    then the worst of the others, and a fall may be the lot going unpriced
+    rather than its roll being resolved.
     """
     change = _str_crossing(
         "Worst roll verdict",
@@ -501,17 +513,24 @@ def _worst_roll_crossing(
     )
     if change is None:
         return None
-    if current.worst_roll_leg is None:
-        return change
-    attribution = current.worst_roll_leg
-    if current.worst_roll_action:
-        attribution = f"{attribution}, {current.worst_roll_action}"
-    if current.worst_roll_reason:
-        attribution = f"{attribution}, {current.worst_roll_reason}"
-    return SnapshotChange(
-        label=change.label,
-        detail=f"{change.detail} ({attribution})",
-    )
+    detail = change.detail
+    if current.worst_roll_leg is not None:
+        attribution = current.worst_roll_leg
+        if current.worst_roll_action:
+            attribution = f"{attribution}, {current.worst_roll_action}"
+        if current.worst_roll_reason:
+            attribution = f"{attribution}, {current.worst_roll_reason}"
+        detail = f"{detail} ({attribution})"
+    for when, count in (
+        ("this week", current.unpriced_lots),
+        ("the week before", prior.unpriced_lots),
+    ):
+        if count:
+            detail = (
+                f"{detail}; {when} {lots_not_priced(count)}, so its roll "
+                "verdict is not among these"
+            )
+    return SnapshotChange(label=change.label, detail=detail)
 
 
 def _expired_leg_crossing(
@@ -762,11 +781,13 @@ class StandingRollNow:
         legs: The legs at ROLL NOW this week, by label.
         weeks: Consecutive snapshots in the run, including the current one.
         since: ``as_of`` of the first snapshot in the run.
-        may_be_longer: ``True`` when the run stopped on a snapshot written
-            before the plan's action was stored (0.10.0) whose worst leg was
-            at REVIEW. A REVIEW-driven ROLL NOW (a rally REVIEW whose
-            condition failed, #468) is invisible there, so the run may be
-            longer than counted. Said in the digest rather than guessed at.
+        may_be_longer: ``True`` when the run stopped on a snapshot that
+            could not show every leg at ROLL NOW: one with a lot unpriced,
+            or one written before the plan's action was stored (0.10.0)
+            whose worst leg was at REVIEW, where a REVIEW-driven ROLL NOW (a
+            rally REVIEW whose condition failed, #468) is invisible. The run
+            may be longer than counted. Said in the digest rather than
+            guessed at.
 
     """
 
@@ -839,7 +860,9 @@ def standing_roll_now(
     may_be_longer = False
     for snap in ordered:
         if not _was_roll_now(snap, legs):
-            may_be_longer = _unrecorded_review(snap)
+            may_be_longer = bool(snap.unpriced_lots) or _unrecorded_review(
+                snap,
+            )
             break
         weeks += 1
         since = snap.as_of

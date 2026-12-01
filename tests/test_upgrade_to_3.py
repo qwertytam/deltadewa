@@ -344,6 +344,8 @@ class TestWrite:
             ).read_text(encoding="utf-8"),
         )
         assert data["feed_alarm"] is None
+        # 2.x priced every lot, so it left none out.
+        assert data["unpriced_lots"] == 0
         assert data["market_readings_quality"] is None
         assert "data_quality" not in data
 

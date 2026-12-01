@@ -230,6 +230,7 @@ def _prior_snapshot() -> WeeklySnapshot:
         skew_lookback_days=None,
         worst_roll_action=None,
         roll_now_legs=None,
+        unpriced_lots=0,
     )
 
 

@@ -308,6 +308,8 @@ def convert_snapshot(data: dict[str, Any]) -> dict[str, Any]:
     converted = {k: v for k, v in data.items() if k not in old}
     converted["market_readings_quality"] = None
     converted["feed_alarm"] = None
+    # 2.x priced every lot, on a typed value where the feed had none.
+    converted["unpriced_lots"] = 0
     return converted
 
 
