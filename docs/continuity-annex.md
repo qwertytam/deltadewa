@@ -36,17 +36,20 @@ market conditions or broker behaviour — cited to what actually
 implements it, so a claim here can be checked against the source rather
 than taken on faith.
 
-- **A stale or missing hand-entered price says so.** Per-leg implied
-  volatility, spot, the risk-free rate, and the dividend yield are typed
-  in by a person and do not refresh on their own (a pricing feed, when
-  one is configured, can supply the first three; the dividend yield is
-  always typed). The provenance ledger
-  grades every one of them against a review-cadence policy and shows the
-  worst grade on both pages' banner (#367) — a book nobody has touched
-  in months reads as stale, not as quietly current. **What this does not
-  do:** catch a value that was mistyped correctly-but-wrong at entry
-  time, or notice that the underlying position itself no longer matches
-  what the broker actually holds.
+- **The prices come from a feed, and a stale one says so.** Spot, the
+  risk-free rate and every held option's implied volatility come from the
+  nightly feed. Both pages and the digest say which close prices the book.
+  Past `pricing_feed.feed_down_after_sessions` they say **PRICING FEED
+  DOWN**, `/health` reads `degraded`, and verdicts are marked stale; the
+  book is still priced, on the last good close. With nothing to price on,
+  they say so and print no figure. An option nothing can price is listed as
+  unpriced, and every whole-book verdict reads unmeasured. The only pricing
+  numbers a person enters are the dividend yield (said when it is due for
+  review) and an emergency override, listed on every surface while it is
+  active (RUNBOOK §4.1). **What this does not do:** check the feed's figures
+  against a second source (the one cross-check, the index close against the
+  chain's spot, is on `/health` only), or notice that the book no longer
+  matches what the broker actually holds.
 - **A missing or broken policy file says so, by name.** `/health`
   reports whether `config/ips.yaml` loaded at all (every section the
   program grades on is required, so a missing one is a load failure rather
@@ -98,53 +101,17 @@ than taken on faith.
   — the drill covers the encryption too, decrypting once with each key
   and confirming both give identical output.
 
-## The weekly review: CONFIRM is not RE-MARK (N7)
+## What a person still has to check
 
-The provenance ledger grades a hand-entered input by **when a person last
-confirmed it**, not by whether it is right (see `docs/market-data.md`,
-"Confirmation stamps"). *Mark pricing inputs reviewed* on `/design`
-stamps every hand-entered input — spot, rate, dividend yield and **every
-leg's IV** — as confirmed today, unconditionally. (When the pricing feed
-prices some of them, 9b, it stamps only the typed values that are *in use*:
-a typed number the feed is hiding is left as it was, because confirming a
-number nobody looked at would launder it into looking checked for the night
-the feed fails.) Two different acts hide
-behind that one button, and only one of them should ever be done by
-clicking it:
-
-| | What you did | What the button means |
-|---|---|---|
-| **CONFIRM** | Compared each number with its source this week and found it still correct. | Honest — it records exactly that. |
-| **RE-MARK** | Read the numbers off the option chain again and typed in the ones that moved. | Not needed for the changed values — editing a value already stamps it; use the button only for the ones you checked and left alone. |
-
-The failure this exists to prevent: a book whose per-leg IVs have gone
-flat (every leg at one number, e.g. every leg at 22.00%, "range 0.00%
-wide" on the volatility profile) goes **green** the moment the button is
-pressed, because a flat IV is a value, not a staleness. Crash pricing
-still steepens through the skew model, so scenario numbers look
-plausible and nothing else on the page protests — while today's marks,
-carry and the roll planner's economics are priced off a surface that is
-not the market's.
-
-Weekly, in this order:
-
-1. Read the provenance panel's top line. If it shows the **"really?"
-   flat-IV note**, do not confirm — RE-MARK first: read each leg's IV
-   from the chain and enter it. Real puts at different strikes and
-   maturities do not share an IV. (The note appears only when legs sit
-   at two or more distinct strike/maturity points *and* every IV
-   matches to the displayed 0.01%; with the feed pricing some legs it
-   looks only at the legs priced on a value you typed, since a fetched IV
-   is the market's own surface; two lots of the same contract
-   sharing an IV is normal and never triggers it.)
-2. Check spot, the risk-free rate and the dividend yield against their
-   sources.
-3. Only then press *Mark pricing inputs reviewed* — for the inputs you
-   verified and left unchanged.
-
-The note is a prompt to look, not a grade: it never moves the banner,
-`/health` or the digest, and it changes no value. Pressing the button
-does not clear it; only differing IVs do.
+- **Each week, read the header at the top of either page** (the digest says
+  the same). "Prices from the <date> close." is the normal state. PRICING FEED
+  DOWN means the refresh has stopped delivering: RUNBOOK §4.1 and §11.
+- **Each quarter, the dividend yield.** No feed can supply it. On `/design`,
+  **Market data**: check it against the published yield, then **Confirm
+  dividend yield**, or enter the new value and review it.
+- **The emergency override is not a routine.** It exists for a feed figure
+  that is known to be wrong. It stays until someone clears it, which is why
+  every surface lists it.
 
 ## What this cannot do — read these limits as seriously as the list above
 
@@ -155,7 +122,7 @@ does not clear it; only differing IVs do.
   still open until a person corrects it.
 - **It prices on stale data rather than refusing to render.** The
   design is deliberate — "send stamped-stale, never silently skip" — but
-  that means a STALE or worse marker is something a reader has to
+  that means a PRICING FEED DOWN banner is something a reader has to
   actually notice, not something the app will stop and insist on. A
   banner that's easy to skim past is still a banner, not a lock.
 - **Nothing here reviews whether the policy itself is still right.** The

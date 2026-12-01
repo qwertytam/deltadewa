@@ -56,6 +56,10 @@ print(f"Theta: ${put.theta():.4f}/day")
 
 ### Example 2: Build and Analyze a Portfolio
 
+In the app, spot, the rate and each lot's implied volatility come from the
+pricing feed. Building a portfolio in code, you state them: each lot carries
+its own volatility.
+
 ```python
 from datetime import timedelta
 
@@ -66,7 +70,6 @@ from deltadewa.constants import ExerciseStyle, OptionType
 portfolio = OptionPortfolio(
     underlying_quantity=1000.0,  # Long 1000 shares
     spot_price=100.0,
-    volatility=0.25,
     risk_free_rate=0.05,
     dividend_yield=0.02,
     # Positions added via add_position() fall back to this when they
@@ -77,8 +80,8 @@ portfolio = OptionPortfolio(
 
 # Add protective puts
 maturity = portfolio.valuation_date + timedelta(days=60)
-portfolio.add_position(95.0, maturity, 10, OptionType.PUT)
-portfolio.add_position(100.0, maturity, 5, OptionType.PUT)
+portfolio.add_position(95.0, maturity, 10, OptionType.PUT, volatility=0.27)
+portfolio.add_position(100.0, maturity, 5, OptionType.PUT, volatility=0.25)
 
 # Get portfolio analytics
 stats = portfolio.summary_stats()
@@ -121,6 +124,13 @@ Start it with:
 poetry run python -m deltadewa.app
 ```
 
+The pages price the book on the pricing feed, read once when the app starts:
+the cached option chain and Treasury rate. With none cached (and no
+recorded chain history) they show only the **Market data** panel and say what
+to do. `poetry run python -m deltadewa.marketdata.refresh` fills the cache;
+the chain needs your own MarketData.app token in `MARKETDATA_TOKEN`, used
+from one machine only (`docs/RUNBOOK.md` §4.1).
+
 See `README.md`'s Dashboard Organization section for the full panel list.
 
 #### Monitor & Report — <http://127.0.0.1:8050/monitor>
@@ -132,6 +142,7 @@ reporting.
 2. **Cost**: carry against the IPS budget, plus the hedge-efficiency reading
 3. **Decisions**: per-position roll verdicts with reasons, monetization schedule
 4. **Position detail**: the collapsed per-leg ledger
+5. **Market data**: what each lot is priced on, collapsed
 
 #### Design & Roll — <http://127.0.0.1:8050/design>
 
@@ -139,8 +150,9 @@ Workbench mode: load a book and design changes to it.
 
 1. **BOOK**: position editor, underlying quantity, net-delta readout,
    guarded import/export
-2. **PLANNING**: market environment, sizing, strike candidates, ladder composer, roll table,
-   hedge rebalance triggers, delta drift, convexity cliff, monetization
+2. **PLANNING**: market data, market environment, sizing, strike candidates,
+   ladder composer, roll table, hedge rebalance triggers, delta drift,
+   convexity cliff, monetization
 3. **EXPLORATION**: spot x vol and time x price heatmaps, Monte Carlo
    distribution, vega term exposure
 
@@ -163,10 +175,10 @@ portfolio = OptionPortfolio(
 maturity_30d = portfolio.valuation_date + timedelta(days=30)
 
 # Buy protective puts (downside protection)
-portfolio.add_position(95, maturity_30d, 10, OptionType.PUT)
+portfolio.add_position(95, maturity_30d, 10, OptionType.PUT, volatility=0.24)
 
 # Sell covered calls (income generation)
-portfolio.add_position(105, maturity_30d, -10, OptionType.CALL)
+portfolio.add_position(105, maturity_30d, -10, OptionType.CALL, volatility=0.18)
 
 stats = portfolio.summary_stats()
 print(f"Protected range: $95 - $105")

@@ -19,8 +19,11 @@ tolerance, roll and monetization triggers). Methodology is drawn from the
 published at <https://qwertytam.github.io/deltadewa-handbook/>, extracted out of
 this repo's `docs/` so it can be read and reused on its own.
 
-Market data defaults to **fully offline** (seeded from the loaded portfolio), with an
-optional live market-data pull (CBOE/FRED, and a licensed option-chain source for pricing — see `docs/market-data.md`, "Fetched pricing inputs") that falls back gracefully on network failure.
+**The book is priced on a feed**: spot and each option's implied volatility
+from a licensed option chain, and the risk-free rate from FRED (see
+`docs/market-data.md`, "Pricing inputs: the feed"). The dividend yield is the
+one pricing input you type. The app itself never fetches: a nightly refresh
+job does, and when it fails the app prices on the last good close and says so.
 
 ## Features
 
@@ -123,7 +126,7 @@ Read-mostly view of the current book, for routine checks and IC/board reporting.
 - Crash scenario explorer — spot/vol/quantity dials, payoff curve, scenario numbers
 - Cost panel, including the hedge-efficiency reading
 - Decisions — per-position roll verdicts with reasons, monetization schedule
-- Position detail ledger (collapsed)
+- Position detail ledger and Market data (both collapsed)
 
 ### 🛠️ `/design` — Hedge Design
 
@@ -131,9 +134,10 @@ Workbench mode: load a book and design changes to it. Three zones:
 
 - **BOOK** — position editor, underlying quantity with net-delta readout,
   guarded import/export
-- **PLANNING** — market environment, sizing (with vega sufficiency), strike
-  ladder, roll table, hedge rebalance triggers, delta drift, convexity cliff,
-  monetization
+- **PLANNING** — market data (what prices each lot, with the emergency
+  override), market environment, sizing (with vega sufficiency), strike
+  candidates, ladder composer, roll table, hedge rebalance triggers, delta
+  drift, convexity cliff, monetization
 - **EXPLORATION** — spot × vol and time × price heatmaps, Monte Carlo
   distribution, vega term exposure
 
@@ -146,7 +150,9 @@ report carrying the Part VII board/IC format, the decision matrix and market con
 poetry run python -m deltadewa.app
 ```
 
-Then open <http://127.0.0.1:8050/monitor> or `/design`.
+Then open <http://127.0.0.1:8050/monitor> or `/design`. With no cached feed
+the pages show only the Market data panel and say what to do (see
+[QUICKSTART](QUICKSTART.md), Example 4).
 
 ## Quick Start
 
@@ -157,21 +163,15 @@ style, entry tracking, and realistic implied-vol skew. Import it via the
 
 ### Per-position volatility
 
-Portfolio YAML files support per-position implied volatility to model the skew:
+A portfolio file carries **no market input**: you never type a volatility.
+Each held option's implied volatility is solved from its own quote on the
+chain, so the book carries the market's skew. See
+[yaml-config-guide.md](docs/yaml-config-guide.md#portfolios) for the file's
+shape.
 
-```yaml
-positions:
-  - option_type: "put"
-    strike_price: 5200.0
-    maturity_date: "2027-06-17"
-    quantity: 5
-    volatility: 0.19          # OTM skew above ATM
-    exercise_style: "EUROPEAN"
-```
-
-Scenario grids (stress tests) preserve the relative skew structure by scaling each
-position's vol proportionally to a vega-weighted portfolio average. Use
-`get_volatility_stats` to inspect:
+Scenario grids (stress tests) preserve that skew by scaling each position's
+vol proportionally to a vega-weighted portfolio average. Use
+`get_volatility_stats` to inspect it on a priced portfolio:
 
 ```python
 from deltadewa.analysis import get_volatility_stats
@@ -238,7 +238,7 @@ deltadewa/
 │   ├── portfolios/        # spx_protective_put.yaml, spy_collar.yaml, …
 │   └── ips/               # policy presets
 ├── docs/
-│   ├── market-data.md     # what is observed vs hand-entered; read before trusting a number
+│   ├── market-data.md     # what prices the book and how old it is; read before trusting a number
 │   ├── part-x-coverage.md # handbook-item → surface map; read before moving a panel
 │   ├── RELEASING.md       # how a version is cut and tagged; keeps CHANGELOG.md current
 │   └── yaml-config-guide.md
