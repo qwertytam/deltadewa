@@ -21,15 +21,17 @@ function mutates any object it receives.
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 import deltadewa.constants as const
+from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
 from deltadewa.analysis.crash_repricing import is_expired
 from deltadewa.analysis.health import delta_deviation_from_target
+from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_status import rally_from_entry_pct
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
@@ -38,7 +40,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from deltadewa.ips_config import IpsTriggers
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
+    from deltadewa.portfolio.position import OptionPosition
     from deltadewa.reporting import ConsoleReporter
 
 
@@ -308,6 +312,21 @@ class HedgeTriggerResult:
 # trigger has fired.
 
 
+def _left_unmeasured(
+    reason: HedgeTriggerReason,
+    unpriced: int,
+) -> HedgeTriggerReason:
+    """Say *reason*'s reading is unmeasured because lots are unpriced."""
+    return replace(
+        reason,
+        status=TriggerStatus.UNAVAILABLE,
+        reason=(
+            f"{lots_not_priced(unpriced)}, so a reading over the rest is not "
+            f"the book's. {UNMEASURED_NOT_BREACHING}"
+        ),
+    )
+
+
 def _delta_reason(
     delta_ratio_deviation_pct: float | None,
     t: HedgeTriggerThresholds,
@@ -444,23 +463,29 @@ def worst_rally_from_entry(
         which is not the same as a 0% rally.
 
     """
+    today = portfolio.valuation_date
+    long_puts: list[tuple[float, OptionPosition | LegRecord]] = [
+        (position.option.strike_price, position)
+        for position in portfolio.positions
+        if position.option.option_type == OptionType.PUT
+        and position.quantity > 0
+        and not is_expired(position, valuation_date=today)
+    ]
+    # A rally is measured from the entry spot and needs no option price.
+    long_puts += [
+        (leg.strike_price, leg)
+        for leg in portfolio.unpriced_legs
+        if leg.option_type == OptionType.PUT
+        and leg.quantity > 0
+        and leg.expiry > today.date()
+    ]
     best: tuple[float, str] | None = None
-    for position in portfolio.positions:
-        if position.option.option_type != OptionType.PUT:
-            continue
-        if position.quantity <= 0:
-            continue
-        if is_expired(position, valuation_date=portfolio.valuation_date):
-            continue
-        rally = rally_from_entry_pct(position, portfolio.spot_price)
+    for strike, held in long_puts:
+        rally = rally_from_entry_pct(held, portfolio.spot_price)
         if rally is None:
             continue
         if best is None or rally > best[0]:  # pylint: disable=unsubscriptable-object  # narrowed by the `is None or` short-circuit
-            leg = (
-                f"{position.option.option_type.value} "
-                f"{position.option.strike_price:,.0f}"
-            )
-            best = (rally, leg)
+            best = (rally, f"{OptionType.PUT.value} {strike:,.0f}")
     return best
 
 
@@ -558,25 +583,32 @@ def evaluate_hedge_trigger_set(
     # the wall clock, so a moved valuation date moves the trigger logic.
     now = portfolio.valuation_date
     stats = portfolio.summary_stats()
+    # A lot nothing prices is in no Greek, so delta, theta and gamma over the
+    # rest are not the book's (A1). An expiry needs no price: it is counted.
+    unpriced = len(portfolio.unpriced_legs)
 
-    delta_ratio_deviation_pct = delta_deviation_from_target(
-        stats["net_delta"],
-        stats["underlying_quantity"],
-        t.target_delta_ratio_pct,
-    )
-
-    days_to_nearest_expiry = (
-        min(
-            days_between(now, pos.option.maturity_date)
-            for pos in portfolio.positions
+    delta_ratio_deviation_pct = (
+        None
+        if unpriced
+        else delta_deviation_from_target(
+            stats["net_delta"],
+            stats["underlying_quantity"],
+            t.target_delta_ratio_pct,
         )
-        if portfolio.positions
-        else 999
     )
-    near_expiry_positions = [
-        pos
-        for pos in portfolio.positions
-        if days_between(now, pos.option.maturity_date) < t.expiry_urgent_days
+
+    maturities = [
+        *(pos.option.maturity_date for pos in portfolio.positions),
+        *(leg.maturity_date for leg in portfolio.unpriced_legs),
+    ]
+    days_to_nearest_expiry = min(
+        (days_between(now, maturity) for maturity in maturities),
+        default=999,
+    )
+    near_expiry = [
+        maturity
+        for maturity in maturities
+        if days_between(now, maturity) < t.expiry_urgent_days
     ]
 
     theta_cost_per_day = abs(stats["total_theta"])
@@ -587,21 +619,25 @@ def evaluate_hedge_trigger_set(
     portfolio_value = abs(stats["underlying_quantity"] * portfolio.spot_price)
     theta_cost_pct: float | None = (
         (theta_annual_cost / portfolio_value * 100)
-        if portfolio_value > 0
+        if portfolio_value > 0 and not unpriced
         else None
     )
 
     total_gamma = abs(stats["total_gamma"])
-    gamma_drift = gamma_drift_from_spot(
-        stats["total_gamma"],
-        portfolio.spot_price,
-        stats["underlying_quantity"],
+    gamma_drift = (
+        None
+        if unpriced
+        else gamma_drift_from_spot(
+            stats["total_gamma"],
+            portfolio.spot_price,
+            stats["underlying_quantity"],
+        )
     )
 
     actions = _build_action_list(
         stats,
         delta_ratio_deviation_pct,
-        near_expiry_positions,
+        near_expiry,
         days_to_nearest_expiry,
         theta_cost_pct,
         gamma_drift,
@@ -610,16 +646,25 @@ def evaluate_hedge_trigger_set(
 
     worst_rally = worst_rally_from_entry(portfolio)
 
+    delta = _delta_reason(delta_ratio_deviation_pct, t)
+    theta = _theta_reason(theta_cost_pct, t)
+    gamma = _gamma_reason(gamma_drift, t)
+    if unpriced:
+        delta, theta, gamma = (
+            _left_unmeasured(reason, unpriced)
+            for reason in (delta, theta, gamma)
+        )
+
     return HedgeTriggerSet(
-        delta=_delta_reason(delta_ratio_deviation_pct, t),
+        delta=delta,
         expiry=_expiry_reason(days_to_nearest_expiry, t),
-        theta=_theta_reason(theta_cost_pct, t),
-        gamma=_gamma_reason(gamma_drift, t),
+        theta=theta,
+        gamma=gamma,
         rally=rally_reason(worst_rally, t),
         metrics=HedgeTriggerResult(
             delta_ratio_deviation_pct=delta_ratio_deviation_pct,
             days_to_nearest_expiry=days_to_nearest_expiry,
-            near_expiry_count=len(near_expiry_positions),
+            near_expiry_count=len(near_expiry),
             theta_cost_pct=theta_cost_pct,
             total_gamma=total_gamma,
             gamma_drift_pct=gamma_drift,
@@ -680,12 +725,14 @@ def evaluate_hedge_triggers(
     reporter.header("  HEDGE DECISION TRIGGERS")
     print()
 
+    unpriced = len(portfolio.unpriced_legs)
     _print_delta_trigger(
         stats,
         metrics.delta_ratio_deviation_pct,
         triggers.delta.status,
         reporter,
         t,
+        unpriced,
     )
     _print_expiry_trigger(
         portfolio,
@@ -702,12 +749,14 @@ def evaluate_hedge_triggers(
         metrics.theta_cost_pct,
         triggers.theta.status,
         reporter,
+        unpriced,
     )
     _print_gamma_trigger(
         metrics.total_gamma,
         metrics.gamma_drift_pct,
         triggers.gamma.status,
         reporter,
+        unpriced,
     )
     _print_rally_trigger(triggers.rally, reporter)
     _print_action_summary(triggers.actions, reporter, t)
@@ -736,20 +785,29 @@ def _shares_to_target(
     return float(target_net_delta - stats["net_delta"])
 
 
+def _missing(unpriced: int) -> str:
+    """Say why a console reading is unavailable."""
+    return (
+        lots_not_priced(unpriced) if unpriced else "no underlying_quantity set"
+    )
+
+
 def _print_delta_trigger(  # pylint: disable=too-many-arguments  # a printer over one already-banded trigger; every argument is a distinct print input
     stats: dict[str, Any],
     delta_ratio_deviation_pct: float | None,
     status: TriggerStatus,
     reporter: ConsoleReporter,
     t: HedgeTriggerThresholds,
+    unpriced: int,
 ) -> None:
     print("1️⃣  DELTA HEDGE EFFECTIVENESS:")
     reporter.divider()
     if delta_ratio_deviation_pct is None or status is TriggerStatus.UNAVAILABLE:
         reporter.warning(
-            "    Net delta vs target: unavailable - no underlying_quantity set",
+            f"    Net delta vs target: unavailable - {_missing(unpriced)}",
         )
-        print("     → Set the equity position to measure the hedge ratio")
+        if not unpriced:
+            print("     → Set the equity position to measure the hedge ratio")
         print()
         return
 
@@ -871,6 +929,7 @@ def _print_theta_trigger(  # pylint: disable=too-many-arguments  # a printer ove
     theta_cost_pct: float | None,
     status: TriggerStatus,
     reporter: ConsoleReporter,
+    unpriced: int,
 ) -> None:
     # As with the gamma printer: the banding moved to _theta_reason, and
     # this output names no threshold, so no thresholds argument survives.
@@ -878,10 +937,11 @@ def _print_theta_trigger(  # pylint: disable=too-many-arguments  # a printer ove
     reporter.divider()
     if theta_cost_pct is None or status is TriggerStatus.UNAVAILABLE:
         reporter.warning(
-            "    Theta cost: unavailable - no underlying_quantity set",
+            f"    Theta cost: unavailable - {_missing(unpriced)}",
         )
-        print(f"     → Annual theta: ${theta_annual_cost:,.0f}/yr")
-        print("     → Set the equity position to measure cost as % of book")
+        if not unpriced:
+            print(f"     → Annual theta: ${theta_annual_cost:,.0f}/yr")
+            print("     → Set the equity position to measure cost as % of book")
         print()
         return
     if status is TriggerStatus.OK:
@@ -949,6 +1009,7 @@ def _print_gamma_trigger(
     gamma_drift_pct: float | None,
     status: TriggerStatus,
     reporter: ConsoleReporter,
+    unpriced: int,
 ) -> None:
     # No ``thresholds`` argument, unlike the other three printers: once the
     # banding moved to _gamma_reason this printer stopped naming any
@@ -957,9 +1018,10 @@ def _print_gamma_trigger(
     reporter.divider()
     if gamma_drift_pct is None or status is TriggerStatus.UNAVAILABLE:
         reporter.warning(
-            "    Gamma drift: unavailable - no underlying_quantity set",
+            f"    Gamma drift: unavailable - {_missing(unpriced)}",
         )
-        print("     → Set the equity position to measure gamma drift")
+        if not unpriced:
+            print("     → Set the equity position to measure gamma drift")
         print()
         return
 

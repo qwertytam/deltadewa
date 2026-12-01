@@ -531,6 +531,8 @@ def _verdict_badge(record: RollStatusRecord) -> html.Span:
 def _decision_row(
     record: RollStatusRecord,
     ips_triggers: IpsTriggers,
+    *,
+    unpriced_lots: int = 0,
 ) -> html.Div:
     """Build one row of the DECISIONS list: badge, reason, convexity band.
 
@@ -554,9 +556,15 @@ def _decision_row(
             className="decision-note",
         )
     elif record.crash_convexity_pct is None:
-        # No protected book to be a percentage of: unmeasured, not a miss.
+        # Unmeasured, not a miss: an unpriced lot leaves the book's figure
+        # unread, and with no protected book there is nothing to read.
+        cause = (
+            lots_not_priced(unpriced_lots)
+            if unpriced_lots
+            else "no underlying position"
+        )
         trailing = html.Span(
-            f"convexity {NOT_MEASURED} \u2014 no underlying position",
+            f"convexity {NOT_MEASURED} \u2014 {cause}",
             className="decision-note",
         )
     else:
@@ -613,17 +621,18 @@ def _decisions_section(
     plan: MonetizationPlan,
     ips_triggers: IpsTriggers,
     unpriced_note: list[Component],
+    *,
+    unpriced_lots: int = 0,
 ) -> html.Div:
     """Build the DECISIONS section: roll verdicts plus monetization."""
-    roll_rows = [_decision_row(record, ips_triggers) for record in records]
+    roll_rows = [
+        _decision_row(record, ips_triggers, unpriced_lots=unpriced_lots)
+        for record in records
+    ]
 
-    if plan.gain_basis == "unknown":
+    if plan.unevaluated_reason is not None:
         monetization_children: list[Component] = [
-            html.P(
-                "No entry price is recorded for the protective puts, so "
-                "hedge gain — and this monetization schedule — can't be "
-                "evaluated.",
-            ),
+            html.P(plan.unevaluated_reason),
         ]
     else:
         gain_text = (
@@ -1046,6 +1055,7 @@ def _build_decisions_panel(
             plan,
             ips_config.triggers,
             _unpriced_decisions_note(portfolio),
+            unpriced_lots=len(portfolio.unpriced_legs),
         )
 
     return safe_render(_build)

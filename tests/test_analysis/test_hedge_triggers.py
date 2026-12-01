@@ -43,6 +43,7 @@ def _mock_portfolio(
     """
     portfolio = Mock()
     portfolio.positions = []
+    portfolio.unpriced_legs = ()
     portfolio.spot_price = 100.0
     portfolio.summary_stats.return_value = {
         "net_delta": net_delta,

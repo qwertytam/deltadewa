@@ -45,6 +45,13 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   `review.dividend_yield_max_age_days`. `pricing_feed` is now required. Each
   old key is refused by name. **Before deploying:** edit the host's
   `config/ips.yaml`; the upgrade's dry run prints the list.
+- **With one lot not priced, nothing grades the rest as the whole book.**
+  Besides the compliance rows: the net delta, theta and gamma triggers and
+  the monetization schedule (both pages and the digest) read unmeasured.
+  Expiry, rally since entry and the convexity cliff need no price, so they
+  count the lot. The roll plan, roll status and position aging name it with
+  its days to expiry. The hedge triggers panel no longer says every trigger
+  is inside its band when one could not be read.
 - **One freshness alarm: PRICING FEED DOWN.** It fires when the prices are
   more than `feed_down_after_sessions` sessions old, or nothing is priced. It
   is worked out when a page or `/health` is asked, so a refresh that stops

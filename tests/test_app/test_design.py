@@ -40,6 +40,12 @@ from deltadewa.analysis.crash_repricing import (
     crash_hedge_value,
     hedge_value,
 )
+from deltadewa.analysis.hedge_triggers import (
+    HedgeTriggerReason,
+    HedgeTriggerResult,
+    HedgeTriggerSet,
+    TriggerStatus,
+)
 from deltadewa.analysis.market_environment import (
     DataQuality,
     HedgeCostVerdict,
@@ -68,6 +74,9 @@ from deltadewa.app.compliance import (
 from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import design
 from deltadewa.app.pages.design.planning import compliance as compliance_panel
+from deltadewa.app.pages.design.planning import (
+    hedge_triggers as hedge_triggers_panel,
+)
 from deltadewa.app.pages.design.planning.market_env import (
     _forward_variance_row,
 )
@@ -2707,15 +2716,41 @@ class TestHedgeTriggersPanel:
         assert "URGENT" in text
         assert "Rebalance delta" in text
 
-    def test_quiet_book_says_so_rather_than_showing_an_empty_list(
+    def test_unread_triggers_are_not_called_inside_their_bands(
         self,
         tmp_path: Path,
     ) -> None:
+        """An empty book on no equity fires nothing and reads little.
+
+        The panel must still conclude, without claiming that the triggers
+        it could not read are inside their bands.
+        """
         app = _app_with_ips(tmp_path)
-        # An empty book on a zero equity position fires nothing: the panel
-        # must state that rather than rendering a table with no conclusion
-        # under it.
+
         text = _collect_text(self._panel(app))
+
+        assert "No action from the triggers that could be read" in text
+        assert "No action required" not in text
+
+    def test_quiet_book_says_so_rather_than_showing_an_empty_list(
+        self,
+    ) -> None:
+        quiet = HedgeTriggerReason("A trigger", TriggerStatus.OK, "inside")
+        triggers = HedgeTriggerSet(
+            delta=quiet,
+            expiry=quiet,
+            theta=quiet,
+            gamma=quiet,
+            rally=quiet,
+            metrics=HedgeTriggerResult(0.0, 365, 0, 0.5, 0.0, 0.0),
+            actions=[],
+        )
+
+        text = _collect_text(
+            hedge_triggers_panel._hedge_triggers_panel_view(
+                triggers,
+            )
+        )
 
         assert "No action required" in text
 

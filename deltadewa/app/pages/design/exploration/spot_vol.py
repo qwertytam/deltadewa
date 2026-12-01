@@ -23,6 +23,7 @@ from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import empty_book_message
 from deltadewa.visualization.stress_charts_plotly import (
     STRESS_BASELINE_NOTE,
     plot_spot_vol_heatmap,
@@ -73,7 +74,9 @@ def _render_spot_vol_panel_logic(  # pylint: disable=too-many-arguments
     caught by :func:`_safe_render`.
     """
     if not portfolio.positions:
-        return _incomplete(_EXPLORATION_EMPTY_BOOK_MSG)
+        return _incomplete(
+            empty_book_message(portfolio, _EXPLORATION_EMPTY_BOOK_MSG),
+        )
     if (
         spot_pct is None
         or vol_pct is None

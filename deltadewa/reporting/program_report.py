@@ -432,6 +432,8 @@ class MonetizationSection:
         value_to_harvest: RECOMMENDED dollar amount to harvest now
             (advisory only — not realized); ``None`` when no plan
             was supplied.
+        unavailable_reason: Why there is no advisory although a plan was
+            supplied (a held long put is not priced), or ``None``.
 
     """
 
@@ -440,6 +442,7 @@ class MonetizationSection:
     current_gain_pct: float | None = None
     recommended_cumulative_sell_pct: float | None = None
     value_to_harvest: float | None = None
+    unavailable_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -781,24 +784,9 @@ def build_program_report(  # pylint: disable=too-many-arguments
         return_framing=ReturnFramingSection(
             carry_drag_annual_pct=cost.carry_pct_of_notional,
         ),
-        monetization=MonetizationSection(
-            realized_label=_MONETIZATION_PLACEHOLDER,
+        monetization=_monetization_section(
+            monetization_plan,
             schedule_steps=len(ips_config.monetization.schedule),
-            current_gain_pct=(
-                monetization_plan.current_gain_pct
-                if monetization_plan is not None
-                else None
-            ),
-            recommended_cumulative_sell_pct=(
-                monetization_plan.recommended_cumulative_sell_pct
-                if monetization_plan is not None
-                else None
-            ),
-            value_to_harvest=(
-                monetization_plan.value_to_harvest
-                if monetization_plan is not None
-                else None
-            ),
         ),
         ips_compliance=ips_compliance,
         decision=decision,
@@ -898,6 +886,28 @@ def build_cost_section(
         budget_annual_pct=budget_annual_pct,
         within_budget=None if unpriced_lots else status.within_budget,
         unpriced_lots=unpriced_lots,
+    )
+
+
+def _monetization_section(
+    plan: MonetizationPlan | None,
+    *,
+    schedule_steps: int,
+) -> MonetizationSection:
+    """Build section 5: the advisory, or why there is none."""
+    section = MonetizationSection(
+        realized_label=_MONETIZATION_PLACEHOLDER,
+        schedule_steps=schedule_steps,
+    )
+    if plan is None:
+        return section
+    if plan.gain_basis == "unpriced":
+        return replace(section, unavailable_reason=plan.unevaluated_reason)
+    return replace(
+        section,
+        current_gain_pct=plan.current_gain_pct,
+        recommended_cumulative_sell_pct=plan.recommended_cumulative_sell_pct,
+        value_to_harvest=plan.value_to_harvest,
     )
 
 
@@ -1611,8 +1621,9 @@ def _stale_suffix(mc: MarketContextSection) -> str:
 
 def _unpriced_cost_note(count: int) -> str:
     """Say what the cost figures leave out."""
+    them = "it" if count == 1 else "them"
     return (
-        f"{lots_not_priced(count)}: the figures above leave it out, and "
+        f"{lots_not_priced(count)}: the figures above leave {them} out, and "
         "carry is not graded."
     )
 
@@ -1931,6 +1942,8 @@ def render_markdown(report: ProgramReport) -> str:
         f"Realized gains: **{m.realized_label}**",
         "",
     ]
+    if m.unavailable_reason is not None:
+        lines += [f"Recommended advisory: {m.unavailable_reason}", ""]
     if m.recommended_cumulative_sell_pct is not None:
         gain_str = (
             f"{m.current_gain_pct:+.1f}%"
@@ -2211,7 +2224,11 @@ over {rf.elapsed_days} day(s)</td></tr>
 </table>
 <p class="note">{escape(_PENDING_NOTE)}</p>"""
 
-    mon_advisory_html = ""
+    mon_advisory_html = (
+        ""
+        if m.unavailable_reason is None
+        else f"<p>Recommended advisory: {escape(m.unavailable_reason)}</p>"
+    )
     if m.recommended_cumulative_sell_pct is not None:
         gain_str_h = (
             escape(f"{m.current_gain_pct:+.1f}%")

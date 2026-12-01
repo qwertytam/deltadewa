@@ -1,0 +1,306 @@
+"""One lot nothing prices, on every panel that grades or lists lots (A1).
+
+A reading that needs every lot's price is unmeasured. One that needs only a
+contract's own terms (its expiry, its entry spot) counts the lot. A panel
+that lists lots names it. The unpriced lot here is the one that matters
+most: days from expiry and far from its entry spot, so any reading that
+skipped it would come out comfortably inside its band.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+import pytest
+
+from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.cache import ScenarioGridCache
+from deltadewa.analysis.hedge_triggers import (
+    HedgeTriggerThresholds,
+    TriggerStatus,
+    evaluate_hedge_trigger_set,
+)
+from deltadewa.analysis.monetization import (
+    build_monetization_plan,
+    compute_hedge_gain_pct,
+)
+from deltadewa.app.factory import create_app
+from deltadewa.app.pages import monitor
+from deltadewa.app.pages.design.exploration import (
+    monte_carlo,
+    spot_vol,
+    time_price,
+    volatility_profile,
+)
+from deltadewa.app.pages.design.planning import (
+    hedge_triggers,
+    monetization,
+    position_aging,
+    roll_plan,
+    roll_status,
+)
+from deltadewa.clock import program_trading_date
+from deltadewa.reporting.weekly_report import build_and_render
+from tests.clock_helpers import days_from_today
+from tests.feed_fixtures import (
+    STRIKES,
+    book_record,
+    feed_ips,
+    held_lot,
+    load_state,
+    make_provider,
+    write_book,
+)
+from tests.layout_helpers import collect_text
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from deltadewa.ips_config import IpsConfig
+    from deltadewa.state import ProgramState
+
+#: A strike the standard chain does not list, with no fill recorded.
+_UNLISTED = 3750.0
+_DAYS_LEFT = 5
+#: Well below the 5,000 spot: a rally past every band.
+_ENTRY_SPOT = 3900.0
+
+
+def _urgent_lot(quantity: int = 10):
+    return replace(
+        held_lot(_UNLISTED, quantity),
+        maturity_date=days_from_today(_DAYS_LEFT),
+        entry_spot=_ENTRY_SPOT,
+        entry_premium=12.0,
+    )
+
+
+def _state(tmp_path: Path, *, priced: bool = True, quantity: int = 10):
+    """A book with the urgent unpriced lot, beside one priced lot or none."""
+    base = book_record((STRIKES[0],))
+    held = tuple(
+        replace(leg, entry_premium=50.0) for leg in base.legs if priced
+    )
+    write_book(tmp_path, replace(base, legs=(*held, _urgent_lot(quantity))))
+    state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
+    assert len(state.portfolio.unpriced_legs) == 1
+    assert len(state.portfolio.positions) == len(held)
+    return state
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cache_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+
+
+def _ips(state: ProgramState) -> IpsConfig:
+    assert state.ips_config is not None
+    return state.ips_config
+
+
+class TestTheHedgeTriggers:
+    def test_what_needs_every_price_is_unmeasured(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path)
+
+        triggers = evaluate_hedge_trigger_set(
+            state.portfolio,
+            HedgeTriggerThresholds.from_ips(_ips(state).triggers),
+        )
+
+        for reading in (triggers.delta, triggers.theta, triggers.gamma):
+            assert reading.status is TriggerStatus.UNAVAILABLE
+            assert reading.reason.startswith("1 lot is not priced")
+        assert triggers.metrics.delta_ratio_deviation_pct is None
+        assert triggers.metrics.theta_cost_pct is None
+        assert triggers.metrics.gamma_drift_pct is None
+
+    def test_expiry_and_rally_count_the_lot(self, tmp_path: Path) -> None:
+        state = _state(tmp_path)
+
+        triggers = evaluate_hedge_trigger_set(
+            state.portfolio,
+            HedgeTriggerThresholds.from_ips(_ips(state).triggers),
+        )
+
+        assert triggers.metrics.days_to_nearest_expiry == _DAYS_LEFT
+        assert triggers.metrics.near_expiry_count == 1
+        assert triggers.expiry.status is TriggerStatus.ACTION
+        assert triggers.rally.status is TriggerStatus.ACTION
+        assert "PUT 3,750" in triggers.rally.reason
+
+    def test_the_panel_never_says_every_trigger_is_inside_its_band(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path)
+
+        text = collect_text(
+            hedge_triggers._render_hedge_triggers_panel_logic(
+                portfolio=state.portfolio,
+                ips_config=_ips(state),
+            ),
+        )
+
+        assert "1 lot is not priced" in text
+        assert "every trigger is inside its band" not in text
+
+
+class TestTheConvexityCliff:
+    def test_the_nearer_unpriced_put_sets_it(self, tmp_path: Path) -> None:
+        state = _state(tmp_path)
+
+        days = PortfolioAnalyzer(
+            state.portfolio,
+        ).calculate_convexity_cliff_days(cliff_threshold_days=150)
+
+        assert days == 0
+
+
+class TestMonetization:
+    def test_a_gain_over_the_other_puts_is_not_the_hedges(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path)
+
+        plan = build_monetization_plan(state.portfolio, _ips(state))
+
+        assert compute_hedge_gain_pct(state.portfolio) is None
+        assert plan.gain_basis == "unpriced"
+        assert plan.current_gain_pct is None
+        assert not any(step.triggered for step in plan.steps)
+        text = collect_text(monetization._monetization_panel_view(plan))
+        assert "1 lot is not priced (a held long put)" in text
+        assert "Current hedge gain" not in text
+        assert "No entry price" not in text
+
+    def test_an_unpriced_short_put_does_not_block_it(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """The gain is over the protective puts, and all of those price."""
+        state = _state(tmp_path, quantity=-10)
+
+        plan = build_monetization_plan(state.portfolio, _ips(state))
+
+        assert plan.gain_basis == "paid"
+        assert plan.unevaluated_reason is None
+
+
+class TestThePanelsThatListLots:
+    @pytest.mark.parametrize(
+        ("render", "lead"),
+        [
+            (roll_plan._render_roll_plan_panel_logic, "No roll plan for"),
+            (roll_status._render_roll_panel_logic, "No roll verdict for"),
+            (
+                position_aging._render_position_aging_panel_logic,
+                "Left out of the buckets and the calendar:",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("priced", [True, False])
+    def test_each_names_the_lot_and_its_days_to_run(
+        self,
+        tmp_path: Path,
+        render,
+        lead: str,
+        priced: bool,
+    ) -> None:
+        state = _state(tmp_path, priced=priced)
+
+        text = collect_text(
+            render(portfolio=state.portfolio, ips_config=_ips(state)),
+        )
+
+        assert lead in text
+        assert f"({_DAYS_LEFT}d to expiry): not priced." in text
+        assert "No positions in the book yet" not in text
+        assert "Add a position" not in text
+
+    def test_exploration_does_not_ask_for_a_position_that_is_held(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        book = _state(tmp_path, priced=False).portfolio
+        cache = ScenarioGridCache()
+
+        panels = [
+            volatility_profile._render_volatility_profile_panel_logic(
+                portfolio=book,
+            ),
+            monte_carlo._render_mc_panel_logic(
+                portfolio=book,
+                num_paths=100,
+                horizon_days=None,
+                expected_return_pct=None,
+                seed=1,
+            ),
+            spot_vol._render_spot_vol_panel_logic(
+                portfolio=book,
+                cache=cache,
+                spot_pct=10,
+                vol_pct=10,
+                resolution=3,
+                days_forward=0,
+                metric=None,
+            ),
+            time_price._render_time_price_panel_logic(
+                portfolio=book,
+                cache=cache,
+                spot_pct=10,
+                num_time_steps=3,
+                num_price_steps=3,
+                metric=None,
+            ),
+        ]
+
+        for panel in panels:
+            text = collect_text(panel)
+            assert "No held lot is priced" in text
+            assert "Add a position" not in text
+
+
+class TestMonitorAndDigest:
+    def test_the_decision_row_gives_the_real_reason(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path)
+        app = create_app(
+            state=state,
+            market_data=make_provider(),
+            ips_config=state.ips_config,
+        )
+
+        text = collect_text(monitor.render(app))
+
+        assert "convexity not measured — 1 lot is not priced" in text
+        assert "no underlying position" not in text
+
+    def test_the_digest_gives_no_advisory_and_says_why(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path)
+        ips = _ips(state)
+
+        rendered = build_and_render(
+            state=state,
+            ips_config=ips,
+            as_of=program_trading_date(ips.program.timezone).date(),
+            period_label="unpriced",
+            export_dir=tmp_path,
+        )
+
+        for body in (rendered.markdown, rendered.html):
+            assert "1 lot is not priced (a held long put)" in body
+            assert "Estimated value to harvest" not in body
+            assert "cost basis unavailable" not in body

@@ -244,10 +244,14 @@ def build_chrome(
         )
     if ledger.unmeasured:
         count = len(ledger.unmeasured)
+        counted = (
+            "1 lot not priced: every total leaves it out"
+            if count == 1
+            else f"{count} lots not priced: every total leaves them out"
+        )
         children.append(
             _warning(
-                f"{count} lot{'' if count == 1 else 's'} not priced: every "
-                "total leaves it out. See Market data.",
+                f"{counted}. See Market data.",
                 "unmeasured",
             ),
         )

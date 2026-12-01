@@ -493,6 +493,10 @@ a decision.
   and the verdict mark name it ("on a rate n sessions old"): A3 worded only
   the close.
 - With no compliance row measured, the strip says nothing could be checked.
+- A1's "every book-level graded row reads unmeasured" covers the net delta,
+  theta and gamma triggers and the monetization schedule too. Expiry, rally
+  since entry and the convexity cliff need no price and count the unpriced
+  lot; the per-lot panels name it.
 
 **Kept, and worth knowing**
 

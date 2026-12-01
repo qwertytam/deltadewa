@@ -847,10 +847,17 @@ def _roll_legs_markdown(
 
 def _roll_unpriced_note(count: int) -> str:
     """Say which lots the roll table cannot grade."""
-    return (
-        f"{lots_not_priced(count)}, so no roll verdict is given for it. "
-        "Check its roll date by hand; section 3 names it."
-    )
+    if count == 1:
+        rest = (
+            "no roll verdict is given for it. Check its roll date by hand; "
+            "section 3 names it."
+        )
+    else:
+        rest = (
+            "no roll verdict is given for them. Check their roll dates by "
+            "hand; section 3 names them."
+        )
+    return f"{lots_not_priced(count)}, so {rest}"
 
 
 def _roll_unpriced_html(count: int) -> str:

@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from datetime import date
 
     from deltadewa.ips_config import IpsConfig, IpsTriggers
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.position import OptionPosition
 
@@ -412,7 +413,7 @@ def _convexity_trigger_verdict(convexity: ConvexityGrading) -> TriggerReason:
 
 
 def rally_from_entry_pct(
-    position: OptionPosition,
+    position: OptionPosition | LegRecord,
     current_spot: float,
 ) -> float | None:
     """Percent the underlying has rallied since *position* was entered.
@@ -438,7 +439,8 @@ def rally_from_entry_pct(
     rally-from-entry reading.
 
     Args:
-        position: The tranche to measure.
+        position: The tranche to measure, priced or not: only its entry
+            spot is read.
         current_spot: Spot to measure against.
 
     Returns:

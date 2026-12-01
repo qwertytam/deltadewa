@@ -531,7 +531,11 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
   fill), EXPIRED, else UNMEASURED. With no spot or no rate the book is
   unpriced and every page and the digest say so.
 - **A lot nothing prices is left out of the priced book and every whole-book
-  verdict reads unmeasured.** Candidates the chain cannot price are unmeasured
+  verdict reads unmeasured.** A reading that needs only a contract's terms
+  (expiry, rally since entry, the convexity cliff) counts it, and a panel
+  that lists lots names it (`app/unpriced.py`). **A new book-level reading
+  must handle `unpriced_legs`**: built from `positions` alone it grades part
+  of the book as the whole. Candidates the chain cannot price are unmeasured
   (the roll cost estimate alone falls back to the held lot's IV, #521).
 - **Say an age as of the reader's instant.** The feed is read once, so no
   label fixed at start may state one.

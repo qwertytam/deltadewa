@@ -23,6 +23,7 @@ from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.app.unpriced import with_unpriced_note
 
 from ..book import BOOK_VERSION_STORE
 
@@ -252,7 +253,13 @@ def _render_roll_plan_panel_logic(
 ) -> Component:
     """Render the roll plan for every long put in the book."""
     return _safe_render(
-        lambda: _roll_plan_panel_view(build_roll_plan(portfolio, ips_config)),
+        lambda: with_unpriced_note(
+            portfolio,
+            "No roll plan for",
+            lambda: _roll_plan_panel_view(
+                build_roll_plan(portfolio, ips_config),
+            ),
+        ),
     )
 
 

@@ -261,6 +261,7 @@ class TestCalculateConvexityCliffDays:
         )
 
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = [pos]
         portfolio.valuation_date = valuation
 
@@ -301,6 +302,7 @@ class TestCalculateConvexityCliffDays:
         ]
 
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = positions
         portfolio.valuation_date = valuation
 
@@ -328,6 +330,7 @@ class TestCalculateConvexityCliffDays:
         ]
 
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = positions
         portfolio.valuation_date = valuation
 
@@ -354,6 +357,7 @@ class TestCalculateConvexityCliffDays:
         ]
 
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = positions
         portfolio.valuation_date = valuation
 
@@ -378,6 +382,7 @@ class TestCalculateConvexityCliffDays:
         )
 
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = [pos]
         portfolio.valuation_date = valuation
 
@@ -402,6 +407,7 @@ class TestCalculateConvexityCliffDays:
         )
 
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = [pos]
         portfolio.valuation_date = valuation
 
@@ -426,6 +432,7 @@ class TestCalculateConvexityCliffDays:
         )
 
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = [pos]
         portfolio.valuation_date = valuation
 
@@ -444,6 +451,7 @@ class TestCalculateConvexityCliffDays:
     def test_degenerate_no_positions_returns_sentinel(self) -> None:
         """No positions → sentinel 999."""
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = []
         portfolio.valuation_date = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -474,6 +482,7 @@ class TestCalculateConvexityCliffDays:
         ]
 
         portfolio = Mock()
+        portfolio.unpriced_legs = ()
         portfolio.positions = positions
         portfolio.valuation_date = valuation
 

@@ -332,7 +332,8 @@ class HealthMixin:
         """Calculate days until long puts enter high-gamma region.
 
         Returns the minimum days to maturity for long put positions.
-        Lower values mean convexity is about to decay rapidly.
+        Lower values mean convexity is about to decay rapidly. A maturity
+        needs no price, so a long put nothing prices counts too.
 
         Args:
             cliff_threshold_days: Days threshold for high-gamma region
@@ -343,21 +344,28 @@ class HealthMixin:
             Returns :data:`NO_LONG_PUTS_CLIFF_DAYS` if no long puts exist.
 
         """
+        # Long puts only: a negative quantity means short.
+        maturities = [
+            pos.option.maturity_date
+            for pos in self.portfolio.positions
+            if pos.option.option_type == const.OptionType.PUT
+            and pos.quantity > 0
+        ]
+        maturities += [
+            leg.maturity_date
+            for leg in self.portfolio.unpriced_legs
+            if leg.option_type == const.OptionType.PUT and leg.quantity > 0
+        ]
+
         min_days = NO_LONG_PUTS_CLIFF_DAYS
-
-        for pos in self.portfolio.positions:
-            # Check for long puts (negative quantity for puts means short)
-            is_put = pos.option.option_type == const.OptionType.PUT
-            is_long = pos.quantity > 0
-
-            if is_put and is_long:
-                days_to_maturity = days_between(
-                    self.portfolio.valuation_date,
-                    pos.option.maturity_date,
-                )
-                # Calculate days until entering high-gamma region
-                days_until_cliff = days_to_maturity - cliff_threshold_days
-                min_days = min(min_days, max(0, days_until_cliff))
+        for maturity in maturities:
+            days_to_maturity = days_between(
+                self.portfolio.valuation_date,
+                maturity,
+            )
+            # Calculate days until entering high-gamma region
+            days_until_cliff = days_to_maturity - cliff_threshold_days
+            min_days = min(min_days, max(0, days_until_cliff))
 
         return min_days
 
