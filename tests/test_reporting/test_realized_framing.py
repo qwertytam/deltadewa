@@ -68,7 +68,9 @@ class TestSection:
 
     def test_not_started(self) -> None:
         """No marks: nothing measured, no start date claimed."""
-        section = build_realized_carry_section(PositionHistory())
+        section = build_realized_carry_section(
+            PositionHistory(), feed_down_after_sessions=3
+        )
         assert section.status is RealizedStatus.NOT_STARTED
         assert section.history_start is None
 
@@ -77,7 +79,9 @@ class TestSection:
         history = PositionHistory(
             marks=(mark(D0, (leg("a", 10, 10.0),), is_opening=True),),
         )
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
         assert section.status is RealizedStatus.ONE_MARK
         assert section.history_start == D0
         assert section.opening_value == pytest.approx(10_000.0)
@@ -91,14 +95,18 @@ class TestSection:
                 mark(D1, (leg("a", 10, 9.0),)),
             ),
         )
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
         assert section.status is RealizedStatus.MEASURED
         assert section.inception is not None
         assert section.latest is None
 
     def test_three_marks(self) -> None:
         """Since inception, plus the latest period, plus the hedged return."""
-        section = build_realized_carry_section(_three_marks())
+        section = build_realized_carry_section(
+            _three_marks(), feed_down_after_sessions=3
+        )
         assert section.inception is not None
         assert section.latest is not None
         assert (section.latest.start, section.latest.end) == (D1, D2)
@@ -118,7 +126,11 @@ class TestRows:
     def test_measured_rows_and_notes(self) -> None:
         """Theta is relabelled as theta, and the start is stated."""
         rows, notes = realized_framing_rows(
-            _framing(build_realized_carry_section(_three_marks())),
+            _framing(
+                build_realized_carry_section(
+                    _three_marks(), feed_down_after_sessions=3
+                )
+            ),
         )
         labels = [label for label, _ in rows]
         assert labels[:3] == [
@@ -140,7 +152,11 @@ class TestRows:
         """V0 10,000 + P 2,000 - R_routine 0 - V1 1,500 = 10,500 gross."""
         rows = dict(
             realized_framing_rows(
-                _framing(build_realized_carry_section(_three_marks())),
+                _framing(
+                    build_realized_carry_section(
+                        _three_marks(), feed_down_after_sessions=3
+                    )
+                ),
             )[0],
         )
         gross = rows["Realized carry since 2026-11-07, gross"]
@@ -161,7 +177,11 @@ class TestRows:
             ),
         )
         _, notes = realized_framing_rows(
-            _framing(build_realized_carry_section(history)),
+            _framing(
+                build_realized_carry_section(
+                    history, feed_down_after_sessions=3
+                )
+            ),
         )
         assert any("(7 reason(s))" in note for note in notes)
         assert sum(note.startswith("- OPEN") for note in notes) == 5
@@ -192,7 +212,9 @@ class TestRows:
                 mark(D2, (leg("b", 5, 3.0),)),
             ),
         )
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
         assert section.inception is not None
         assert section.inception.reconcilable
         assert section.latest is not None
@@ -221,7 +243,9 @@ class TestRows:
                 mark(D2, (leg("b", 5, 3.0),)),
             ),
         )
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
         assert section.latest is not None
         assert not section.latest.reconcilable
 
@@ -235,7 +259,11 @@ class TestRows:
         history = PositionHistory(marks=(mark(D0, is_opening=True),))
         rows = dict(
             realized_framing_rows(
-                _framing(build_realized_carry_section(history)),
+                _framing(
+                    build_realized_carry_section(
+                        history, feed_down_after_sessions=3
+                    )
+                ),
             )[0],
         )
         assert rows["Realized carry"] == (

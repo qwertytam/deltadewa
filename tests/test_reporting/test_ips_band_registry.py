@@ -65,8 +65,8 @@ from deltadewa.ips_config import (
     IpsMonetization,
     IpsPricing,
     IpsPricingFeed,
-    IpsPricingInputs,
     IpsProgram,
+    IpsReview,
     IpsSizing,
     IpsStrikeLadder,
     IpsTriggers,
@@ -136,13 +136,9 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     "convexity.cliff_urgent_days": BandKind.TRIGGER,
     # The IPS's own drawdown tolerance: a stop, not a book-shape gate.
     "drawdown.max_tolerance_pct": BandKind.TRIGGER,
-    # Review cadences for the four hand-entered pricing inputs (#367).
-    # They grade an input's freshness, never the book's policy standing —
-    # the provenance ledger owns them and reports separately.
-    "pricing_inputs.spot_max_age_days": BandKind.TRIGGER,
-    "pricing_inputs.volatility_max_age_days": BandKind.TRIGGER,
-    "pricing_inputs.risk_free_rate_max_age_days": BandKind.TRIGGER,
-    "pricing_inputs.dividend_yield_max_age_days": BandKind.TRIGGER,
+    # The dividend yield's review cadence, the one typed input. It grades
+    # an input's age, never the book's policy standing.
+    "review.dividend_yield_max_age_days": BandKind.TRIGGER,
     # ── Labels, not verdicts ──────────────────────────────────────────
     # Derived from carry and convexity, both graded above — a compliance
     # row here would double-count them (#304's "cheap but too small" is
@@ -157,7 +153,9 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     "market_environment.vix_very_high": BandKind.INTERPRETATION,
     "market_environment.vix_caution": BandKind.INTERPRETATION,
     "market_environment.vix_low": BandKind.INTERPRETATION,
-    "market_environment.spot_divergence_warn_pct": BandKind.INTERPRETATION,
+    "market_environment.index_spot_divergence_warn_pct": (
+        BandKind.INTERPRETATION
+    ),
     "maturity_selection.entry_tenor_years": BandKind.INTERPRETATION,
     "maturity_selection.maintain_min_years": BandKind.INTERPRETATION,
     "maturity_selection.maintain_max_years": BandKind.INTERPRETATION,
@@ -173,28 +171,22 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     # The window the skew percentile is ranked over (#317) — it sets what
     # the 30/70 band is applied *to*, but is not itself a threshold.
     "market_environment.skew_lookback_days": BandKind.NOT_A_BAND,
-    # ── Hand-entered liquidity checks (8c, N10) ───────────────────────
-    # Each grades one operator-recorded quote on /design's liquidity
-    # checklist; none is a standing constraint on the book's shape.
+    # ── The fetched quote's liquidity (8c, N10) ───────────────────────
+    # Each grades one held lot's quote on /design's Market data panel; none
+    # is a standing constraint on the book's shape.
     "liquidity.spread_warn_pct": BandKind.INTERPRETATION,
     "liquidity.open_interest_min": BandKind.INTERPRETATION,
-    # A review cadence, graded by the same rule as pricing_inputs.*.
-    "liquidity.observation_max_age_days": BandKind.TRIGGER,
     # ── The intended strike ladder (8d, #410) ─────────────────────────
     # Strikes and contract-count weights the program means to hold: a
     # design the composer sizes and scores, not a threshold anything is
     # graded against. The bands the ladder is scored on are the existing
     # budget/convexity/efficiency ones above.
     "strike_ladder.rungs": BandKind.NOT_A_BAND,
-    # ── Fetched pricing inputs (9b) ───────────────────────────────────
-    # Which inputs a feed may price and which FRED series stands for the
-    # book rate are selectors, not thresholds.
-    "pricing_feed.adopt": BandKind.NOT_A_BAND,
+    # ── The pricing feed ──────────────────────────────────────────────
+    # Which FRED series stands for the book rate is a selector.
     "pricing_feed.rate_series": BandKind.NOT_A_BAND,
-    "pricing_feed.chain_source": BandKind.NOT_A_BAND,
-    # How old a fetched quote may be before it is not used: a cadence,
-    # like pricing_inputs.*_max_age_days and liquidity.observation_*.
-    "pricing_feed.max_quote_age_sessions": BandKind.TRIGGER,
+    # How old prices may be before the program says the feed is down.
+    "pricing_feed.feed_down_after_sessions": BandKind.TRIGGER,
     # A spread above which a quote yields no IV, and the vol-point gap past
     # which an override is flagged: they label a reading, nothing is graded.
     "pricing_feed.max_spread_pct": BandKind.INTERPRETATION,
@@ -240,7 +232,7 @@ def _ips_section_types() -> dict[str, type]:
         "sizing": IpsSizing,
         "vega": IpsVega,
         "maturity_buckets": IpsMaturityBuckets,
-        "pricing_inputs": IpsPricingInputs,
+        "review": IpsReview,
         "maturity_selection": IpsMaturitySelection,
         "liquidity": IpsLiquidity,
         "strike_ladder": IpsStrikeLadder,

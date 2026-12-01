@@ -12,6 +12,7 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
 )
+from deltadewa.analysis.pricing_resolution import FeedAlarm
 from deltadewa.reporting.program_report import (
     CostSection,
     IpsComplianceRow,
@@ -33,14 +34,8 @@ from deltadewa.reporting.weekly_snapshot import (
 
 _AS_OF = date(2026, 8, 5)
 
-# Test-local only: lets _make_report's needs_alarm default from
-# data_quality the way the old (pre-#398) combined-quality check did,
-# so every existing data_quality= call site below keeps exercising the
-# same scenario without having to also pass needs_alarm explicitly. Real
-# needs_alarm is computed by analysis.provenance.assess_freshness — see
-# TestDiffSnapshotsCrossings' explicit-needs_alarm tests for the case
-# this default can't represent (data_quality and needs_alarm diverging).
-_DEFAULT_STALE_OR_WORSE = frozenset({"STALE", "STATIC", "UNAVAILABLE"})
+#: The feed alarm a stale report carries.
+_FEED_DOWN = FeedAlarm(priced=True, sessions=4, session=date(2026, 7, 30))
 
 _GRADE_FOR_MEETS = {
     True: ConvexityGrade.WITHIN,
@@ -60,15 +55,12 @@ def _make_report(
     skew_percentile: float | None = 0.45,
     regime_label: str | None = "NORMAL",
     hedge_cost_verdict: str | None = "FAIR",
-    data_quality: str = "LIVE",
-    needs_alarm: bool | None = None,
+    feed_down: bool = False,
     compliance_rows: tuple[tuple[str, bool | None], ...] = (
         ("Annual carry cost", True),
         ("Crash convexity (-25% shock)", True),
     ),
 ) -> ProgramReport:
-    if needs_alarm is None:
-        needs_alarm = data_quality in _DEFAULT_STALE_OR_WORSE
     return ProgramReport(
         header=ReportHeader(
             program_name="SPX Tail Hedge",
@@ -109,8 +101,9 @@ def _make_report(
             regime_label=regime_label,
             skew_percentile=skew_percentile,
             hedge_cost_verdict=hedge_cost_verdict,
-            data_quality=data_quality,
-            needs_alarm=needs_alarm,
+            market_readings_quality="LIVE",
+            alarm=_FEED_DOWN if feed_down else None,
+            freshness="Prices from the 2026-08-04 close.",
         ),
         return_framing=ReturnFramingSection(
             carry_drag_annual_pct=carry_pct_of_notional,
@@ -171,8 +164,11 @@ class TestSnapshotFromReport:
 
         assert snap.as_of == report.header.as_of
         assert snap.first_as_of == date(2026, 7, 1)
-        assert snap.data_quality == report.market_context.data_quality
-        assert snap.data_quality_alarm == report.market_context.needs_alarm
+        assert (
+            snap.market_readings_quality
+            == report.market_context.market_readings_quality
+        )
+        assert snap.feed_alarm is (report.market_context.alarm is not None)
         assert snap.carry_pct_of_notional == report.cost.carry_pct_of_notional
         assert snap.within_budget == report.cost.within_budget
         assert snap.convexity_pct == report.protection.convexity_pct
@@ -370,128 +366,57 @@ class TestDiffSnapshotsCrossings:
 
         assert not any("New metric" in c.label for c in diff.crossings)
 
-    def test_data_quality_crossing_worse_than_cached_boundary(self) -> None:
-        prior = _snapshot(data_quality="CACHED")
-        current = _snapshot(data_quality="STALE")
-
-        diff = diff_snapshots(prior, current)
-
-        assert any(c.label == "Data quality" for c in diff.crossings)
-
-    def test_data_quality_change_within_healthy_side_is_not_a_crossing(
-        self,
-    ) -> None:
-        """LIVE -> CACHED is a real change but not a crossing worth flagging."""
-        prior = _snapshot(data_quality="LIVE")
-        current = _snapshot(data_quality="CACHED")
-
-        diff = diff_snapshots(prior, current)
-
-        assert not any(c.label == "Data quality" for c in diff.crossings)
-
-    def test_recovering_from_stale_is_also_a_crossing(self) -> None:
-        prior = _snapshot(data_quality="STALE")
-        current = _snapshot(data_quality="LIVE")
-
-        diff = diff_snapshots(prior, current)
-
-        assert any(c.label == "Data quality" for c in diff.crossings)
-
-    def test_hand_entered_aging_does_not_cross_despite_stale_string(
-        self,
-    ) -> None:
-        """#398: the alarm flag drives this, not the STALE_OR_WORSE string.
-
-        Both weeks display ``data_quality == "STALE"`` (as a merely-
-        ``AGING`` hand-entered input maps through ``combined_quality``),
-        but neither actually crosses the #393/#398 alarm threshold — no
-        crossing line should fire on an unchanged, quiet condition.
-        """
-        prior = _snapshot(data_quality="STALE", needs_alarm=False)
-        current = _snapshot(data_quality="STALE", needs_alarm=False)
-
-        diff = diff_snapshots(prior, current)
-
-        assert not any(c.label == "Data quality" for c in diff.crossings)
-
-    def test_alarm_state_flip_crosses_even_if_the_string_does_not(
-        self,
-    ) -> None:
-        """The reverse of the case above: the flag is what actually moved."""
-        prior = _snapshot(data_quality="STALE", needs_alarm=False)
-        current = _snapshot(data_quality="STALE", needs_alarm=True)
-
-        diff = diff_snapshots(prior, current)
-
-        assert any(c.label == "Data quality" for c in diff.crossings)
-
-
-class TestTheDataQualityCrossingNamesTheAlarm:
-    """#462: the line says what crossed, which is the alarm, not the string.
-
-    ``data_quality`` is the worst-of merged grade. It can sit at ``STALE``
-    for weeks while the alarm flips, and the line used to print it on both
-    sides: ``STALE -> STALE``, a change that describes nothing.
-    """
-
-    @staticmethod
-    def _detail(prior: WeeklySnapshot, current: WeeklySnapshot) -> str:
-        (change,) = [
-            c
-            for c in diff_snapshots(prior, current).crossings
-            if c.label == "Data quality"
-        ]
-        return change.detail
-
-    def test_alarm_raised_while_the_string_stays_stale(self) -> None:
-        prior = _snapshot(data_quality="STALE", needs_alarm=False)
-        current = _snapshot(data_quality="STALE", needs_alarm=True)
-
-        detail = self._detail(prior, current)
-
-        # The merged grade did not move, so it is not printed: it adds
-        # nothing the alarm does not say, and beside "raised" it can read as
-        # a dead feed when the alarm came from an ageing hand-entered input.
-        assert detail == "alarm raised"
-        assert "STALE" not in detail
-
-    def test_alarm_cleared_while_the_string_stays_stale(self) -> None:
-        prior = _snapshot(data_quality="STALE", needs_alarm=True)
-        current = _snapshot(data_quality="STALE", needs_alarm=False)
-
-        assert self._detail(prior, current) == "alarm cleared"
-
-    def test_the_string_is_an_arrow_when_it_actually_moved(self) -> None:
-        raised = self._detail(
-            _snapshot(data_quality="CACHED", needs_alarm=False),
-            _snapshot(data_quality="STALE", needs_alarm=True),
-        )
-        cleared = self._detail(
-            _snapshot(data_quality="STALE", needs_alarm=True),
-            _snapshot(data_quality="LIVE", needs_alarm=False),
-        )
-
-        assert raised == "alarm raised (data quality CACHED \u2192 STALE)"
-        assert cleared == "alarm cleared (data quality STALE \u2192 LIVE)"
-
     @pytest.mark.parametrize(
-        "quality",
-        ["LIVE", "CACHED", "STALE", "STATIC", "UNAVAILABLE"],
+        ("before", "after", "detail"),
+        [
+            (False, True, "current → down"),
+            (True, False, "down → current"),
+        ],
     )
-    @pytest.mark.parametrize("raised", [True, False])
-    def test_no_line_ever_repeats_one_grade_on_both_sides(
+    def test_the_feed_alarm_changing_is_a_crossing(
         self,
-        quality: str,
-        raised: bool,
+        before: bool,
+        after: bool,
+        detail: str,
     ) -> None:
-        import re
+        diff = diff_snapshots(
+            _snapshot(feed_down=before),
+            _snapshot(feed_down=after),
+        )
 
-        prior = _snapshot(data_quality=quality, needs_alarm=not raised)
-        current = _snapshot(data_quality=quality, needs_alarm=raised)
+        (change,) = [c for c in diff.crossings if c.label == "Pricing feed"]
+        assert change.detail == detail
 
-        detail = self._detail(prior, current)
+    def test_a_feed_alarm_that_stays_is_not_a_crossing(self) -> None:
+        diff = diff_snapshots(
+            _snapshot(feed_down=True),
+            _snapshot(feed_down=True),
+        )
 
-        assert re.search(r"(\w+) \u2192 \1", detail) is None
+        assert not any(c.label == "Pricing feed" for c in diff.crossings)
+
+    def test_a_converted_snapshot_has_no_feed_crossing(self) -> None:
+        """A 2.x snapshot recorded no feed alarm: unknown, not quiet."""
+        diff = diff_snapshots(
+            replace(_snapshot(), feed_alarm=None),
+            _snapshot(feed_down=True),
+        )
+
+        assert not any(c.label == "Pricing feed" for c in diff.crossings)
+
+    def test_an_unmeasured_carry_week_crosses_and_moves_nothing(
+        self,
+    ) -> None:
+        """A lot left out of carry is not a budget breach or a move."""
+        unmeasured = replace(
+            _snapshot(carry_pct_of_notional=0.2),
+            within_budget=None,
+        )
+
+        diff = diff_snapshots(_snapshot(), unmeasured)
+
+        assert not any(c.label == "Carry budget" for c in diff.crossings)
+        assert not any("Carry as %" in m.label for m in diff.material_moves)
 
 
 class TestSkewWindow:

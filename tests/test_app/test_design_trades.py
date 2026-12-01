@@ -1055,7 +1055,9 @@ class TestDigestSectionFourReconciles:
         history = _history(state).load()
         # Every lot the book holds is explained by the fills recorded.
         assert reconcile_book(history, list(state.portfolio.positions)) == ()
-        section = build_realized_carry_section(history)
+        section = build_realized_carry_section(
+            history, feed_down_after_sessions=3
+        )
 
         assert section.status is RealizedStatus.MEASURED
         assert section.inception is not None
@@ -1081,7 +1083,9 @@ class TestDigestSectionFourReconciles:
         design._remove_position_logic(index=index, version=0, state=state)
         self._mark_on(state, days_ago=0)
 
-        section = build_realized_carry_section(_history(state).load())
+        section = build_realized_carry_section(
+            _history(state).load(), feed_down_after_sessions=3
+        )
 
         assert section.inception is not None
         assert not section.inception.reconcilable

@@ -256,25 +256,26 @@ class TestPrecedence:
 
         assert digest.headline.startswith("INCOMPLETE")
 
-    def test_the_stale_data_prefix_composes_with_it(
+    def test_the_feed_down_prefix_composes_with_it(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         digest = _digest(
             monkeypatch,
             _roll_now_leg(),
-            report=_make_report(data_quality="STALE", within_budget=True),
+            report=_make_report(feed_down=True, within_budget=True),
         )
 
         assert digest.headline == (
-            "STALE DATA — ACTION: PUT 5,300 ROLL NOW (1st week)"
+            "PRICING FEED DOWN (4 sessions) — "
+            "ACTION: PUT 5,300 ROLL NOW (1st week)"
         )
 
     def test_the_subject_line_carries_it(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The email subject (``_send_digest_email``) is the headline."""
+        """The email subject is the headline."""
         digest = _unchanged(monkeypatch, _roll_now_leg(), weeks=2)
         for key, value in {
             "SMTP_HOST": "smtp.example.com",
@@ -290,7 +291,11 @@ class TestPrecedence:
             patch.object(weekly_report_module, "send_email") as sent,
             patch.object(weekly_report_module, "ping"),
         ):
-            failure = _send_digest_email(digest, "<p>body</p>", _AS_OF)
+            failure = _send_digest_email(
+                digest.headline,
+                "<p>body</p>",
+                _AS_OF,
+            )
 
         assert failure is None
         subject = sent.call_args.args[0].subject
