@@ -571,6 +571,21 @@ class TestAtomicAutosave:
         assert not (tmp_path / STATE_FILENAME).exists()
         assert not (tmp_path / f"{STATE_FILENAME}.tmp").exists()
 
+    def test_the_priced_book_shows_the_unsaved_change(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The record and the priced book never name different lots."""
+        state = _load(tmp_path)
+
+        _force_autosave_failure(state, monkeypatch)
+
+        assert [p.position_id for p in state.portfolio.positions] == [
+            leg.position_id for leg in state.record.legs
+        ]
+        assert len(state.record.legs) == 1
+
 
 class TestImportOverUnsavedChanges:
     """import_portfolio refuses to discard unsaved work without confirm=True."""

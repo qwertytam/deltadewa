@@ -813,10 +813,15 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         return candidates
 
     def _mutate_and_save(self) -> None:
+        """Reprice the changed record, then save it.
+
+        In that order: a save that raises leaves the record changed and
+        ``dirty``, and the priced book must already show the same lots.
+        """
         with self._lock:
             self._dirty = True
-            self.save_if_dirty()
             self._rebuild_view()
+            self.save_if_dirty()
 
     def _opening_fills(self) -> tuple[dict[str, OpeningFill], str | None]:
         """Read each lot's opening fill from the history. Never raises.
