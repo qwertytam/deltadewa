@@ -26,13 +26,14 @@ from deltadewa.analysis.pricing_resolution import (
     ResolvedInputs,
     ResolvedValue,
 )
+from deltadewa.clock import program_now
 from deltadewa.constants import OptionType
 from deltadewa.portfolio.book_record import (
     DividendYield,
     LegRecord,
     new_position_id,
 )
-from deltadewa.portfolio.history import FillKind
+from deltadewa.portfolio.history import FillKind, MarkInput, mark_book
 from deltadewa.state import ProgramState
 from tests.book_helpers import DEFAULT_VOL, FlatVolSource
 from tests.feed_fixtures import session_of
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     import pytest
 
     from deltadewa.portfolio.book_record import BookRecord
+    from deltadewa.portfolio.history import BookMark
 
 #: The market figures a state starts on: the old typed book's defaults.
 DEFAULT_SPOT = 100.0
@@ -178,7 +180,51 @@ class FlatFeedState(ProgramState):
             ),
         )
 
-    def add_position(  # pylint: disable=too-many-arguments
+    def seed_lot(self, *args: Any, **kwargs: Any) -> Any:
+        """Add one lot with **no** history record: a lot already held.
+
+        The shape of a book held before the history started, and of a lot
+        that reached the book without being journaled.
+
+        Returns:
+            The priced position.
+
+        """
+        with self._lock:
+            leg = self._new_lot(*args, **kwargs)
+            self._record = self._record.with_leg(leg)
+            self._mutate_and_save()
+            return self.portfolio.positions[-1]
+
+    def add_position(self, *args: Any, **kwargs: Any) -> Any:
+        """Add one lot, journaled as an ``OPEN`` with fees not captured.
+
+        Returns:
+            The priced position.
+
+        """
+        with self._lock:
+            self._check_history_readable()
+            leg = self._new_lot(*args, **kwargs)
+            previous = self._record
+            self._record = previous.with_leg(leg)
+            self._journal_and_save(
+                [
+                    self._fill(
+                        FillKind.OPEN,
+                        leg,
+                        quantity=leg.quantity,
+                        price_per_share=leg.entry_premium,
+                        fees=None,
+                        trade_date=self._program_date(leg.entry_date),
+                        note="seeded",
+                    ),
+                ],
+                previous=previous,
+            )
+            return self.portfolio.positions[-1]
+
+    def _new_lot(  # pylint: disable=too-many-arguments
         self,
         strike_price: float,
         maturity_date: datetime,
@@ -191,58 +237,32 @@ class FlatFeedState(ProgramState):
         entry_date: datetime | None = None,
         entry_premium: float | None = None,
         structure_id: str | None = None,
-    ) -> Any:
-        """Seed one lot, journaled as an ``OPEN`` with fees not captured.
-
-        Returns:
-            The priced position.
-
-        """
-        with self._lock:
-            self._check_history_readable()
-            style = exercise_style or self._default_exercise_style
-            if style is None:
-                raise ValueError("exercise_style cannot be resolved")
-            leg = LegRecord(
-                position_id=new_position_id(),
-                option_type=OptionType(option_type),
-                strike_price=float(strike_price),
-                maturity_date=maturity_date,
-                quantity=int(quantity),
-                contract_size=(
-                    self._record.contract_size
-                    if contract_size is None
-                    else contract_size
-                ),
-                exercise_style=style,
-                entry_spot=(
-                    self.flat_spot if entry_spot is None else entry_spot
-                ),
-                entry_date=(
-                    self._valuation_date if entry_date is None else entry_date
-                ),
-                entry_premium=entry_premium,
-                structure_id=structure_id,
-            )
-            if volatility is not None:
-                self.leg_vols[leg.position_id] = volatility
-            previous = self._record
-            self._record = previous.with_leg(leg)
-            self._journal_and_save(
-                [
-                    self._fill(
-                        FillKind.OPEN,
-                        leg,
-                        quantity=leg.quantity,
-                        price_per_share=entry_premium,
-                        fees=None,
-                        trade_date=self._program_date(leg.entry_date),
-                        note="seeded",
-                    ),
-                ],
-                previous=previous,
-            )
-            return self.portfolio.positions[-1]
+    ) -> LegRecord:
+        style = exercise_style or self._default_exercise_style
+        if style is None:
+            raise ValueError("exercise_style cannot be resolved")
+        leg = LegRecord(
+            position_id=new_position_id(),
+            option_type=OptionType(option_type),
+            strike_price=float(strike_price),
+            maturity_date=maturity_date,
+            quantity=int(quantity),
+            contract_size=(
+                self._record.contract_size
+                if contract_size is None
+                else contract_size
+            ),
+            exercise_style=style,
+            entry_spot=self.flat_spot if entry_spot is None else entry_spot,
+            entry_date=(
+                self._valuation_date if entry_date is None else entry_date
+            ),
+            entry_premium=entry_premium,
+            structure_id=structure_id,
+        )
+        if volatility is not None:
+            self.leg_vols[leg.position_id] = volatility
+        return leg
 
 
 def flat_state_class(
@@ -259,6 +279,26 @@ def flat_state_class(
         start_vol = vol
 
     return _Stated
+
+
+def mark_of(state: ProgramState, *, is_opening: bool = False) -> BookMark:
+    """Mark the priced book as the weekly job would, without recording it."""
+    resolved = state.resolution.legs
+    return mark_book(
+        state.portfolio,
+        marked_at=program_now(),
+        written_by="test",
+        inputs={
+            position.position_id: MarkInput(
+                resolved[position.position_id].origin.value,
+                resolved[position.position_id].session,
+            )
+            for position in state.portfolio.positions
+        },
+        priced_session=state.resolution.priced_session,
+        sessions_behind=0,
+        is_opening=is_opening,
+    )
 
 
 def patch_flat_state(

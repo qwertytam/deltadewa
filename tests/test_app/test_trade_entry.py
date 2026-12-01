@@ -22,15 +22,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from deltadewa.app import trade_entry as te
-from deltadewa.clock import program_now
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import format_currency
 from deltadewa.portfolio.history import (
     CloseReason,
     FillKind,
-    mark_book,
 )
 from tests.clock_helpers import days_from_today, program_date
+from tests.state_helpers import mark_of
 
 from ..test_state_history import _history, _load, _order
 
@@ -517,12 +516,7 @@ class TestTheBackdatingWarning:
         """Add has no review, so it reads the warning from the same place."""
         state.open_position(_order(10))
         state.history.append_mark(  # type: ignore[union-attr]
-            mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-                is_opening=True,
-            ),
+            mark_of(state, is_opening=True),
         )
         mark_day = te.last_mark_date(state)
         assert mark_day is not None
@@ -585,7 +579,7 @@ class TestRecordSettle:
         state: ProgramState,
     ) -> None:
         position = state.open_position(_order(2))
-        expiry = position.option.maturity_date.date()
+        expiry = position.expiry
         entry = te.parse_settle(
             {
                 "position_id": position.position_id,
@@ -611,7 +605,7 @@ class TestRecordSettle:
         assert fill.trade_date == expiry
         assert fill.price_per_share == pytest.approx(0.0)
         assert fill.note == "expired worthless"
-        assert list(state.record.legs) == ()
+        assert state.record.legs == ()
 
 
 class TestRollingASpread:
@@ -668,7 +662,7 @@ class TestRollingASpread:
         assert [int(p.quantity) for p in held] == [10, -10]
         assert {p.structure_id for p in held} == {_TAG}
         assert {int(p.contract_size) for p in held} == {100}
-        assert {p.option.option_type for p in held} == {OptionType.PUT.value}
+        assert {p.option_type for p in held} == {OptionType.PUT}
 
     def test_a_typed_tag_applies_to_every_new_leg(
         self,
@@ -748,7 +742,7 @@ class TestRollingASpread:
 
         close, opened = _history(state).load().fills[-2:]
         assert close.roll_id == opened.roll_id
-        assert [p.option.strike_price for p in list(state.record.legs)] == [
+        assert [p.strike_price for p in state.record.legs] == [
             4400.0,
         ]
 
@@ -792,12 +786,7 @@ class TestUnsettledLotsAreWhatTheMarkFlags:
         )
 
         flagged = {
-            leg.position_id
-            for leg in mark_book(
-                state.portfolio,
-                marked_at=program_now(),
-                written_by="test",
-            ).expired_unsettled_legs
+            leg.position_id for leg in mark_of(state).expired_unsettled_legs
         }
         prompted = {
             p.position_id
@@ -815,7 +804,7 @@ class TestUnsettledLotsAreWhatTheMarkFlags:
         state: ProgramState,
     ) -> None:
         position = state.open_position(_order(1))
-        on_expiry = position.option.maturity_date
+        on_expiry = position.maturity_date
 
         assert te.unsettled_lots([position], valuation_date=on_expiry) == (
             position,
