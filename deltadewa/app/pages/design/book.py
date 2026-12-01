@@ -184,10 +184,16 @@ def _net_delta_readout(*, portfolio: OptionPortfolio) -> Component:
             ),
             className="plain-language",
         )
+    exposure = (
+        "the directional exposure of the priced lots and the equity"
+        if portfolio.unpriced_legs
+        else "the book's total directional exposure, options and equity "
+        "combined"
+    )
     return html.P(
         f"Net delta {net_delta:,.0f} against "
-        f"{portfolio.underlying_quantity:,.0f} shares of underlying — the "
-        "book's total directional exposure, options and equity combined.",
+        f"{portfolio.underlying_quantity:,.0f} shares of underlying — "
+        f"{exposure}.",
         className="plain-language",
     )
 

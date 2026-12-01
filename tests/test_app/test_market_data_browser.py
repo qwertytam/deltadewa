@@ -1,11 +1,15 @@
-"""The emergency override in a real browser.
+"""Changes to the priced book, seen from a page that is already open.
 
-Two things only a browser shows. The header is drawn outside the page, so a
-change on /design must redraw it or the override it promises "every page"
-lists is missing from the one in front of you. And an override can be all
-that prices a book: crossing between priced and unpriced must load the page
-again, because redrawing the open panels asks them for a book that is not
-there and each one fails.
+Things only a browser shows:
+
+- The header is drawn outside the page, so a change on /design must redraw it
+  or the override it promises "every page" lists is missing from the one in
+  front of you.
+- An override can be all that prices a book. Crossing between priced and
+  unpriced must load the page again, because redrawing the open panels asks
+  them for a book that is not there and each one fails.
+- A ``/monitor`` page opened before a lot stopped pricing must not keep its
+  whole-book figures once a dial is moved.
 
 The book and the chain are invented.
 """
@@ -13,16 +17,19 @@ The book and the chain are invented.
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
 from werkzeug.serving import make_server
 
 from deltadewa.app.factory import create_app
+from deltadewa.state import STATE_FILENAME
 from tests.feed_fixtures import (
     FRED_PCT,
     FedProvider,
     feed_ips,
+    held_lot,
     load_state,
     make_provider,
     write_book,
@@ -35,8 +42,11 @@ if TYPE_CHECKING:
     from playwright.sync_api import Page
 
     from deltadewa.marketdata import MarketDataProvider
+    from deltadewa.state import ProgramState
 
 _LOAD_MS = 30_000
+#: A strike the standard chain does not list.
+_UNLISTED = 3750.0
 _HEADER = "#chrome-slot"
 #: A panel only a priced book's page has.
 _PRICED_ONLY = "#plan-hedge-triggers-panel"
@@ -51,11 +61,13 @@ def _isolated_cache_dir(
 
 
 @pytest.fixture
-def serve(tmp_path: Path) -> Iterator[Callable[[MarketDataProvider], str]]:
+def serve(
+    tmp_path: Path,
+) -> Iterator[Callable[[MarketDataProvider], tuple[str, ProgramState]]]:
     """Serve the app over an invented book priced through a given feed."""
     running = []
 
-    def _serve(provider: MarketDataProvider) -> str:
+    def _serve(provider: MarketDataProvider) -> tuple[str, ProgramState]:
         write_book(tmp_path)
         state = load_state(tmp_path, feed_ips(tmp_path), provider)
         app = create_app(
@@ -67,7 +79,7 @@ def serve(tmp_path: Path) -> Iterator[Callable[[MarketDataProvider], str]]:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         running.append((server, thread))
-        return f"http://127.0.0.1:{server.server_port}/design"
+        return f"http://127.0.0.1:{server.server_port}", state
 
     yield _serve
     for server, thread in running:
@@ -120,10 +132,11 @@ class TestTheHeaderFollowsAnEdit:
     def test_an_override_is_listed_without_a_page_load(
         self,
         page: Page,
-        serve: Callable[[MarketDataProvider], str],
+        serve: Callable[[MarketDataProvider], tuple[str, ProgramState]],
         failures: list[str],
     ) -> None:
-        _open(page, serve(make_provider()))
+        url, _ = serve(make_provider())
+        _open(page, f"{url}/design")
         assert "Override active" not in page.inner_text(_HEADER)
 
         _override_spot(page, value="4900")
@@ -146,11 +159,12 @@ class TestCrossingBetweenPricedAndUnpriced:
     def test_the_page_loads_again_and_nothing_errors(
         self,
         page: Page,
-        serve: Callable[[MarketDataProvider], str],
+        serve: Callable[[MarketDataProvider], tuple[str, ProgramState]],
         failures: list[str],
     ) -> None:
         """A rate but no chain: your spot is all that can price the book."""
-        _open(page, serve(FedProvider(chains={}, rates={"DGS1": FRED_PCT})))
+        url, _ = serve(FedProvider(chains={}, rates={"DGS1": FRED_PCT}))
+        _open(page, f"{url}/design")
         assert page.locator(_PRICED_ONLY).count() == 0
 
         _override_spot(page, value="4900")
@@ -167,4 +181,39 @@ class TestCrossingBetweenPricedAndUnpriced:
         assert not _same_document(page)
         assert "nothing is priced" in page.inner_text(_HEADER)
         assert "Something went wrong" not in page.inner_text("body")
+        assert failures == []
+
+
+class TestAMonitorPageOpenedBeforeALotStoppedPricing:
+    def test_a_dial_loads_it_again_and_nothing_old_stays(
+        self,
+        page: Page,
+        serve: Callable[[MarketDataProvider], tuple[str, ProgramState]],
+        failures: list[str],
+        tmp_path: Path,
+    ) -> None:
+        url, state = serve(make_provider())
+        page.goto(f"{url}/monitor", timeout=_LOAD_MS)
+        page.wait_for_selector("#scenario-numbers")
+        assert "spot move" in page.inner_text(".scenario-explorer")
+        page.evaluate("window.sameDocument = true")
+
+        # A third lot the chain does not list, with no fill to price it.
+        record = replace(
+            state.record,
+            legs=(*state.record.legs, held_lot(_UNLISTED)),
+        )
+        incoming = tmp_path / "incoming"
+        incoming.mkdir()
+        write_book(incoming, record)
+        state.import_portfolio(incoming / STATE_FILENAME, confirm=True)
+        assert state.portfolio.unpriced_legs
+        page.fill("#qty-input", "900")
+
+        page.wait_for_selector(".scenario-explorer .unpriced-note")
+        assert not _same_document(page)
+        body = page.inner_text("body")
+        assert "spot move" not in body
+        assert "1 lot not priced" in page.inner_text(_HEADER)
+        assert "IPS compliance: INCOMPLETE" in body
         assert failures == []

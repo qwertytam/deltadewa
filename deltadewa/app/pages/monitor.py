@@ -25,9 +25,9 @@ what a single expired leg's crash-skew wing solve did before (#362).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from dash import Input, Output, Patch, dcc, html
+from dash import Input, Output, Patch, dcc, html, no_update
 from dash.development.base_component import Component
 from dash.exceptions import PreventUpdate
 
@@ -1040,6 +1040,7 @@ def _build_scenario_explorer_panel(
                     className="cost-panel",
                 ),
                 _headline_sentence(result),
+                dcc.Location(id=_RELOAD, refresh=True),
             ],
             className="scenario-explorer",
         )
@@ -1222,8 +1223,9 @@ def render(app: ProgramDashApp) -> html.Div:
     )
 
 
-#: The scenario figure's traces: the four curves and the dial's marker.
-_CURVE_TRACES: Final = 5
+#: Loads the page again from a dial, when the open one no longer applies.
+_RELOAD: Final = "monitor-reload"
+_PAGE_PATH: Final = "/monitor"
 
 
 def register_callbacks(app: ProgramDashApp) -> None:
@@ -1245,7 +1247,7 @@ def register_callbacks(app: ProgramDashApp) -> None:
     )
     def _update_curve(vol_points: float, quantity: float) -> Patch:
         if app.program_state.portfolio.unpriced_legs:
-            raise PreventUpdate  # _update_scenario clears the curve
+            raise PreventUpdate  # _update_scenario reloads the page
         curve = build_scenario_curve(
             app.program_state.portfolio,
             ips_config,
@@ -1264,6 +1266,7 @@ def register_callbacks(app: ProgramDashApp) -> None:
         Output("payoff-curve", "figure", allow_duplicate=True),
         Output("scenario-numbers", "children"),
         Output("cost-panel", "children"),
+        Output(_RELOAD, "href"),
         Input("spot-slider", "value"),
         Input("vol-slider", "value"),
         Input("qty-input", "value"),
@@ -1273,15 +1276,13 @@ def register_callbacks(app: ProgramDashApp) -> None:
         spot_pct: float,
         vol_points: float,
         quantity: float,
-    ) -> tuple[Patch, list[Component], list[Component]]:
+    ) -> tuple[Any, Any, Any, Any]:
         portfolio = app.program_state.portfolio
         if portfolio.unpriced_legs:
-            # The page was opened before a lot stopped pricing: its dials
-            # must not put a partial figure on it.
-            cleared = Patch()
-            for trace in range(_CURVE_TRACES):
-                cleared["data"][trace]["y"] = []
-            return cleared, [book_figures_not_measured(portfolio)], []
+            # The page was opened before a lot stopped pricing. Its dials
+            # must not draw a partial figure, and its header, compliance
+            # strip and headline were drawn for the whole book: load it again.
+            return no_update, no_update, no_update, _PAGE_PATH
         result = build_scenario(
             portfolio,
             ips_config,
@@ -1312,6 +1313,7 @@ def register_callbacks(app: ProgramDashApp) -> None:
                 convexity=convexity,
                 vega_sufficiency_pct=vega_sufficiency_pct,
             ),
+            no_update,
         )
 
     @app.callback(

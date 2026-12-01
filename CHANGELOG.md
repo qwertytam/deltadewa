@@ -111,7 +111,8 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
 - **The header follows an edit on `/design`.** It is redrawn after a change,
   so a new override, an unpriced lot or a confirmed dividend shows without a
   page load. A change that makes the book priced or unpriced loads the page
-  again.
+  again, and so does moving a `/monitor` dial on a page opened before a lot
+  stopped pricing.
 
 ### Removed
 
