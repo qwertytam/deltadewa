@@ -87,6 +87,7 @@ if TYPE_CHECKING:
     from datetime import date, datetime
 
     from deltadewa.ips_config import IpsConvexity
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.position import OptionPosition
 
@@ -612,7 +613,7 @@ def hedge_value(
 
 
 def gross_quantity(
-    positions: Sequence[OptionPosition],
+    positions: Sequence[OptionPosition | LegRecord],
 ) -> tuple[int, int]:
     """Sum *positions*' quantity, long and short kept apart (#337).
 
@@ -626,7 +627,8 @@ def gross_quantity(
     figure.
 
     Args:
-        positions: The legs to total.
+        positions: The legs to total, priced or not: only their quantity
+            is read.
 
     Returns:
         ``(long_contracts, short_contracts)`` — the sum of positive-

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final, ParamSpec, cast
 
 from dash import html
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.app.panel_guard import NoticeKind, panel_notice
 from deltadewa.clock import days_between
 
@@ -38,6 +39,27 @@ def name_with_days(portfolio: OptionPortfolio) -> str:
         f"({days_between(portfolio.valuation_date, leg.maturity_date)}d to "
         "expiry)"
         for leg in portfolio.unpriced_legs
+    )
+
+
+def book_figures_not_measured(portfolio: OptionPortfolio) -> html.P:
+    """Say why a page shows no whole-book figure while a lot is unpriced.
+
+    ``/monitor`` shows none (decided 2026-12-01). A figure over the other
+    lots can err either way: without a short put the hedge's gain reads too
+    high, without a long put its carry reads too low. ``/design`` keeps such
+    figures, labelled, for working out what is going on.
+    """
+    elsewhere = (
+        " /design shows the priced lots' figures, labelled."
+        if portfolio.positions
+        else ""
+    )
+    return html.P(
+        f"{NOT_MEASURED.capitalize()} while a lot is not priced: "
+        f"{name_with_days(portfolio)}. A figure over the other lots would "
+        f"not be the book's.{elsewhere} Market data says why.",
+        className="env-verdict env-verdict--warn unpriced-note",
     )
 
 

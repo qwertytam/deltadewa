@@ -53,12 +53,13 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   its days to expiry. The hedge triggers panel no longer says every trigger
   is inside its band when one could not be read. Week over week, a change
   in the worst roll verdict says when either week left a lot out, and a ROLL
-  NOW count that stops at such a week says it may be longer. Totals are
-  still shown for the priced lots, and each panel and digest section that
-  shows one names or counts what it leaves out. A running carry total that
-  includes such a week says it is short. `/monitor` draws no carry band for
-  an ungraded figure, and with no lot priced its crash scenario shows no
-  figure.
+  NOW count that stops at such a week says it may be longer.
+- **With one lot not priced, `/monitor` and the digest show no whole-book
+  figure.** `/monitor`'s crash scenario and carry, and its position total, and
+  the digest's cost, protection and return figures, realized carry measured
+  to or from such a week included, read "not measured". Lot-by-lot rows stay.
+  `/design` keeps totals over the priced lots, and each panel names what it
+  leaves out. The running carry total starts again after such a week.
 - **One freshness alarm: PRICING FEED DOWN.** It fires when the prices are
   more than `feed_down_after_sessions` sessions old, there is no chain close
   at all, or nothing is priced. It

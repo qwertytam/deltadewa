@@ -115,6 +115,9 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
     net_annual_pct: float | None
     end_sessions_behind: int | None
     breaks: tuple[str, ...]
+    #: Whether the mark at either end could not price a lot, so every amount
+    #: here is over part of the book.
+    leaves_out_lots: bool = False
 
     @property
     def reconcilable(self) -> bool:
@@ -349,7 +352,8 @@ def realized_carry(
     breaks.extend(_expired_breaks((start, end)))
     breaks.extend(_late_fill_breaks(history, start, end))
     breaks.extend(_origin_breaks(start, end))
-    breaks.extend(_unpriced_breaks((start, end)))
+    unpriced = _unpriced_breaks((start, end))
+    breaks.extend(unpriced)
 
     v0 = start.hedge_value
     v1 = end.hedge_value
@@ -374,6 +378,7 @@ def realized_carry(
         net_annual_pct=_annualised_pct(net, portfolio_value, days),
         end_sessions_behind=end.sessions_behind,
         breaks=tuple(breaks),
+        leaves_out_lots=bool(unpriced),
     )
 
 

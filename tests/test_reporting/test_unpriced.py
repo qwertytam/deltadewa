@@ -130,7 +130,7 @@ class TestOneUnpricedLot:
         )
 
         assert rendered.digest.headline.startswith("INCOMPLETE")
-        assert "the figures above leave it out" in rendered.markdown
+        assert "no figure for the whole book is shown" in rendered.markdown
         assert "✓ PASS" not in rendered.markdown
 
 

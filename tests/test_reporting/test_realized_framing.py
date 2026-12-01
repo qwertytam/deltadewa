@@ -7,6 +7,7 @@ support (no figure from one mark, no start date it does not have).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -61,6 +62,55 @@ def _three_marks(*, fees: float | None = 0.0) -> PositionHistory:
             mark(D2, (leg("b", 5, 3.0),), spot=4500.0),
         ),
     )
+
+
+class TestAMarkThatLeftALotOut:
+    """An amount measured to or from it is over part of the book."""
+
+    @staticmethod
+    def _framed(*, at_start: bool) -> tuple[dict[str, str], list[str]]:
+        unpriced = replace(
+            leg("b", 5, 4.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        whole = (leg("a", 10, 10.0), leg("b", 5, 4.0))
+        partial = (leg("a", 10, 10.0), unpriced)
+        history = PositionHistory(
+            marks=(
+                mark(D0, partial if at_start else whole, is_opening=True),
+                mark(D1, whole if at_start else partial),
+            ),
+        )
+        section = build_realized_carry_section(
+            history,
+            feed_down_after_sessions=3,
+        )
+        rows, notes = realized_framing_rows(_framing(section))
+        return dict(rows), notes
+
+    @pytest.mark.parametrize("at_start", [True, False])
+    def test_no_carry_amount_is_printed(self, at_start: bool) -> None:
+        rows, notes = self._framed(at_start=at_start)
+
+        realized = [v for k, v in rows.items() if k.startswith("Realized")]
+        assert realized
+        assert set(realized) == {"not measured"}
+        after = next(v for k, v in rows.items() if k.startswith("After-hedge"))
+        assert after == "not measured"
+        before = next(v for k, v in rows.items() if k.startswith("Before-"))
+        assert before != "not measured"
+        assert any("not priced at the" in note for note in notes)
+
+    def test_the_opening_value_is_not_stated_from_part_of_the_book(
+        self,
+    ) -> None:
+        _, notes = self._framed(at_start=True)
+
+        (carried,) = [n for n in notes if n.startswith("No position history")]
+        assert "its value is not measured" in carried
+        assert "$" not in carried
 
 
 class TestAStaleEndMark:

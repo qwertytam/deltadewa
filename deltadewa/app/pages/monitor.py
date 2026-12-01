@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, Patch, dcc, html
 from dash.development.base_component import Component
+from dash.exceptions import PreventUpdate
 
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
@@ -71,10 +72,9 @@ from deltadewa.app.section_nav import (
 )
 from deltadewa.app.shape_notice import shape_notice_text
 from deltadewa.app.unpriced import (
-    TOTALS_LEAD,
+    book_figures_not_measured,
     build_unpriced_layout,
     name_with_days,
-    with_unpriced_note,
 )
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.program_report import build_ips_compliance
@@ -447,25 +447,14 @@ def _cost_panel(
     check (#304) — see that function's docstring.
     """
     budget_pct = ips_config.budget.annual_carry_pct
-    graded = result.carry.within_budget is not None
-    left_out: list[Component] = []
     if result.carry.within_budget is None:
         verdict = f"not graded: {lots_not_priced(result.unpriced_lots)}"
         verdict_class = "unmeasured"
-        them = "it" if result.unpriced_lots == 1 else "them"
-        left_out.append(
-            html.P(
-                f"{lots_not_priced(result.unpriced_lots)}: the carry figures "
-                f"leave {them} out.",
-                className="env-verdict env-verdict--warn",
-            ),
-        )
     elif result.carry.within_budget:
         verdict, verdict_class = "within budget", "within"
     else:
         verdict, verdict_class = "over budget", "over"
     return [
-        *left_out,
         html.Div(
             [
                 html.Span(
@@ -496,19 +485,11 @@ def _cost_panel(
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
-                # The bar colours its marker by comparing the number, so
-                # an ungraded figure would still read as inside the budget.
-                *(
-                    [
-                        band_bar(
-                            value=result.carry.carry_pct_of_notional,
-                            low=0.0,
-                            high=budget_pct,
-                            fmt=fmt.percent,
-                        ),
-                    ]
-                    if graded
-                    else []
+                band_bar(
+                    value=result.carry.carry_pct_of_notional,
+                    low=0.0,
+                    high=budget_pct,
+                    fmt=fmt.percent,
                 ),
             ],
         ),
@@ -531,12 +512,6 @@ def _cost_panel(
 
 def _headline_sentence(result: ScenarioResult) -> html.P:
     """Build the always-visible headline scenario sentence."""
-    left_out = (
-        f" The hedge figures leave a part out: "
-        f"{lots_not_priced(result.unpriced_lots)}."
-        if result.unpriced_lots
-        else ""
-    )
     return html.P(
         f"A {fmt.signed_percent(result.spot_pct)} spot move with a "
         f"{result.vol_points:+.2f} vol-point shock nets "
@@ -544,7 +519,7 @@ def _headline_sentence(result: ScenarioResult) -> html.P:
         f"{fmt.signed_compact_currency(result.hedge_gain)} against an "
         "underlying loss of "
         f"{fmt.signed_compact_currency(result.underlying_loss)} "
-        f"on {result.quantity:,.0f} shares.{left_out}",
+        f"on {result.quantity:,.0f} shares.",
         className="plain-language plain-language--headline",
     )
 
@@ -776,25 +751,32 @@ def _position_detail_footer(
     than being a second computation that could drift from the rows above
     it.
     """
+    # A contract count needs no price, so unpriced lots are in it.
     long_contracts, short_contracts = gross_quantity(
-        [record.position for record in records],
+        [
+            *(record.position for record in records),
+            *portfolio.unpriced_legs,
+        ],
     )
     if long_contracts and short_contracts:
         quantity_text = f"L {long_contracts:,.0f} · S {short_contracts:,.0f}"
     else:
         quantity_text = f"{long_contracts + short_contracts:,.0f}"
 
-    total_value = hedge_value(portfolio)
-    label = "Total of priced lots" if portfolio.unpriced_legs else "Total"
+    if portfolio.unpriced_legs:
+        value_cell = html.Td(NOT_MEASURED)
+    else:
+        total_value = hedge_value(portfolio)
+        value_cell = html.Td(
+            fmt.signed_compact_currency(total_value),
+            title=fmt.signed_currency(total_value),
+        )
     return html.Tfoot(
         html.Tr(
             [
-                html.Td(label, colSpan=4),
+                html.Td("Total", colSpan=4),
                 html.Td(quantity_text),
-                html.Td(
-                    fmt.signed_compact_currency(total_value),
-                    title=fmt.signed_currency(total_value),
-                ),
+                value_cell,
             ],
             className="position-detail-total",
         ),
@@ -921,13 +903,12 @@ def _build_scenario_explorer_panel(
     """
 
     def _build() -> Component:
-        if portfolio.unpriced_legs and not portfolio.positions:
-            # No hedge to put through the scenario: its figures would be
-            # zeros that read as a hedge worth nothing and costing nothing.
+        if portfolio.unpriced_legs:
+            # The scenario and its carry are figures for the whole book.
             return html.Div(
                 [
                     html.H2("Crash scenario"),
-                    with_unpriced_note(portfolio, TOTALS_LEAD, html.Div),
+                    book_figures_not_measured(portfolio),
                 ],
                 className="scenario-explorer",
             )
@@ -1241,6 +1222,10 @@ def render(app: ProgramDashApp) -> html.Div:
     )
 
 
+#: The scenario figure's traces: the four curves and the dial's marker.
+_CURVE_TRACES: Final = 5
+
+
 def register_callbacks(app: ProgramDashApp) -> None:
     """Wire the scenario explorer's three dials to the curve/numbers/cost panel.
 
@@ -1259,6 +1244,8 @@ def register_callbacks(app: ProgramDashApp) -> None:
         prevent_initial_call=True,
     )
     def _update_curve(vol_points: float, quantity: float) -> Patch:
+        if app.program_state.portfolio.unpriced_legs:
+            raise PreventUpdate  # _update_scenario clears the curve
         curve = build_scenario_curve(
             app.program_state.portfolio,
             ips_config,
@@ -1288,6 +1275,13 @@ def register_callbacks(app: ProgramDashApp) -> None:
         quantity: float,
     ) -> tuple[Patch, list[Component], list[Component]]:
         portfolio = app.program_state.portfolio
+        if portfolio.unpriced_legs:
+            # The page was opened before a lot stopped pricing: its dials
+            # must not put a partial figure on it.
+            cleared = Patch()
+            for trace in range(_CURVE_TRACES):
+                cleared["data"][trace]["y"] = []
+            return cleared, [book_figures_not_measured(portfolio)], []
         result = build_scenario(
             portfolio,
             ips_config,

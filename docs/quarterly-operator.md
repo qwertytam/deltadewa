@@ -503,14 +503,38 @@ a decision.
   since entry and the convexity cliff need no price and count the unpriced
   lot; the per-lot panels name it. The weekly snapshot gains
   `unpriced_lots`, so that a week-over-week change can say a lot was left
-  out. Ungraded totals are kept, and labelled where they appear: the header
-  is out of view on a long page.
+  out. What happens to ungraded totals is decision 1 below.
 
 **Kept, and worth knowing**
 
 - A history session with no rate row, as every 2.x one is, is solved at
   today's rate when its quote prices a lot. A later refresh of the same
   session adds the row.
+
+**Decided while building (approved 2026-12-01)**
+
+1. **Totals while a lot is unpriced.** `/monitor` and the digest show no
+   whole-book figure; lot-by-lot rows stay. `/design` keeps ungraded totals,
+   and each panel names what it leaves out. A partial total can err either
+   way, flattering when the lot left out is a short put, and the reader of
+   those two surfaces acts on it. The running theta total starts again after
+   such a week.
+2. **No chain anywhere.** The feed alarm fires, as "no chain". A3 gave no
+   rule for a book with no priced session.
+3. **Only the rate is old.** The same limit raises the same alarm, which
+   names the rate. A longer limit for the rate is the follow-up if this
+   proves noisy.
+4. **Roll cost where the chain cannot price the new strike.** Not measured,
+   with the reason. It had fallen back to the held lot's IV, which on a
+   skewed chain misstates the cost badly. This replaces A5's "as today" for
+   roll targets.
+5. **A lot on an old quote among newer prices.** A1 alarms on any value past
+   the limit and A3 on the priced session alone; the build followed A3, so
+   such a lot was said only on the Market data panel. It now has its own
+   warning: the header and digest §3, the verdict marks, and a count on
+   `/health`, which stays `ok`. It is not the feed alarm: one thinly quoted
+   lot would hold that up for weeks and hide a real outage. 9c.4's queue
+   carries it as a stale item.
 
 **Removed earlier or in addition**
 

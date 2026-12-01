@@ -624,12 +624,17 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         if worst_roll_record is not None
         else _NO_POSITIONS_ROLL_VERDICT
     )
-    if prior_snapshot is not None:
+    # The running total is integrated week by week, so it can only cover
+    # weeks that priced every lot: after one that did not, it starts again.
+    carried = prior_snapshot is not None and not prior_snapshot.unpriced_lots
+    if prior_snapshot is None:
+        elapsed_days = _DEFAULT_ELAPSED_DAYS
+    else:
         elapsed_days = max((as_of - prior_snapshot.as_of).days, 0)
+    if prior_snapshot is not None and carried:
         first_as_of = prior_snapshot.first_as_of
         prior_cumulative = prior_snapshot.cumulative_carry_cost
     else:
-        elapsed_days = _DEFAULT_ELAPSED_DAYS
         first_as_of = as_of
         prior_cumulative = 0.0
 
@@ -637,11 +642,6 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         abs(report.cost.total_theta_annual) / 365.0 * elapsed_days
     )
     cumulative_carry_cost = prior_cumulative + weekly_carry_cost
-    # The running total is integrated week by week from the priced lots, so
-    # one week with a lot left out leaves it short from then on.
-    cumulative_short = bool(report.cost.unpriced_lots) or any(
-        snap.unpriced_lots for snap in history if snap.as_of >= first_as_of
-    )
 
     enriched_report = replace(
         report,
@@ -652,7 +652,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
             cumulative_carry_cost=cumulative_carry_cost,
             cumulative_since=first_as_of,
             premium_paid_point_in_time=report.protection.premium_paid,
-            cumulative_short=cumulative_short,
+            cumulative_restarted=prior_snapshot is not None and not carried,
             realized=realized,
         ),
     )

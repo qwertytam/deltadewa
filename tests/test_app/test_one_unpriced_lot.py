@@ -341,45 +341,44 @@ class TestMonitorAndDigest:
         assert "convexity not measured — 1 lot is not priced" in text
         assert "no underlying position" not in text
 
-    def test_the_crash_sentence_says_a_hedge_part_is_left_out(
+    @pytest.mark.parametrize("priced", [True, False])
+    def test_monitor_shows_no_whole_book_figure(
         self,
         tmp_path: Path,
+        priced: bool,
     ) -> None:
-        state = _state(tmp_path)
+        state = _state(tmp_path, priced=priced)
         app = create_app(
             state=state,
             market_data=make_provider(),
             ips_config=state.ips_config,
         )
+        layout = monitor.render(app)
 
-        text = collect_text(monitor.render(app))
-
-        assert (
-            "The hedge figures leave a part out: 1 lot is not priced." in text
-        )
-        assert f"({_DAYS_LEFT}d to expiry): not priced. Check" in text
-
-    def test_the_ungraded_carry_is_labelled_and_draws_no_band(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """The bar would colour the figure as inside the budget."""
-        state = _state(tmp_path)
-        app = create_app(
-            state=state,
-            market_data=make_provider(),
-            ips_config=state.ips_config,
-        )
-
-        panel = find_by_class(monitor.render(app), "cost-panel")
+        panel = find_by_class(layout, "scenario-explorer")
 
         assert panel is not None
         text = collect_text(panel)
-        assert "1 lot is not priced: the carry figures leave it out." in text
-        assert "not graded" in text
-        assert find_by_class(panel, "band-bar") is None
+        assert text.startswith(
+            "Crash scenario Not measured while a lot is not priced",
+        )
+        assert f"({_DAYS_LEFT}d to expiry)" in text
+        assert ("/design shows the priced lots' figures" in text) is priced
+        for figure in ("Annual carry", "Hedge value", "Offset ratio", "$"):
+            assert figure not in text
+        assert "payoff-curve" not in str(layout)
+        total = find_by_class(layout, "position-detail-total")
+        assert total is not None
+        assert collect_text(total).endswith("not measured")
+        assert "$" not in collect_text(total)
+        # A contract count needs no price: every held lot is in it.
+        held = sum(leg.quantity for leg in state.record.legs)
+        assert f"{held:,}" in collect_text(total)
 
-    def test_a_graded_carry_keeps_its_band(self, tmp_path: Path) -> None:
+    def test_a_priced_book_keeps_its_scenario_and_total(
+        self,
+        tmp_path: Path,
+    ) -> None:
         write_book(tmp_path)
         state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
         app = create_app(
@@ -387,33 +386,17 @@ class TestMonitorAndDigest:
             market_data=make_provider(),
             ips_config=state.ips_config,
         )
+        layout = monitor.render(app)
 
-        panel = find_by_class(monitor.render(app), "cost-panel")
+        panel = find_by_class(layout, "cost-panel")
 
         assert panel is not None
         assert find_by_class(panel, "band-bar") is not None
-        assert "leave" not in collect_text(panel)
+        total = find_by_class(layout, "position-detail-total")
+        assert total is not None
+        assert "$" in collect_text(total)
 
-    def test_with_nothing_priced_the_scenario_shows_no_figure(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        state = _state(tmp_path, priced=False)
-        app = create_app(
-            state=state,
-            market_data=make_provider(),
-            ips_config=state.ips_config,
-        )
-
-        panel = find_by_class(monitor.render(app), "scenario-explorer")
-
-        assert panel is not None
-        text = collect_text(panel)
-        assert text.startswith("Crash scenario These figures leave out")
-        for figure in ("Annual carry", "Hedge value", "Offset ratio"):
-            assert figure not in text
-
-    def test_the_digest_labels_the_sections_with_partial_figures(
+    def test_the_digest_shows_no_whole_book_figure(
         self,
         tmp_path: Path,
     ) -> None:
@@ -428,16 +411,17 @@ class TestMonitorAndDigest:
             export_dir=tmp_path,
         )
 
-        note = "1 lot is not priced: the figures here leave it out."
+        note = "1 lot is not priced: no figure for the whole book is shown"
         for body, heading in (
             (rendered.markdown, "## {}. "),
             (rendered.html, "<h2>{}. "),
         ):
-            for number in (2, 4):
+            for number in (1, 2, 4):
                 section = body.split(heading.format(number))[1]
                 section = section.split(heading.format(number + 1))[0]
                 assert note in section, number
-            assert "running carry total is short" in body
+                assert "not measured" in section, number
+                assert "$" not in section, number
 
     def test_the_digest_gives_no_advisory_and_says_why(
         self,
@@ -463,30 +447,35 @@ class TestMonitorAndDigest:
 class TestWeekOverWeek:
     """A lot that stops being priced must not read as a roll resolved."""
 
-    def test_the_running_total_stays_short_after_the_lot_prices(
+    @pytest.mark.parametrize(("left_out", "restarts"), [(1, True), (0, False)])
+    def test_the_running_total_starts_again_after_a_week_left_out(
         self,
         week: WeeklySnapshot,
         tmp_path: Path,
+        left_out: int,
+        restarts: bool,
     ) -> None:
-        """The week that left a lot out is still inside the total."""
+        """It cannot be carried across a week that priced only some lots."""
         write_book(tmp_path)
         state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
         ips = _ips(state)
+        today = program_trading_date(ips.program.timezone).date()
+        started = today - timedelta(days=28)
         earlier = replace(
             week,
-            as_of=week.as_of - timedelta(days=7),
-            first_as_of=week.as_of - timedelta(days=7),
+            as_of=today - timedelta(days=7),
+            first_as_of=started,
+            cumulative_carry_cost=12_345.0,
+            unpriced_lots=left_out,
         )
-        today = program_trading_date(ips.program.timezone).date()
-        (tmp_path / "reports" / "weekly").mkdir(parents=True, exist_ok=True)
-        for old in (tmp_path / "reports" / "weekly").glob("snapshot-*.json"):
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True, exist_ok=True)
+        for old in weekly.glob("snapshot-*.json"):
             old.unlink()
-        (
-            tmp_path
-            / "reports"
-            / "weekly"
-            / f"snapshot-{earlier.as_of.isoformat()}.json"
-        ).write_text(json.dumps(earlier.to_json_dict()), encoding="utf-8")
+        (weekly / f"snapshot-{earlier.as_of.isoformat()}.json").write_text(
+            json.dumps(earlier.to_json_dict()),
+            encoding="utf-8",
+        )
 
         rendered = build_and_render(
             state=state,
@@ -496,9 +485,11 @@ class TestWeekOverWeek:
             export_dir=tmp_path,
         )
 
-        assert rendered.digest.snapshot.unpriced_lots == 0
-        assert "running carry total is short" in rendered.markdown
-        assert "the figures here leave" not in rendered.markdown
+        snapshot = rendered.digest.snapshot
+        assert snapshot.first_as_of == (today if restarts else started)
+        assert bool(snapshot.cumulative_carry_cost < 12_345.0) is restarts
+        said = "running carry total starts again" in rendered.markdown
+        assert said is restarts
 
     @pytest.fixture
     def week(self, tmp_path: Path) -> WeeklySnapshot:

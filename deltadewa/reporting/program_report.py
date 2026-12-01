@@ -310,6 +310,8 @@ class RealizedCarrySection:  # pylint: disable=too-many-instance-attributes  # o
     mark_note: str | None = None
     error: str | None = None
     feed_down_after_sessions: int | None = None
+    #: The history's opening mark could not price a lot.
+    opening_leaves_out: bool = False
 
 
 def build_realized_carry_section(
@@ -351,6 +353,7 @@ def build_realized_carry_section(
         ),
         history_start=first.mark_date,
         opening_value=first.hedge_value,
+        opening_leaves_out=bool(first.unpriced_legs),
         basis=first.basis.value,
         inception=inception,
         inception_return=(
@@ -393,15 +396,17 @@ class ReturnFramingSection:
             ``None`` outside the weekly digest.
         cumulative_carry_cost: Running carry cost consumed since
             ``cumulative_since``. ``None`` outside the weekly digest.
-        cumulative_since: The first snapshot's date — the origin of
-            ``cumulative_carry_cost``. ``None`` outside the weekly digest.
+        cumulative_since: The origin of ``cumulative_carry_cost``: the
+            first snapshot's date, or that of the first week after one with
+            a lot unpriced. ``None`` outside the weekly digest.
         premium_paid_point_in_time: The current book's cost basis (a
             snapshot, not summed across weeks — equal to
             ``ProtectionSection.premium_paid``). ``None`` outside the
             weekly digest.
-        cumulative_short: ``True`` when a week counted in
-            ``cumulative_carry_cost`` left a lot unpriced, so the running
-            total is short by that lot's share.
+        cumulative_restarted: ``True`` when the running total starts
+            again this week, the week before having had a lot unpriced.
+        unpriced_lots: How many held lots nothing prices now. While it is
+            not zero, no figure here for the whole book is shown.
         realized: Realized carry and before/after-hedge return from the
             position history (#313). ``None`` when the report was built
             without the history (a standalone report); the renderers then
@@ -417,7 +422,8 @@ class ReturnFramingSection:
     cumulative_carry_cost: float | None = None
     cumulative_since: datetime.date | None = None
     premium_paid_point_in_time: float | None = None
-    cumulative_short: bool = False
+    cumulative_restarted: bool = False
+    unpriced_lots: int = 0
     realized: RealizedCarrySection | None = None
 
 
@@ -791,6 +797,7 @@ def build_program_report(  # pylint: disable=too-many-arguments
         market_context=market_context,
         return_framing=ReturnFramingSection(
             carry_drag_annual_pct=cost.carry_pct_of_notional,
+            unpriced_lots=cost.unpriced_lots,
         ),
         monetization=_monetization_section(
             monetization_plan,
@@ -1367,6 +1374,8 @@ def _signed_pct(value: float) -> str:
 
 
 def _carry_cell(carry: RealizedCarry, *, net: bool) -> str:
+    if carry.leaves_out_lots:
+        return NOT_MEASURED
     amount = carry.net if net else carry.gross
     annual = carry.net_annual_pct if net else carry.gross_annual_pct
     if annual is None:
@@ -1414,7 +1423,9 @@ def _theta_rows(rf: ReturnFramingSection) -> list[tuple[str, str]]:
                 _fmt_money(rf.premium_paid_point_in_time),
             ),
         )
-    return rows
+    return [
+        (label, _whole_book(value, rf.unpriced_lots)) for label, value in rows
+    ]
 
 
 def _break_notes(carry: RealizedCarry) -> list[str]:
@@ -1519,7 +1530,10 @@ def _measured_rows(
         ),
         (
             f"After-hedge return since {start}",
-            _return_cell(section.inception_return, after=True),
+            # It subtracts net carry; the before-hedge return is spot alone.
+            NOT_MEASURED
+            if inception.leaves_out_lots
+            else _return_cell(section.inception_return, after=True),
         ),
     ]
     notes = [
@@ -1568,10 +1582,14 @@ def realized_framing_rows(
             "weekly mark.",
         )
     else:
+        carried_in = (
+            f"mark, which left a lot out, so its value is {NOT_MEASURED}"
+            if section.opening_leaves_out
+            else f"mark of {_fmt_money(section.opening_value or 0.0)}"
+        )
         notes.append(
             f"No position history before {section.history_start}. The book "
-            f"held then is carried in at its {section.basis} mark of "
-            f"{_fmt_money(section.opening_value or 0.0)}.",
+            f"held then is carried in at its {section.basis} {carried_in}.",
         )
         if section.status is RealizedStatus.ONE_MARK:
             rows.append(
@@ -1627,27 +1645,36 @@ def _stale_suffix(mc: MarketContextSection) -> str:
     return "" if mark is None else f" ({mark})"
 
 
-def _section_leaves_out_note(count: int) -> str:
-    """Say that a section's own figures leave the unpriced lots out."""
-    them = "it" if count == 1 else "them"
-    return f"{lots_not_priced(count)}: the figures here leave {them} out."
+def _whole_book(text: str, unpriced: int) -> str:
+    """Return *text*, a figure for the whole book, or that it is unmeasured.
+
+    With a lot unpriced the digest prints no whole-book figure (decided
+    2026-12-01): one over the other lots can err either way, and its reader
+    acts on it.
+    """
+    return NOT_MEASURED if unpriced else text
 
 
-_SHORT_RUNNING_TOTAL: Final[str] = (
-    "The running carry total is short: at least one week counted in it had a "
-    "lot not priced."
+def _section_unmeasured_note(count: int) -> str:
+    """Say why a section shows no figure for the whole book."""
+    return (
+        f"{lots_not_priced(count)}: no figure for the whole book is shown here."
+    )
+
+
+_RESTARTED_TOTAL: Final[str] = (
+    "The running carry total starts again this week: the week before had a "
+    "lot not priced, so it could not be carried on."
 )
 
 
 def _return_framing_notes(report: ProgramReport) -> list[str]:
-    """List what §4 must say about lots its figures could not include."""
-    notes = []
+    """List what §4 must say about figures a lot left unmeasured."""
     if report.cost.unpriced_lots:
-        notes.append(_section_leaves_out_note(report.cost.unpriced_lots))
-    # Both layouts of §4 print the running theta total.
-    if report.return_framing.cumulative_short:
-        notes.append(_SHORT_RUNNING_TOTAL)
-    return notes
+        return [_section_unmeasured_note(report.cost.unpriced_lots)]
+    if report.return_framing.cumulative_restarted:
+        return [_RESTARTED_TOTAL]
+    return []
 
 
 def _notes_html(notes: list[str]) -> str:
@@ -1655,12 +1682,15 @@ def _notes_html(notes: list[str]) -> str:
     return "".join(f'<p class="note">{escape(note)}</p>' for note in notes)
 
 
+def _premium_text(p: ProtectionSection) -> str:
+    return f"{_fmt_money(p.premium_paid)} ({p.premium_basis})"
+
+
 def _unpriced_cost_note(count: int) -> str:
-    """Say what the cost figures leave out."""
-    them = "it" if count == 1 else "them"
+    """Say why §1 shows no cost figure and grades none."""
     return (
-        f"{lots_not_priced(count)}: the figures above leave {them} out, and "
-        "carry is not graded."
+        f"{lots_not_priced(count)}: no figure for the whole book is shown, "
+        "and carry is not graded."
     )
 
 
@@ -1819,6 +1849,107 @@ def _market_context_html(mc: MarketContextSection) -> str:
 {_input_lines_html(mc.input_lines)}"""
 
 
+def _weekly_rows_if_known(
+    rf: ReturnFramingSection,
+) -> list[tuple[str, str]] | None:
+    """Build §4's theta-only rows once, for both renderers, or ``None``.
+
+    ``None`` for a standalone report, which has no week to integrate over.
+    """
+    if (
+        rf.weekly_carry_cost is None
+        or rf.elapsed_days is None
+        or rf.cumulative_carry_cost is None
+        or rf.cumulative_since is None
+        or rf.premium_paid_point_in_time is None
+    ):
+        return None
+    rows = [
+        ("Annual carry drag", _drag_text(rf)),
+        (
+            "Carry cost this period",
+            f"{_fmt_money(rf.weekly_carry_cost)} over {rf.elapsed_days} day(s)",
+        ),
+        (
+            f"Cumulative carry cost since {rf.cumulative_since}",
+            _fmt_money(rf.cumulative_carry_cost),
+        ),
+        (
+            "Point-in-time premium invested",
+            _fmt_money(rf.premium_paid_point_in_time),
+        ),
+    ]
+    return [
+        (label, _whole_book(value, rf.unpriced_lots)) for label, value in rows
+    ]
+
+
+def _drag_text(rf: ReturnFramingSection) -> str:
+    return f"\u2212{_fmt_pct(rf.carry_drag_annual_pct)}"
+
+
+def _return_framing_markdown(report: ProgramReport) -> list[str]:
+    """Render §4: realized carry, else the week's theta, else pending."""
+    rf = report.return_framing
+    lines = ["## 4. Return Framing", ""]
+    weekly = _weekly_rows_if_known(rf)
+    if rf.realized is not None:
+        rows, notes = realized_framing_rows(rf)
+        lines += ["| | Value |", "|---|-------|"]
+        lines += [f"| {label} | {value} |" for label, value in rows]
+        lines.append("")
+        for note in notes:
+            lines += [note if note.startswith("- ") else f"> {note}", ""]
+    elif weekly is not None:
+        lines += ["| | Value |", "|---|-------|"]
+        lines += [f"| {label} | {value} |" for label, value in weekly]
+        lines += ["", f"> {_WEEKLY_CARRY_NOTE}", ""]
+    else:
+        lines += [
+            "| | Value |",
+            "|---|-------|",
+            "| Before-hedge return | PENDING |",
+            (
+                "| Annual carry drag | "
+                f"{_whole_book(_drag_text(rf), rf.unpriced_lots)} |"
+            ),
+            "| After-hedge return | PENDING |",
+            "",
+            f"> {_PENDING_NOTE}",
+            "",
+        ]
+    for note in _return_framing_notes(report):
+        lines += [f"> {note}", ""]
+    return lines
+
+
+def _return_framing_html(rf: ReturnFramingSection) -> str:
+    """Render §4's table as HTML: the same content as the markdown."""
+    if rf.realized is not None:
+        return _realized_framing_html(rf)
+    weekly = _weekly_rows_if_known(rf)
+    if weekly is not None:
+        body = "".join(
+            f"<tr><td>{escape(label)}</td><td>{escape(value)}</td></tr>\n"
+            for label, value in weekly
+        )
+        return f"""<table>
+<tr><th></th><th>Value</th></tr>
+{body}</table>
+<p class="note">{escape(_WEEKLY_CARRY_NOTE)}</p>"""
+    drag = escape(_whole_book(_drag_text(rf), rf.unpriced_lots))
+    return f"""<table>
+<tr><th></th><th>Value</th></tr>
+<tr><td>Before-hedge return</td>\
+<td class="pending">PENDING</td></tr>
+<tr><td>Annual carry drag</td>\
+<td>{drag}</td></tr>
+<tr><td>After-hedge return</td>\
+<td class="pending">PENDING</td></tr>
+</table>
+<p class="note">{escape(_PENDING_NOTE)}</p>"""
+
+
 # ── Markdown renderer ─────────────────────────────────────────────────────
 
 
@@ -1863,10 +1994,15 @@ def render_markdown(report: ProgramReport) -> str:
         "",
         "| Metric | Value |",
         "|--------|-------|",
-        f"| Annual theta (carry cost) | {_fmt_money(c.total_theta_annual)} |",
         (
-            f"| Carry as % of book notional"
-            f" | {_fmt_pct(c.carry_pct_of_notional)} |"
+            "| Annual theta (carry cost) | "
+            f"{_whole_book(_fmt_money(c.total_theta_annual), c.unpriced_lots)}"
+            " |"
+        ),
+        (
+            "| Carry as % of book notional | "
+            f"{_whole_book(_fmt_pct(c.carry_pct_of_notional), c.unpriced_lots)}"
+            " |"
         ),
         f"| IPS budget | ≤ {_fmt_pct(c.budget_annual_pct)} |",
         f"| Status | {_pass_fail_md(c.within_budget)} |",
@@ -1895,12 +2031,12 @@ def render_markdown(report: ProgramReport) -> str:
         "",
         "| Metric | Value |",
         "|--------|-------|",
-        (
-            f"| Premium paid"
-            f" | {_fmt_money(p.premium_paid)} ({p.premium_basis}) |"
-        ),
+        f"| Premium paid | {_whole_book(_premium_text(p), c.unpriced_lots)} |",
         f"| IPS crash scenario | {crash_label} |",
-        f"| Payoff ratio at crash | {ratio_str} |",
+        (
+            "| Payoff ratio at crash | "
+            f"{_whole_book(ratio_str, c.unpriced_lots)} |"
+        ),
         f"| {CONVEXITY_ROW_LABEL} | {_convexity_text(p)} |",
         f"| IPS convexity target | {target_band} |",
         f"| Status | {_pass_fail_md(p.meets_target)} |",
@@ -1920,69 +2056,13 @@ def render_markdown(report: ProgramReport) -> str:
     if expired_caveat is not None:
         lines += [f"> {expired_caveat}", ""]
     if c.unpriced_lots:
-        lines += [f"> {_section_leaves_out_note(c.unpriced_lots)}", ""]
+        lines += [f"> {_section_unmeasured_note(c.unpriced_lots)}", ""]
 
     # ── 3. Market Context ───────────────────────────────────────────
     lines += _market_context_markdown(report.market_context)
 
     # ── 4. Return Framing ──────────────────────────────────────
-    rf = report.return_framing
-    lines += ["## 4. Return Framing", ""]
-    if rf.realized is not None:
-        rows, notes = realized_framing_rows(rf)
-        lines += ["| | Value |", "|---|-------|"]
-        lines += [f"| {label} | {value} |" for label, value in rows]
-        lines.append("")
-        for note in notes:
-            lines += [note if note.startswith("- ") else f"> {note}", ""]
-    elif (
-        rf.weekly_carry_cost is not None
-        and rf.elapsed_days is not None
-        and rf.cumulative_carry_cost is not None
-        and rf.cumulative_since is not None
-        and rf.premium_paid_point_in_time is not None
-    ):
-        lines += [
-            "| | Value |",
-            "|---|-------|",
-            (
-                "| Annual carry drag"
-                f" | \u2212{_fmt_pct(rf.carry_drag_annual_pct)} |"
-            ),
-            (
-                "| Carry cost this period"
-                f" | {_fmt_money(rf.weekly_carry_cost)}"
-                f" over {rf.elapsed_days} day(s) |"
-            ),
-            (
-                f"| Cumulative carry cost since {rf.cumulative_since}"
-                f" | {_fmt_money(rf.cumulative_carry_cost)} |"
-            ),
-            (
-                "| Point-in-time premium invested"
-                f" | {_fmt_money(rf.premium_paid_point_in_time)} |"
-            ),
-            "",
-            f"> {_WEEKLY_CARRY_NOTE}",
-            "",
-        ]
-    else:
-        lines += [
-            "| | Value |",
-            "|---|-------|",
-            "| Before-hedge return | PENDING |",
-            (
-                "| Annual carry drag"
-                f" | \u2212{_fmt_pct(rf.carry_drag_annual_pct)} |"
-            ),
-            "| After-hedge return | PENDING |",
-            "",
-            f"> {_PENDING_NOTE}",
-            "",
-        ]
-
-    for note in _return_framing_notes(report):
-        lines += [f"> {note}", ""]
+    lines += _return_framing_markdown(report)
 
     # ── 5. Monetization Realized ─────────────────────────────────────────
     m = report.monetization
@@ -2180,7 +2260,6 @@ def render_html_body(report: ProgramReport) -> str:
     c = report.cost
     p = report.protection
     mc = report.market_context
-    rf = report.return_framing
     m = report.monetization
     ic = report.ips_compliance
 
@@ -2192,7 +2271,7 @@ def render_html_body(report: ProgramReport) -> str:
         else ""
     )
     protection_left_out_html = (
-        _notes_html([_section_leaves_out_note(c.unpriced_lots)])
+        _notes_html([_section_unmeasured_note(c.unpriced_lots)])
         if c.unpriced_lots
         else ""
     )
@@ -2246,39 +2325,7 @@ def render_html_body(report: ProgramReport) -> str:
 {escape(d.entry_recommendation)}</p>
 {note_html}"""
 
-    if rf.realized is not None:
-        return_framing_html = _realized_framing_html(rf)
-    elif (
-        rf.weekly_carry_cost is not None
-        and rf.elapsed_days is not None
-        and rf.cumulative_carry_cost is not None
-        and rf.cumulative_since is not None
-        and rf.premium_paid_point_in_time is not None
-    ):
-        return_framing_html = f"""<table>
-<tr><th></th><th>Value</th></tr>
-<tr><td>Annual carry drag</td>\
-<td>&minus;{escape(_fmt_pct(rf.carry_drag_annual_pct))}</td></tr>
-<tr><td>Carry cost this period</td>\
-<td>{escape(_fmt_money(rf.weekly_carry_cost))} \
-over {rf.elapsed_days} day(s)</td></tr>
-<tr><td>Cumulative carry cost since {rf.cumulative_since}</td>\
-<td>{escape(_fmt_money(rf.cumulative_carry_cost))}</td></tr>
-<tr><td>Point-in-time premium invested</td>\
-<td>{escape(_fmt_money(rf.premium_paid_point_in_time))}</td></tr>
-</table>
-<p class="note">{escape(_WEEKLY_CARRY_NOTE)}</p>"""
-    else:
-        return_framing_html = f"""<table>
-<tr><th></th><th>Value</th></tr>
-<tr><td>Before-hedge return</td>\
-<td class="pending">PENDING</td></tr>
-<tr><td>Annual carry drag</td>\
-<td>&minus;{escape(_fmt_pct(rf.carry_drag_annual_pct))}</td></tr>
-<tr><td>After-hedge return</td>\
-<td class="pending">PENDING</td></tr>
-</table>
-<p class="note">{escape(_PENDING_NOTE)}</p>"""
+    return_framing_html = _return_framing_html(report.return_framing)
 
     mon_advisory_html = (
         ""
@@ -2324,9 +2371,13 @@ over {rf.elapsed_days} day(s)</td></tr>
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
 <tr><td>Annual theta (carry cost)</td>\
-<td>{escape(_fmt_money(c.total_theta_annual))}</td></tr>
+<td>{
+        escape(_whole_book(_fmt_money(c.total_theta_annual), c.unpriced_lots))
+    }</td></tr>
 <tr><td>Carry as % of book notional</td>\
-<td>{escape(_fmt_pct(c.carry_pct_of_notional))}</td></tr>
+<td>{
+        escape(_whole_book(_fmt_pct(c.carry_pct_of_notional), c.unpriced_lots))
+    }</td></tr>
 <tr><td>IPS budget</td>\
 <td>&le;&#160;{escape(_fmt_pct(c.budget_annual_pct))}</td></tr>
 <tr><td>Status</td><td>{_pass_fail_html(c.within_budget)}</td></tr>
@@ -2337,9 +2388,10 @@ over {rf.elapsed_days} day(s)</td></tr>
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
 <tr><td>Premium paid</td>\
-<td>{escape(_fmt_money(p.premium_paid))} ({escape(p.premium_basis)})</td></tr>
+<td>{escape(_whole_book(_premium_text(p), c.unpriced_lots))}</td></tr>
 <tr><td>IPS crash scenario</td><td>{escape(crash_label_html)}</td></tr>
-<tr><td>Payoff ratio at crash</td><td>{ratio_str}</td></tr>
+<tr><td>Payoff ratio at crash</td>\
+<td>{_whole_book(ratio_str, c.unpriced_lots)}</td></tr>
 <tr><td>{escape(CONVEXITY_ROW_LABEL)}</td>\
 <td>{escape(_convexity_text(p))}</td></tr>
 <tr><td>IPS convexity target</td><td>{target_band_html}</td></tr>

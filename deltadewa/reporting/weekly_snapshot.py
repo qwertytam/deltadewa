@@ -38,9 +38,9 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
 
     Attributes:
         as_of: The report date this snapshot was taken for.
-        first_as_of: The ``as_of`` of the very first snapshot ever taken —
-            carried forward unchanged on every subsequent run. The origin
-            date for "since inception" framing.
+        first_as_of: The origin of ``cumulative_carry_cost``: the ``as_of``
+            of the very first snapshot, carried forward on every run until a
+            week with a lot unpriced, after which the total starts again.
         market_readings_quality: ``MarketContextSection.
             market_readings_quality``: the grade of the VIX, term-structure
             and SKEW readings. ``None`` on a snapshot converted from 2.x,
