@@ -142,17 +142,20 @@ class InputOrigin(StrEnum):
     OVERRIDE = "OVERRIDE"
     UNMEASURED = "UNMEASURED"
 
+
 @dataclass(frozen=True)
 class Override:
     value: float
-    set_at: datetime          # aware
+    set_at: datetime  # aware
     reviewed_at: datetime | None
 
+
 @dataclass(frozen=True)
-class BookInputs:             # replaces EnteredInputs
+class BookInputs:  # replaces EnteredInputs
     dividend_yield: float
     spot_override: Override | None
-    leg_overrides: Mapping[str, Override]   # by position_id
+    leg_overrides: Mapping[str, Override]  # by position_id
+
 
 @dataclass(frozen=True)
 class OpeningFill:
@@ -160,37 +163,48 @@ class OpeningFill:
     price_per_share: float
     session: date
 
+
 @dataclass(frozen=True)
-class SessionRecord:          # one session from the chain history
+class SessionRecord:  # one session from the chain history
     session: date
     spot: float
     rate: Observation[float] | None
     held: Mapping[ContractKey, ChainQuote]
 
+
 @dataclass(frozen=True)
 class FeedInputs:
     chain: Observation[ChainSnapshot] | None
     rate: Observation[float] | None
-    index_spot: Observation[float] | None   # /health cross-check only (A2)
-    history: Sequence[SessionRecord]        # newest first, bounded
+    index_spot: Observation[float] | None  # /health cross-check only (A2)
+    history: Sequence[SessionRecord]  # newest first, bounded
 
-def read_feed(provider: MarketDataProvider, ips_config: IpsConfig,
-              history_dir: Path) -> FeedInputs: ...
 
-def resolve_pricing_inputs(*, book: BookInputs, legs: Sequence[LegTerms],
-                           fills: Mapping[str, OpeningFill],
-                           policy: IpsPricingFeed, feed: FeedInputs,
-                           program_date: date,
-                           resolved_at: datetime) -> ResolvedInputs: ...
+def read_feed(
+    provider: MarketDataProvider, ips_config: IpsConfig, history_dir: Path
+) -> FeedInputs: ...
+
+
+def resolve_pricing_inputs(
+    *,
+    book: BookInputs,
+    legs: Sequence[LegTerms],
+    fills: Mapping[str, OpeningFill],
+    policy: IpsPricingFeed,
+    feed: FeedInputs,
+    program_date: date,
+    resolved_at: datetime,
+) -> ResolvedInputs: ...
+
 
 @dataclass(frozen=True)
 class ResolvedInputs:
-    spot: ResolvedValue | None          # None: unpriced
+    spot: ResolvedValue | None  # None: unpriced
     risk_free_rate: ResolvedValue | None
-    dividend_yield: ResolvedValue       # always typed
+    dividend_yield: ResolvedValue  # always typed
     legs: Mapping[str, ResolvedValue]
     readings: Mapping[str, ChainReading]
-    priced_session: date | None         # the session spot and rate are from
+    priced_session: date | None  # the session spot and rate are from
     error: str | None
     resolved_at: datetime
     surface_error: str | None = None
@@ -200,16 +214,22 @@ class ResolvedInputs:
     @property
     def unmeasured_legs(self) -> frozenset[str]: ...
 
+
 def sessions_behind(resolution: ResolvedInputs, *, now: datetime) -> int | None:
     """Age of the priced session, at *now*, not at resolved_at (A3)."""
 
+
 # marketdata/chain_history.py
-def append_daily_record(snapshot: ChainSnapshot,
-                        held: Iterable[HeldContract] | None,
-                        history_dir: Path, *,
-                        rate: Observation[float] | None) -> int: ...
-def read_recent_sessions(history_dir: Path, *, held: Iterable[HeldContract],
-                         limit: int) -> tuple[SessionRecord, ...]: ...
+def append_daily_record(
+    snapshot: ChainSnapshot,
+    held: Iterable[HeldContract] | None,
+    history_dir: Path,
+    *,
+    rate: Observation[float] | None,
+) -> int: ...
+def read_recent_sessions(
+    history_dir: Path, *, held: Iterable[HeldContract], limit: int
+) -> tuple[SessionRecord, ...]: ...
 ```
 
 ### Where the typed fields leave the domain model
@@ -453,53 +473,68 @@ class Level(StrEnum):
     LOOK = "Worth a look"
     DO = "Do this"
 
+
 class ItemSource(StrEnum):
-    FEED = "feed"; BREACH = "breach"; ROLL = "roll"; EXPIRY = "expiry"
-    OVERRIDE = "override"; DIVIDEND = "dividend"; REVIEW = "review"
-    TIMING = "timing"; CLIFF = "cliff"; TRIGGER = "trigger"
-    MEASURE = "measure"; MARKET = "market"
+    FEED = "feed"
+    BREACH = "breach"
+    ROLL = "roll"
+    EXPIRY = "expiry"
+    OVERRIDE = "override"
+    DIVIDEND = "dividend"
+    REVIEW = "review"
+    TIMING = "timing"
+    CLIFF = "cliff"
+    TRIGGER = "trigger"
+    MEASURE = "measure"
+    MARKET = "market"
+
 
 @dataclass(frozen=True)
 class ActionItem:
-    key: str                  # dedup key, e.g. "roll:tranche-1", "breach:vega"
+    key: str  # dedup key, e.g. "roll:tranche-1", "breach:vega"
     level: Level
-    what: str                 # verdict first: "Roll the nearer tranche"
-    why: str                  # one clause, the reason
-    by: date | None           # deadline, a program date
-    since: date | None        # when the condition began
-    weeks: int | None         # consecutive weekly snapshots, when known
-    how: str                  # "what doing this looks like", one sentence
+    what: str  # verdict first: "Roll the nearer tranche"
+    why: str  # one clause, the reason
+    by: date | None  # deadline, a program date
+    since: date | None  # when the condition began
+    weeks: int | None  # consecutive weekly snapshots, when known
+    how: str  # "what doing this looks like", one sentence
     source: ItemSource
-    where: str                # /design anchor id the item links to
-    stale: bool               # rests on prices past the feed limit
-    decision: BreachDecision | None = None   # B6
+    where: str  # /design anchor id the item links to
+    stale: bool  # rests on prices past the feed limit
+    decision: BreachDecision | None = None  # B6
+
 
 @dataclass(frozen=True)
 class ActionQueue:
-    items: tuple[ActionItem, ...]       # ranked
-    feed_alarm: FeedAlarm | None        # PRICING FEED DOWN, n sessions
+    items: tuple[ActionItem, ...]  # ranked
+    feed_alarm: FeedAlarm | None  # PRICING FEED DOWN, n sessions
+
     def headline(self) -> str: ...
     def top(self, level: Level) -> tuple[ActionItem, ...]: ...
+
 
 @dataclass(frozen=True)
 class QueueInputs:
     resolution: ResolvedInputs
     roll_records: Sequence[RollStatusRecord]
-    leg_actions: Mapping[str, LegAction]        # roll_planner.leg_action
+    leg_actions: Mapping[str, LegAction]  # roll_planner.leg_action
     roll_plan: RollPlan
     compliance: IpsComplianceSection
     decision: DecisionResult
-    runs: Mapping[str, Run]                     # analysis/runs.py (below)
+    runs: Mapping[str, Run]  # analysis/runs.py (below)
     decisions: Sequence[BreachDecision]
     unsettled: Sequence[UnsettledLot]
     cliff: CliffReading | None
     triggers: HedgeTriggerSet
     monetization: MonetizationPlan
     market_env: MarketEnvironment
-    review: ReviewState                         # dividend and override ages
+    review: ReviewState  # dividend and override ages
 
-def build_action_queue(inputs: QueueInputs, *, policy: IpsConfig,
-                       as_of: date, now: datetime) -> ActionQueue: ...
+
+def build_action_queue(
+    inputs: QueueInputs, *, policy: IpsConfig, as_of: date, now: datetime
+) -> ActionQueue: ...
 ```
 
 `standing_breaches` and `standing_roll_now` move from `reporting/` to
@@ -777,26 +812,32 @@ The DECISION NEEDED item spells out both options in its *how*:
 ```python
 # portfolio/history.py
 class BreachChoice(StrEnum):
-    ACCEPT = "ACCEPT"; ACT = "ACT"; AMEND = "AMEND"
+    ACCEPT = "ACCEPT"
+    ACT = "ACT"
+    AMEND = "AMEND"
+
 
 class BreachDirection(StrEnum):
-    BELOW = "BELOW"; ABOVE = "ABOVE"
+    BELOW = "BELOW"
+    ABOVE = "ABOVE"
+
 
 @dataclass(frozen=True)
 class BreachDecision:
     decision_id: str
-    metric: str                    # the compliance row's name
-    direction: BreachDirection     # which edge was accepted (re-arm rule 3)
+    metric: str  # the compliance row's name
+    direction: BreachDirection  # which edge was accepted (re-arm rule 3)
     choice: BreachChoice
-    decided_at: datetime           # aware
-    written_by: str                # process label (#355)
-    reason: str                    # required, non-empty
-    revisit_if: str                # required: "the vega band changes", ...
-    review_by: date                # the next quarterly review
-    act_by: date | None            # ACT only
+    decided_at: datetime  # aware
+    written_by: str  # process label (#355)
+    reason: str  # required, non-empty
+    revisit_if: str  # required: "the vega band changes", ...
+    review_by: date  # the next quarterly review
+    act_by: date | None  # ACT only
     band_at_decision: tuple[float | None, float | None]
     reading_at_decision: float
     supersedes: str | None
+
 
 # history_store.py
 def append_decision(self, decision: BreachDecision) -> None: ...  # #496 lock
@@ -856,11 +897,13 @@ links to. It is not a panel.
 @dataclass(frozen=True)
 class ReviewSubmission:
     dividend_yield: float
-    keep_overrides: frozenset[str]        # override keys kept
+    keep_overrides: frozenset[str]  # override keys kept
     decisions: tuple[BreachDecisionDraft, ...]
 
-def record_review(self, submission: ReviewSubmission, *,
-                  confirm: bool) -> ReviewRecord: ...
+
+def record_review(
+    self, submission: ReviewSubmission, *, confirm: bool
+) -> ReviewRecord: ...
 ```
 
 **What it stamps:**
