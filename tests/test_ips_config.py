@@ -11,7 +11,7 @@ import yaml
 from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE
 from deltadewa.constants import ExerciseStyle
 from deltadewa.ips_config import (
-    ChainSource,
+    REMOVED_KEYS,
     IpsConfigError,
     load_ips_config,
     main,
@@ -615,7 +615,7 @@ class TestMarketEnvironment:
         assert env.vix_very_high == pytest.approx(40.0)
         assert env.vix_caution == pytest.approx(25.0)
         assert env.vix_low == pytest.approx(15.0)
-        assert env.spot_divergence_warn_pct == pytest.approx(2.0)
+        assert env.index_spot_divergence_warn_pct == pytest.approx(2.0)
         # The handbook's trailing five years (#317): the window every
         # reported skew percentile is ranked over, pinned here.
         assert env.skew_lookback_days == 1260
@@ -635,7 +635,7 @@ class TestMarketEnvironment:
                 "vix_very_high": 35.0,
                 "vix_caution": 22.0,
                 "vix_low": 13.0,
-                "spot_divergence_warn_pct": 3.5,
+                "index_spot_divergence_warn_pct": 3.5,
                 "skew_lookback_days": 504,
             },
         }
@@ -650,7 +650,7 @@ class TestMarketEnvironment:
         assert env.vix_very_high == pytest.approx(35.0)
         assert env.vix_caution == pytest.approx(22.0)
         assert env.vix_low == pytest.approx(13.0)
-        assert env.spot_divergence_warn_pct == pytest.approx(3.5)
+        assert env.index_spot_divergence_warn_pct == pytest.approx(3.5)
         assert env.skew_lookback_days == 504
 
     def test_vol_low_not_below_high_raises(self, tmp_path: Path) -> None:
@@ -762,7 +762,7 @@ class TestMarketEnvironment:
         with pytest.raises(IpsConfigError, match="vix"):
             load_ips_config(_write_yaml(tmp_path, config))
 
-    def test_negative_spot_divergence_warn_pct_raises(
+    def test_negative_index_spot_divergence_raises(
         self,
         tmp_path: Path,
     ) -> None:
@@ -771,12 +771,12 @@ class TestMarketEnvironment:
             **_VALID_CONFIG,
             "market_environment": {
                 **SECTIONS_YAML["market_environment"],
-                "spot_divergence_warn_pct": -1.0,
+                "index_spot_divergence_warn_pct": -1.0,
             },
         }
         with pytest.raises(
             IpsConfigError,
-            match="spot_divergence_warn_pct",
+            match="index_spot_divergence_warn_pct",
         ):
             load_ips_config(_write_yaml(tmp_path, config))
 
@@ -1165,100 +1165,96 @@ class TestMaturitySelection:
         assert selection.ladder_maturities_years == (0.75, 1.25, 1.75)
 
 
-class TestPricingInputs:
-    """Tests for the ``pricing_inputs`` policy section (Batch 3d, #367).
+class TestReview:
+    """The required ``review`` section: the one typed input's cadence."""
 
-    Review-cadence bands for the four hand-entered pricing inputs — spot,
-    per-leg IV, risk-free rate, dividend yield — the program never fetches.
-    """
+    def test_both_shipped_templates_carry_it(self) -> None:
+        for path in (EXAMPLE_IPS_YAML, _DEFAULT_IPS_YAML):
+            assert load_ips_config(path).review.dividend_yield_max_age_days > 0
 
-    def test_defaults_when_section_absent(self, tmp_path: Path) -> None:
-        """A config without the section falls back to the module defaults."""
-        path = _write_yaml(tmp_path, _VALID_CONFIG)
-        pricing_inputs = load_ips_config(path).pricing_inputs
-
-        assert pricing_inputs.spot_max_age_days == 1
-        assert pricing_inputs.volatility_max_age_days == 7
-        assert pricing_inputs.risk_free_rate_max_age_days == 30
-        assert pricing_inputs.dividend_yield_max_age_days == 90
-
-    def test_example_ips_yaml_carries_the_section(self) -> None:
-        """The tracked config/ips.example.yaml writes the section out."""
-        pricing_inputs = load_ips_config(EXAMPLE_IPS_YAML).pricing_inputs
-
-        assert pricing_inputs.spot_max_age_days == 1
-        assert pricing_inputs.volatility_max_age_days == 7
-        assert pricing_inputs.risk_free_rate_max_age_days == 30
-        assert pricing_inputs.dividend_yield_max_age_days == 90
-
-    def test_round_trips_custom_values(self, tmp_path: Path) -> None:
+    def test_round_trips_a_custom_value(self, tmp_path: Path) -> None:
         config = {
             **_VALID_CONFIG,
-            "pricing_inputs": {
-                **SECTIONS_YAML["pricing_inputs"],
-                "spot_max_age_days": 2,
-                "volatility_max_age_days": 14,
-                "risk_free_rate_max_age_days": 60,
-                "dividend_yield_max_age_days": 180,
-            },
+            "review": {"dividend_yield_max_age_days": 180},
         }
-        pricing_inputs = load_ips_config(
-            _write_yaml(tmp_path, config)
-        ).pricing_inputs
 
-        assert pricing_inputs.spot_max_age_days == 2
-        assert pricing_inputs.volatility_max_age_days == 14
-        assert pricing_inputs.risk_free_rate_max_age_days == 60
-        assert pricing_inputs.dividend_yield_max_age_days == 180
+        review = load_ips_config(_write_yaml(tmp_path, config)).review
 
-    @pytest.mark.parametrize(
-        "field",
-        [
-            "spot_max_age_days",
-            "volatility_max_age_days",
-            "risk_free_rate_max_age_days",
-            "dividend_yield_max_age_days",
-        ],
-    )
-    def test_non_positive_max_age_raises(
+        assert review.dividend_yield_max_age_days == 180
+
+    @pytest.mark.parametrize("value", [0, -1, 1.5, True, "90"])
+    def test_an_unreadable_cadence_is_refused(
         self,
         tmp_path: Path,
-        field: str,
+        value: object,
     ) -> None:
-        """A zero or negative max age has no honest reading — reject it."""
         config = {
             **_VALID_CONFIG,
-            "pricing_inputs": {**SECTIONS_YAML["pricing_inputs"], field: 0},
+            "review": {"dividend_yield_max_age_days": value},
         }
-        with pytest.raises(IpsConfigError, match=field):
+
+        with pytest.raises(IpsConfigError, match="dividend_yield_max_age"):
             load_ips_config(_write_yaml(tmp_path, config))
 
-    def test_non_mapping_section_raises(self, tmp_path: Path) -> None:
-        config = {**_VALID_CONFIG, "pricing_inputs": 30}
-        path = _write_yaml(tmp_path, config)
 
-        with pytest.raises(IpsConfigError, match="pricing_inputs"):
-            load_ips_config(path)
+#: One value per removed key, as a 2.x file would carry it.
+_REMOVED_SAMPLES: dict[str, object] = {
+    "pricing_inputs": {"spot_max_age_days": 1},
+    "pricing_feed.adopt": [],
+    "pricing_feed.chain_source": "marketdata",
+    "pricing_feed.max_quote_age_sessions": 3,
+    "liquidity.observation_max_age_days": 30,
+    "market_environment.spot_divergence_warn_pct": 2.0,
+}
 
 
-_SIX = (
+class TestRemovedKeysAreRefused:
+    """A 2.x key fails the load by name: it never reads as policy quietly."""
+
+    def test_every_removed_key_has_a_sample(self) -> None:
+        assert set(_REMOVED_SAMPLES) == set(REMOVED_KEYS)
+
+    @pytest.mark.parametrize("key", sorted(_REMOVED_SAMPLES))
+    def test_it_is_named_with_the_way_out(
+        self,
+        tmp_path: Path,
+        key: str,
+    ) -> None:
+        config = deepcopy(_VALID_CONFIG)
+        section, _, field = key.partition(".")
+        if not field:
+            config[section] = _REMOVED_SAMPLES[key]
+        else:
+            config.setdefault(section, {"spread_warn_pct": 10.0})
+            config[section][field] = _REMOVED_SAMPLES[key]
+
+        with pytest.raises(IpsConfigError) as raised:
+            load_ips_config(_write_yaml(tmp_path, config))
+
+        assert key in str(raised.value)
+        assert "RUNBOOK" in str(raised.value)
+
+
+#: The sections with no code defaults: absent, the file does not load.
+_REQUIRED = (
     "market_environment",
     "sizing",
     "vega",
-    "pricing_inputs",
+    "review",
+    "pricing_feed",
     "maturity_buckets",
     "maturity_selection",
 )
 
 
 class TestRequiredPolicySections:
-    """#527: the six sections that had code defaults are required, every key.
+    """The sections with no code defaults are required, every key.
 
     A file missing one fails to load and names what is missing, rather than
     grading the book on numbers the operator never wrote.
     """
 
-    @pytest.mark.parametrize("section", _SIX)
+    @pytest.mark.parametrize("section", _REQUIRED)
     def test_a_missing_section_does_not_load(
         self,
         tmp_path: Path,
@@ -1272,7 +1268,11 @@ class TestRequiredPolicySections:
 
     @pytest.mark.parametrize(
         ("section", "key"),
-        [(section, key) for section in _SIX for key in SECTIONS_YAML[section]],
+        [
+            (section, key)
+            for section in _REQUIRED
+            for key in SECTIONS_YAML[section]
+        ],
     )
     def test_a_missing_key_does_not_load(
         self,
@@ -1296,10 +1296,10 @@ class TestRequiredPolicySections:
         ):
             load_ips_config(_write_yaml(tmp_path, config))
 
-    def test_the_example_sets_every_key_of_the_six(self) -> None:
+    def test_the_example_sets_every_required_key(self) -> None:
         raw = yaml.safe_load(EXAMPLE_IPS_YAML.read_text(encoding="utf-8"))
 
-        for section in _SIX:
+        for section in _REQUIRED:
             assert set(raw[section]) == set(SECTIONS_YAML[section])
 
 
@@ -1538,56 +1538,30 @@ class TestLiquidity:
 
         assert liquidity is not None
         assert liquidity.spread_warn_pct == pytest.approx(10.0)
-        assert liquidity.observation_max_age_days == 30
         assert liquidity.open_interest_min is None
 
     def test_round_trips_custom_values(self, tmp_path: Path) -> None:
         config = {
             **_VALID_CONFIG,
-            "liquidity": {
-                "spread_warn_pct": 7.5,
-                "observation_max_age_days": 14,
-                "open_interest_min": 250,
-            },
+            "liquidity": {"spread_warn_pct": 7.5, "open_interest_min": 250},
         }
         liquidity = load_ips_config(_write_yaml(tmp_path, config)).liquidity
 
         assert liquidity is not None
         assert liquidity.spread_warn_pct == pytest.approx(7.5)
-        assert liquidity.observation_max_age_days == 14
         assert liquidity.open_interest_min == 250
 
     @pytest.mark.parametrize(
         ("section", "match"),
         [
-            ({"observation_max_age_days": 30}, "spread_warn_pct"),
-            ({"spread_warn_pct": 10.0}, "observation_max_age_days"),
+            ({"open_interest_min": 1}, "spread_warn_pct"),
+            ({"spread_warn_pct": 0}, "spread_warn_pct"),
             (
-                {"spread_warn_pct": 0, "observation_max_age_days": 30},
-                "spread_warn_pct",
-            ),
-            (
-                {"spread_warn_pct": 10.0, "observation_max_age_days": 0},
-                "observation_max_age_days",
-            ),
-            (
-                {"spread_warn_pct": 10.0, "observation_max_age_days": 1.5},
-                "observation_max_age_days",
-            ),
-            (
-                {
-                    "spread_warn_pct": 10.0,
-                    "observation_max_age_days": 30,
-                    "open_interest_min": -1,
-                },
+                {"spread_warn_pct": 10.0, "open_interest_min": -1},
                 "open_interest_min",
             ),
             (
-                {
-                    "spread_warn_pct": 10.0,
-                    "observation_max_age_days": 30,
-                    "open_interest_min": True,
-                },
+                {"spread_warn_pct": 10.0, "open_interest_min": True},
                 "open_interest_min",
             ),
         ],
@@ -1604,50 +1578,27 @@ class TestLiquidity:
             load_ips_config(_write_yaml(tmp_path, config))
 
 
-_VALID_FEED: dict[str, object] = {
-    "adopt": [],
-    "rate_series": "DGS1",
-    "chain_source": "none",
-    "max_quote_age_sessions": 3,
-    "max_spread_pct": 25.0,
-    "override_warn_vol_points": 2.0,
-}
-
-
 class TestPricingFeed:
-    """The optional ``pricing_feed`` policy section (9b).
+    """The required ``pricing_feed`` section (9b, 9c.3).
 
-    No code defaults: which inputs a feed may price, which Treasury series
-    stands for the book rate, and how wide or old a quote is trusted are
-    program decisions. Absent means nothing is fetched and every pricing
-    input stays hand-entered; present means every key is required.
+    No code defaults: which Treasury series stands for the book rate, how
+    old the prices may be before the feed is down, and how wide a quote or an
+    override's gap may be are program decisions.
     """
 
-    def test_absent_section_is_none_not_defaults(self, tmp_path: Path) -> None:
-        ips = load_ips_config(_write_yaml(tmp_path, _VALID_CONFIG))
-
-        assert ips.pricing_feed is None
-
-    def test_both_shipped_templates_carry_the_section_adopting_nothing(
-        self,
-    ) -> None:
+    def test_both_shipped_templates_carry_it(self) -> None:
         for path in (EXAMPLE_IPS_YAML, _DEFAULT_IPS_YAML):
             feed = load_ips_config(path).pricing_feed
 
-            assert feed is not None
-            assert feed.adopt == ()
             assert feed.rate_series == "DGS1"
-            assert feed.chain_source is ChainSource.NONE
-            assert feed.max_quote_age_sessions == 3
+            assert feed.feed_down_after_sessions == 3
             assert feed.max_spread_pct == pytest.approx(25.0)
             assert feed.override_warn_vol_points == pytest.approx(2.0)
 
     def test_round_trips_custom_values(self, tmp_path: Path) -> None:
         section = {
-            "adopt": ["spot", "risk_free_rate", "volatility"],
             "rate_series": "DGS2",
-            "chain_source": "marketdata",
-            "max_quote_age_sessions": 2,
+            "feed_down_after_sessions": 2,
             "max_spread_pct": 15.5,
             "override_warn_vol_points": 1.25,
         }
@@ -1655,100 +1606,19 @@ class TestPricingFeed:
 
         feed = load_ips_config(_write_yaml(tmp_path, config)).pricing_feed
 
-        assert feed is not None
-        assert feed.adopt == ("spot", "risk_free_rate", "volatility")
         assert feed.rate_series == "DGS2"
-        assert feed.chain_source is ChainSource.MARKETDATA
-        assert feed.max_quote_age_sessions == 2
+        assert feed.feed_down_after_sessions == 2
         assert feed.max_spread_pct == pytest.approx(15.5)
         assert feed.override_warn_vol_points == pytest.approx(1.25)
 
     @pytest.mark.parametrize(
-        "missing",
-        [
-            "adopt",
-            "rate_series",
-            "chain_source",
-            "max_quote_age_sessions",
-            "max_spread_pct",
-            "override_warn_vol_points",
-        ],
-    )
-    def test_every_key_is_required(
-        self,
-        tmp_path: Path,
-        missing: str,
-    ) -> None:
-        section = {k: v for k, v in _VALID_FEED.items() if k != missing}
-        config = {**_VALID_CONFIG, "pricing_feed": section}
-
-        with pytest.raises(IpsConfigError, match=missing):
-            load_ips_config(_write_yaml(tmp_path, config))
-
-    def test_volatility_cannot_be_adopted_without_a_chain(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """An IV is solved from the chain: with no chain there is none."""
-        section = {**_VALID_FEED, "adopt": ["volatility"]}
-        config = {**_VALID_CONFIG, "pricing_feed": section}
-
-        with pytest.raises(IpsConfigError, match=r"volatility.*chain_source"):
-            load_ips_config(_write_yaml(tmp_path, config))
-
-    def test_spot_and_the_rate_can_be_adopted_without_a_chain(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        section = {**_VALID_FEED, "adopt": ["spot", "risk_free_rate"]}
-        config = {**_VALID_CONFIG, "pricing_feed": section}
-
-        feed = load_ips_config(_write_yaml(tmp_path, config)).pricing_feed
-
-        assert feed is not None
-        assert feed.fetches_chain is False
-
-    def test_marketdata_is_a_chain_source_volatility_can_use(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        section = {
-            **_VALID_FEED,
-            "chain_source": "marketdata",
-            "adopt": ["volatility"],
-        }
-        config = {**_VALID_CONFIG, "pricing_feed": section}
-
-        feed = load_ips_config(_write_yaml(tmp_path, config)).pricing_feed
-
-        assert feed is not None
-        assert feed.chain_source is ChainSource.MARKETDATA
-        assert feed.fetches_chain is True
-
-    def test_dividend_yield_cannot_be_adopted(self, tmp_path: Path) -> None:
-        """9b.0: parity cannot isolate the yield, so a feed may not price it."""
-        section = {**_VALID_FEED, "adopt": ["spot", "dividend_yield"]}
-        config = {**_VALID_CONFIG, "pricing_feed": section}
-
-        with pytest.raises(IpsConfigError, match=r"dividend_yield.*9b\.0"):
-            load_ips_config(_write_yaml(tmp_path, config))
-
-    @pytest.mark.parametrize(
         ("overrides", "match"),
         [
-            ({"adopt": ["vix"]}, "adopt"),
-            ({"adopt": ["spot", "spot"]}, "adopt"),
-            ({"adopt": "spot"}, "adopt"),
             ({"rate_series": "DGS2MO"}, "rate_series"),
             ({"rate_series": 1}, "rate_series"),
-            ({"chain_source": "not-a-source"}, "chain_source"),
-            # Retired (#523): the ordinary invalid-value error, which
-            # lists what is accepted.
-            ({"chain_source": "cboe"}, r"\['none', 'marketdata'\]"),
-            ({"chain_source": None}, "chain_source"),
-            ({"max_quote_age_sessions": 0}, "max_quote_age_sessions"),
-            ({"max_quote_age_sessions": 2.5}, "max_quote_age_sessions"),
-            ({"max_quote_age_sessions": True}, "max_quote_age_sessions"),
+            ({"feed_down_after_sessions": 0}, "feed_down_after_sessions"),
+            ({"feed_down_after_sessions": 2.5}, "feed_down_after_sessions"),
+            ({"feed_down_after_sessions": True}, "feed_down_after_sessions"),
             ({"max_spread_pct": 0}, "max_spread_pct"),
             ({"max_spread_pct": -1.0}, "max_spread_pct"),
             ({"max_spread_pct": True}, "max_spread_pct"),
@@ -1763,23 +1633,10 @@ class TestPricingFeed:
     ) -> None:
         config = {
             **_VALID_CONFIG,
-            "pricing_feed": {**_VALID_FEED, **overrides},
+            "pricing_feed": {**SECTIONS_YAML["pricing_feed"], **overrides},
         }
 
         with pytest.raises(IpsConfigError, match=match):
-            load_ips_config(_write_yaml(tmp_path, config))
-
-    def test_the_old_calendar_day_key_fails_naming_the_new_one(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """#519: no alias, so a day count is never read as a session count."""
-        section = dict(_VALID_FEED)
-        del section["max_quote_age_sessions"]
-        section["max_quote_age_days"] = 5
-        config = {**_VALID_CONFIG, "pricing_feed": section}
-
-        with pytest.raises(IpsConfigError, match="max_quote_age_sessions"):
             load_ips_config(_write_yaml(tmp_path, config))
 
     def test_section_must_be_a_mapping(self, tmp_path: Path) -> None:
@@ -1787,26 +1644,6 @@ class TestPricingFeed:
 
         with pytest.raises(IpsConfigError, match="pricing_feed"):
             load_ips_config(_write_yaml(tmp_path, config))
-
-    def test_check_lists_an_absent_section_under_no_code_defaults(
-        self,
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        path = _write_yaml(tmp_path, deepcopy(_VALID_CONFIG))
-
-        exit_code = main(["--check", str(path)])
-
-        out = capsys.readouterr().out
-        defaults_line = next(
-            line for line in out.splitlines() if "have code defaults" in line
-        )
-        no_defaults_line = next(
-            line for line in out.splitlines() if "NO code defaults" in line
-        )
-        assert exit_code == 0
-        assert "pricing_feed" not in defaults_line
-        assert "pricing_feed" in no_defaults_line
 
 
 _DEFAULT_IPS_YAML = (
