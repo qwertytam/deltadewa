@@ -58,6 +58,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.chain_quotes import read_contract
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.implied_vol import cmt_to_continuous, solve_implied_vol
 from deltadewa.analysis.market_environment import (
     DataQuality,
@@ -848,7 +849,7 @@ def _why_unmeasured(
         if fill is None
         else "its fill price has no implied volatility"
     )
-    return f"not measured: {quote}, and {fill_note}"
+    return f"{NOT_MEASURED}: {quote}, and {fill_note}"
 
 
 def _resolve_leg(  # pylint: disable=too-many-arguments

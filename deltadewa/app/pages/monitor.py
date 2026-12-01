@@ -354,7 +354,7 @@ def _efficiency_sentence(
     if result.unpriced_lots:
         return html.P(
             "Hedge efficiency (the payoff bought per dollar of carry) is "
-            f"not measured: {lots_not_priced(result.unpriced_lots)}, so "
+            f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}, so "
             "both the payoff and the carry leave it out.",
             className="plain-language",
         )

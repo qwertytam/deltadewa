@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import html
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.liquidity import (
     OpenInterestGrade,
     SpreadGrade,
@@ -55,7 +56,7 @@ _DASH: Final = "—"
 #: What the feed cannot measure, said beside the table that grades the rest.
 _UNMEASURED_LIQUIDITY: Final = (
     "Quotes are each contract's close. Depth behind the quote and a spread "
-    "that widens in a stress are not measured by this feed."
+    f"that widens in a stress are {NOT_MEASURED} by this feed."
 )
 
 #: The CSS class for where a value came from.
@@ -112,7 +113,7 @@ def origin_words(value: ResolvedValue, *, now: datetime) -> str:
         case InputOrigin.EXPIRED:
             return "Expired: intrinsic value"
         case InputOrigin.UNMEASURED:
-            return "Not measured"
+            return NOT_MEASURED.capitalize()
 
 
 def rate_words(value: ResolvedValue, *, now: datetime) -> str:
