@@ -34,6 +34,8 @@ from deltadewa.analysis.crash_repricing import (
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
 from deltadewa.portfolio.vol_quote import (
+    BeyondChainError,
+    ChainGapError,
     NoSurfaceError,
     UnmeasuredVolError,
 )
@@ -195,6 +197,8 @@ class RollStatusRecord:
     time_trigger: TriggerReason
     convexity_trigger: TriggerReason
     rally_trigger: TriggerReason
+    #: Why a roll cost that was wanted is unmeasured, else ``None``.
+    roll_cost_gap: str | None = None
 
     @property
     def convexity_target_met(self) -> bool | None:
@@ -247,44 +251,48 @@ def roll_target_vol(
     portfolio: OptionPortfolio,
     position: OptionPosition,
     new_strike: float,
-) -> float | None:
-    """Return the volatility to price a roll's new strike at (9b, D3).
+) -> float:
+    """Return the volatility a roll's new strike is priced at: the chain's.
 
-    The held leg's own volatility is the right basis for a same-expiry
-    option at a nearby strike only when volatility is flat across strikes.
-    With the fetched smile the new strike has its own IV on the same chain,
-    at the same rate and yield the held leg's IV was solved at, so the cost
-    of the roll is measured on one surface. Where the chain cannot price
-    that strike (outside the listed range, or an expiry past its last one,
-    #521) the reference is the held leg's own volatility: the leg the roll
-    replaces.
+    The new strike has its own IV on the chain's smile, at the rate and yield
+    the held leg's IV was solved at, so the cost of the roll is measured on
+    one surface. Where the chain cannot price it the cost is unmeasured, as a
+    candidate at that strike is everywhere else: the held leg's own IV is no
+    stand-in, since on a skewed chain it misstates the cost badly.
 
-    Returns:
-        The volatility, or ``None`` with no chain at all: the cost is then
-        unmeasured.
+    Raises:
+        UnmeasuredVolError: The chain cannot price that strike, or reading it
+            failed (logged). Both callers catch it: this is on the digest's
+            build path.
 
     """
     try:
-        quote = portfolio.candidate_vol(
+        return portfolio.candidate_vol(
             strike=new_strike,
             maturity=position.option.maturity_date,
             option_type=position.option.option_type,
-        )
-    except NoSurfaceError:
-        return None
+        ).vol
     except UnmeasuredVolError:
-        return position.option.volatility
-    except Exception:  # pylint: disable=broad-exception-caught  # contained: this is on the digest's build path
-        # Roll status feeds the weekly digest, and an unexpected fault in a
-        # chain read must not take the whole build (and so the send and the
-        # heartbeat) down for an estimate that has an honest fallback. Logged,
-        # and the estimate is priced on the held leg's own volatility.
+        raise
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # contained: raised again as unmeasured, which both callers catch
+        # An unexpected fault in a chain read must not take the whole digest
+        # (and so the send and the heartbeat) down for one estimate.
         _logger.exception(
-            "reading the candidate surface for a roll's new strike failed; "
-            "pricing it on the held leg's own volatility",
+            "reading the candidate surface for a roll's new strike failed",
         )
-        return position.option.volatility
-    return quote.vol
+        msg = "reading the chain for a roll's new strike failed"
+        raise UnmeasuredVolError(msg) from exc
+
+
+def roll_cost_gap(exc: UnmeasuredVolError) -> str:
+    """Say in a few words why a roll's cost is unmeasured."""
+    if isinstance(exc, NoSurfaceError):
+        return "there is no option chain"
+    if isinstance(exc, BeyondChainError):
+        return "the expiry is past the chain's last"
+    if isinstance(exc, ChainGapError):
+        return "the chain has no usable quotes at the new strike"
+    return "the chain could not be read; see the log"
 
 
 def estimate_roll_up_cost(
@@ -888,6 +896,7 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
         )
 
         estimated_roll_up_cost = None
+        cost_gap = None
         if (
             verdict in (RollVerdict.REVIEW, RollVerdict.ROLL)
             and moneyness.entry_otm_pct is not None
@@ -897,8 +906,11 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
                 current_spot,
                 moneyness.entry_otm_pct,
             )
-            target_vol = roll_target_vol(portfolio, position, new_strike)
-            if target_vol is not None:
+            try:
+                target_vol = roll_target_vol(portfolio, position, new_strike)
+            except UnmeasuredVolError as exc:
+                cost_gap = roll_cost_gap(exc)
+            else:
                 estimated_roll_up_cost = estimate_roll_up_cost(
                     position,
                     new_strike,
@@ -927,6 +939,7 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
                 time_trigger=time_trigger,
                 convexity_trigger=convexity_trigger,
                 rally_trigger=rally_trigger,
+                roll_cost_gap=cost_gap,
             ),
         )
 

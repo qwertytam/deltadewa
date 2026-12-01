@@ -511,14 +511,11 @@ a decision.
 - A history session with no rate row, as every 2.x one is, is solved at
   today's rate when its quote prices a lot. A later refresh of the same
   session adds the row.
-- The roll cost estimate alone still falls back to the held lot's IV where a
-  chain is cached but cannot price the new strike (A5's "as today").
 
 **Removed earlier or in addition**
 
 - The sizing workbench's volatility dial and the `vol=` parameters (B5 placed
-  this with #440 in 9c.5). `strike_for_delta` keeps `vol` as a held lot's
-  reference.
+  this with #440 in 9c.5), `strike_for_delta`'s included.
 - The strike candidates' rung quote table, the CSV export, the compliance
   strip's market-data caveat (the `/design` compliance panel no longer reads
   the market environment) and the ladder composer's per-leg volatility

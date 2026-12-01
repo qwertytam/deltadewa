@@ -225,7 +225,6 @@ def strike_for_delta(
     *,
     target_delta: float,
     maturity_years: float,
-    vol: float | None = None,
 ) -> float | None:
     """Find the strike whose put-delta magnitude equals *target_delta*.
 
@@ -242,21 +241,18 @@ def strike_for_delta(
         target_delta: Desired put-delta magnitude as a positive number
             (e.g. ``0.10`` for a 10-delta put).
         maturity_years: Time to expiry in years.
-        vol: A reference volatility (annualised fraction) to solve at, such
-            as the held leg's own for a roll the chain cannot price.  When
-            ``None`` each trial strike is priced where the portfolio says a
-            candidate there trades (``OptionPortfolio.candidate_vol``): the
-            fetched smile. With a smile the delta is no longer guaranteed
-            monotone in strike, so the solve brackets a sign change rather
-            than a unique root.
 
     Returns:
         Strike price (float) at which ``|put_delta| ≈ target_delta``, or
         ``None`` when the target falls outside the solvable OTM range
         (e.g. *target_delta* ≥ 0.5).
 
-        With no *vol*, a strike the chain cannot price raises
-        :class:`~deltadewa.portfolio.vol_quote.UnmeasuredVolError`. The
+        Each trial strike is priced where the portfolio says a candidate
+        there trades (``OptionPortfolio.candidate_vol``): the fetched smile.
+        With a smile the delta is not guaranteed monotone in strike, so the
+        solve brackets a sign change rather than a unique root. A strike the
+        chain cannot price raises
+        :class:`~deltadewa.portfolio.vol_quote.UnmeasuredVolError`; the
         bracket is narrowed to the strikes the chain can price, so a chain
         that does not quote as deep as the bracket still solves a target
         inside it.
@@ -280,16 +276,12 @@ def strike_for_delta(
         """Compute put delta for *strike* at the vol a candidate there has.
 
         On the fetched smile the volatility varies with the strike (9b), so
-        it is read per strike; a reference *vol* is one number.
+        it is read per strike.
         """
-        effective_vol = (
-            vol
-            if vol is not None
-            else portfolio.candidate_vol(
-                strike=strike,
-                maturity=maturity_date,
-            ).vol
-        )
+        effective_vol = portfolio.candidate_vol(
+            strike=strike,
+            maturity=maturity_date,
+        ).vol
         v = build_put_valuation(
             spot, strike, maturity_date, effective_vol, portfolio
         )

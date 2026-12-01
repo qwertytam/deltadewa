@@ -676,6 +676,11 @@ def _spread_leg(
     )
 
 
+def _surface_at_the_legs_vol() -> OptionPortfolio:
+    """A book whose chain quotes every strike at the spread legs' volatility."""
+    return FlatVolPortfolio(spot_price=_SPOT, volatility=_VOL)
+
+
 class TestGroupIntoStructures:
     """Grouping is by the explicit tag only — never inferred."""
 
@@ -784,7 +789,11 @@ class TestStructureGeometryAndCost:
         structure = group_into_structures([long_leg, short_leg])[0]
         targets = structure_target_strikes(structure, anchor_target_strike=99.0)
 
-        netted = net_structure_roll_cost(structure, targets)
+        netted = net_structure_roll_cost(
+            structure,
+            targets,
+            portfolio=_surface_at_the_legs_vol(),
+        )
         long_cost = estimate_roll_up_cost(
             long_leg,
             targets[long_leg.position_id],
@@ -808,7 +817,13 @@ class TestStructureGeometryAndCost:
         structure = group_into_structures([leg])[0]
         targets = structure_target_strikes(structure, anchor_target_strike=99.0)
 
-        assert net_structure_roll_cost(structure, targets) == pytest.approx(
+        netted = net_structure_roll_cost(
+            structure,
+            targets,
+            portfolio=_surface_at_the_legs_vol(),
+        )
+
+        assert netted == pytest.approx(
             estimate_roll_up_cost(leg, 99.0, leg.option.volatility),
         )
 

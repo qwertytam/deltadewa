@@ -63,10 +63,10 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
         if record.target_strike is not None
         else "n/a"
     )
-    cost_text = (
-        fmt.signed_currency(record.roll_up_cost)
-        if record.roll_up_cost is not None
-        else "n/a"
+    cost_text = fmt.roll_cost(
+        record.roll_up_cost,
+        record.roll_cost_gap,
+        show=fmt.signed_currency,
     )
     excluded = record.action is None
     # The label carries the date for a dated action (#461), from the one
@@ -159,10 +159,10 @@ def _plan_group_header_row(
     strike_text = (
         f"target {priced.target_strike:,.0f}" if priced is not None else "n/a"
     )
-    cost_text = (
-        fmt.signed_currency(priced.roll_up_cost)
-        if priced is not None and priced.roll_up_cost is not None
-        else "n/a"
+    cost_text = fmt.roll_cost(
+        None if priced is None else priced.roll_up_cost,
+        None if priced is None else priced.roll_cost_gap,
+        show=fmt.signed_currency,
     )
     return html.Tr(
         html.Td(

@@ -45,6 +45,7 @@ from deltadewa.portfolio.vol_quote import (
     BeyondChainError,
     ChainGapError,
     NoSurfaceError,
+    UnmeasuredVolError,
 )
 from tests.book_helpers import FlatVolPortfolio
 from tests.chain_builders import (
@@ -554,9 +555,10 @@ class TestRollCost:
         book = self._book_with_leg()
         book.vol_source = None
 
-        assert roll_target_vol(book, book.positions[0], _SPOT * 0.9) is None
+        with pytest.raises(NoSurfaceError):
+            roll_target_vol(book, book.positions[0], _SPOT * 0.9)
 
-    def test_outside_the_listed_range_it_is_the_held_legs_vol(self) -> None:
+    def test_outside_the_listed_range_the_cost_is_unmeasured(self) -> None:
         book = self._book_with_leg()
 
         class _Gap:
@@ -565,9 +567,8 @@ class TestRollCost:
 
         book.vol_source = _Gap()
 
-        vol = roll_target_vol(book, book.positions[0], _SPOT * 0.9)
-
-        assert vol == pytest.approx(0.27)
+        with pytest.raises(ChainGapError):
+            roll_target_vol(book, book.positions[0], _SPOT * 0.9)
 
 
 class TestWeeklyOnlyExpiries:
@@ -627,16 +628,15 @@ class TestRollAgreesWithCandidatesOnTheSurface:
         assert candidate.origin is VolOrigin.EXACT
         assert roll == pytest.approx(candidate.vol)
 
-    def test_outside_the_range_a_roll_prices_on_the_held_legs_vol(self) -> None:
-        """By design, and different from a fresh candidate: a roll's
-        reference is the leg it replaces; a fresh candidate there has no
-        price at all. Labelled, documented, pinned."""
+    def test_outside_the_range_a_roll_is_unmeasured_like_a_candidate(
+        self,
+    ) -> None:
+        """The held leg's IV is no stand-in for the new strike's."""
         book = self._book()
         held = book.positions[0]
 
-        roll = roll_target_vol(book, held, 1000.0)
-
-        assert roll == pytest.approx(0.31)
+        with pytest.raises(ChainGapError):
+            roll_target_vol(book, held, 1000.0)
         with pytest.raises(ChainGapError):
             book.candidate_vol(
                 strike=1000.0,
@@ -655,8 +655,7 @@ class TestRollAgreesWithCandidatesOnTheSurface:
 
         book.vol_source = _Broken()
 
-        with caplog.at_level("ERROR"):
-            vol = roll_target_vol(book, book.positions[0], 4000.0)
+        with caplog.at_level("ERROR"), pytest.raises(UnmeasuredVolError):
+            roll_target_vol(book, book.positions[0], 4000.0)
 
-        assert vol == pytest.approx(0.31)
         assert "surface fault" in caplog.text

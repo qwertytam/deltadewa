@@ -155,18 +155,6 @@ class TestStrikeForDelta:
         assert strike_15 is not None
         assert strike_15 > strike_05
 
-    def test_vol_override_accepted(self) -> None:
-        """vol= override produces a result without error."""
-        portfolio = _make_spx_portfolio()
-        strike = strike_for_delta(
-            portfolio,
-            target_delta=0.10,
-            maturity_years=0.25,
-            vol=0.25,
-        )
-        assert strike is not None
-        assert strike > 0.0
-
     def test_nonpositive_target_delta_raises(self) -> None:
         """target_delta <= 0 raises ValueError."""
         portfolio = _make_spx_portfolio()

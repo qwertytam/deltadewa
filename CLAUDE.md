@@ -536,8 +536,8 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
   that lists lots names it (`app/unpriced.py`; a panel of totals takes
   `@names_unpriced_in_totals`). **A new book-level reading
   must handle `unpriced_legs`**: built from `positions` alone it grades part
-  of the book as the whole. Candidates the chain cannot price are unmeasured
-  (the roll cost estimate alone falls back to the held lot's IV, #521).
+  of the book as the whole. Candidates the chain cannot price are
+  unmeasured, a roll's cost included.
 - **Say an age as of the reader's instant.** The feed is read once, so no
   label fixed at start may state one.
 - **One alarm, PRICING FEED DOWN** (`feed_alarm`), graded when asked, past

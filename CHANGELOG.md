@@ -71,6 +71,10 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
 - **With nothing priced, the program says so.** Both pages show only the
   Market data panel and what to do, and the digest sends a short notice,
   pings its heartbeat and writes no snapshot.
+- **A roll's cost is not measured where the chain cannot price the new
+  strike.** It was estimated on the held lot's own IV, unlabelled, which on a
+  skewed chain misstates it badly. Both roll panels now say why, where the
+  figure would be. There is no stand-in for a roll's target strike either.
 - **One spot everywhere.** Pages show the index level the chain was struck at.
   The CBOE index close is only a cross-check, on `/health`.
 - **Candidates the chain cannot price are unmeasured.** There is no flat book

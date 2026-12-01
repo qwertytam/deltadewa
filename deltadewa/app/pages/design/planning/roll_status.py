@@ -92,10 +92,10 @@ def _roll_record_row(
     """
     position = record.position
     action = leg_action_label(record, ips_triggers=ips_triggers)
-    cost_text = (
-        fmt.currency(record.estimated_roll_up_cost, decimals=2)
-        if record.estimated_roll_up_cost is not None
-        else "n/a"
+    cost_text = fmt.roll_cost(
+        record.estimated_roll_up_cost,
+        record.roll_cost_gap,
+        show=lambda cost: fmt.currency(cost, decimals=2),
     )
     return html.Tr(
         [

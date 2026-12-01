@@ -13,7 +13,7 @@ from datetime import date, timedelta
 import pytest
 
 from deltadewa.analysis.roll_planner import _delta_target
-from deltadewa.analysis.roll_status import roll_target_vol
+from deltadewa.analysis.roll_status import roll_cost_gap, roll_target_vol
 from deltadewa.analysis.strike_ladder import (
     build_candidate_grid,
     strike_for_delta,
@@ -208,9 +208,8 @@ class TestWhatStaysAsItWas:
             assert "UNMEASURED" in text
             assert "no option chain" in text
 
-    def test_a_roll_past_the_chain_prices_on_the_held_legs_volatility(
-        self,
-    ) -> None:
+    def test_a_roll_past_the_chain_is_unmeasured_too(self) -> None:
+        """Neither its cost nor a delta-based target has a stand-in."""
         book = _book()
         days = round(_PAST * 365)
         book.add_position(
@@ -222,24 +221,37 @@ class TestWhatStaysAsItWas:
         )
         held = book.positions[0]
 
-        assert roll_target_vol(book, held, 3900.0) == pytest.approx(0.31)
-        # The delta-based target is solved the same way, not on the book's.
-        target = _delta_target(
-            book,
-            held,
-            target_delta=0.10,
-            days_to_maturity=days,
-        )
-        assert target == pytest.approx(
-            strike_for_delta(
-                book,
-                target_delta=0.10,
-                maturity_years=days / 365,
-                vol=0.31,
-            ),
+        with pytest.raises(BeyondChainError) as raised:
+            roll_target_vol(book, held, 3900.0)
+        assert "past the chain's last" in roll_cost_gap(raised.value)
+        assert (
+            _delta_target(book, target_delta=0.10, days_to_maturity=days)
+            is None
         )
         with pytest.raises(BeyondChainError):
             strike_for_delta(book, target_delta=0.10, maturity_years=_PAST)
+
+
+class TestARollCostWithNoMarketVolatility:
+    """Both roll panels say why, in the cell the cost would be in."""
+
+    @pytest.mark.parametrize(
+        ("cost", "gap", "shown"),
+        [
+            (1234.0, None, "+$1,234"),
+            (None, "there is no option chain", "not measured: there is no"),
+            (None, None, "n/a"),
+        ],
+    )
+    def test_the_cell(
+        self,
+        cost: float | None,
+        gap: str | None,
+        shown: str,
+    ) -> None:
+        text = fmt.roll_cost(cost, gap, show=fmt.signed_currency)
+
+        assert text.startswith(shown)
 
 
 class TestTheDeltaSolveStaysInsideTheChain:
