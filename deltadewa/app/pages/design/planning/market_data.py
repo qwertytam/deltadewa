@@ -374,7 +374,13 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Input(BOOK_VERSION_STORE, "data"),
     )
     def _refresh_targets(_version: int) -> list[dict[str, str]]:
-        return target_options(app.program_state)
+        # A failed refresh empties the list (#489): old options would offer
+        # an override on a lot that has gone.
+        try:
+            return target_options(app.program_state)
+        except Exception:  # pylint: disable=broad-exception-caught
+            _logger.exception("Could not list the override targets")
+            return []
 
     @app.callback(
         Output(_PENDING, "data"),
