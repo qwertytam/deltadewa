@@ -18,28 +18,34 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from deltadewa.analysis.pricing_resolution import OverrideKind
+from deltadewa.analysis.pricing_resolution import (
+    OverrideKind,
+    newer_cached_session,
+)
 from deltadewa.app.factory import create_app
 from deltadewa.clock import program_now
 from deltadewa.marketdata import Source, default_cache_dir, write_cache_manifest
 from deltadewa.portfolio.book_record import DividendYield
 from tests.chain_builders import DIVIDEND
-from tests.clock_helpers import days_from_today
+from tests.clock_helpers import days_from_today, program_date
 from tests.feed_fixtures import (
     FRED_PCT,
     STRIKES,
     FedProvider,
     book_record,
+    earlier_session_day,
     fed_chain,
     feed_ips,
     leg_expiry,
     load_state,
     make_provider,
+    session_of,
     write_book,
 )
 from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
+    from datetime import datetime
     from pathlib import Path
 
     from deltadewa.app.factory import ProgramDashApp
@@ -174,6 +180,136 @@ class TestOnlyTheFeedAlarmDegrades:
 
         assert payload["status"] == "degraded"
         assert payload["freshness_reason"].startswith("PRICING FEED DOWN")
+
+
+def _chain_provider(program_day: datetime) -> FedProvider:
+    """Return a provider whose chain was cached on *program_day*."""
+    return FedProvider(
+        chains={
+            "SPX": fed_chain(
+                leg_expiry().date(),
+                STRIKES,
+                program_day=program_day,
+            ),
+        },
+        rates={"DGS1": FRED_PCT},
+    )
+
+
+class TestANewerCachedClose:
+    """The prices are read once; a later close waits for a restart."""
+
+    def test_it_is_reported_and_not_adopted(self, tmp_path: Path) -> None:
+        write_book(tmp_path)
+        state = load_state(
+            tmp_path,
+            feed_ips(tmp_path),
+            _chain_provider(earlier_session_day()),
+        )
+        priced = state.resolution.priced_session
+        assert priced is not None
+        write_cache_manifest(default_cache_dir(), {})
+        app = create_app(
+            state=state,
+            market_data=make_provider(),
+            ips_config=state.ips_config,
+        )
+
+        pricing = _health(app)["pricing"]
+
+        assert pricing["priced_session"] == priced.isoformat()
+        assert pricing["newer_cached_session"] > priced.isoformat()
+        assert state.resolution.priced_session == priced
+
+    def test_the_priced_close_is_not_newer_than_itself(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """Past the limit too: a restart would price the same close."""
+        payload = _health(_app(tmp_path, _old_chain_provider()))
+
+        assert payload["pricing"]["newer_cached_session"] is None
+
+    def test_a_start_with_no_chain_reports_the_one_that_landed(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        write_book(tmp_path)
+        state = load_state(
+            tmp_path,
+            feed_ips(tmp_path),
+            make_provider(with_chain=False),
+        )
+
+        newer = newer_cached_session(
+            make_provider(),
+            state.ips_config,
+            state.resolution,
+        )
+
+        assert newer == session_of(program_date())
+
+
+class TestFaultsAreNamedNeverA500:
+    """A fault in the program's own code degrades, and says which."""
+
+    def test_a_resolver_fault(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def boom(**_kwargs: object) -> object:
+            raise RuntimeError("resolver fault")
+
+        monkeypatch.setattr(
+            "deltadewa.analysis.pricing_resolution.resolve_pricing_inputs",
+            boom,
+        )
+
+        payload = _health(_app(tmp_path, make_provider()))
+
+        assert payload["status"] == "degraded"
+        assert payload["resolution_error"] == "RuntimeError: resolver fault"
+
+    def test_a_candidate_surface_fault(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Held lots are still priced; candidates are not, and it shows."""
+
+        def boom(*_args: object, **_kwargs: object) -> object:
+            raise RuntimeError("surface fault")
+
+        monkeypatch.setattr("deltadewa.state.ChainVolSource", boom)
+        app = _app(tmp_path, make_provider())
+
+        payload = _health(app)
+
+        assert payload["status"] == "degraded"
+        assert payload["surface_error"] == "RuntimeError: surface fault"
+        assert payload["resolution_error"] is None
+        assert payload["pricing"]["legs_by_origin"] == {"FETCHED": 2}
+        assert app.program_state.portfolio.vol_source is None
+
+    def test_a_fault_describing_the_pricing_stays_in_its_block(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def boom(*_args: object, **_kwargs: object) -> object:
+            raise RuntimeError("spot check fault")
+
+        monkeypatch.setattr(
+            "deltadewa.app.factory._spot_check_payload",
+            boom,
+        )
+
+        payload = _health(_app(tmp_path, make_provider()))
+
+        assert payload["pricing"] == {
+            "error": "RuntimeError: spot check fault",
+        }
 
 
 class TestStatusStaysTwoValued:
