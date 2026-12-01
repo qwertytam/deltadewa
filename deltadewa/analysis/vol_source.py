@@ -199,7 +199,7 @@ class ChainVolSource:
                 risk_free_rate=self._risk_free_rate,
                 dividend_yield=self._dividend_yield,
                 max_spread_pct=self._feed.max_spread_pct,
-                max_quote_age_sessions=self._feed.feed_down_after_sessions,
+                stale_after_sessions=self._feed.feed_down_after_sessions,
                 now=self._now,
             )
             self._solved_memo[key] = (

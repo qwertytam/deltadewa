@@ -81,9 +81,7 @@ _SOURCE_TO_QUALITY: Final[dict[Source, DataQuality]] = {
     Source.STATIC: DataQuality.STATIC,
 }
 
-#: ``DataQuality`` from best to worst, the order ``Freshness`` follows
-#: (``LIVE``/``CACHED`` fresh, ``STALE`` aging, ``STATIC`` unconfirmed,
-#: ``UNAVAILABLE`` missing).
+#: ``DataQuality`` from best to worst.
 _QUALITY_SEVERITY: Final[dict[DataQuality, int]] = {
     DataQuality.LIVE: 0,
     DataQuality.CACHED: 1,

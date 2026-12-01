@@ -84,7 +84,7 @@ def read_contract(  # pylint: disable=too-many-arguments
     risk_free_rate: float,
     dividend_yield: float,
     max_spread_pct: float,
-    max_quote_age_sessions: int,
+    stale_after_sessions: int,
     now: datetime,
 ) -> ChainReading:
     """Match one contract and solve its IV at the caller's r and q.
@@ -98,7 +98,7 @@ def read_contract(  # pylint: disable=too-many-arguments
         risk_free_rate: Continuously compounded rate, as a fraction.
         dividend_yield: Continuous dividend yield, as a fraction.
         max_spread_pct: Spread above which the quote is ``WIDE``.
-        max_quote_age_sessions: How many releasable sessions behind the
+        stale_after_sessions: How many releasable sessions behind the
             snapshot may be before every reading is ``STALE_QUOTE``.
         now: The instant the quote's age is graded at (aware): the one the
             process resolved its prices at.
@@ -117,7 +117,7 @@ def read_contract(  # pylint: disable=too-many-arguments
     )
     flags = set(match.flags)
     behind = chain_sessions_behind(snapshot.session_date, now=now)
-    if behind > max_quote_age_sessions:
+    if behind > stale_after_sessions:
         flags.add(MatchFlag.STALE_QUOTE)
     solved: float | None = None
     quote = match.quote

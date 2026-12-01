@@ -671,13 +671,15 @@ def crash_convexity_pct(
         when the book is empty (no underlying): the ratio is then undefined,
         and an undefined ratio is *unmeasured*, not a measured ``0.0`` that
         every downstream grader would then read as a below-band miss (#433).
-        The convexity referee
+        Also ``None`` for the book's own figure (no *positions*) while any
+        held lot is unpriced: a ratio over part of the hedge is not the
+        book's. The convexity referee
         (:func:`~deltadewa.analysis.convexity_band.grade_convexity`) turns
         ``None`` into ``UNMEASURED``.
 
     """
     book = abs(portfolio.underlying_quantity * portfolio.spot_price)
-    if book == 0:
+    if book == 0 or (positions is None and portfolio.unpriced_legs):
         return None
     v_today = hedge_value(portfolio, positions=positions)
     v_crash = crash_hedge_value(portfolio, shock=shock, positions=positions)

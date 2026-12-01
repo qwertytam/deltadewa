@@ -22,8 +22,8 @@ sessions (the vendor's trial tier allows nothing else), so the book is
 priced on the previous session's close for the whole of the next trading
 day (and on Thursday's close over a weekend, until Monday's 09:30
 release). Every surface already states which close
-the book is priced on, and ``pricing_feed.max_quote_age_sessions`` bounds
-how far behind it may be (``deltadewa.marketdata.releases``).
+the book is priced on, and past ``pricing_feed.feed_down_after_sessions``
+behind (``deltadewa.marketdata.releases``) the program says the feed is down.
 
 **The token** is ``MARKETDATA_TOKEN`` in the jobs container's environment
 (the host's ``.env``). It is sent only in the ``Authorization`` header,

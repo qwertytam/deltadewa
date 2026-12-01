@@ -476,6 +476,14 @@ class FeedAlarm:
         return f"PRICING FEED DOWN ({self.sessions} {unit})"
 
     @property
+    def stale_mark(self) -> str | None:
+        """What a verdict computed on these prices says beside itself."""
+        if not self.priced or self.sessions is None:
+            return None
+        unit = "session" if self.sessions == 1 else "sessions"
+        return f"on prices {self.sessions} {unit} old"
+
+    @property
     def sentence(self) -> str:
         """The alarm in one sentence, for a header or a report."""
         if not self.priced:
@@ -745,7 +753,7 @@ class _LegSearch:
             risk_free_rate=self.rate_at(index),
             dividend_yield=self.dividend_yield,
             max_spread_pct=self.policy.max_spread_pct,
-            max_quote_age_sessions=self.policy.feed_down_after_sessions,
+            stale_after_sessions=self.policy.feed_down_after_sessions,
             now=self.now,
         )
 

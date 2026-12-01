@@ -267,7 +267,9 @@ class HealthMixin:
         Returns:
             Percentage change in portfolio value per vol point shock, or
             ``None`` when the book has no value to normalise by (no
-            underlying and no options). The ratio is undefined there, and a
+            underlying and no options) or any held lot is unpriced, since
+            both terms would then cover only part of the book. The ratio is
+            undefined there, and a
             literal ``0.0`` is a number: it would be graded as a below-floor
             miss on a book that has nothing to measure, and its FAIL would
             hide the INCOMPLETE state behind a breach that is not real. The
@@ -281,7 +283,7 @@ class HealthMixin:
         total_vega = stats["total_vega"]
         portfolio_value = abs(stats["total_portfolio_value"])
 
-        if portfolio_value == 0:
+        if portfolio_value == 0 or self.portfolio.unpriced_legs:
             return None
 
         # Vega is $ change per 1% vol change

@@ -88,7 +88,7 @@ class MatchFlag(StrEnum):
     AMBIGUOUS_ROOT = "AMBIGUOUS-ROOT"
     """Both ``SPX`` and ``SPXW`` list the date; ``SPX`` was used."""
     STALE_QUOTE = "STALE-QUOTE"
-    """The session is more than ``max_quote_age_sessions`` behind."""
+    """The session is more than ``feed_down_after_sessions`` behind."""
 
 
 @dataclass(frozen=True, slots=True)

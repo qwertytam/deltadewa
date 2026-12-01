@@ -160,8 +160,10 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
         alarm: PRICING FEED DOWN, or ``None``.
         overrides: Every active override.
         dividend: The dividend yield's confirmation.
-        notes: Plain lines: what was not measured or was priced from a fill,
-            and any resolver or surface fault.
+        unmeasured: One line per lot nothing prices, which every total
+            leaves out.
+        faults: A resolver or candidate-surface fault, in words.
+        notes: One line per lot priced from its fill or a last good quote.
 
     """
 
@@ -178,6 +180,8 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
     alarm: FeedAlarm | None
     overrides: tuple[OverrideNote, ...] = ()
     dividend: DividendReview | None = None
+    unmeasured: tuple[str, ...] = ()
+    faults: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
 
     @property
@@ -247,28 +251,34 @@ def _override_notes(
     return tuple(notes)
 
 
-def _notes(resolution: ResolvedInputs, record: BookRecord) -> tuple[str, ...]:
-    """Say, in words, what was not priced from the feed and any fault."""
-    notes: list[str] = []
+def _faults(resolution: ResolvedInputs) -> tuple[str, ...]:
+    """Say, in words, any fault in resolving or in the candidate surface."""
+    faults: list[str] = []
     if resolution.error is not None:
-        notes.append(f"Pricing fault: {resolution.error}.")
+        faults.append(f"Pricing fault: {resolution.error}.")
     if resolution.surface_error is not None:
-        notes.append(
+        faults.append(
             "Candidate options (the strike grid, sizing, the ladder composer "
             "and a roll's cost) are not priced: building the chain's surface "
             f"failed ({resolution.surface_error}).",
         )
+    return tuple(faults)
+
+
+def _lot_notes(
+    resolution: ResolvedInputs,
+    record: BookRecord,
+    origins: tuple[InputOrigin, ...],
+) -> tuple[str, ...]:
+    """Say, per lot of one of *origins*, what prices it instead."""
+    if not resolution.priced:
+        return ()
+    lines: list[str] = []
     for leg in record.legs:
         resolved = resolution.legs.get(leg.position_id)
-        if resolved is None or not resolution.priced:
-            continue
-        if resolved.origin is InputOrigin.UNMEASURED:
-            notes.append(f"{leg.label()}: {resolved.detail}.")
-        elif resolved.origin is InputOrigin.FILL:
-            notes.append(f"{leg.label()}: priced {resolved.detail}.")
-        elif resolved.origin is InputOrigin.LAST_GOOD:
-            notes.append(f"{leg.label()}: last good, {resolved.detail}.")
-    return tuple(notes)
+        if resolved is not None and resolved.origin in origins:
+            lines.append(f"{leg.label()}: {resolved.detail}.")
+    return tuple(lines)
 
 
 def build_provenance_ledger(
@@ -321,5 +331,11 @@ def build_provenance_ledger(
             ),
             max_age_days=review.dividend_yield_max_age_days,
         ),
-        notes=_notes(resolution, record),
+        unmeasured=_lot_notes(resolution, record, (InputOrigin.UNMEASURED,)),
+        faults=_faults(resolution),
+        notes=_lot_notes(
+            resolution,
+            record,
+            (InputOrigin.FILL, InputOrigin.LAST_GOOD),
+        ),
     )

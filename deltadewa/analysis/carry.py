@@ -22,7 +22,8 @@ class CarryBudgetStatus:
         carry_pct_of_notional: ``abs(theta_annual) / book_notional`` as a
             percentage.
         within_budget: True when ``carry_pct_of_notional <=
-            budget_annual_pct``.
+            budget_annual_pct``. ``None`` means unmeasured: set by a caller
+            whose theta leaves out a held lot nothing prices.
         theta_annual: Net annual theta in dollars, verbatim from the
             ``theta_annual`` argument (negative = cost; sign-preserving,
             unlike ``carry_pct_of_notional``).
@@ -30,7 +31,7 @@ class CarryBudgetStatus:
     """
 
     carry_pct_of_notional: float
-    within_budget: bool
+    within_budget: bool | None
     theta_annual: float
 
 

@@ -57,6 +57,9 @@ class ScenarioResult:
         carry: Carry cost vs. the IPS annual budget, measured against
             ``book_notional`` (so the quantity dial moves this even though
             it doesn't move ``hedge_value_*``).
+        unpriced_lots: How many held lots nothing prices. While it is not
+            zero every figure here leaves them out, so ``carry.within_budget``
+            and ``efficiency``'s ratio and verdict are ``None``.
         efficiency: ``hedge_gain`` per dollar of annual carry, read against
             the IPS band (handbook Part X #5/#15 — `HER Metric
             <https://qwertytam.github.io/deltadewa-handbook/0.1/part-6/hedge-efficiency-ratio/#her-metric>`_
@@ -87,6 +90,7 @@ class ScenarioResult:
     book_notional: float
     carry: CarryBudgetStatus
     efficiency: HedgeEfficiency
+    unpriced_lots: int
 
 
 class AnchorDials(NamedTuple):
@@ -200,6 +204,12 @@ def build_scenario(
         band_min_ratio=ips_config.convexity.efficiency_min_ratio,
         band_max_ratio=ips_config.convexity.efficiency_max_ratio,
     )
+    unpriced = len(portfolio.unpriced_legs)
+    if unpriced:
+        # Both graded readings need the whole hedge. The dollar figures stay,
+        # labelled partial by whoever shows them.
+        carry = dataclasses.replace(carry, within_budget=None)
+        efficiency = dataclasses.replace(efficiency, ratio=None, verdict=None)
 
     return ScenarioResult(
         spot_pct=spot_pct,
@@ -214,6 +224,7 @@ def build_scenario(
         book_notional=book_notional,
         carry=carry,
         efficiency=efficiency,
+        unpriced_lots=unpriced,
     )
 
 

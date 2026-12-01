@@ -26,7 +26,14 @@ if TYPE_CHECKING:
     from deltadewa.constants import ExerciseStyle
     from deltadewa.portfolio.book_record import BookRecord
 
-__all__ = ["price_book"]
+__all__ = ["lots_not_priced", "price_book"]
+
+
+def lots_not_priced(count: int) -> str:
+    """Say how many lots nothing prices: the one wording every surface uses."""
+    return (
+        "1 lot is not priced" if count == 1 else f"{count} lots are not priced"
+    )
 
 
 def price_book(
