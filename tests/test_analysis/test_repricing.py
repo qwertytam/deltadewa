@@ -38,12 +38,12 @@ from deltadewa.analysis.repricing import (
     reprice_leg,
     reprice_portfolio,
 )
-from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.persistence import PortfolioSerializer
+from deltadewa.constants import OptionType
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.visualization import (
     stress_charts_plotly as stress_charts_module,
 )
+from tests.golden_books import load_example
 
 # Same fixture, same as-of date, and the same shock knobs as the M2.1
 # planning measurement (spot -25%, vol +0.15, skew +0.10 @ 10-delta) — the
@@ -59,19 +59,8 @@ _GOLDEN_SHOCK = CrashShock(
 
 
 def _load_golden_book() -> OptionPortfolio:
-    """Load examples/portfolios/spx_tail_20m.yaml, pinned to the golden date."""
-    path = (
-        Path(__file__).parent.parent.parent
-        / "examples"
-        / "portfolios"
-        / "spx_tail_20m.yaml"
-    )
-    result = PortfolioSerializer(Path()).import_from_yaml(
-        path,
-        default_exercise_style=ExerciseStyle.EUROPEAN,
-        valuation_date=_GOLDEN_AS_OF,
-    )
-    return result["portfolio"]
+    """Load the §4 golden book, pinned to the golden date."""
+    return load_example("spx_tail_20m", valuation_date=_GOLDEN_AS_OF)
 
 
 class TestCrashSkewVolNoOpProof:

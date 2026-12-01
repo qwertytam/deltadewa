@@ -21,6 +21,7 @@ from deltadewa.persistence import (
     PortfolioSerializer,
 )
 from deltadewa.reporting.audit import PortfolioLogger
+from tests.book_helpers import FlatVolPortfolio
 
 # ========== Fixtures ==========
 
@@ -28,7 +29,7 @@ from deltadewa.reporting.audit import PortfolioLogger
 @pytest.fixture
 def sample_portfolio() -> OptionPortfolio:
     """Create a test portfolio with 2 positions (call + put)."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=100.0,
         volatility=0.3,
         risk_free_rate=0.05,
@@ -269,7 +270,7 @@ class TestJsonRoundtrip:
     def test_json_roundtrip_preserves_custom_volatility(self, tmp_path) -> None:
         """Export/import with custom per-position volatility."""
         # Create portfolio with custom volatility position
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             risk_free_rate=0.05,
@@ -338,7 +339,7 @@ class TestJsonRoundtrip:
         The old export never wrote exercise_style and the import never read
         it, so a European (SPX) leg silently re-marked to American on reload.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -614,7 +615,7 @@ class TestYamlRoundtrip:
         YAML import already parsed exercise_style, but the shared export
         builder never wrote it, so the round-trip still lost the style.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -1108,7 +1109,7 @@ class TestEntryPremiumPersistence:
 
         from deltadewa.constants import ExerciseStyle, OptionType
 
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             risk_free_rate=0.04,
@@ -1207,7 +1208,7 @@ class TestProvenanceStampsPersistence:
 
         from deltadewa.constants import ExerciseStyle, OptionType
 
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             risk_free_rate=0.04,
@@ -1312,7 +1313,7 @@ class TestContractSizeRoundtrip:
 
     def _make_portfolio(self, contract_size: int) -> OptionPortfolio:
         maturity = datetime.now(tz=UTC) + timedelta(days=30)
-        p = OptionPortfolio(
+        p = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             risk_free_rate=0.05,
@@ -1396,7 +1397,7 @@ class TestExpiredLegRoundtrip:
     def _make_portfolio_with_expired_leg(self) -> OptionPortfolio:
         maturity = datetime.now(tz=UTC) + timedelta(days=30)
         expired_maturity = datetime.now(tz=UTC) - timedelta(days=5)
-        p = OptionPortfolio(
+        p = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             risk_free_rate=0.05,

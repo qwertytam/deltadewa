@@ -26,6 +26,7 @@ from deltadewa.portfolio.history import (
 )
 from deltadewa.state import ConfirmationRequiredError, ProgramState
 from tests.clock_helpers import days_from_today, program_date
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -36,7 +37,7 @@ _LATER_MATURITY = days_from_today(540)
 
 
 def _load(tmp_path: Path) -> ProgramState:
-    return ProgramState.load(
+    return FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / "missing-ips.yaml",
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -184,7 +185,7 @@ class TestExistingMutators:
 
     def test_market_inputs_write_nothing(self, state: ProgramState) -> None:
         """Spot, volatility and rates are not book changes."""
-        state.update_market_conditions(spot_price=5100.0)
+        state.set_market(spot_price=5100.0)
         state.set_volatility(0.22)
         state.set_underlying_quantity(1000.0)
         assert not _history(state).exists()

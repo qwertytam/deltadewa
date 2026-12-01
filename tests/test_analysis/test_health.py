@@ -42,7 +42,7 @@ def _analyzer(**stats_overrides: float) -> PortfolioAnalyzer:
     """
     portfolio = Mock()
     portfolio.positions = []
-    portfolio.volatility = 0.25
+    portfolio.unpriced_legs = ()
     portfolio.spot_price = 100.0
     portfolio.summary_stats.return_value = {
         "net_delta": 0.0,

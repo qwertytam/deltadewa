@@ -4,6 +4,7 @@ import dataclasses
 import datetime
 
 import pytest
+from deltadewa.portfolio.stamps import MarketParameterStamps
 
 from deltadewa.analysis.convexity_band import grade_convexity
 from deltadewa.analysis.crash_payoff import (
@@ -45,7 +46,6 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.stamps import MarketParameterStamps
 from deltadewa.reporting.program_report import (
     CONVEXITY_ROW_LABEL,
     HTML_STYLE,
@@ -58,6 +58,7 @@ from deltadewa.reporting.program_report import (
     render_html_body,
     render_markdown,
 )
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import PRICING_INPUTS, policy_sections
 
 # ── Fixtures / helpers ────────────────────────────────────────────────────
@@ -101,7 +102,7 @@ def _make_ips_config(
 
 def _expired_put_position() -> object:
     """One long put whose maturity is already past the valuation date."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=5_000.0,
         default_exercise_style=ExerciseStyle.EUROPEAN,
         valuation_date=datetime.datetime(2026, 6, 24, tzinfo=datetime.UTC),
@@ -203,7 +204,7 @@ def _make_portfolio(
     underlying_quantity: float = 100.0,
     spot_price: float = 5_000.0,
 ) -> OptionPortfolio:
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         underlying_quantity=underlying_quantity,
         spot_price=spot_price,
         # Freshly confirmed as of _AS_OF, so ProvenanceLedger.combined_
@@ -495,7 +496,7 @@ class TestBuildProgramReport:
         is fully LIVE.
         """
         # No stamps at all — every hand-entered input is UNKNOWN.
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0, spot_price=5_000.0
         )
         market_env = _make_market_env(DataQuality.LIVE)
@@ -535,7 +536,7 @@ class TestBuildProgramReport:
             datetime.time(),
             tzinfo=datetime.UTC,
         )
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=5_000.0,
             stamps=MarketParameterStamps(

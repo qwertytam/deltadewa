@@ -20,7 +20,7 @@ from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import design
 from deltadewa.constants import ExerciseStyle
 from deltadewa.marketdata import StaticProvider
-from deltadewa.state import ProgramState
+from tests.state_helpers import FlatFeedState
 
 _EXAMPLE_IPS_YAML = (
     Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
@@ -28,7 +28,7 @@ _EXAMPLE_IPS_YAML = (
 
 
 def _app_with_ips(tmp_path: Path) -> ProgramDashApp:
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,

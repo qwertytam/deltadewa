@@ -20,6 +20,7 @@ from deltadewa.analysis.crash_repricing import CrashShock, crash_hedge_value
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsConvexity
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 def _make_long_put_portfolio(
@@ -29,7 +30,7 @@ def _make_long_put_portfolio(
     quantity: int = 10,
     spot_price: float = 100.0,
 ) -> OptionPortfolio:
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=spot_price,
         volatility=0.2,
         risk_free_rate=0.04,
@@ -63,7 +64,7 @@ class TestPremiumWithBasis:
 
     def test_current_basis_when_any_position_lacks_premium(self) -> None:
         """MARK basis when at least one long put lacks entry_premium."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             risk_free_rate=0.04,
@@ -87,7 +88,7 @@ class TestPremiumWithBasis:
 
     def test_empty_portfolio_returns_current_basis(self) -> None:
         """No positions -> zero premium, MARK basis."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -398,7 +399,7 @@ class TestNetProtectivePremium:
 
     def test_ignores_short_calls(self) -> None:
         """A short call contributes nothing to protective premium."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             risk_free_rate=0.04,
@@ -417,7 +418,7 @@ class TestNetProtectivePremium:
 
     def test_empty_portfolio_is_zero(self) -> None:
         """An empty portfolio has zero protective premium."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -543,7 +544,7 @@ class TestCrashPayoffRatio:
 
     def test_zero_premium_is_safe(self) -> None:
         """No long puts -> zero premium -> ratio is 0.0, no division error."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -584,7 +585,7 @@ class TestCrashPayoffRatio:
 
     def test_empty_portfolio_is_safe(self) -> None:
         """An empty portfolio has zero premium and zero ratio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -618,7 +619,7 @@ class TestCrashScenarioTable:
 
     def test_empty_portfolio_rows_are_zero(self) -> None:
         """Rows for an empty portfolio have zero P&L and ratio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.EUROPEAN,

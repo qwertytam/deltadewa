@@ -31,6 +31,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import policy_sections
 
 # ---------------------------------------------------------------------------
@@ -87,7 +88,7 @@ def _make_spx_portfolio(
     div: float = 0.015,
     exercise_style: ExerciseStyle = ExerciseStyle.EUROPEAN,
 ) -> OptionPortfolio:
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=spot,
         underlying_quantity=qty,
         volatility=vol,
@@ -285,26 +286,6 @@ class TestSizeHedge:
             candidate_maturity_years=0.25,
         )
         assert result.per_contract_carry > 0.0
-
-    def test_vol_override_changes_carry(self) -> None:
-        """vol= override changes per_contract_carry vs portfolio.volatility."""
-        portfolio = _make_spx_portfolio(vol=0.20)
-        ips = _make_ips()
-        r_low = size_hedge(
-            portfolio,
-            ips,
-            candidate_pct_otm=5.0,
-            candidate_maturity_years=0.25,
-            vol=0.15,
-        )
-        r_high = size_hedge(
-            portfolio,
-            ips,
-            candidate_pct_otm=5.0,
-            candidate_maturity_years=0.25,
-            vol=0.30,
-        )
-        assert r_high.per_contract_carry > r_low.per_contract_carry
 
     def test_european_exercise_style_used(self) -> None:
         """Candidate uses portfolio.default_exercise_style without error."""
@@ -521,7 +502,7 @@ class TestBetaAdjustedSizing:
             maturity_date=maturity_date,
             quantity=1,
             option_type=OptionType.PUT,
-            volatility=portfolio.volatility,
+            volatility=portfolio.flat_volatility,
         )
         gauge_per_contract = crash_hedge_value(
             portfolio,

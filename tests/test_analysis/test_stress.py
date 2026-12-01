@@ -26,6 +26,7 @@ from deltadewa.analysis.stress import (
 )
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 _AS_OF = datetime(2026, 7, 26, tzinfo=UTC)
 
@@ -46,7 +47,7 @@ def _make_put_portfolio(
         Real OptionPortfolio with one European put.
 
     """
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=spot,
         volatility=vol,
         risk_free_rate=0.05,

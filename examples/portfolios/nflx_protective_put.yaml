@@ -1,13 +1,13 @@
 # Portfolio Configuration Example
 # Simple example of a protective put strategy on NFLX
 
-# Market Parameters
-# These define the underlying asset and market conditions
-market_parameters:
-  spot_price: 88.12           # Current price of underlying asset
-  volatility: 0.395           # Annualized volatility of the underlying asset
-  risk_free_rate: 0.0401       # Risk-free interest rate
-  dividend_yield: 0.0         # Dividend yield of the underlying asset
+# The book
+# A saved book carries no market input: the pricing feed supplies spot, the
+# rate and every option's IV.
+book:
+  dividend_yield:             # the one typed pricing input
+    value: 0.0
+    confirmed_at: null
   underlying_quantity: 100.0  # Underlying position size (shares)
   symbol: "NFLX"              # Default symbol for positions (optional)
   contract_size: 100          # Underlying units per contract

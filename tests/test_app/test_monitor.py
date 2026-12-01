@@ -47,6 +47,7 @@ from deltadewa.marketdata import StaticProvider
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -183,7 +184,7 @@ def _app_with_spot(
     entry at all, so ``observe_spot`` degrades to ``UNAVAILABLE`` — the
     same shape a missing cache key produces in the deployed app (#293).
     """
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -226,7 +227,7 @@ def _app_with_convexity_band(
     CLAUDE.md's clock/fixture notes on not pinning a test to a policy
     value that is itself expected to move.
     """
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -293,7 +294,7 @@ def _app_with_expired_long_put(tmp_path: Path) -> ProgramDashApp:
     a second long put already past its maturity — the #375 fixture for
     the compliance strip's expired-leg caveat.
     """
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -342,7 +343,7 @@ def monitor_app(
 ) -> Iterator[MonitorAppHandle]:
     """Boot a real /monitor app (with a real IPS + a mixed-leg book)."""
     export_dir = tmp_path_factory.mktemp("monitor_app")
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         export_dir,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -400,7 +401,7 @@ def monitor_app_paid_gain(
     cannot reach.
     """
     export_dir = tmp_path_factory.mktemp("monitor_app_paid_gain")
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         export_dir,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -446,7 +447,7 @@ def monitor_app_conforming(
     shape notice has a quiet case to be tested against too.
     """
     export_dir = tmp_path_factory.mktemp("monitor_app_conforming")
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         export_dir,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,

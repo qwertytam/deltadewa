@@ -36,7 +36,6 @@ import dataclasses
 import inspect
 import math
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 
@@ -67,10 +66,11 @@ from deltadewa.ips_config import (
     IpsProgram,
     IpsTriggers,
 )
-from deltadewa.persistence import PortfolioSerializer
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
+from tests.golden_books import load_example
 from tests.ips_sections import policy_sections
 
 # §4 worked-example crash state.
@@ -126,7 +126,7 @@ def _make_appendix_book(
         if underlying_quantity is None
         else underlying_quantity
     )
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=_APPENDIX_SPOT,
         volatility=0.20,
         risk_free_rate=0.045,
@@ -174,7 +174,7 @@ def _make_call_book() -> OptionPortfolio:
     """
     valuation_date = datetime(2026, 1, 2, tzinfo=UTC)
     maturity = valuation_date + timedelta(days=round(1.5 * 365))
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=_APPENDIX_SPOT,
         volatility=0.20,
         risk_free_rate=0.045,
@@ -194,41 +194,19 @@ def _make_call_book() -> OptionPortfolio:
 
 
 def _load_canonical_example() -> OptionPortfolio:
-    """Load examples/portfolios/spx_protective_put.yaml (European), pinned."""
-    path = (
-        Path(__file__).parent.parent.parent
-        / "examples"
-        / "portfolios"
-        / "spx_protective_put.yaml"
-    )
-    result = PortfolioSerializer(Path()).import_from_yaml(
-        path,
-        default_exercise_style=ExerciseStyle.EUROPEAN,
-        valuation_date=_FIXTURE_AS_OF,
-    )
-    return result["portfolio"]
+    """Load the canonical SPX example (European), pinned."""
+    return load_example("spx_protective_put", valuation_date=_FIXTURE_AS_OF)
 
 
 def _load_golden_20m_example() -> OptionPortfolio:
-    """Load examples/portfolios/spx_tail_20m.yaml — the §4 golden book.
+    """Load the §4 golden book.
 
     Pinned for consistency with the canonical loader. This fixture's maturities
     are *relative* (``maturity_days``), so its numbers are date-invariant either
     way — see
     :meth:`TestFixtureValuationDatePins.test_golden_20m_is_valuation_date_invariant`.
     """
-    path = (
-        Path(__file__).parent.parent.parent
-        / "examples"
-        / "portfolios"
-        / "spx_tail_20m.yaml"
-    )
-    result = PortfolioSerializer(Path()).import_from_yaml(
-        path,
-        default_exercise_style=ExerciseStyle.EUROPEAN,
-        valuation_date=_FIXTURE_AS_OF,
-    )
-    return result["portfolio"]
+    return load_example("spx_tail_20m", valuation_date=_FIXTURE_AS_OF)
 
 
 def _leg_crash_vol(
@@ -787,7 +765,7 @@ class TestPerLegWingAnchor:
         )
 
         # Three probe puts: shallower than the wing, at it, and deeper than it.
-        probe = OptionPortfolio(
+        probe = FlatVolPortfolio(
             spot_price=_APPENDIX_SPOT,
             volatility=0.20,
             risk_free_rate=0.045,
@@ -1042,12 +1020,6 @@ class TestFixtureValuationDatePins:
         switched to an absolute ``maturity_date``, this fails loudly instead of
         the §4 golden quietly drifting.
         """
-        path = (
-            Path(__file__).parent.parent.parent
-            / "examples"
-            / "portfolios"
-            / "spx_tail_20m.yaml"
-        )
         shock = CrashShock(
             crash_scenario_pct=_APPENDIX_PCT,
             crash_vol_shock=_APPENDIX_VOL_SHOCK,
@@ -1056,11 +1028,7 @@ class TestFixtureValuationDatePins:
         )
 
         def measure(as_of: datetime) -> tuple[float, float, float]:
-            portfolio = PortfolioSerializer(Path()).import_from_yaml(
-                path,
-                default_exercise_style=ExerciseStyle.EUROPEAN,
-                valuation_date=as_of,
-            )["portfolio"]
+            portfolio = load_example("spx_tail_20m", valuation_date=as_of)
             return (
                 cr.hedge_value(portfolio),
                 cr.crash_hedge_value(portfolio, shock=shock),
@@ -1548,7 +1516,7 @@ class TestSkewReferenceDeltaReachesBookSurfaces:
         quantity = 23
         valuation_date = datetime(2026, 1, 2, tzinfo=UTC)
         maturity = valuation_date + timedelta(days=round(1.5 * 365))
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_APPENDIX_SPOT,
             volatility=0.20,
             risk_free_rate=0.045,

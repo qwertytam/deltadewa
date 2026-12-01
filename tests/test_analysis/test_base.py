@@ -4,7 +4,7 @@ import pytest
 
 from deltadewa.analysis.base import PortfolioAnalyzer, PortfolioAnalyzerBase
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestPortfolioAnalyzerBase:
@@ -12,7 +12,7 @@ class TestPortfolioAnalyzerBase:
 
     def test_initialization(self) -> None:
         """Test PortfolioAnalyzerBase can be instantiated."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.2,
@@ -28,7 +28,7 @@ class TestPortfolioAnalyzerBase:
 
     def test_portfolio_analyzer_composition(self) -> None:
         """Test PortfolioAnalyzer includes all mixins."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.2,
@@ -54,7 +54,7 @@ class TestPortfolioAnalyzerBase:
 
     def test_empty_portfolio(self) -> None:
         """Test analyzer with empty portfolio."""
-        portfolio = OptionPortfolio()
+        portfolio = FlatVolPortfolio()
         analyzer = PortfolioAnalyzer(portfolio)
 
         # Should not raise errors on empty portfolio

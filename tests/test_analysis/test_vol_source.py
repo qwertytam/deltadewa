@@ -42,6 +42,7 @@ from deltadewa.ips_config import ChainSource, IpsPricingFeed
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.vol_quote import BeyondChainError
+from tests.book_helpers import FlatVolPortfolio
 from tests.chain_builders import (
     DECEMBER,
     DIVIDEND,
@@ -331,7 +332,7 @@ class TestThePortfolioHook:
             maturity=book.valuation_date + timedelta(days=200),
         )
 
-        assert quote == VolQuote(book.volatility, VolOrigin.BOOK_FLAT)
+        assert quote == VolQuote(book.flat_volatility, VolOrigin.BOOK_FLAT)
 
     def test_with_a_source_it_asks_the_source_and_takes_a_datetime(
         self,
@@ -404,14 +405,16 @@ class TestCandidatesUseIt:
             strike=_SPOT * 0.8,
             maturity_years=1.0,
             shock=shock,
-            vol=book.volatility,
+            vol=book.flat_volatility,
         )
 
         assert flat.premium == pytest.approx(explicit.premium)
         assert flat.per_contract_payoff == pytest.approx(
             explicit.per_contract_payoff,
         )
-        assert flat.vol_quote == VolQuote(book.volatility, VolOrigin.BOOK_FLAT)
+        assert flat.vol_quote == VolQuote(
+            book.flat_volatility, VolOrigin.BOOK_FLAT
+        )
 
     def test_a_delta_solve_prices_each_trial_strike_on_its_own_vol(
         self,
@@ -451,7 +454,7 @@ class TestCandidatesUseIt:
         Pinned to the chain's own session date, never the wall clock: the
         chain's expiries are absolute dates.
         """
-        book = OptionPortfolio(
+        book = FlatVolPortfolio(
             spot_price=SPOT,
             underlying_quantity=100.0,
             volatility=_BOOK_VOL,
@@ -556,7 +559,7 @@ class TestTheLadderShadowBook:
 
         assert all(not p.custom_volatility for p in shadow.positions)
         assert {p.option.volatility for p in shadow.positions} == {
-            book.volatility,
+            book.flat_volatility,
         }
 
     def test_the_shadow_book_carries_the_surface(self) -> None:
@@ -577,7 +580,7 @@ class TestRollCost:
     """A roll's new strike is priced on the surface the held leg was."""
 
     def _book_with_leg(self) -> OptionPortfolio:
-        book = OptionPortfolio(
+        book = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,
@@ -644,7 +647,7 @@ class TestRollAgreesWithCandidatesOnTheSurface:
     """Inside the listed range a roll's new strike and a candidate agree."""
 
     def _book(self) -> OptionPortfolio:
-        book = OptionPortfolio(
+        book = FlatVolPortfolio(
             spot_price=SPOT,
             underlying_quantity=100.0,
             volatility=_BOOK_VOL,

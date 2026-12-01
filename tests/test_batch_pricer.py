@@ -17,6 +17,7 @@ from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.batch_pricer import BatchPricer
 from deltadewa.constants import ExerciseStyle, FDGridResolution, OptionType
 from deltadewa.warnings import ClosedFormAccuracyWarning
+from tests.book_helpers import FlatVolPortfolio
 
 # pylint: disable=too-many-lines, missing-function-docstring
 
@@ -26,7 +27,7 @@ class TestBatchPricer:
 
     def test_single_spot_matches_american_option(self) -> None:
         """Verify BatchPricer matches OptionValuation for a single spot."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -75,7 +76,7 @@ class TestBatchPricer:
 
     def test_multiple_spots_consistency(self) -> None:
         """Verify prices are consistent across spot sweep."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,  # No underlying for clearer test
             spot_price=100.0,
             volatility=0.25,
@@ -126,7 +127,7 @@ class TestBatchPricer:
 
     def test_expired_positions_use_intrinsic(self) -> None:
         """Verify expired positions fall back to intrinsic value."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -161,7 +162,7 @@ class TestBatchPricer:
 
     def test_cache_reuses_option_for_same_date(self) -> None:
         """Verify QL environment is reused when date unchanged."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -203,7 +204,7 @@ class TestBatchPricer:
 
     def test_cache_rebuilds_on_date_change(self) -> None:
         """Verify QL environment rebuilds when date changes."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -244,7 +245,7 @@ class TestBatchPricer:
 
     def test_matches_calculate_portfolio_value_at(self) -> None:
         """Verify BatchPricer matches _calculate_portfolio_value_at exactly."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -296,7 +297,7 @@ class TestBatchPricer:
 
     def test_underlying_position_included(self) -> None:
         """Verify underlying shares are included in total."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=1000.0,
             spot_price=100.0,
             volatility=0.25,
@@ -324,7 +325,7 @@ class TestBatchPricer:
 
     def test_mixed_expired_and_alive(self) -> None:
         """Verify correct handling when some positions expired, some alive."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -385,7 +386,7 @@ class TestBatchPricer:
 
     def test_clear_cache(self) -> None:
         """Verify cache clearing works."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -420,7 +421,7 @@ class TestBatchPricer:
 
     def test_multiple_positions_cache(self) -> None:
         """Verify cache handles multiple positions correctly."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -465,7 +466,7 @@ class TestBatchPricer:
 
     def test_put_option_pricing(self) -> None:
         """Test BatchPricer works correctly for put options."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -514,7 +515,7 @@ class TestBatchPricer:
 
     def test_expired_put_intrinsic(self) -> None:
         """Test expired put uses correct intrinsic value."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -560,7 +561,7 @@ def _make_atm_call_portfolio(
     underlying_qty: float = 0.0,
 ) -> OptionPortfolio:
     """Return a portfolio with a single ATM call."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         underlying_quantity=underlying_qty,
         spot_price=spot,
         volatility=vol,
@@ -579,7 +580,7 @@ def _make_atm_call_portfolio(
 
 def _make_multi_position_portfolio(n: int = 4) -> OptionPortfolio:
     """Return a portfolio with n ATM calls at staggered maturities."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         underlying_quantity=0.0,
         spot_price=100.0,
         volatility=0.25,
@@ -662,7 +663,7 @@ class TestBatchPricerClosedForm:
 
     def test_closed_form_put_close_to_fd(self) -> None:
         """BS2002 price for ATM put should be within 2% of FD price."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -699,7 +700,7 @@ class TestBatchPricerClosedForm:
 
     def test_closed_form_european_uses_analytic_engine(self) -> None:
         """European options use analytic BS regardless of use_closed_form."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -751,7 +752,7 @@ class TestBatchPricerClosedForm:
         Expired positions must use intrinsic value even with
         closed_form=True.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -834,7 +835,7 @@ class TestClosedFormAccuracyWarning:
         spot=125, strike=100 → S/K = 1.25, which is 25% ITM.
         deep_itm_ratio = 1/0.85 ≈ 1.176, so 1.25 > 1.176 → warning fires.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=125.0,  # spot ABOVE strike → call is ITM
             volatility=0.25,
@@ -857,7 +858,7 @@ class TestClosedFormAccuracyWarning:
         spot=75, strike=100 → K/S ≈ 1.333, which is 33% ITM.
         deep_itm_ratio = 1/0.85 ≈ 1.176, so 1.333 > 1.176 → warning fires.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=75.0,  # spot BELOW strike → put is ITM
             volatility=0.25,
@@ -875,7 +876,7 @@ class TestClosedFormAccuracyWarning:
 
     def _short_dated_put_portfolio(self, days: int = 3) -> OptionPortfolio:
         """Portfolio with a short-dated ATM put."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -893,7 +894,7 @@ class TestClosedFormAccuracyWarning:
 
     def _high_vol_portfolio(self, vol: float = 0.90) -> OptionPortfolio:
         """Portfolio with very high implied volatility."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=vol,
@@ -1202,7 +1203,7 @@ class TestBatchPricerThreading:
 
         Parallel pricer handles an underlying-only portfolio without errors.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=1000.0,
             spot_price=100.0,
             volatility=0.25,
@@ -1218,7 +1219,7 @@ class TestBatchPricerThreading:
 
     def test_parallel_expired_positions_handled(self) -> None:
         """Parallel pricer handles expired positions correctly."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             volatility=0.25,
@@ -1253,7 +1254,7 @@ class TestBatchPricerThreading:
 
     def test_parallel_warning_emitted_once_per_position(self) -> None:
         """Accuracy warning fires once per position in parallel mode."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=125.0,
             volatility=0.25,

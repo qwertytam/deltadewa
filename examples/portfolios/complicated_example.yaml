@@ -1,14 +1,14 @@
 # Portfolio Configuration Example
-# This file demonstrates how to configure market parameters and portfolio positions
+# This file demonstrates how to write a book and its positions
 # Copy this file to 'portfolio_config.yaml' in the notebook directory to use it
 
-# Market Parameters
-# These define the underlying asset and market conditions
-market_parameters:
-  spot_price: 100.0          # Current price of underlying asset
-  volatility: 0.25           # Annual volatility (0.25 = 25%)
-  risk_free_rate: 0.05       # Annual risk-free rate (0.05 = 5%)
-  dividend_yield: 0.02       # Annual dividend yield (0.02 = 2%)
+# The book
+# A saved book carries no market input: the pricing feed supplies spot, the
+# rate and every option's IV.
+book:
+  dividend_yield:             # the one typed pricing input
+    value: 0.02
+    confirmed_at: null
   underlying_quantity: 1000.0  # Underlying position size (shares)
   symbol: "SPY"              # Default symbol for positions (optional)
   contract_size: 100         # Underlying units per contract
@@ -104,4 +104,4 @@ positions:
 # - Quantities: positive = long position, negative = short position
 # - For maturity, use either 'maturity_days' (relative) or 'maturity_date' (absolute)
 # - maturity_date format: "YYYY-MM-DD" (e.g., "2026-01-18")
-# - Symbol is optional and defaults to the value in market_parameters
+# - Symbol is optional and defaults to the value in book

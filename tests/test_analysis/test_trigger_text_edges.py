@@ -42,9 +42,9 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.app.pages.design.planning.roll_status import _dte_text
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsConfig, load_ips_config
-from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 
 from .test_roll_by import _book, _convexity, _ips, _put
@@ -299,7 +299,7 @@ class TestABufferLegKeepsItsDate:
             entry_spot=6_300.0,
             entry_date=datetime(2026, 8, 3, tzinfo=UTC),
         )
-        book = OptionPortfolio(spot_price=6_300.0, valuation_date=as_of)
+        book = FlatVolPortfolio(spot_price=6_300.0, valuation_date=as_of)
         book.positions.append(position)
 
         (record,) = evaluate_roll_status(book, ips)

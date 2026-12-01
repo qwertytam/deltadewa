@@ -100,6 +100,7 @@ from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.reporting.program_report import build_protection_section
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today, program_date
 from tests.ips_sections import policy_sections
 
@@ -195,7 +196,7 @@ def _portfolio_with(
     *positions: OptionPosition,
     underlying_quantity: float = 0.0,
 ) -> OptionPortfolio:
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=_SPOT,
         underlying_quantity=underlying_quantity,
         default_exercise_style=ExerciseStyle.EUROPEAN,

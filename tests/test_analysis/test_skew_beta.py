@@ -9,6 +9,7 @@ from deltadewa.analysis.repricing import MarketShock, reprice_portfolio
 from deltadewa.analysis.skew_beta import SKEW_BETA_BUMP_VOL, calculate_skew_beta
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 
 _ANCHOR = 0.10
@@ -18,7 +19,7 @@ def _book(
     *legs: tuple[float, int, OptionType],
     underlying_quantity: float = 1_000.0,
 ) -> OptionPortfolio:
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=100.0,
         volatility=0.20,
         risk_free_rate=0.04,

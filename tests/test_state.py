@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from deltadewa import OptionPortfolio, create_empty_portfolio
+from deltadewa import create_empty_portfolio
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.persistence import PortfolioSerializer
 from deltadewa.reporting import PortfolioLogger
@@ -18,7 +18,9 @@ from deltadewa.state import (
     ConfirmationRequiredError,
     ProgramState,
 )
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 
 # Seeded off the program clock, not pinned: a fixed literal drifts into
 # the past under the clock-shift probe and expires the book (#321/#343).
@@ -39,7 +41,7 @@ _CONCURRENCY_MATURITY = days_from_today(365)
 
 
 def _load(tmp_path: Path) -> ProgramState:
-    return ProgramState.load(
+    return FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -182,7 +184,7 @@ def _force_autosave_failure(
 
 def _other_portfolio_export(tmp_path: Path, filename: str) -> Path:
     """Write a standalone portfolio export, independent of any ProgramState."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=200.0,
         volatility=0.25,
         symbol="OTHER",
@@ -241,7 +243,7 @@ class TestLoad:
 class TestBootWiresExerciseStyleFromIps:
     """#295: pricing.exercise_style must reach the portfolio at boot.
 
-    Every case here calls ``ProgramState.load()`` — the same classmethod
+    Every case here calls ``FlatFeedState.load()`` — the same classmethod
     ``wsgi.py``, ``weekly_report.py`` and ``import_portfolio.py`` call to
     boot — without passing ``default_exercise_style=``, so a green test
     here means the real boot path wires it, not that a test double does.
@@ -254,7 +256,7 @@ class TestBootWiresExerciseStyleFromIps:
         """No prior state file — the empty-portfolio branch still wires it."""
         ips_path = _write_ips_fixture(tmp_path)
 
-        state = ProgramState.load(tmp_path, ips_path=ips_path)
+        state = FlatFeedState.load(tmp_path, ips_path=ips_path)
 
         assert state.loaded_from is None
         assert state.portfolio.default_exercise_style is ExerciseStyle.EUROPEAN
@@ -272,7 +274,7 @@ class TestBootWiresExerciseStyleFromIps:
         real caller passed anything.
         """
         ips_path = _write_ips_fixture(tmp_path)
-        first = ProgramState.load(tmp_path, ips_path=ips_path)
+        first = FlatFeedState.load(tmp_path, ips_path=ips_path)
         first.add_position(
             strike_price=100.0,
             maturity_date=_MATURITY,
@@ -281,7 +283,7 @@ class TestBootWiresExerciseStyleFromIps:
             exercise_style=ExerciseStyle.EUROPEAN,
         )
 
-        second = ProgramState.load(tmp_path, ips_path=ips_path)
+        second = FlatFeedState.load(tmp_path, ips_path=ips_path)
 
         assert second.loaded_from == tmp_path / STATE_FILENAME
         assert second.portfolio.default_exercise_style is ExerciseStyle.EUROPEAN
@@ -293,7 +295,7 @@ class TestBootWiresExerciseStyleFromIps:
         """A caller-supplied style is not overwritten by the IPS default."""
         ips_path = _write_ips_fixture(tmp_path)
 
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             tmp_path,
             ips_path=ips_path,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -306,7 +308,7 @@ class TestBootWiresExerciseStyleFromIps:
         tmp_path: Path,
     ) -> None:
         """No IPS to read from — unchanged pre-#295 behaviour, not a crash."""
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
         )
@@ -372,7 +374,7 @@ class TestNonDestructiveMutatorsAutosave:
 
         assert state.dirty is False
         reloaded = _load(tmp_path)
-        assert reloaded.portfolio.volatility == pytest.approx(0.42)
+        assert reloaded.portfolio.flat_volatility == pytest.approx(0.42)
 
     def test_set_underlying_quantity(self, tmp_path: Path) -> None:
         state = _load(tmp_path)
@@ -386,7 +388,7 @@ class TestNonDestructiveMutatorsAutosave:
     def test_update_market_conditions(self, tmp_path: Path) -> None:
         state = _load(tmp_path)
 
-        state.update_market_conditions(spot_price=123.0)
+        state.set_market(spot_price=123.0)
 
         assert state.dirty is False
         reloaded = _load(tmp_path)
@@ -455,7 +457,7 @@ class TestListImportCandidates:
     ) -> None:
         export_dir = tmp_path / "exports"
         examples_dir = tmp_path / "examples"
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             export_dir,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -476,7 +478,7 @@ class TestListImportCandidates:
 
     def test_excludes_the_live_autosave_file(self, tmp_path: Path) -> None:
         export_dir = tmp_path / "exports"
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             export_dir,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -498,7 +500,7 @@ class TestListImportCandidates:
         self,
         tmp_path: Path,
     ) -> None:
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             tmp_path / "exports",
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -723,7 +725,7 @@ class TestExternalWriteDetection:
         # deltadewa.app.import_portfolio ...`: a second, independent
         # ProgramState against the same directory, never touching
         # `worker`.
-        cli = ProgramState.load(
+        cli = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -777,7 +779,7 @@ class TestExternalWriteDetection:
         worker_loaded_at_before = worker.loaded_at
         assert worker_written_by_before == "app"
 
-        cli = ProgramState.load(
+        cli = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -1019,7 +1021,7 @@ class TestConcurrency:
                     # Interleave the locked reader too: this is the path
                     # that used to raise "list changed size during
                     # iteration" against a concurrent append.
-                    assert isinstance(state.positions_snapshot(), tuple)
+                    assert isinstance(list(state.portfolio.positions), tuple)
             except BaseException as exc:  # pylint: disable=broad-exception-caught
                 with errors_lock:
                     errors.append(exc)

@@ -28,7 +28,7 @@ from deltadewa.analysis.roll_planner import leg_action_label
 from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.constants import CALENDAR_DAYS_PER_MONTH
 from deltadewa.ips_config import load_ips_config
-from deltadewa.state import ProgramState
+from tests.state_helpers import FlatFeedState
 
 from .conftest import EXAMPLE_IPS
 from .roll_book import (
@@ -93,7 +93,7 @@ class TestTheSmokeBookCoversEveryAction:
     """
 
     def test_every_leg_lands_on_its_action(self, tmp_path: Path) -> None:
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             tmp_path,
             ips_path=EXAMPLE_IPS,
             examples_dir=tmp_path / "examples",
@@ -117,7 +117,7 @@ class TestTheSmokeBookCoversEveryAction:
         tmp_path: Path,
     ) -> None:
         """DELAY and CHECKED both need convexity in band; so does this."""
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             tmp_path,
             ips_path=EXAMPLE_IPS,
             examples_dir=tmp_path / "examples",

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestPortfolioConsistency:
@@ -11,7 +11,7 @@ class TestPortfolioConsistency:
 
     def test_portfolio_initialization_sets_symbol(self) -> None:
         """Verify portfolio has a symbol on init."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             symbol="SPX",
             spot_price=4000,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -20,7 +20,7 @@ class TestPortfolioConsistency:
 
     def test_add_position_inherits_symbol(self) -> None:
         """Verify adding a position automatically inherits portfolio symbol."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             symbol="TSLA",
             spot_price=200,
             default_exercise_style=ExerciseStyle.AMERICAN,

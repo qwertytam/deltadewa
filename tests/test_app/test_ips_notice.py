@@ -24,6 +24,7 @@ from deltadewa.app.pages import design, monitor
 from deltadewa.constants import ExerciseStyle
 from deltadewa.marketdata import StaticProvider
 from deltadewa.state import ProgramState
+from tests.state_helpers import FlatFeedState
 
 _EXAMPLE_IPS = (
     Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
@@ -49,7 +50,7 @@ def _write_invalid_ips(tmp_path: Path) -> Path:
 
 
 def _invalid_ips_state(tmp_path: Path) -> ProgramState:
-    return ProgramState.load(
+    return FlatFeedState.load(
         tmp_path,
         ips_path=_write_invalid_ips(tmp_path),
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -112,7 +113,7 @@ class TestProgramStateCarriesTheReason:
             encoding="utf-8",
         )
 
-        state = ProgramState.load(tmp_path, ips_path=ips_path)
+        state = FlatFeedState.load(tmp_path, ips_path=ips_path)
 
         assert state.ips_config is not None
         assert state.ips_load_error is None
@@ -179,7 +180,7 @@ class TestBothPagesRenderTheReason:
             _EXAMPLE_IPS.read_text(encoding="utf-8"),
             encoding="utf-8",
         )
-        state = ProgramState.load(tmp_path, ips_path=ips_path)
+        state = FlatFeedState.load(tmp_path, ips_path=ips_path)
         provider = StaticProvider(spot_prices={"SPX": 5000.0}, vix=18.0)
         app = create_app(state=state, market_data=provider, ips_config=None)
 

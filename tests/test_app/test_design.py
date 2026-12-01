@@ -74,11 +74,12 @@ from deltadewa.app.pages.design.planning.market_env import (
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
 from deltadewa.persistence import PortfolioSerializer
-from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.reporting import PortfolioLogger
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.state import ProgramState
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -98,7 +99,7 @@ _MATURITY_STR = _MATURITY.strftime("%Y-%m-%d")
 
 def _app_with_ips(tmp_path: Path) -> ProgramDashApp:
     """Boot a /design app against a real IPS config."""
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -113,7 +114,7 @@ def _app_with_ips(tmp_path: Path) -> ProgramDashApp:
 
 def _app_without_ips(tmp_path: Path) -> ProgramDashApp:
     """Boot a /design app whose IPS path deliberately doesn't resolve."""
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / "does-not-exist-ips.yaml",
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -221,7 +222,7 @@ def _unwrap_graph(component: Component) -> dcc.Graph:
 
 def _write_other_export(tmp_path: Path) -> Path:
     """Write a standalone portfolio export, independent of any ProgramState."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=200.0,
         volatility=0.25,
         symbol="OTHER",
@@ -312,7 +313,7 @@ class TestMutationsPersist:
 
         assert version == 1
         assert state.dirty is False
-        reloaded = ProgramState.load(
+        reloaded = FlatFeedState.load(
             tmp_path,
             ips_path=_EXAMPLE_IPS_YAML,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -419,7 +420,7 @@ class TestMarkInputsReviewed:
 
         design._mark_inputs_reviewed_logic(version=0, state=state)
 
-        reloaded = ProgramState.load(
+        reloaded = FlatFeedState.load(
             tmp_path,
             ips_path=_EXAMPLE_IPS_YAML,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -3210,7 +3211,7 @@ class TestTotalUnderlyingValueReadout:
     def test_reconciles_with_the_domain_method(self, tmp_path: Path) -> None:
         app = _app_with_ips(tmp_path)
         app.program_state.set_underlying_quantity(1_234.0)
-        app.program_state.update_market_conditions(spot_price=4_567.0)
+        app.program_state.set_market(spot_price=4_567.0)
         portfolio = app.program_state.portfolio
 
         readout = design._total_underlying_value_readout(portfolio)
@@ -3232,7 +3233,7 @@ class TestTotalUnderlyingValueReadout:
             design._total_underlying_value_readout(app.program_state.portfolio),
         )
 
-        app.program_state.update_market_conditions(spot_price=9_999.0)
+        app.program_state.set_market(spot_price=9_999.0)
         after = _collect_text(
             design._total_underlying_value_readout(app.program_state.portfolio),
         )
@@ -3771,7 +3772,7 @@ def design_app(
     between them.
     """
     export_dir = tmp_path_factory.mktemp("design_app")
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         export_dir,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,

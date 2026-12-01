@@ -187,24 +187,3 @@ class TestVolRegimeTypes:
         regime = VolRegime(50.0, VolRegimeBasis.NORMALIZED, None, None)
         with pytest.raises(AttributeError):
             regime.value = 0.0  # type: ignore[misc]
-
-
-class TestCalculateVolRegimePercentileMethod:
-    """HealthMixin.calculate_vol_regime_percentile delegates to the core."""
-
-    def test_history_gives_percentile_value(self) -> None:
-        """With history, the method returns the true-percentile value."""
-        value = _analyzer(0.16).calculate_vol_regime_percentile(
-            vix_history=[10.0, 12.0, 14.0, 16.0, 18.0, 20.0],
-            historical_vol_low=0.15,
-            historical_vol_high=0.35,
-        )
-        assert value == pytest.approx(4 / 6 * 100)
-
-    def test_no_history_returns_normalized_value(self) -> None:
-        """Without history, the method returns the normalized figure."""
-        value = _analyzer(0.25).calculate_vol_regime_percentile(
-            historical_vol_low=0.15,
-            historical_vol_high=0.35,
-        )
-        assert value == pytest.approx(50.0)

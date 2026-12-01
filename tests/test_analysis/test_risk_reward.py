@@ -6,7 +6,7 @@ import numpy as np
 
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestRiskRewardMixin:
@@ -14,7 +14,7 @@ class TestRiskRewardMixin:
 
     def test_risk_reward_analysis_basic(self) -> None:
         """Test basic risk_reward_analysis method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             risk_free_rate=0.05,
@@ -53,7 +53,7 @@ class TestRiskRewardMixin:
 
     def test_risk_reward_analysis_long_call(self) -> None:
         """Test risk_reward_analysis with long call strategy."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -77,7 +77,7 @@ class TestRiskRewardMixin:
 
     def test_risk_reward_analysis_short_call(self) -> None:
         """Test risk_reward_analysis with short call strategy."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -101,7 +101,7 @@ class TestRiskRewardMixin:
 
     def test_risk_reward_analysis_iron_condor(self) -> None:
         """Test risk_reward_analysis with iron condor strategy."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -145,7 +145,7 @@ class TestRiskRewardMixin:
 
     def test_risk_reward_analysis_empty_portfolio(self) -> None:
         """Test risk_reward_analysis with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0, default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)
@@ -159,7 +159,7 @@ class TestRiskRewardMixin:
 
     def test_format_risk_reward_summary_basic(self) -> None:
         """Test format_risk_reward_summary returns string."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -184,7 +184,7 @@ class TestRiskRewardMixin:
 
     def test_format_risk_reward_summary_sections(self) -> None:
         """Test format_risk_reward_summary contains expected sections."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             underlying_quantity=100.0,  # Add underlying for total section
@@ -211,7 +211,7 @@ class TestRiskRewardMixin:
 
     def test_format_risk_reward_summary_empty_portfolio(self) -> None:
         """Test format_risk_reward_summary with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0, default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)
@@ -224,7 +224,7 @@ class TestRiskRewardMixin:
 
     def test_print_risk_reward_summary_no_error(self) -> None:
         """Test print_risk_reward_summary doesn't raise exceptions."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -250,7 +250,7 @@ class TestRiskRewardMixin:
 
     def test_risk_reward_analysis_with_spot_range(self) -> None:
         """Test risk_reward_analysis with custom spot_range."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -289,7 +289,7 @@ class TestFormatRiskRewardSummaryCharacterization:
         total section: net_debit > 0 so the loss line gets a pct
         suffix; profit is unlimited so no risk/reward ratio line.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -332,7 +332,7 @@ class TestFormatRiskRewardSummaryCharacterization:
         """Unlimited loss ('naked short positions'), bounded profit
         with no pct suffix since net_debit < 0 (net credit).
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -379,7 +379,7 @@ class TestFormatRiskRewardSummaryCharacterization:
         that's an existing quirk of the current code, pinned as-is.
         max_profit_total is unlimited via the long underlying position.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             underlying_quantity=100.0,
@@ -439,7 +439,7 @@ class TestFormatRiskRewardSummaryCharacterization:
         is bounded but its line has no pct suffix as a result. This is
         an existing quirk of the current code, pinned as-is.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             underlying_quantity=-50.0,
@@ -487,7 +487,7 @@ class TestFormatRiskRewardSummaryCharacterization:
         long underlying. Options loss/profit are both bounded, which
         also exercises the risk/reward ratio section.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             underlying_quantity=100.0,
@@ -552,7 +552,7 @@ class TestFormatRiskRewardSummaryCharacterization:
         genuine 30-day spread. The pricing lines above are unchanged,
         because QuantLib never saw the floored count.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.3,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -601,7 +601,7 @@ class TestFormatRiskRewardSummaryCharacterization:
         """Empty portfolio: net_debit is 0 (credit branch), no
         breakevens, no total section, no ratio section.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0, default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)

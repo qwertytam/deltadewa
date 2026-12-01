@@ -38,6 +38,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import policy_sections
 
 _SPOT = 6600.0
@@ -58,7 +59,7 @@ def _make_mixed_leg_book() -> OptionPortfolio:
     Deliberately not all-long-puts, so the pinning test exercises a book
     where an all-legs repricer and a puts-only repricer would disagree.
     """
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=_SPOT,
         volatility=0.20,
         risk_free_rate=0.045,
@@ -345,7 +346,7 @@ class TestNoLongPuts:
 
     def test_empty_portfolio_does_not_raise(self) -> None:
         """An empty portfolio (no positions at all) reprices without error."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             default_exercise_style=ExerciseStyle.EUROPEAN,
             valuation_date=_VALUATION_DATE,
@@ -365,7 +366,7 @@ class TestNoLongPuts:
 
     def test_all_calls_book_does_not_raise(self) -> None:
         """A book with only (long) calls, no puts, reprices without error."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             volatility=0.20,
             risk_free_rate=0.045,

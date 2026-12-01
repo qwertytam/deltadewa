@@ -1,4 +1,4 @@
-"""MarketData.app as the chain source (9b, ``chain_source: marketdata``).
+"""MarketData.app, the pricing feed's chain source (9b).
 
 Synthetic responses only (``tests/marketdata_builders``): the contracts are
 priced by this repo's own engine; no network, no vendor payload.
@@ -17,12 +17,10 @@ import pytest
 import requests
 
 from deltadewa.constants import OptionType
-from deltadewa.ips_config import ChainSource, load_ips_config
 from deltadewa.marketdata import (
     CboeFredProvider,
     MarketDataError,
     Source,
-    read_only_provider_for,
 )
 from deltadewa.marketdata import refresh as refresh_module
 from deltadewa.marketdata.marketdata_chain import (
@@ -350,14 +348,13 @@ class TestFetch:
 
 
 class TestProvider:
-    """The provider fetches, caches and reads per chain source."""
+    """The provider fetches, caches and reads the MarketData chain."""
 
     def _writer(self, tmp_path: Path, session: MagicMock) -> CboeFredProvider:
         return CboeFredProvider(
             cache_dir=tmp_path,
             session=session,
             force_fetch=True,
-            chain_source=ChainSource.MARKETDATA,
             marketdata_token=_TOKEN,
         )
 
@@ -386,27 +383,12 @@ class TestProvider:
         reader = CboeFredProvider(
             cache_dir=tmp_path,
             read_only=True,
-            chain_source=ChainSource.MARKETDATA,
         )
 
         read = reader.get_option_chain("SPX")
 
         assert read.value.session_date == written.value.session_date
         assert read.source in {Source.CACHED, Source.STALE}
-
-    def test_a_reader_with_no_chain_source_never_sees_it(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        self._writer(tmp_path, _dated_session()).get_option_chain("SPX")
-
-        reader = CboeFredProvider(
-            cache_dir=tmp_path,
-            read_only=True,
-            chain_source=ChainSource.NONE,
-        )
-        with pytest.raises(MarketDataError):
-            reader.get_option_chain("SPX")
 
     def test_prev_keeps_the_previous_session_only(
         self,
@@ -436,7 +418,6 @@ class TestProvider:
             cache_dir=tmp_path,
             session=_dated_session(),
             force_fetch=True,
-            chain_source=ChainSource.MARKETDATA,
         )
 
         with pytest.raises(MarketDataError):
@@ -444,39 +425,8 @@ class TestProvider:
         assert not (tmp_path / "mdchain_SPX.json").exists()
 
 
-class TestTheAppReadsThePolicysSource:
-    """read_only_provider_for wires pricing_feed.chain_source (boot path)."""
-
-    def test_a_marketdata_policy_reads_the_marketdata_entry(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        cache = tmp_path / "cache"
-        monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(cache))
-        CboeFredProvider(
-            cache_dir=cache,
-            session=_dated_session(),
-            force_fetch=True,
-            chain_source=ChainSource.MARKETDATA,
-            marketdata_token=_TOKEN,
-        ).get_option_chain("SPX")
-        ips_path = tmp_path / "ips.yaml"
-        ips_path.write_text(
-            _EXAMPLE_IPS.read_text().replace(
-                "  chain_source: none ",
-                "  chain_source: marketdata ",
-                1,
-            ),
-        )
-
-        provider = read_only_provider_for(load_ips_config(ips_path))
-
-        assert provider.get_option_chain("SPX").value.quotes
-
-
 class TestTheRefreshJob:
-    """main() with ``chain_source: marketdata``, end to end."""
+    """main() fetching the MarketData chain, end to end."""
 
     def _run(
         self,
@@ -500,13 +450,7 @@ class TestTheRefreshJob:
         else:
             monkeypatch.setenv("MARKETDATA_TOKEN", token)
         ips_path = tmp_path / "ips.yaml"
-        ips_path.write_text(
-            _EXAMPLE_IPS.read_text().replace(
-                "  chain_source: none ",
-                "  chain_source: marketdata ",
-                1,
-            ),
-        )
+        ips_path.write_text(_EXAMPLE_IPS.read_text())
         self.session = session
         with (
             patch.object(

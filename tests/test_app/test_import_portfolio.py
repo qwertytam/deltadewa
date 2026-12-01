@@ -20,7 +20,8 @@ from deltadewa.app.factory import create_app
 from deltadewa.app.import_portfolio import main
 from deltadewa.constants import ExerciseStyle
 from deltadewa.marketdata import StaticProvider
-from deltadewa.state import STATE_FILENAME, ProgramState
+from deltadewa.state import STATE_FILENAME
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,7 +43,7 @@ def live_worker(tmp_path: Path) -> Iterator[str]:
     this server holds a third, independent one, both pointed at the same
     ``tmp_path``.
     """
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -80,7 +81,7 @@ def test_import_writes_state_the_app_then_loads(
     state_path = tmp_path / STATE_FILENAME
     assert state_path.exists()
 
-    reloaded = ProgramState.load(tmp_path)
+    reloaded = FlatFeedState.load(tmp_path)
     assert reloaded.loaded_from == state_path
     assert len(reloaded.portfolio.positions) == 2
     assert reloaded.portfolio.get_symbol() == "SPX"

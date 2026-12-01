@@ -320,6 +320,7 @@ def _passing_cost() -> CostSection:
         carry_pct_of_notional=0.25,
         budget_annual_pct=1.0,
         within_budget=True,
+        unpriced_lots=0,
     )
 
 

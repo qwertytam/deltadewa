@@ -26,6 +26,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import policy_sections
 
 # ---------------------------------------------------------------------------
@@ -42,7 +43,7 @@ def _make_spx_portfolio(
     div: float = 0.015,
     exercise_style: ExerciseStyle = ExerciseStyle.EUROPEAN,
 ) -> OptionPortfolio:
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=spot,
         underlying_quantity=qty,
         volatility=vol,

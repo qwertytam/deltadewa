@@ -8,7 +8,7 @@ from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.carry import carry_vs_budget
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestCarryMixin:
@@ -16,7 +16,7 @@ class TestCarryMixin:
 
     def test_calculate_carry_metrics_empty(self) -> None:
         """Test carry metrics on empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)
@@ -39,7 +39,7 @@ class TestCarryMixin:
 
     def test_calculate_carry_metrics_with_position(self) -> None:
         """Test carry metrics with a position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -74,7 +74,7 @@ class TestCarryMixin:
 
     def test_empty_carry_metrics(self) -> None:
         """Test _empty_carry_metrics returns correct structure."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)
@@ -102,7 +102,7 @@ class TestCarryMixin:
 
     def test_create_theta_summary_table(self) -> None:
         """Test theta summary table creation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -142,7 +142,7 @@ class TestCarryMixin:
 
     def test_create_theta_summary_table_empty(self) -> None:
         """Test theta summary table with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)

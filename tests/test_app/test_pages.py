@@ -8,13 +8,13 @@ from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import design, monitor
 from deltadewa.constants import ExerciseStyle
 from deltadewa.marketdata import StaticProvider
-from deltadewa.state import ProgramState
+from tests.state_helpers import FlatFeedState
 
 _MISSING_IPS = Path("does-not-exist-ips.yaml")
 
 
 def _app(tmp_path: Path) -> ProgramDashApp:
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,

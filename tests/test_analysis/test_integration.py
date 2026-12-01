@@ -8,7 +8,7 @@ from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
 from deltadewa.analysis.repricing import proportional_vol
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 # pylint: disable=protected-access
 
@@ -19,7 +19,7 @@ class TestPortfolioAnalyzerIntegration:
     def test_full_analysis_workflow(self) -> None:
         """Test complete analysis workflow with all features."""
         # Create portfolio with positions
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -115,7 +115,7 @@ class TestPortfolioAnalyzerIntegration:
 
     def test_all_methods_accessible(self) -> None:
         """Test that all methods from all mixins are accessible."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -154,7 +154,7 @@ class TestPortfolioAnalyzerIntegration:
 
     def test_mixin_methods_work_together(self) -> None:
         """Test that methods from different mixins work together."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -196,7 +196,7 @@ class TestPortfolioAnalyzerIntegration:
 
     def test_portfolio_analyzer_with_complex_portfolio(self) -> None:
         """Test analyzer with complex multi-position portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=1000.0,
             spot_price=150.0,
             volatility=0.25,

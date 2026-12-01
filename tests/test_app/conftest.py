@@ -30,7 +30,7 @@ from werkzeug.serving import make_server
 from deltadewa.app.factory import create_app
 from deltadewa.constants import ExerciseStyle
 from deltadewa.marketdata import StaticProvider
-from deltadewa.state import ProgramState
+from tests.state_helpers import FlatFeedState
 
 from .roll_book import SPOT, seed_every_roll_action
 
@@ -64,7 +64,7 @@ def _serving(app: ProgramDashApp) -> Iterator[str]:
 def live_app_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     """Boot the Dash skeleton with no IPS; yield its base URL."""
     exports_dir = tmp_path_factory.mktemp("app_smoke")
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         exports_dir,
         ips_path=exports_dir / "does-not-exist-ips.yaml",
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -86,7 +86,7 @@ def live_app_with_ips_url(
     gets, not a variant with the policy passed in by hand.
     """
     exports_dir = tmp_path_factory.mktemp("app_smoke_ips")
-    state = ProgramState.load(exports_dir, ips_path=EXAMPLE_IPS)
+    state = FlatFeedState.load(exports_dir, ips_path=EXAMPLE_IPS)
     assert state.ips_config is not None
     seed_every_roll_action(state)
     market_data = StaticProvider(spot_prices={"SPX": SPOT}, vix=18.0)

@@ -16,6 +16,7 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.history_cli import main, take_mark
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,7 +25,7 @@ _IPS = "missing-ips.yaml"
 
 
 def _load(export_dir: Path) -> ProgramState:
-    return ProgramState.load(
+    return FlatFeedState.load(
         export_dir,
         ips_path=export_dir / _IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -74,7 +75,7 @@ class TestTakeMark:
     def test_same_day_keeps_the_first(self, state: ProgramState) -> None:
         """A boundary is computed once and reused, not recomputed."""
         first = take_mark(state, written_by="test")
-        state.update_market_conditions(spot_price=4000.0)
+        state.set_market(spot_price=4000.0)
         second = take_mark(state, written_by="test")
         assert not second.written
         assert second.mark == first.mark

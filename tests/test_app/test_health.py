@@ -11,6 +11,7 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider, write_cache_manifest
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 from tests.test_app.freshness_fixtures import (
     GradedProvider,
     cached_provider,
@@ -53,7 +54,7 @@ def _isolated_cache_dir(
 
 def _state(tmp_path: Path) -> ProgramState:
     """A state with no IPS loaded — ``ips_loaded`` is False here."""
-    return ProgramState.load(
+    return FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -96,7 +97,7 @@ def _fully_wired_state(
     for the phrase to still describe a healthy program.
     """
     ips_path = _write_ips_fixture(tmp_path, chain_source=chain_source)
-    state = ProgramState.load(tmp_path, ips_path=ips_path)
+    state = FlatFeedState.load(tmp_path, ips_path=ips_path)
     stamp_inputs(state.portfolio)
     return state
 
@@ -229,7 +230,7 @@ class TestHealth:
         tmp_path: Path,
     ) -> None:
         state = _state(tmp_path)
-        state.update_market_conditions(
+        state.set_market(
             spot_price=state.portfolio.spot_price + 1.0,
             risk_free_rate=state.portfolio.risk_free_rate + 0.001,
             dividend_yield=state.portfolio.dividend_yield + 0.001,
@@ -291,7 +292,7 @@ class TestHealth:
         app_state = _state(tmp_path)
         app = create_app(state=app_state, market_data=_provider())
 
-        cli_state = ProgramState.load(
+        cli_state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -358,7 +359,7 @@ class TestBootWiring:
         tmp_path: Path,
     ) -> None:
         """#295's own bug, reproduced: no IPS and no explicit override."""
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=None,
@@ -419,7 +420,7 @@ class TestBootWiring:
         app_state = _state(tmp_path)
         app = create_app(state=app_state, market_data=_provider())
 
-        cli_state = ProgramState.load(
+        cli_state = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,

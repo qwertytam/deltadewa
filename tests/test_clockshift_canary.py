@@ -28,7 +28,7 @@ import time
 
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 UTC = datetime.UTC
 
@@ -70,7 +70,7 @@ def _put_value(valuation_date: datetime.datetime | None) -> float:
     ``None`` leaves the portfolio to reach for ``datetime.now()`` itself,
     which is the code path the probe has to reach.
     """
-    book = OptionPortfolio(
+    book = FlatVolPortfolio(
         spot_price=5000.0,
         volatility=0.20,
         risk_free_rate=0.04,
@@ -103,7 +103,7 @@ class TestClockShiftProbeBites:
         date equivalent of the five-minute tolerance this used to carry.
         """
         before = _expected_trading_date(_REAL_NOW)
-        book = OptionPortfolio(spot_price=5000.0)
+        book = FlatVolPortfolio(spot_price=5000.0)
         after = _expected_trading_date(
             datetime.datetime.fromtimestamp(time.time(), tz=UTC),
         )
@@ -117,7 +117,7 @@ class TestClockShiftProbeBites:
         reverted the default to ``now()``, the bracketing test above would
         start failing intermittently rather than reporting the real cause.
         """
-        as_of = OptionPortfolio(spot_price=5000.0).valuation_date
+        as_of = FlatVolPortfolio(spot_price=5000.0).valuation_date
 
         assert as_of.tzinfo is not None
         assert (as_of.hour, as_of.minute, as_of.second, as_of.microsecond) == (

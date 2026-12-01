@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime
 
 from dash import dcc, html
+from deltadewa.portfolio.stamps import MarketParameterStamps
 
 from deltadewa.analysis.market_environment import (
     DataQuality,
@@ -22,7 +23,7 @@ from deltadewa.app.chrome import (
 )
 from deltadewa.constants import ExerciseStyle
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.stamps import MarketParameterStamps
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import PRICING_INPUTS
 
 _AS_OF = datetime(2026, 7, 29, 21, 0, tzinfo=UTC)
@@ -58,7 +59,7 @@ def _fresh_portfolio() -> OptionPortfolio:
     covered — a book with an unconfirmed input is its own test class
     below, not the default fixture.
     """
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         default_exercise_style=ExerciseStyle.EUROPEAN,
         stamps=MarketParameterStamps(
             spot_as_of=_AS_OF,
@@ -70,7 +71,7 @@ def _fresh_portfolio() -> OptionPortfolio:
 
 def _never_confirmed_portfolio() -> OptionPortfolio:
     """A book whose hand-entered inputs have never been stamped."""
-    return OptionPortfolio(default_exercise_style=ExerciseStyle.EUROPEAN)
+    return FlatVolPortfolio(default_exercise_style=ExerciseStyle.EUROPEAN)
 
 
 def _ledger(
@@ -225,7 +226,7 @@ class TestHandEnteredInputsCanTurnTheBanner:
     def test_stale_hand_entered_input_mounts_banner_with_its_age(
         self,
     ) -> None:
-        stale_portfolio = OptionPortfolio(
+        stale_portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.EUROPEAN,
             stamps=MarketParameterStamps(
                 spot_as_of=datetime(2026, 6, 1, tzinfo=UTC),  # long overdue

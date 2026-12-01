@@ -95,6 +95,7 @@ from deltadewa.reporting.program_report import (
     build_protection_section,
 )
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today, program_date
 from tests.ips_sections import policy_sections
 
@@ -148,7 +149,7 @@ def _ips() -> IpsConfig:
 
 def _book() -> OptionPortfolio:
     """A hedged book: 100 units of underlying and one long 90 put."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=_SPOT,
         underlying_quantity=100.0,
         volatility=0.20,
@@ -604,7 +605,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
 
 def _empty_book() -> OptionPortfolio:
     """No underlying and no options: nothing to measure anything against."""
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=_SPOT,
         underlying_quantity=0.0,
         volatility=0.20,
@@ -1065,6 +1066,7 @@ class TestUnmeasuredIsSaidTheSameWayEverywhere:
                 carry_pct_of_notional=0.0,
                 budget_annual_pct=2.0,
                 within_budget=True,
+                unpriced_lots=0,
             ),
             protection,
             VegaSection(

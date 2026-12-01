@@ -1,8 +1,9 @@
-market_parameters:
-  spot_price: 485.92
-  volatility: 0.266
-  risk_free_rate: 0.045
-  dividend_yield: 0.0075
+# A saved book carries no market input: the pricing feed supplies spot, the
+# rate and every option's IV.
+book:
+  dividend_yield:             # the one typed pricing input
+    value: 0.0075
+    confirmed_at: null
   underlying_quantity: 100.0
   symbol: "MSFT"
   contract_size: 100

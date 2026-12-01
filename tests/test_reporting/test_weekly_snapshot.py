@@ -82,6 +82,7 @@ def _make_report(
             carry_pct_of_notional=carry_pct_of_notional,
             budget_annual_pct=1.0,
             within_budget=within_budget,
+            unpriced_lots=0,
         ),
         protection=ProtectionSection(
             payoff_vs_premium=payoff_vs_premium,

@@ -36,6 +36,7 @@ from deltadewa.ips_config import (
 )
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.reporting.program_report import build_protection_section
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import policy_sections
 
 # Two clearly-distinct crash moves used throughout: a shallow -10% and a deep
@@ -49,7 +50,7 @@ _VOL_SHOCK = 0.15
 
 def _make_hedged_book() -> OptionPortfolio:
     """Long index + one 10%-OTM long put — a non-degenerate crash book."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=100.0,
         volatility=0.2,
         risk_free_rate=0.04,
@@ -299,7 +300,7 @@ def _make_single_leg_book() -> OptionPortfolio:
     in the book, so the all-legs value ``/monitor`` reads is exactly this
     leg's own repriced value at quantity 10 — no aggregation to account for.
     """
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=100.0,
         volatility=0.2,
         risk_free_rate=0.04,

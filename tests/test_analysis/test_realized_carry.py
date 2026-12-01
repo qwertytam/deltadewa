@@ -244,15 +244,14 @@ class TestPeriods:
         with pytest.raises(ValueError, match="one basis at both ends"):
             realized_carry(PositionHistory(), start=mark(D0), end=end)
 
-    def test_spot_age_is_reported_not_graded(self) -> None:
-        """Spot age is a fact for the reader; staleness policy is the IPS's."""
+    def test_the_end_marks_price_age_is_reported_not_graded(self) -> None:
+        """How old the end mark's close was is a fact for the reader."""
         result = realized_carry(
             PositionHistory(),
             start=mark(D0),
-            end=mark(D1, spot_as_of=at(date(2026, 11, 5))),
+            end=mark(D1, sessions_behind=4),
         )
-        assert result.start_spot_age_days is None
-        assert result.end_spot_age_days == 9
+        assert result.end_sessions_behind == 4
         assert result.reconcilable
 
     def test_no_underlying_means_no_percent(self) -> None:

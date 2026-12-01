@@ -30,6 +30,7 @@ from deltadewa.ips_config import (
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 from tests.ips_sections import policy_sections
 
@@ -276,7 +277,7 @@ class TestEvaluateRollStatus:
     """Integration tests for evaluate_roll_status."""
 
     def _portfolio_with(self, position: OptionPosition) -> OptionPortfolio:
-        portfolio = OptionPortfolio(spot_price=position.option.spot_price)
+        portfolio = FlatVolPortfolio(spot_price=position.option.spot_price)
         portfolio.positions.append(position)
         return portfolio
 
@@ -442,7 +443,7 @@ def _expiring_position(
 
 def _hedged_portfolio(*positions: OptionPosition) -> OptionPortfolio:
     """A book with an underlying, so convexity ratios are defined."""
-    portfolio = OptionPortfolio(spot_price=100.0, underlying_quantity=1000)
+    portfolio = FlatVolPortfolio(spot_price=100.0, underlying_quantity=1000)
     portfolio.positions.extend(positions)
     return portfolio
 
@@ -718,7 +719,7 @@ class TestLegConvexityContribution:
 
     def test_no_underlying_yields_none(self) -> None:
         """Degenerate case: the ratio is undefined without a protected book."""
-        portfolio = OptionPortfolio(spot_price=100.0)
+        portfolio = FlatVolPortfolio(spot_price=100.0)
         portfolio.positions.append(_expiring_position(200))
         ips = _make_ips_config()
 
@@ -728,7 +729,7 @@ class TestLegConvexityContribution:
 
     def test_empty_book_yields_no_records(self) -> None:
         """Degenerate case: nothing to decompose."""
-        portfolio = OptionPortfolio(spot_price=100.0, underlying_quantity=1000)
+        portfolio = FlatVolPortfolio(spot_price=100.0, underlying_quantity=1000)
         ips = _make_ips_config()
 
         assert evaluate_roll_status(portfolio, ips, current_spot=100.0) == []
@@ -764,7 +765,7 @@ class TestRallyTrigger:
             entry_spot=100.0,
             entry_date=days_from_today(-30),
         )
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=spot,
             underlying_quantity=1000,
         )

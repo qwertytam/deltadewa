@@ -55,6 +55,7 @@ from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 from tests.ips_sections import policy_sections
 
@@ -139,7 +140,7 @@ def _buffer_days(*, closed: bool = False) -> int:
 
 
 def _book(*positions: OptionPosition) -> OptionPortfolio:
-    book = OptionPortfolio(spot_price=positions[0].option.spot_price)
+    book = FlatVolPortfolio(spot_price=positions[0].option.spot_price)
     book.positions.extend(positions)
     return book
 

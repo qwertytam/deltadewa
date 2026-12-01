@@ -14,13 +14,14 @@ from datetime import UTC, datetime, timedelta
 from deltadewa.app.shape_notice import shape_notice_text
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 _EXPIRY = datetime.now(tz=UTC) + timedelta(days=90)
 
 
 def _make_portfolio(*, underlying_quantity: float = 0.0) -> OptionPortfolio:
     """Build a bare portfolio with no positions."""
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=5000.0,
         underlying_quantity=underlying_quantity,
         volatility=0.20,

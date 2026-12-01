@@ -12,26 +12,25 @@ from deltadewa.analysis.volatility import (
     restore_volatilities,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestCalculatePortfolioAvgVolatility:
     """Test cases for calculate_portfolio_avg_volatility function."""
 
-    def test_empty_portfolio_returns_portfolio_volatility(self) -> None:
-        """Test that empty portfolio returns portfolio-level volatility."""
-        portfolio = OptionPortfolio(
+    def test_empty_portfolio_has_no_average_volatility(self) -> None:
+        """With no priced lot there is no average: unmeasured, not 0."""
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
         )
 
-        avg_vol = calculate_portfolio_avg_volatility(portfolio)
-        assert avg_vol == pytest.approx(0.25, rel=1e-4)
+        assert calculate_portfolio_avg_volatility(portfolio) is None
 
     def test_single_position(self) -> None:
         """Test vega-weighted average with single position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -52,7 +51,7 @@ class TestCalculatePortfolioAvgVolatility:
 
     def test_multi_position_weighted_average(self) -> None:
         """Test vega-weighted average with multiple positions."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -83,7 +82,7 @@ class TestCalculatePortfolioAvgVolatility:
 
     def test_negative_position_uses_absolute_vega(self) -> None:
         """Test that negative positions use absolute vega for weighting."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -114,7 +113,7 @@ class TestCalculatePortfolioAvgVolatility:
 
     def test_zero_vega_positions_fallback(self) -> None:
         """Test fallback when all positions have zero vega."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -142,7 +141,7 @@ class TestApplyProportionalVolatilityShift:
 
     def test_proportional_scaling(self) -> None:
         """Test proportional scaling maintains volatility structure."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -192,7 +191,7 @@ class TestApplyProportionalVolatilityShift:
 
     def test_uniform_shift(self) -> None:
         """Test uniform shift sets all positions to target."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -232,7 +231,7 @@ class TestApplyProportionalVolatilityShift:
 
     def test_zero_avg_vol_edge_case(self) -> None:
         """Test handling when current average volatility is near zero."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.01,  # Very small but non-zero to avoid QuantLib issues
@@ -262,7 +261,7 @@ class TestApplyProportionalVolatilityShift:
 
     def test_returns_original_volatilities_dict(self) -> None:
         """Test that function returns dict of original volatilities."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -294,7 +293,7 @@ class TestRestoreVolatilities:
 
     def test_basic_restore(self) -> None:
         """Test basic restoration of volatilities."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -347,7 +346,7 @@ class TestRestoreVolatilities:
 
     def test_partial_restore_missing_indices(self) -> None:
         """Test restore handles missing position indices gracefully."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -374,7 +373,7 @@ class TestRestoreVolatilities:
 
     def test_empty_restore_dict(self) -> None:
         """Test restore with empty dict does nothing."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -403,7 +402,7 @@ class TestGetVolatilityStats:
 
     def test_empty_portfolio_returns_empty_dict(self) -> None:
         """Test that empty portfolio returns empty dict."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -414,7 +413,7 @@ class TestGetVolatilityStats:
 
     def test_populated_portfolio_has_expected_keys(self) -> None:
         """Test that stats dict has all expected keys."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -438,15 +437,13 @@ class TestGetVolatilityStats:
             "max_volatility",
             "std_volatility",
             "num_positions",
-            "num_custom_vol",
-            "portfolio_volatility",
             "volatility_range",
         }
         assert set(stats.keys()) == expected_keys
 
     def test_single_position_stats(self) -> None:
         """Test stats with single position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -464,16 +461,14 @@ class TestGetVolatilityStats:
         stats = get_volatility_stats(portfolio)
 
         assert stats["num_positions"] == 1
-        assert stats["num_custom_vol"] == 1
         assert stats["min_volatility"] == pytest.approx(0.30, abs=0.001)
         assert stats["max_volatility"] == pytest.approx(0.30, abs=0.001)
         assert abs(stats["volatility_range"]) < 0.001
         assert stats["std_volatility"] == pytest.approx(0.0, rel=1e-8)
-        assert stats["portfolio_volatility"] == pytest.approx(0.25, abs=0.001)
 
     def test_multiple_positions_stats(self) -> None:
         """Test stats with multiple positions."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -506,16 +501,14 @@ class TestGetVolatilityStats:
         stats = get_volatility_stats(portfolio)
 
         assert stats["num_positions"] == 3
-        assert stats["num_custom_vol"] == 2  # Two positions with custom vol
         assert stats["min_volatility"] == pytest.approx(0.20, abs=0.001)
         assert stats["max_volatility"] == pytest.approx(0.30, abs=0.001)
         assert stats["volatility_range"] == pytest.approx(0.10, abs=0.001)
         assert stats["std_volatility"] > 0  # Should have some variation
-        assert stats["portfolio_volatility"] == pytest.approx(0.25, abs=0.001)
 
     def test_avg_volatility_is_vega_weighted(self) -> None:
         """Test that avg_volatility uses vega weighting."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -542,7 +535,7 @@ class TestBuildVolatilityProfile:
 
     def test_empty_portfolio_returns_none(self) -> None:
         """Test that an empty portfolio returns None, not an empty profile."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -552,7 +545,7 @@ class TestBuildVolatilityProfile:
 
     def test_single_position_sits_at_average(self) -> None:
         """Test that a lone position's relative_to_avg is exactly 1.0."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -577,12 +570,11 @@ class TestBuildVolatilityProfile:
         assert detail.option_type == OptionType.CALL
         assert detail.strike_price == pytest.approx(105.0)
         assert detail.volatility == pytest.approx(0.30, abs=0.001)
-        assert detail.is_custom is True
         assert detail.relative_to_avg == pytest.approx(1.0, abs=0.001)
 
     def test_summary_numbers_match_get_volatility_stats(self) -> None:
         """Test that the profile's summary numbers are not re-derived."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -629,7 +621,7 @@ class TestBuildVolatilityProfile:
 
     def test_relative_to_avg_computed_per_position(self) -> None:
         """Test that each position's ratio to the average is correct."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -661,9 +653,9 @@ class TestBuildVolatilityProfile:
                 abs=1e-6,
             )
 
-    def test_custom_flag_and_order_preserved(self) -> None:
-        """Test that is_custom and position order match the portfolio."""
-        portfolio = OptionPortfolio(
+    def test_position_order_is_preserved(self) -> None:
+        """The profile lists the legs in book order."""
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.25,
@@ -689,5 +681,3 @@ class TestBuildVolatilityProfile:
         assert profile is not None
         assert [d.index for d in profile.positions] == [0, 1]
         assert [d.strike_price for d in profile.positions] == [105.0, 95.0]
-        assert profile.positions[0].is_custom is True
-        assert profile.positions[1].is_custom is False

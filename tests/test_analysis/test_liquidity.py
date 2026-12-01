@@ -6,6 +6,10 @@ from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import pytest
+from deltadewa.portfolio.liquidity import (
+    LiquidityObservation,
+    LiquiditySource,
+)
 
 from deltadewa.analysis.chain_quotes import ChainReading
 from deltadewa.analysis.liquidity import (
@@ -22,10 +26,7 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsLiquidity
 from deltadewa.marketdata.chain import ChainQuote, MatchFlag
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.liquidity import (
-    LiquidityObservation,
-    LiquiditySource,
-)
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 
 _AS_OF = date(2026, 11, 9)
@@ -37,7 +38,7 @@ _POLICY = IpsLiquidity(
 
 
 def _book(n_legs: int = 3) -> OptionPortfolio:
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=100.0,
         volatility=0.2,
         risk_free_rate=0.04,

@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestRecommendationsMixinHedge:
@@ -12,7 +12,7 @@ class TestRecommendationsMixinHedge:
 
     def test_calculate_hedge_actions_basic(self) -> None:
         """Test basic hedge action calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -54,7 +54,7 @@ class TestRecommendationsMixinHedge:
 
     def test_calculate_hedge_actions_without_alternatives(self) -> None:
         """Test hedge actions without option alternatives."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -79,7 +79,7 @@ class TestRecommendationsMixinHedge:
 
     def test_calculate_hedge_actions_with_alternatives(self) -> None:
         """Test hedge actions with option alternatives."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -115,7 +115,7 @@ class TestRecommendationsMixinHedge:
 
     def test_calculate_option_alternatives(self) -> None:
         """Test _calculate_option_alternatives method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -151,7 +151,7 @@ class TestRecommendationsMixinHedge:
 
     def test_calculate_option_alternatives_max_limit(self) -> None:
         """Test max_alternatives parameter."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,

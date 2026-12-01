@@ -12,6 +12,7 @@ import dataclasses
 from datetime import UTC, date, datetime
 
 import pytest
+from deltadewa.portfolio.stamps import MarketParameterStamps
 
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
@@ -29,7 +30,7 @@ from deltadewa.portfolio.history import (
     mark_book,
     record_from_json,
 )
-from deltadewa.portfolio.stamps import MarketParameterStamps
+from tests.book_helpers import FlatVolPortfolio
 from tests.history_builders import SIZE, at, edit, fill, leg, mark, terms
 
 D1 = date(2026, 11, 7)
@@ -440,7 +441,7 @@ class TestMarkBook:
     def book(self) -> OptionPortfolio:
         """A pinned two-lot SPX book, one lot already expired."""
         valuation = datetime(2026, 11, 6, tzinfo=UTC)
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=2000.0,
             spot_price=5000.0,
             volatility=0.2,

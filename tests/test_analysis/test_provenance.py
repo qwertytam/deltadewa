@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
+from deltadewa.portfolio.stamps import MarketParameterStamps
+
 from deltadewa.analysis.market_environment import DataQuality, MarketEnvironment
 from deltadewa.analysis.provenance import (
     Freshness,
@@ -14,7 +16,7 @@ from deltadewa.analysis.provenance import (
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsPricingInputs
 from deltadewa.portfolio.core import OptionPortfolio
-from deltadewa.portfolio.stamps import MarketParameterStamps
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 
 _AS_OF_DATE = date(2026, 8, 26)
@@ -50,7 +52,7 @@ def _make_portfolio(
     *,
     stamps: MarketParameterStamps | None = None,
 ) -> OptionPortfolio:
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=5000.0,
         volatility=0.2,
         risk_free_rate=0.04,

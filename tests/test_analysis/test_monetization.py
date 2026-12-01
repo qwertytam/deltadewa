@@ -30,6 +30,7 @@ from deltadewa.ips_config import (
     IpsTriggers,
 )
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.ips_sections import policy_sections
 
 # ---------------------------------------------------------------------------
@@ -80,7 +81,7 @@ def _portfolio_with_put(
     contract_size: int = 100,
 ) -> OptionPortfolio:
     """Return a European SPX portfolio with one long put position."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         spot_price=_SPOT,
         underlying_quantity=100.0,
         volatility=0.20,
@@ -126,7 +127,7 @@ class TestComputeHedgeGainPct:
 
     def test_empty_portfolio_returns_none(self) -> None:
         """Empty portfolio → None, no raise."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,
@@ -137,7 +138,7 @@ class TestComputeHedgeGainPct:
 
     def test_no_long_puts_returns_none(self) -> None:
         """A portfolio with only calls (no puts) → None."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,
@@ -180,7 +181,7 @@ class TestComputeHedgeGainPct:
 
     def test_partial_missing_premium_returns_none(self) -> None:
         """Two long puts, one missing entry_premium → None."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,
@@ -202,7 +203,7 @@ class TestComputeHedgeGainPct:
 
     def test_short_put_excluded(self) -> None:
         """Short put (quantity < 0) is not counted; portfolio → None."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,
@@ -386,7 +387,7 @@ class TestGainBasis:
     def test_paid_when_entry_premium_set_via_add_position(self) -> None:
         """entry_premium threaded through add_position() → gain_basis
         'paid' (not just settable by direct attribute assignment)."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,
@@ -415,7 +416,7 @@ class TestGainBasis:
 
     def test_unknown_when_no_long_puts(self) -> None:
         """No long puts → gain_basis == 'unknown'."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,
@@ -436,7 +437,7 @@ class TestGainBasis:
 
     def test_empty_portfolio_no_raise(self) -> None:
         """Empty portfolio → MonetizationPlan returned, no exception."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
             volatility=0.20,

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestGreeksMixin:
@@ -13,7 +13,7 @@ class TestGreeksMixin:
 
     def test_total_delta(self) -> None:
         """Test total_delta calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -32,7 +32,7 @@ class TestGreeksMixin:
 
     def test_total_delta_multiple_positions(self) -> None:
         """Test total_delta with multiple positions."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -59,7 +59,7 @@ class TestGreeksMixin:
 
     def test_total_gamma(self) -> None:
         """Test total_gamma calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -77,7 +77,7 @@ class TestGreeksMixin:
 
     def test_total_vega(self) -> None:
         """Test total_vega calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -95,7 +95,7 @@ class TestGreeksMixin:
 
     def test_total_theta(self) -> None:
         """Test total_theta calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -114,7 +114,7 @@ class TestGreeksMixin:
 
     def test_total_rho(self) -> None:
         """Test total_rho calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -131,7 +131,7 @@ class TestGreeksMixin:
 
     def test_net_delta(self) -> None:
         """Test net_delta calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -151,7 +151,7 @@ class TestGreeksMixin:
 
     def test_hedge_ratio(self) -> None:
         """Test hedge_ratio calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -169,7 +169,7 @@ class TestGreeksMixin:
 
     def test_hedge_ratio_no_underlying(self) -> None:
         """Test hedge_ratio with no underlying position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=0.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -187,7 +187,7 @@ class TestGreeksMixin:
 
     def test_delta_adjustment_needed(self) -> None:
         """Test delta_adjustment_needed calculation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -206,7 +206,7 @@ class TestGreeksMixin:
 
     def test_greeks_empty_portfolio(self) -> None:
         """Test Greek calculations with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
 
@@ -223,7 +223,7 @@ class TestAllGreeksBatch:
 
     def test_all_greeks_single_position(self) -> None:
         """Test all_greeks with single position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             underlying_quantity=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -256,7 +256,7 @@ class TestAllGreeksBatch:
 
     def test_all_greeks_multiple_positions(self) -> None:
         """Test all_greeks with multiple positions."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             underlying_quantity=50.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -291,7 +291,7 @@ class TestAllGreeksBatch:
 
     def test_all_greeks_empty_portfolio(self) -> None:
         """Test all_greeks with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -308,7 +308,7 @@ class TestAllGreeksBatch:
 
     def test_summary_stats_uses_all_greeks(self) -> None:
         """Test that summary_stats uses all_greeks for efficiency."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             underlying_quantity=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,

@@ -29,12 +29,12 @@ from deltadewa.analysis.convexity_band import (
 )
 from deltadewa.app.pages.design.planning import sizing as sizing_panel
 from deltadewa.ips_config import IpsVega
-from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.reporting.program_report import (
     VegaSection,
     _vega_compliance_row,
     build_vega_section,
 )
+from tests.book_helpers import FlatVolPortfolio
 
 from ..test_analysis.test_roll_by import _ips
 
@@ -125,7 +125,7 @@ class TestTheEdgesAreGradedAndDisplayed:
         )
         ips = dataclasses.replace(_ips(), vega=_BAND)
 
-        panel = sizing_panel._vega_sufficiency_block(OptionPortfolio(), ips)
+        panel = sizing_panel._vega_sufficiency_block(FlatVolPortfolio(), ips)
         text = _all_text(panel)
 
         assert f"moves {shown} of total portfolio value" in text, name

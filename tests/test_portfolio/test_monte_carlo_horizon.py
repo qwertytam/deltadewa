@@ -13,6 +13,7 @@ import pytest
 from deltadewa.batch_pricer import BatchPricer
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 _VAL = datetime(2026, 1, 1, tzinfo=UTC)
 _SPOT = 6600.0
@@ -21,7 +22,7 @@ _HORIZON_DAYS = 365
 
 def _laddered_book() -> OptionPortfolio:
     """Laddered SPX put hedge: near 12m + live 18m + live 24m tenors."""
-    pf = OptionPortfolio(
+    pf = FlatVolPortfolio(
         underlying_quantity=1000.0,
         spot_price=_SPOT,
         volatility=0.20,

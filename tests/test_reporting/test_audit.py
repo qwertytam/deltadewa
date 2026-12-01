@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from deltadewa.constants import ExerciseStyle, OptionType, PortfolioAction
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.reporting.audit import PortfolioChangeTracker, PortfolioLogger
+from tests.book_helpers import FlatVolPortfolio
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -12,7 +13,7 @@ from deltadewa.reporting.audit import PortfolioChangeTracker, PortfolioLogger
 
 
 def _make_portfolio() -> OptionPortfolio:
-    return OptionPortfolio(
+    return FlatVolPortfolio(
         spot_price=100.0,
         volatility=0.2,
         risk_free_rate=0.05,

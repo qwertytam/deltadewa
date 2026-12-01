@@ -59,6 +59,7 @@ class TestTheFlagIsANativeBool:
             theta_annual=np.float64(theta),
             book_notional=_NOTIONAL,
             budget_annual_pct=1.0,
+            unpriced_lots=0,
         )
 
         assert type(status.within_budget) is bool
@@ -71,6 +72,7 @@ def _compliance(theta: float, *, vega_in_band: bool = True) -> object:
         carry_metrics={"total_theta_annual": np.float64(theta)},
         book_notional=float(_NOTIONAL),
         budget_annual_pct=1.0,
+        unpriced_lots=0,
     )
     book = _book(_put(days=400))
     book.underlying_quantity = 500

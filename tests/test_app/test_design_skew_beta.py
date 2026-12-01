@@ -15,8 +15,8 @@ from deltadewa.app.pages.design.planning.skew_beta import (
 )
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
-from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 from tests.test_app.test_design import _collect_text
 
 _EXAMPLE_IPS_YAML = (
@@ -25,7 +25,7 @@ _EXAMPLE_IPS_YAML = (
 
 
 def _app(tmp_path: Path, *, with_leg: bool = True) -> ProgramDashApp:
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,

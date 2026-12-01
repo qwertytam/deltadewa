@@ -10,6 +10,7 @@ from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.repricing import proportional_vol
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestScenariosMixin:
@@ -17,7 +18,7 @@ class TestScenariosMixin:
 
     def test_calculate_portfolio_value_at(self) -> None:
         """Test _calculate_portfolio_value_at method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -46,7 +47,7 @@ class TestScenariosMixin:
 
     def test_calculate_pnl_at_expiry_vectorized(self) -> None:
         """Test _calculate_pnl_at_expiry_vectorized method."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -77,7 +78,7 @@ class TestScenariosMixin:
 
     def test_scenario_grid_pnl(self) -> None:
         """Test scenario_grid with PnL metric."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -115,7 +116,7 @@ class TestScenariosMixin:
 
     def test_scenario_grid_delta(self) -> None:
         """Test scenario_grid with delta metric."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -145,7 +146,7 @@ class TestScenariosMixin:
 
     def test_scenario_grid_spot_vol_pnl(self) -> None:
         """Test scenario_grid_spot_vol with PnL metric."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -179,7 +180,7 @@ class TestScenariosMixin:
 
     def test_scenario_grid_spot_vol_vega(self) -> None:
         """Test scenario_grid_spot_vol with vega metric."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -219,7 +220,7 @@ class TestScenariosMixin:
         """
 
         def _value_grid(*, underlying_quantity: float) -> np.ndarray:
-            portfolio = OptionPortfolio(
+            portfolio = FlatVolPortfolio(
                 underlying_quantity=underlying_quantity,
                 spot_price=100.0,
                 volatility=0.3,
@@ -258,7 +259,7 @@ class TestScenariosMixin:
 
     def test_scenario_grid_restores_state(self) -> None:
         """Test that scenario_grid restores original portfolio state."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -334,7 +335,7 @@ class TestDeltaDrift:
         *,
         underlying_quantity: float = 0.0,
     ) -> OptionPortfolio:
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=underlying_quantity,
             spot_price=self._SPOT,
             volatility=self._VOL,
@@ -398,7 +399,7 @@ class TestDeltaDrift:
         No underlying-quantity term can break the reconciliation, unlike a
         net-delta metric -- see ``test_underlying_quantity_excluded``.
         """
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.25,
             risk_free_rate=0.03,
@@ -448,7 +449,7 @@ class TestDeltaDrift:
 
     def test_empty_book_raises(self) -> None:
         """No option positions means no hedge delta to shock."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.EUROPEAN,
         )
         with pytest.raises(ValueError, match="at least one option position"):

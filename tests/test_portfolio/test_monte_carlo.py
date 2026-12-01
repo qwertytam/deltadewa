@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestMonteCarloMixin:
@@ -13,7 +13,7 @@ class TestMonteCarloMixin:
 
     def test_run_monte_carlo_simulation(self) -> None:
         """Test run_monte_carlo_simulation method with enriched metrics."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -73,7 +73,7 @@ class TestMonteCarloMixin:
 
     def test_run_monte_carlo_simulation_with_underlying(self) -> None:
         """Test run_monte_carlo_simulation including underlying."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -98,7 +98,7 @@ class TestMonteCarloMixin:
 
     def test_run_monte_carlo_simulation_custom_days(self) -> None:
         """Test run_monte_carlo_simulation with custom days_to_expiry."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -120,7 +120,7 @@ class TestMonteCarloMixin:
 
     def test_run_monte_carlo_simulation_empty_portfolio(self) -> None:
         """Test run_monte_carlo_simulation with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -135,7 +135,7 @@ class TestMonteCarloMixin:
 
     def test_monte_carlo_results_storage(self) -> None:
         """Test that Monte Carlo results can be stored in portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -159,7 +159,7 @@ class TestMonteCarloMixin:
     def test_run_monte_carlo_simulation_caches_by_default(self) -> None:
         """persist_cache defaults to True: the run's own result is cached
         on the portfolio, not just settable via direct assignment."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -179,7 +179,7 @@ class TestMonteCarloMixin:
     def test_run_monte_carlo_simulation_persist_cache_false(self) -> None:
         """persist_cache=False returns the full result without touching
         the shared portfolio.monte_carlo_results cache."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -202,7 +202,7 @@ class TestMonteCarloMixin:
     def test_persist_cache_false_does_not_clobber_prior_cache(self) -> None:
         """A scenario-local run must not overwrite a previously-cached
         real run other panels may still be reading."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -229,7 +229,7 @@ class TestMonteCarloMixin:
 
     def test_probability_high_simulations(self) -> None:
         """Test with higher number of simulations."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
         )
@@ -255,7 +255,7 @@ class TestMonteCarloMixin:
         # deterministic anyway. Left as a comment because the old
         # `np.random.seed(42)  # For reproducibility` line read as if it
         # were load-bearing (#180).
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.AMERICAN,
@@ -291,7 +291,7 @@ class TestMonteCarloMixin:
 
     def test_underlying_only_portfolio(self) -> None:
         """Test Monte Carlo with underlying position only (no options)."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.2,
@@ -311,7 +311,7 @@ class TestMonteCarloMixin:
 
     def test_single_position_portfolio(self) -> None:
         """Test Monte Carlo with single option position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             spot_price=100.0,
             volatility=0.2,
             default_exercise_style=ExerciseStyle.AMERICAN,

@@ -35,6 +35,7 @@ from deltadewa.ips_config import (
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 from tests.ips_sections import policy_sections
 
@@ -105,7 +106,7 @@ def _make_put(
 
 
 def _portfolio_with(*positions: OptionPosition) -> OptionPortfolio:
-    portfolio = OptionPortfolio(spot_price=positions[0].option.spot_price)
+    portfolio = FlatVolPortfolio(spot_price=positions[0].option.spot_price)
     for pos in positions:
         portfolio.positions.append(pos)
     return portfolio
@@ -524,7 +525,7 @@ class TestBuildRollPlan:
     ) -> None:
         """An empty portfolio produces an empty plan without raising."""
         _patch_convexity(monkeypatch, 20.0)
-        portfolio = OptionPortfolio(spot_price=_SPOT)
+        portfolio = FlatVolPortfolio(spot_price=_SPOT)
         ips = _make_ips_config()
 
         records = build_roll_plan(portfolio, ips)
@@ -908,6 +909,6 @@ class TestRollPlanCoversEveryLeg:
         """Degenerate case: empty."""
         _patch_convexity(monkeypatch, 20.0)
 
-        portfolio = OptionPortfolio(spot_price=_SPOT)
+        portfolio = FlatVolPortfolio(spot_price=_SPOT)
 
         assert build_roll_plan(portfolio, _make_ips_config()) == []

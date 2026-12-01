@@ -27,6 +27,7 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import write_cache_manifest
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 
 _MISSING_IPS = Path("does-not-exist-ips.yaml")
 _EXAMPLE_IPS = (
@@ -42,7 +43,7 @@ def _state_no_ips(
     *,
     default_exercise_style: ExerciseStyle | None = ExerciseStyle.EUROPEAN,
 ) -> ProgramState:
-    return ProgramState.load(
+    return FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=default_exercise_style,
@@ -52,7 +53,7 @@ def _state_no_ips(
 def _state_with_ips(tmp_path: Path) -> ProgramState:
     ips_path = tmp_path / "ips.yaml"
     ips_path.write_text(_EXAMPLE_IPS.read_text(encoding="utf-8"))
-    return ProgramState.load(tmp_path, ips_path=ips_path)
+    return FlatFeedState.load(tmp_path, ips_path=ips_path)
 
 
 class TestCheckIpsLoaded:
@@ -133,7 +134,7 @@ class TestCheckStateFileUndisturbed:
 
     def test_not_ok_after_an_external_write(self, tmp_path: Path) -> None:
         worker = _state_no_ips(tmp_path)
-        cli = ProgramState.load(
+        cli = FlatFeedState.load(
             tmp_path,
             ips_path=tmp_path / _MISSING_IPS,
             default_exercise_style=ExerciseStyle.EUROPEAN,

@@ -65,6 +65,7 @@ from deltadewa.reporting.weekly_snapshot import (
 from deltadewa.valuation import OptionValuation
 from tests.clock_helpers import days_from_today
 from tests.feed_fixtures import FedProvider, adopting_ips
+from tests.state_helpers import FlatFeedState
 
 _GOLDEN_PATH = Path(__file__).parent / "goldens" / "weekly_digest.md"
 _EXAMPLE_IPS_YAML = (
@@ -124,6 +125,7 @@ def _make_report(
             carry_pct_of_notional=1.15,
             budget_annual_pct=1.0,
             within_budget=within_budget,
+            unpriced_lots=0,
         ),
         protection=ProtectionSection(
             payoff_vs_premium=8.5,
@@ -574,9 +576,8 @@ class TestTheDigestCarriesTheRollPlansAction:
         """
         from deltadewa.analysis.roll_planner import leg_action_label
         from deltadewa.reporting.weekly_report import build_and_render
-        from deltadewa.state import ProgramState
 
-        state = ProgramState.load(
+        state = FlatFeedState.load(
             seeded_export_dir.export_dir,
             ips_path=_EXAMPLE_IPS_YAML,
         )
@@ -2186,9 +2187,9 @@ class TestMainBuildFailure:
 
 
 class TestMainStateLoadFailure:
-    """R-a.3: ProgramState.load() raising is guarded the same as #364.
+    """R-a.3: FlatFeedState.load() raising is guarded the same as #364.
 
-    A blast-radius audit found ``ProgramState.load()`` sitting ahead of
+    A blast-radius audit found ``FlatFeedState.load()`` sitting ahead of
     #364's guard, unwrapped — a raise there exited with Python's bare
     default (1), indistinguishable from ``_EXIT_REFUSED``'s documented
     meaning of a clean, expected refusal. These pin the widened guard:
@@ -2313,10 +2314,9 @@ class TestTheDigestGradesWhatTheStripGrades:
         from deltadewa.app.compliance import compliance_sections_at_ips_anchor
         from deltadewa.reporting.program_report import build_ips_compliance
         from deltadewa.reporting.weekly_report import build_and_render
-        from deltadewa.state import ProgramState
 
         export_dir = seeded_export_dir.export_dir
-        state = ProgramState.load(export_dir, ips_path=_EXAMPLE_IPS_YAML)
+        state = FlatFeedState.load(export_dir, ips_path=_EXAMPLE_IPS_YAML)
         ips = state.ips_config
         assert ips is not None
         if variant is not None:

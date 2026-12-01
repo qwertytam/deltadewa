@@ -22,8 +22,8 @@ from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
 from deltadewa.portfolio.history import CloseReason, OpenOrder, mark_book
-from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.state_helpers import FlatFeedState
 from tests.test_app.test_design import _collect_text
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ _EXAMPLE_IPS_YAML = (
 
 
 def _app(tmp_path: Path) -> ProgramDashApp:
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,

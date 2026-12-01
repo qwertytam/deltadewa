@@ -13,6 +13,7 @@ import pytest
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.monte_carlo import drift_measure_label
+from tests.book_helpers import FlatVolPortfolio
 
 _VAL = datetime(2026, 1, 1, tzinfo=UTC)
 _SPOT = 6600.0
@@ -20,7 +21,7 @@ _SPOT = 6600.0
 
 def _book() -> OptionPortfolio:
     """Net-long SPX book (underlying dominates the drift sensitivity)."""
-    pf = OptionPortfolio(
+    pf = FlatVolPortfolio(
         underlying_quantity=1000.0,
         spot_price=_SPOT,
         volatility=0.20,
@@ -61,7 +62,7 @@ class TestDriftMeasure:
 
     def test_empty_portfolio_still_labels_measure(self) -> None:
         """The empty-result path carries the drift measure too."""
-        pf = OptionPortfolio(spot_price=_SPOT, valuation_date=_VAL)
+        pf = FlatVolPortfolio(spot_price=_SPOT, valuation_date=_VAL)
         res = pf.run_monte_carlo_simulation(
             num_simulations=100,
             expected_return=0.08,

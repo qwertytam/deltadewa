@@ -27,6 +27,7 @@ from deltadewa.marketdata import StaticProvider
 from deltadewa.portfolio.history import FillKind
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today, program_date
+from tests.state_helpers import FlatFeedState
 
 from .conftest import EXAMPLE_IPS
 
@@ -59,7 +60,7 @@ class TradeApp:
 @pytest.fixture
 def trade_app(tmp_path: Path) -> Iterator[TradeApp]:
     """The app as deployed (example IPS), over a book of invented lots."""
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=EXAMPLE_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -322,7 +323,7 @@ class TestSettle:
             "document.getElementById('settle-confirm-row').hidden === true",
         )
 
-        assert trade_app.expired not in trade_app.state.positions_snapshot()
+        assert trade_app.expired not in trade_app.state.record.legs
         assert _fills(trade_app) == [FillKind.SETTLE]
         # The prompt goes with the lot it was about.
         page.wait_for_function(
@@ -417,15 +418,15 @@ class TestRoll:
         assert "Roll 2 legs" in review
         assert "Package net" in review
         assert "not stored" in review
-        assert len(trade_app.state.positions_snapshot()) == 4
+        assert len(trade_app.state.record.legs) == 4
 
         page.click("#roll-confirm")
         page.wait_for_function(
             "document.getElementById('roll-confirm-row').hidden === true",
         )
 
-        held = trade_app.state.positions_snapshot()
-        strikes = sorted(p.option.strike_price for p in held)
+        held = trade_app.state.record.legs
+        strikes = sorted(p.strike_price for p in held)
         assert strikes == [3500.0, 4000.0, 4400.0, 4500.0]
         rolled = [p for p in held if p.structure_id == _TAG]
         assert sorted(p.option.strike_price for p in rolled) == [4000.0, 4400.0]
@@ -506,7 +507,7 @@ class TestRoll:
             "document.getElementById('mutation-status').innerText"
             ".includes('Leg 2')",
         )
-        assert len(trade_app.state.positions_snapshot()) == 4
+        assert len(trade_app.state.record.legs) == 4
         assert _fills(trade_app) == []
 
 
@@ -554,7 +555,7 @@ class TestAddRecordsAFill:
             ".includes('Fees is required')",
         )
         assert _fills(trade_app) == []
-        assert len(trade_app.state.positions_snapshot()) == 4
+        assert len(trade_app.state.record.legs) == 4
 
 
 class TestRemoveStillCorrectsATypo:

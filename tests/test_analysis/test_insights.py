@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 
 
 class TestSummaryMixinInsights:
@@ -12,7 +12,7 @@ class TestSummaryMixinInsights:
 
     def test_format_risk_summary_basic(self) -> None:
         """Test basic risk summary formatting."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -40,7 +40,7 @@ class TestSummaryMixinInsights:
 
     def test_format_risk_summary_with_stats(self) -> None:
         """Test risk summary with provided stats."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -63,7 +63,7 @@ class TestSummaryMixinInsights:
 
     def test_format_risk_summary_empty_portfolio(self) -> None:
         """Test risk summary with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)
@@ -76,7 +76,7 @@ class TestSummaryMixinInsights:
 
     def test_generate_insights_basic(self) -> None:
         """Test basic insights generation."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -100,7 +100,7 @@ class TestSummaryMixinInsights:
 
     def test_generate_insights_positive_carry(self) -> None:
         """Test insights with positive carry position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -128,7 +128,7 @@ class TestSummaryMixinInsights:
 
     def test_generate_insights_negative_carry(self) -> None:
         """Test insights with negative carry position."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,
@@ -150,7 +150,7 @@ class TestSummaryMixinInsights:
 
     def test_generate_insights_empty_portfolio(self) -> None:
         """Test insights generation with empty portfolio."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             default_exercise_style=ExerciseStyle.AMERICAN
         )
         analyzer = PortfolioAnalyzer(portfolio)
@@ -163,7 +163,7 @@ class TestSummaryMixinInsights:
 
     def test_generate_insights_high_concentration(self) -> None:
         """Test insights detect high concentration."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.3,

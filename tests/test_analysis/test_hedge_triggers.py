@@ -18,6 +18,7 @@ from deltadewa.analysis.hedge_triggers import (
 from deltadewa.constants import DAYS_PER_YEAR, ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsTriggers, load_ips_config
 from deltadewa.portfolio.core import OptionPortfolio
+from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 
 EXAMPLE_IPS_YAML = (
@@ -77,7 +78,7 @@ _ASOF_MATURITY = days_from_today(365)
 
 def _asof_portfolio(days_before_maturity: int) -> OptionPortfolio:
     """Single-put portfolio whose valuation date is N days before maturity."""
-    portfolio = OptionPortfolio(
+    portfolio = FlatVolPortfolio(
         underlying_quantity=100.0,
         spot_price=100.0,
         volatility=0.2,
@@ -103,7 +104,7 @@ class TestValuationDateDrivesExpiry:
     _MATURITY = days_from_today(365)
 
     def _portfolio_asof(self, days_before_maturity: int) -> OptionPortfolio:
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=100.0,
             volatility=0.2,
@@ -692,7 +693,7 @@ class TestBookLevelRallyTrigger:
     @staticmethod
     def _book(*legs: tuple[float, float | None, int]) -> OptionPortfolio:
         """Build a book from ``(strike, entry_spot, quantity)`` triples."""
-        portfolio = OptionPortfolio(
+        portfolio = FlatVolPortfolio(
             underlying_quantity=100.0,
             spot_price=120.0,
             volatility=0.2,

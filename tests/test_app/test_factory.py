@@ -19,6 +19,7 @@ from deltadewa.app.pages import design, monitor
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import CboeFredProvider, StaticProvider
 from deltadewa.state import ProgramState
+from tests.state_helpers import FlatFeedState
 
 _MISSING_IPS = Path("does-not-exist-ips.yaml")
 _EXAMPLE_IPS_YAML = (
@@ -27,7 +28,7 @@ _EXAMPLE_IPS_YAML = (
 
 
 def _state(tmp_path: Path) -> ProgramState:
-    return ProgramState.load(
+    return FlatFeedState.load(
         tmp_path,
         ips_path=tmp_path / _MISSING_IPS,
         default_exercise_style=ExerciseStyle.EUROPEAN,
@@ -36,7 +37,7 @@ def _state(tmp_path: Path) -> ProgramState:
 
 def _app_with_ips(tmp_path: Path) -> ProgramDashApp:
     """Boot an app against a real IPS config — both pages fully live."""
-    state = ProgramState.load(
+    state = FlatFeedState.load(
         tmp_path,
         ips_path=_EXAMPLE_IPS_YAML,
         default_exercise_style=ExerciseStyle.EUROPEAN,
