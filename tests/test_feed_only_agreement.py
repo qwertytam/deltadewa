@@ -21,11 +21,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from deltadewa.analysis.pricing_resolution import OverrideKind
-from deltadewa.app.compliance import compliance_sections_at_ips_anchor
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages import design, monitor
 from deltadewa.clock import program_trading_date
 from deltadewa.marketdata import default_cache_dir, write_cache_manifest
+from deltadewa.reporting.compliance_sections import (
+    compliance_sections_at_ips_anchor,
+)
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.reporting.weekly_report import (
     build_and_render,
@@ -52,8 +54,10 @@ if TYPE_CHECKING:
 
     from dash.development.base_component import Component
 
+    from deltadewa.analysis.compliance import (
+        IpsComplianceSection,
+    )
     from deltadewa.marketdata import MarketDataProvider
-    from deltadewa.reporting.program_report import IpsComplianceSection
     from deltadewa.state import ProgramState
 
 _MOVED_SPOT = 5200.0
@@ -151,6 +155,7 @@ def _surfaces(tmp_path: Path, provider: MarketDataProvider) -> _Surfaces:
     else:
         digest = build_unpriced_notice(
             state=digest_state,
+            ips_config=ips,
             as_of=as_of,
             export_dir=tmp_path,
         ).markdown

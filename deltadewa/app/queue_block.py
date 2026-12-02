@@ -1,0 +1,200 @@
+"""The action queue block both pages show (9c.4, B1).
+
+``/monitor`` and ``/design`` open with the same block: one line saying what
+the program needs (the digest's subject, word for word), then each item the
+queue holds, Do this first. It is not a panel: it has no table-of-contents
+entry and no zone, so neither page gains a panel for it.
+
+The queue itself is :func:`~deltadewa.reporting.queue_inputs.assemble_queue`'s,
+the function the digest calls too. This module only draws it. A queue that
+could not be built is drawn as a named error, so a page is never blank and
+never reads as quiet because the queue failed.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import TYPE_CHECKING, Any, Final
+
+from dash import html
+
+from deltadewa.analysis.market_environment import assess_market_environment
+from deltadewa.analysis.queue_items import ActionQueue, Level
+from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
+from deltadewa.clock import program_now, program_trading_date
+from deltadewa.reporting.queue_inputs import assemble_queue
+from deltadewa.reporting.queue_render import item_facts
+from deltadewa.reporting.weekly_snapshot import load_snapshot_history
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from dash.development.base_component import Component
+
+    from deltadewa.analysis.market_environment import MarketEnvironment
+    from deltadewa.analysis.queue_items import ActionItem, QueueOutcome
+    from deltadewa.app.factory import ProgramDashApp
+    from deltadewa.ips_config import IpsConfig
+
+__all__ = [
+    "QUEUE_ANCHOR_ID",
+    "QUEUE_BODY_ID",
+    "build_queue",
+    "queue_block",
+    "queue_body",
+]
+
+#: The block's anchor, on both pages.
+QUEUE_ANCHOR_ID: Final = "action-queue"
+#: What a callback redraws inside it.
+QUEUE_BODY_ID: Final = "action-queue-body"
+
+_ASKING: Final = (Level.DO, Level.LOOK)
+_DESIGN_PATH: Final = "/design"
+
+_UNAVAILABLE: Final = (
+    "The action queue could not be built ({reason}), so this page cannot "
+    "tell you whether anything needs doing."
+)
+_UNAVAILABLE_DETAIL: Final = (
+    "Read each panel below, and the server log for the cause."
+)
+
+
+def build_queue(
+    app: ProgramDashApp,
+    ips_config: IpsConfig,
+    *,
+    market_env: Callable[[], MarketEnvironment] | None = None,
+) -> QueueOutcome:
+    """Build the queue for the page's book, the way the digest does.
+
+    Args:
+        app: The running app: the shared state and the market-data provider.
+        ips_config: The program's policy.
+        market_env: The page's own market-environment assessment, when it
+            has one to share; else one is made.
+
+    Returns:
+        The queue, or why there is none.
+
+    """
+    state = app.program_state
+    timezone = ips_config.program.timezone
+    return assemble_queue(
+        state,
+        ips_config,
+        market_env=(
+            market_env
+            if market_env is not None
+            else lambda: assess_market_environment(
+                app.market_data,
+                ips_config.market_environment,
+            )
+        ),
+        as_of=program_trading_date(timezone).date(),
+        now=program_now(timezone),
+        history=load_snapshot_history(state.state_path.parent, before=date.max),
+    )
+
+
+def _data_key(item: ActionItem) -> dict[str, Any]:
+    """Return the attribute naming an item's key in the page, for a test.
+
+    The key is what the three surfaces are compared by: it is in the markup
+    so that the rendered page, not a second reading of the queue, is what is
+    checked.
+    """
+    return {"data-key": item.key}
+
+
+def _item(item: ActionItem, stale_mark: str | None) -> Component:
+    """Draw one item: the verdict, its facts, and where to act on it."""
+    return html.Li(
+        [
+            html.Strong(item.what),
+            html.Ul([html.Li(fact) for fact in item_facts(item, stale_mark)]),
+            html.A(
+                "Open on /design",
+                href=f"{_DESIGN_PATH}#{item.where}",
+                className="queue-item__link",
+            ),
+        ],
+        className=f"queue-item queue-item--{item.level.name.lower()}",
+        **_data_key(item),
+    )
+
+
+def render_queue(outcome: QueueOutcome) -> Component:
+    """Draw a queue, or the named line saying there is none."""
+    if not isinstance(outcome, ActionQueue):
+        return panel_notice(
+            _UNAVAILABLE.format(reason=outcome.reason),
+            kind=NoticeKind.ERROR,
+            detail=_UNAVAILABLE_DETAIL,
+        )
+    mark = outcome.stale_mark
+    groups: list[Component] = []
+    for level in _ASKING:
+        items = outcome.top(level)
+        if items:
+            groups.append(
+                html.Div(
+                    [
+                        html.H3(level.value),
+                        html.Ul([_item(item, mark) for item in items]),
+                    ],
+                    className=f"queue-group queue-group--{level.name.lower()}",
+                ),
+            )
+    return html.Div(
+        [html.P(outcome.headline(), className="queue-headline"), *groups],
+    )
+
+
+def queue_body(
+    app: ProgramDashApp,
+    ips_config: IpsConfig,
+    *,
+    market_env: Callable[[], MarketEnvironment] | None = None,
+) -> Component:
+    """Return what the block shows, degrading to a named error.
+
+    Both the building and the drawing are inside one guard
+    (:func:`~deltadewa.app.panel_guard.safe_render`), so nothing in the
+    queue can take the page down: the rest of the page renders, and this
+    says what went wrong. It is also what ``/design`` redraws after an edit,
+    so the queue does not go on saying "settle this lot" once it is settled.
+    """
+
+    def _build() -> Component:
+        return render_queue(
+            build_queue(app, ips_config, market_env=market_env),
+        )
+
+    return safe_render(_build)
+
+
+def queue_block(
+    app: ProgramDashApp,
+    ips_config: IpsConfig,
+    *,
+    market_env: Callable[[], MarketEnvironment] | None = None,
+) -> Component:
+    """Return the block a page opens with.
+
+    The heading and anchor sit outside the guard, as every /monitor panel's
+    do: a block built inside it loses its whole markup on a degrade, and the
+    reader is left with a notice under no heading.
+    """
+    return html.Div(
+        [
+            html.H2("Does anything need doing?"),
+            html.Div(
+                queue_body(app, ips_config, market_env=market_env),
+                id=QUEUE_BODY_ID,
+            ),
+        ],
+        id=QUEUE_ANCHOR_ID,
+        className="action-queue",
+    )

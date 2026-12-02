@@ -20,6 +20,7 @@ from deltadewa.upgrade_to_3 import (
     BACKUP_DIR_NAME,
     convert_book,
     convert_history_record,
+    convert_snapshot,
     main,
 )
 
@@ -449,3 +450,41 @@ class TestTheConverters:
         once = convert_history_record(_mark("ENTERED"))
 
         assert convert_history_record(once) == once
+
+
+class TestTheRollKeysReplaceTheLabels:
+    """9c.4: ``roll_now_legs`` named a type and a strike; keys name a lot."""
+
+    @staticmethod
+    def _old(legs: list[str] | None) -> dict[str, Any]:
+        data = _snapshot()
+        data["roll_now_legs"] = legs
+        return data
+
+    def test_a_week_with_none_at_roll_now_stays_none(self) -> None:
+        """That was recorded, and it ends every run."""
+        converted = convert_snapshot(self._old([]))
+
+        assert converted["roll_now_keys"] == []
+        assert "roll_now_legs" not in converted
+
+    def test_a_week_with_a_leg_at_roll_now_becomes_not_recorded(self) -> None:
+        """A label cannot be turned into the lot it meant."""
+        converted = convert_snapshot(self._old(["PUT 4150"]))
+
+        assert converted["roll_now_keys"] is None
+
+    def test_not_recorded_stays_not_recorded(self) -> None:
+        assert convert_snapshot(self._old(None))["roll_now_keys"] is None
+
+    def test_a_converted_snapshot_is_left_alone(self) -> None:
+        once = convert_snapshot(self._old(["PUT 4150"]))
+
+        assert convert_snapshot(once) == once
+
+    def test_the_converted_file_loads_as_a_snapshot(self) -> None:
+        snapshot = WeeklySnapshot.from_json_dict(
+            convert_snapshot(self._old([])),
+        )
+
+        assert snapshot.roll_now_keys == ()

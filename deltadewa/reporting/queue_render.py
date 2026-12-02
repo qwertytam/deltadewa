@@ -1,0 +1,153 @@
+"""Render the action queue in the weekly digest (9c.4, B1).
+
+The queue sits at the top of the digest, under the subject (which is its
+headline) and above "What changed". Each item is one reading for the
+reader: the verdict first, the date it is due by, why, and what doing it looks
+like. The pages draw the same items with Dash (``app/queue_block.py``); both
+read the one :class:`~deltadewa.analysis.queue_items.ActionQueue`.
+"""
+
+from __future__ import annotations
+
+import logging
+from html import escape
+from typing import TYPE_CHECKING
+
+from deltadewa.analysis.queue_items import ActionQueue, Level
+from deltadewa.formatters.values import format_ordinal
+
+if TYPE_CHECKING:
+    from deltadewa.analysis.queue_items import ActionItem, QueueOutcome
+
+__all__ = ["item_facts", "queue_html", "queue_markdown"]
+
+_logger = logging.getLogger(__name__)
+
+#: The levels that ask something, in the order they are listed.
+_ASKING = (Level.DO, Level.LOOK)
+
+_NOTHING_SENTENCE = (
+    "Nothing needs you: every graded IPS band is met, and nothing else is due."
+)
+_UNAVAILABLE_SENTENCE = (
+    "The action queue could not be built ({reason}), so this report cannot "
+    "tell you whether anything needs doing. Check /monitor and the server log."
+)
+
+
+def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
+    """Return an item's supporting facts, one short sentence each.
+
+    The reason, the date it is due by, how long it has stood, what doing it
+    looks like, and, when it rests on old prices, the mark saying so. The
+    same facts, in the same order, on every surface.
+    """
+    facts = [item.why]
+    if item.by is not None:
+        facts.append(f"Due by {item.by.isoformat()}.")
+    if item.weeks is not None and item.since is not None:
+        facts.append(
+            f"Standing since {item.since.isoformat()} "
+            f"({format_ordinal(item.weeks)} week).",
+        )
+    elif item.since is not None:
+        facts.append(f"Since {item.since.isoformat()}.")
+    facts.append(f"How: {item.how}")
+    if item.stale and stale_mark is not None:
+        facts.append(f"Read {stale_mark}.")
+    return facts
+
+
+def _stale_mark(outcome: QueueOutcome) -> str | None:
+    """Return the words an item resting on old prices carries, if any."""
+    return outcome.stale_mark if isinstance(outcome, ActionQueue) else None
+
+
+def _unavailable_markdown(reason: str) -> list[str]:
+    """Say the queue could not be built: static text, which cannot raise."""
+    return [
+        "## The action queue",
+        "",
+        "> ⚠ " + _UNAVAILABLE_SENTENCE.format(reason=reason),
+        "",
+    ]
+
+
+def _unavailable_html(reason: str) -> str:
+    """Say the queue could not be built, as HTML: static, cannot raise."""
+    sentence = _UNAVAILABLE_SENTENCE.format(reason=reason)
+    return (
+        '<h2>The action queue</h2>\n<div class="caveat">&#9888;&#160;'
+        f"<strong>{escape(sentence)}</strong></div>"
+    )
+
+
+def _markdown_items(outcome: QueueOutcome) -> list[str]:
+    """Render the queue as markdown lines, headed "The action queue"."""
+    lines = ["## The action queue", ""]
+    if not isinstance(outcome, ActionQueue):
+        return _unavailable_markdown(outcome.reason)
+    if not outcome.items:
+        return [*lines, _NOTHING_SENTENCE, ""]
+    mark = _stale_mark(outcome)
+    for level in _ASKING:
+        items = outcome.top(level)
+        if not items:
+            continue
+        lines += [f"**{level.value}**", ""]
+        for item in items:
+            lines.append(f"- **{item.what}**")
+            lines += [f"  - {fact}" for fact in item_facts(item, mark)]
+        lines.append("")
+    return lines
+
+
+def _html_items(outcome: QueueOutcome) -> str:
+    """Render the queue as HTML, headed "The action queue"."""
+    head = "<h2>The action queue</h2>"
+    if not isinstance(outcome, ActionQueue):
+        return _unavailable_html(outcome.reason)
+    if not outcome.items:
+        return f"{head}\n<p>{escape(_NOTHING_SENTENCE)}</p>"
+    mark = _stale_mark(outcome)
+    parts = [head]
+    for level in _ASKING:
+        items = outcome.top(level)
+        if not items:
+            continue
+        parts.append(f"<p><strong>{escape(level.value)}</strong></p>")
+        rows = []
+        for item in items:
+            facts = "".join(
+                f"<li>{escape(fact)}</li>" for fact in item_facts(item, mark)
+            )
+            rows.append(
+                f"<li><strong>{escape(item.what)}</strong><ul>{facts}</ul></li>",
+            )
+        parts.append("<ul>\n" + "\n".join(rows) + "\n</ul>")
+    return "\n".join(parts)
+
+
+def queue_markdown(outcome: QueueOutcome) -> list[str]:
+    """Render the queue as markdown lines, headed "The action queue".
+
+    Total: if drawing an item raises, the section says the queue could not be
+    built, as the pages' block does, rather than costing the whole digest.
+    """
+    try:
+        return _markdown_items(outcome)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("action queue: drawing it in the digest FAILED")
+        return _unavailable_markdown(type(exc).__name__)
+
+
+def queue_html(outcome: QueueOutcome) -> str:
+    """Render the queue as HTML, headed "The action queue".
+
+    Total, for the reason :func:`queue_markdown` is.
+    """
+    try:
+        return _html_items(outcome)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("action queue: drawing it in the digest FAILED")
+        return _unavailable_html(type(exc).__name__)

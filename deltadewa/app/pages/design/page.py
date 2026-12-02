@@ -42,6 +42,7 @@ from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.ips_notice import build_no_ips_layout
 from deltadewa.app.panel_guard import safe_value
+from deltadewa.app.queue_block import QUEUE_BODY_ID, queue_block, queue_body
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
     SectionGroup,
@@ -170,6 +171,7 @@ def _unpriced_layout(app: ProgramDashApp, ips_config: IpsConfig) -> html.Div:
         app.program_state,
         title="Design",
         page_class="page-design",
+        queue=queue_block(app, ips_config),
         body=[
             market_data.layout(app=app, ips_config=ips_config),
             html.Div(id=book.MUTATION_STATUS),
@@ -391,6 +393,7 @@ def render(app: ProgramDashApp) -> html.Div:
         [
             html.H1("Design", id=TOP_ANCHOR_ID),
             section_nav,
+            queue_block(app, ips_config, market_env=market_env),
             html.Div(
                 _shape_notice_children(portfolio),
                 id="shape-notice",
@@ -448,6 +451,18 @@ def register_callbacks(  # pylint: disable=too-many-locals
 
     book.register(app)
     trades.register(app)
+
+    @app.callback(
+        Output(QUEUE_BODY_ID, "children"),
+        Input(book.BOOK_VERSION_STORE, "data"),
+        prevent_initial_call=True,
+    )
+    def _redraw_queue(_version: int) -> Component:
+        # An edit changes what the queue says (a settled lot, a new override,
+        # a confirmed dividend), and the header already follows it, so the
+        # block must too or the page contradicts itself until it is reloaded.
+        return queue_body(app, ips_config)
+
     compliance_panel.register(app, ips_config=ips_config)
     convexity_cliff.register(app, ips_config=ips_config)
     position_aging.register(app, ips_config=ips_config)

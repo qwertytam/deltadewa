@@ -1,0 +1,253 @@
+"""The referee (9c.4): the digest, ``/monitor`` and ``/design`` show one queue.
+
+One invented book is asked of the three surfaces that say "do this", each
+loading the saved files for itself as the app and the digest job do. They must
+render the same item keys in the same order, with the same weeks, and the
+digest's subject must be the queue's headline word for word.
+
+The queue is built by one function (``reporting/queue_inputs.py``) that all
+three call, so this is a referee and not a re-derivation: it fails if any
+surface starts building its own, or reading the history differently.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from deltadewa.analysis.pricing_resolution import OverrideKind
+from deltadewa.analysis.queue_items import ActionQueue, Level
+from deltadewa.app import queue_block
+from deltadewa.app.factory import create_app
+from deltadewa.app.pages import design, monitor
+from deltadewa.clock import program_trading_date
+from deltadewa.marketdata import default_cache_dir, write_cache_manifest
+from deltadewa.reporting.weekly_report import (
+    build_and_render,
+    build_unpriced_notice,
+)
+from tests.feed_fixtures import (
+    FedProvider,
+    feed_ips,
+    load_state,
+    make_provider,
+    write_book,
+)
+
+if TYPE_CHECKING:
+    from datetime import date
+    from pathlib import Path
+
+    from dash.development.base_component import Component
+
+    from deltadewa.marketdata import MarketDataProvider
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cache_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+
+
+def _walk(node: object) -> Any:
+    """Yield every component under *node*, in document order."""
+    if node is None or isinstance(node, str | int | float):
+        return
+    if isinstance(node, list | tuple):
+        for child in node:
+            yield from _walk(child)
+        return
+    yield node
+    yield from _walk(getattr(node, "children", None))
+
+
+def _page_keys(page: Component) -> list[str]:
+    """Return the queue item keys a page rendered, in order."""
+    return [
+        node.to_plotly_json()["props"]["data-key"]
+        for node in _walk(page)
+        if "data-key"
+        in getattr(node, "to_plotly_json", dict)().get("props", {})
+    ]
+
+
+def _page_headline(page: Component) -> str:
+    (node,) = [
+        n
+        for n in _walk(page)
+        if getattr(n, "className", None) == "queue-headline"
+    ]
+    return str(node.children)
+
+
+class _Seen:
+    """One book, three surfaces."""
+
+    def __init__(
+        self,
+        tmp_path: Path,
+        provider: MarketDataProvider,
+        *,
+        today: date | None = None,
+        as_of: date | None = None,
+    ) -> None:
+        write_cache_manifest(default_cache_dir(), {})
+        state = load_state(tmp_path, feed_ips(tmp_path), provider)
+        ips = state.ips_config
+        assert ips is not None
+        app = create_app(state=state, market_data=provider, ips_config=ips)
+        self.monitor = monitor.render(app)
+        self.design = design.render(app)
+
+        digest_state = load_state(tmp_path, feed_ips(tmp_path), provider)
+        day = as_of or program_trading_date(ips.program.timezone).date()
+        self.queue: ActionQueue | None = None
+        self.notice_headline: str | None = None
+        if digest_state.priced:
+            rendered = build_and_render(
+                state=digest_state,
+                ips_config=ips,
+                as_of=day,
+                period_label="referee",
+                export_dir=tmp_path,
+            )
+            assert isinstance(rendered.digest.queue, ActionQueue)
+            self.queue = rendered.digest.queue
+            self.subject = rendered.digest.headline
+            self.digest = rendered.markdown
+            self.snapshot = rendered.digest.snapshot
+        else:
+            notice = build_unpriced_notice(
+                state=digest_state,
+                ips_config=ips,
+                as_of=day,
+                export_dir=tmp_path,
+            )
+            self.subject = notice.headline
+            self.digest = notice.markdown
+            self.snapshot = None
+
+
+class TestOneBookThreeSurfaces:
+    @pytest.fixture
+    def seen(self, tmp_path: Path) -> _Seen:
+        write_book(tmp_path)
+        state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
+        state.set_input_override(OverrideKind.SPOT, 4900.0, confirm=True)
+        return _Seen(tmp_path, make_provider())
+
+    def test_the_queue_is_not_empty(self, seen: _Seen) -> None:
+        """A referee that compared two empty lists would prove nothing."""
+        assert seen.queue is not None
+        assert seen.queue.items
+        assert any(k.startswith("override:") for k in _page_keys(seen.monitor))
+
+    def test_both_pages_render_the_digests_keys_in_its_order(
+        self,
+        seen: _Seen,
+    ) -> None:
+        assert seen.queue is not None
+        expected = [item.key for item in seen.queue.items]
+
+        assert _page_keys(seen.monitor) == expected
+        assert _page_keys(seen.design) == expected
+
+    def test_the_digest_subject_is_the_queues_headline_on_every_surface(
+        self,
+        seen: _Seen,
+    ) -> None:
+        assert seen.queue is not None
+
+        assert seen.subject == seen.queue.headline()
+        assert _page_headline(seen.monitor) == seen.subject
+        assert _page_headline(seen.design) == seen.subject
+
+    def test_the_digest_body_names_every_item(self, seen: _Seen) -> None:
+        assert seen.queue is not None
+
+        for item in seen.queue.items:
+            assert item.what in seen.digest
+
+    def test_a_do_this_item_never_sits_under_a_quiet_subject(
+        self,
+        seen: _Seen,
+    ) -> None:
+        assert seen.queue is not None
+        if seen.queue.top(Level.DO):
+            assert seen.subject.startswith(("DO THIS", "PRICING FEED DOWN"))
+        assert "NO ACTION" not in seen.subject
+
+
+class TestAFeedDown:
+    def test_every_surface_leads_with_the_one_alarm(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        write_book(tmp_path)
+        seen = _Seen(tmp_path, FedProvider(chains={}, rates={}))
+
+        assert seen.queue is None
+        assert seen.subject.startswith("PRICING FEED DOWN")
+        assert _page_keys(seen.monitor) == _page_keys(seen.design)
+        assert _page_keys(seen.monitor)[0] == "feed:down"
+        assert _page_headline(seen.monitor) == seen.subject
+        assert _page_headline(seen.design) == seen.subject
+        assert seen.subject in seen.digest
+
+
+class TestWeeksAgreeBetweenDigests:
+    """A page read mid-week says what the Monday digest said."""
+
+    def test_a_page_two_days_later_counts_the_same_week(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        write_book(tmp_path)
+        monday = program_trading_date(None).date()
+        provider = make_provider()
+        first = _Seen(tmp_path, provider, as_of=monday - timedelta(days=7))
+        assert first.queue is not None
+        # Last week's digest wrote its snapshot...
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        (weekly / f"snapshot-{first.snapshot.as_of}.json").write_text(
+            json.dumps(first.snapshot.to_json_dict()),
+            encoding="utf-8",
+        )
+        # ... and this week's digest runs on Monday.
+        digest_week = _Seen(tmp_path, provider, as_of=monday)
+        assert digest_week.queue is not None
+        (weekly / f"snapshot-{digest_week.snapshot.as_of}.json").write_text(
+            json.dumps(digest_week.snapshot.to_json_dict()),
+            encoding="utf-8",
+        )
+
+        # Wednesday: the page's own clock is two days on.
+        wednesday = monday + timedelta(days=2)
+        real = queue_block.program_trading_date
+        monkeypatch.setattr(
+            queue_block,
+            "program_trading_date",
+            lambda tz=None: real(tz).replace(
+                year=wednesday.year,
+                month=wednesday.month,
+                day=wednesday.day,
+            ),
+        )
+        page = _Seen(tmp_path, provider, as_of=wednesday)
+
+        assert page.queue is not None
+        # The breach has stood two snapshots, so the count is not vacuous.
+        assert digest_week.queue.items[0].weeks == 2
+        assert [(i.key, i.weeks) for i in page.queue.items] == [
+            (i.key, i.weeks) for i in digest_week.queue.items
+        ]
+        assert _page_keys(page.monitor) == [
+            i.key for i in digest_week.queue.items
+        ]

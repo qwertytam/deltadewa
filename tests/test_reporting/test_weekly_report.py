@@ -5,16 +5,24 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from html import escape
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
 
+from deltadewa.analysis.compliance import (
+    HedgeDirection,
+    IpsComplianceRow,
+    IpsComplianceSection,
+)
 from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
 )
 from deltadewa.analysis.pricing_resolution import FeedAlarm
+from deltadewa.analysis.queue_items import ItemSource, Level
 from deltadewa.analysis.roll_status import (
     MoneynessDrift,
     RollStatusRecord,
@@ -22,17 +30,19 @@ from deltadewa.analysis.roll_status import (
     TriggerReason,
     evaluate_roll_status,
 )
+from deltadewa.analysis.runs import roll_key
 from deltadewa.app.import_portfolio import main as import_portfolio_main
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import load_ips_config
 from deltadewa.portfolio.position import OptionPosition
+from deltadewa.reporting import queue_inputs as queue_inputs_module
+from deltadewa.reporting import queue_render as queue_render_module
 from deltadewa.reporting import weekly_report as weekly_report_module
 from deltadewa.reporting.email_smtp import EmailDeliveryError
 from deltadewa.reporting.program_report import (
+    MARKET_TIMING_TITLE,
     CostSection,
     DecisionSection,
-    IpsComplianceRow,
-    IpsComplianceSection,
     MarketContextSection,
     MonetizationSection,
     ProgramReport,
@@ -46,28 +56,36 @@ from deltadewa.reporting.weekly_report import (
     _expired_leg_count,
     _footer_facts,
     _from_header,
-    _headline,
     _linkify_urls,
     _monitor_url,
     _read_backup_heartbeat_warning,
     _worst_roll_record,
     _worst_roll_verdict,
     build_weekly_digest,
-    load_snapshot_history,
     main,
     render_weekly_digest_html,
     render_weekly_digest_markdown,
 )
 from deltadewa.reporting.weekly_snapshot import (
-    SnapshotChange,
-    SnapshotDiff,
     WeeklySnapshot,
     _worst_roll_crossing,
+    load_snapshot_history,
 )
 from deltadewa.valuation import OptionValuation
 from tests.clock_helpers import days_from_today
 from tests.feed_fixtures import FedProvider, feed_ips
+from tests.queue_helpers import (
+    CARRY,
+    NO_QUEUE,
+    feed_down,
+    ledger,
+    queue_of,
+    row,
+)
 from tests.state_helpers import FlatFeedState, patch_flat_state
+
+if TYPE_CHECKING:
+    from deltadewa.analysis.queue_items import QueueOutcome
 
 _GOLDEN_PATH = Path(__file__).parent / "goldens" / "weekly_digest.md"
 _EXAMPLE_IPS_YAML = (
@@ -229,7 +247,7 @@ def _prior_snapshot() -> WeeklySnapshot:
         cumulative_carry_cost=1_400.0,
         skew_lookback_days=None,
         worst_roll_action=None,
-        roll_now_legs=None,
+        roll_now_keys=None,
         unpriced_lots=0,
     )
 
@@ -409,6 +427,38 @@ class TestTheDigestCarriesTheRollPlansAction:
         shapes._convexity(monkeypatch, shapes._IN_BAND)
         return evaluate_roll_status(shapes._book(*legs), shapes._ips())
 
+    def test_the_snapshot_records_the_roll_now_keys(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The run counter's input is the queue's own reading of ROLL NOW."""
+        from ..test_analysis import test_roll_by as shapes
+
+        rolling = shapes._put(days=150, strike=5_700.0)
+        records = self._real_records(monkeypatch, rolling)
+        queue = queue_of(shapes._ips(), records=records)
+
+        digest = build_weekly_digest(
+            queue=queue,
+            report=_make_report(within_budget=True),
+            roll_records=records,
+            as_of=_AS_OF,
+            ips_triggers=shapes._ips().triggers,
+        )
+
+        # Two routes to "which legs are at ROLL NOW": the queue's Do-this roll
+        # items, and the snapshot's keys. Referee: they are the same set.
+        queued = tuple(
+            item.key
+            for item in queue.top(Level.DO)
+            if item.source is ItemSource.ROLL
+        )
+        assert queued
+        assert digest.snapshot.roll_now_keys == queued
+        assert digest.snapshot.roll_now_keys == (
+            roll_key(None, rolling.position_id),
+        )
+
     def test_the_review_leg_reads_roll_by_its_window_date(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -420,6 +470,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         opens = days_from_today(days).date() - timedelta(days=180)
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=records,
             as_of=_AS_OF,
@@ -452,6 +503,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         for legs in ((dated, rolling), (rolling, dated)):
             records = self._real_records(monkeypatch, *legs)
             digest = build_weekly_digest(
+                queue=NO_QUEUE,
                 report=_make_report(within_budget=True),
                 roll_records=records,
                 history=(prior,),
@@ -466,12 +518,6 @@ class TestTheDigestCarriesTheRollPlansAction:
             assert crossing is not None
             assert crossing.detail.startswith("HOLD \u2192 ROLL (PUT 5,700")
             assert "ROLL BY" not in crossing.detail
-            # The headline names the roll leg, never the dated one. Since
-            # #472 a leg standing at ROLL NOW is a headline state of its own
-            # and outranks the crossing that used to carry it ("ACTION:
-            # Worst roll verdict"); the crossing is still in the diff above.
-            assert digest.headline == "ACTION: PUT 5,700 ROLL NOW (1st week)"
-            assert "ROLL BY" not in digest.headline
             # Both legs are still listed, each with its own action.
             actions = {row.leg: row.action for row in digest.roll_legs}
             assert actions["PUT 5,700"] == "ROLL NOW"
@@ -497,6 +543,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             records = self._real_records(monkeypatch, *legs)
             assert {r.verdict.value for r in records} == {"REVIEW"}
             digest = build_weekly_digest(
+                queue=NO_QUEUE,
                 report=_make_report(within_budget=True),
                 roll_records=records,
                 history=(prior,),
@@ -523,6 +570,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         )
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=records,
             as_of=_AS_OF,
@@ -539,6 +587,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         records = self._real_records(monkeypatch, shapes._put(days=233))
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=records,
             as_of=_AS_OF,
@@ -555,6 +604,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         ]
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=records,
             as_of=_AS_OF,
@@ -609,6 +659,7 @@ class TestTheFeedAlarmIsACrossing:
 
     def test_going_down_is_named_in_both_formats(self) -> None:
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(feed_down=True, within_budget=True),
             roll_records=(),
             history=(_prior_snapshot(),),
@@ -622,6 +673,7 @@ class TestTheFeedAlarmIsACrossing:
     def test_an_unrecorded_prior_alarm_is_not_a_crossing(self) -> None:
         """A snapshot converted from 2.x recorded no feed alarm."""
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(feed_down=True, within_budget=True),
             roll_records=(),
             history=(replace(_prior_snapshot(), feed_alarm=None),),
@@ -641,11 +693,13 @@ class TestDigestNamesTheLegAndReason:
                 RollVerdict.ROLL,
                 strike=4150.0,
                 reason="28d to maturity — inside the 180d roll window",
+                maturity=datetime(2026, 12, 31, tzinfo=UTC),
             ),
         ]
         prior = replace(_prior_snapshot(), worst_roll_verdict="HOLD")
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=records,
             as_of=_AS_OF,
@@ -668,6 +722,7 @@ class TestDigestNamesTheLegAndReason:
         ]
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=records,
             as_of=_AS_OF,
@@ -685,6 +740,7 @@ class TestDigestNamesTheLegAndReason:
     def test_empty_book_renders_no_roll_table(self) -> None:
         """Degenerate case: nothing to tabulate, so no empty table."""
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=(),
             as_of=_AS_OF,
@@ -702,6 +758,7 @@ class TestDigestNamesTheLegAndReason:
         """
         report = _make_report()
         prior_digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=[
                 _roll_record(RollVerdict.ROLL, reason="30d to maturity"),
@@ -709,6 +766,7 @@ class TestDigestNamesTheLegAndReason:
             as_of=_AS_OF,
         )
         current = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=[
                 _roll_record(RollVerdict.ROLL, reason="23d to maturity"),
@@ -724,11 +782,13 @@ class TestDigestNamesTheLegAndReason:
         """Otherwise ROLL -> N/A reads as the problem solving itself."""
         report = _make_report()
         prior_digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=[_roll_record(RollVerdict.ROLL)],
             as_of=_AS_OF,
         )
         current = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=[_roll_record(RollVerdict.EXPIRED)],
             as_of=_AS_OF,
@@ -749,6 +809,7 @@ class TestBuildWeeklyDigest:
         report = _make_report()
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             as_of=_AS_OF,
@@ -766,6 +827,7 @@ class TestBuildWeeklyDigest:
         prior = _prior_snapshot()
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             history=(prior,),
@@ -780,304 +842,51 @@ class TestBuildWeeklyDigest:
         )
         assert digest.snapshot.first_as_of == _FIRST_AS_OF
 
-    def test_headline_no_action_when_no_crossings(self) -> None:
-        report = _make_report(within_budget=True)
-        prior = _prior_snapshot()
-
+    def test_the_headline_is_the_queues_and_never_no_action(self) -> None:
+        """The subject is the queue's headline (#494); NO ACTION is retired."""
         digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            history=(replace(prior, worst_roll_verdict="N/A"),),
-            as_of=_AS_OF,
-        )
-
-        assert digest.headline == "NO ACTION"
-
-    def test_headline_action_names_first_crossing(self) -> None:
-        # Compliant on both sides (a BREACH would otherwise outrank this,
-        # #296) — the crossing here is the decision verdict changing,
-        # which prior's "MAINTAIN" doesn't match.
-        report = _make_report(
-            within_budget=True,
-            decision=_make_decision("MONETIZE"),
-        )
-
-        digest = build_weekly_digest(
-            report=report,
+            queue=NO_QUEUE,
+            report=_make_report(within_budget=True),
             roll_records=(),
             history=(_prior_snapshot(),),
             as_of=_AS_OF,
         )
 
-        assert digest.headline.startswith("ACTION: ")
+        assert digest.headline == NO_QUEUE.headline()
+        assert digest.headline == "NOTHING NEEDS YOU"
+        assert "NO ACTION" not in digest.headline
 
-    def test_headline_carries_the_feed_alarm_prefix(self) -> None:
-        report = _make_report(feed_down=True, within_budget=True)
+    def test_a_queue_with_items_sets_the_headline(self) -> None:
+        queue = queue_of(
+            load_ips_config(_EXAMPLE_IPS_YAML),
+            rows=[row(CARRY, False, HedgeDirection.REDUCE)],
+        )
 
         digest = build_weekly_digest(
-            report=report,
+            queue=queue,
+            report=_make_report(),
+            roll_records=(),
+            history=(_prior_snapshot(),),
+            as_of=_AS_OF,
+        )
+
+        assert digest.headline == queue.headline()
+        assert digest.headline.startswith("DO THIS: Reduce the hedge")
+
+    def test_the_headline_carries_the_feed_alarm_prefix(self) -> None:
+        queue = queue_of(
+            load_ips_config(_EXAMPLE_IPS_YAML),
+            ledger_=ledger(alarm=feed_down(4)),
+        )
+
+        digest = build_weekly_digest(
+            queue=queue,
+            report=_make_report(feed_down=True, within_budget=True),
             roll_records=(),
             as_of=_AS_OF,
         )
 
         assert digest.headline.startswith(_FEED_DOWN_PREFIX)
-
-
-def _snapshot_with_carry_failing(
-    as_of: date, *, passes: bool
-) -> WeeklySnapshot:
-    """A hand-built WeeklySnapshot varying only the carry-cost row's pass."""
-    return replace(
-        _prior_snapshot(),
-        as_of=as_of,
-        within_budget=passes,
-        ips_compliance_all_pass=passes,
-        ips_compliance_rows=(
-            ("Annual carry cost", passes),
-            ("Crash convexity (-25% shock)", True),
-        ),
-    )
-
-
-class TestStandingBreachHeadline:
-    """#296: a compliance breach outranks a crossing and carries a count."""
-
-    def test_keeps_announcing_with_no_crossings(self) -> None:
-        report = _make_report(within_budget=False)
-        history = (
-            _snapshot_with_carry_failing(date(2026, 7, 22), passes=False),
-            _snapshot_with_carry_failing(_PRIOR_AS_OF, passes=False),
-        )
-
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            history=history,
-            as_of=_AS_OF,
-        )
-
-        assert digest.headline.startswith("BREACH")
-        assert digest.headline != "NO ACTION"
-
-    def test_count_tracks_the_run(self) -> None:
-        report = _make_report(within_budget=False)
-
-        one_week = (_snapshot_with_carry_failing(_PRIOR_AS_OF, passes=False),)
-        digest_2nd = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            history=one_week,
-            as_of=_AS_OF,
-        )
-        assert "2nd week" in digest_2nd.headline
-
-        five_weeks = tuple(
-            _snapshot_with_carry_failing(
-                date(2026, 7, 1) + timedelta(days=7 * i),
-                passes=False,
-            )
-            for i in range(4)
-        )
-        digest_5th = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            history=five_weeks,
-            as_of=_AS_OF,
-        )
-        assert "5th week" in digest_5th.headline
-
-    def test_a_passing_week_resets_the_count(self) -> None:
-        report = _make_report(within_budget=False)
-        history = (
-            _snapshot_with_carry_failing(date(2026, 7, 15), passes=False),
-            _snapshot_with_carry_failing(date(2026, 7, 22), passes=True),
-            _snapshot_with_carry_failing(_PRIOR_AS_OF, passes=True),
-        )
-
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(),
-            history=history,
-            as_of=_AS_OF,
-        )
-
-        assert "1st week" in digest.headline
-
-
-class TestHeadlineMechanism:
-    """_headline() directly — the invariant and the STALE-prefix compose."""
-
-    def _snapshot(self, *, all_pass: bool) -> WeeklySnapshot:
-        return replace(
-            _prior_snapshot(),
-            as_of=_AS_OF,
-            feed_alarm=False,
-            ips_compliance_all_pass=all_pass,
-            ips_compliance_rows=(
-                ("Annual carry cost", all_pass),
-                ("Crash convexity (-25% shock)", True),
-            ),
-        )
-
-    def _compliance(self, *, all_pass: bool) -> IpsComplianceSection:
-        return IpsComplianceSection(
-            rows=(
-                IpsComplianceRow(
-                    metric="Annual carry cost",
-                    target="≤ 1.00%",
-                    actual="1.15%",
-                    passes=all_pass,
-                ),
-                IpsComplianceRow(
-                    metric="Crash convexity (-25% shock)",
-                    target="15.0%\u201325.0%",
-                    actual="19.0%",
-                    passes=True,
-                ),
-            ),
-            all_pass=all_pass,
-        )
-
-    @pytest.mark.parametrize(
-        ("all_pass", "has_crossing"),
-        [(True, False), (True, True), (False, False), (False, True)],
-    )
-    def test_no_action_implies_all_pass(
-        self,
-        all_pass: bool,
-        has_crossing: bool,
-    ) -> None:
-        crossings = (
-            (SnapshotChange(label="Decision verdict", detail="A → B"),)
-            if has_crossing
-            else ()
-        )
-        diff = SnapshotDiff(
-            is_first_run=False,
-            prior_as_of=_PRIOR_AS_OF,
-            crossings=crossings,
-            material_moves=(),
-        )
-        snapshot = self._snapshot(all_pass=all_pass)
-        compliance = self._compliance(all_pass=all_pass)
-
-        headline = _headline(diff, snapshot, compliance, (), alarm=None)
-
-        if headline == "NO ACTION":
-            assert all_pass is True
-
-    @pytest.mark.parametrize(
-        ("all_pass", "has_crossing"),
-        [(True, False), (True, True), (False, False)],
-    )
-    def test_the_feed_prefix_composes_on_every_branch(
-        self,
-        all_pass: bool,
-        has_crossing: bool,
-    ) -> None:
-        crossings = (
-            (SnapshotChange(label="Decision verdict", detail="A → B"),)
-            if has_crossing
-            else ()
-        )
-        diff = SnapshotDiff(
-            is_first_run=False,
-            prior_as_of=_PRIOR_AS_OF,
-            crossings=crossings,
-            material_moves=(),
-        )
-        snapshot = self._snapshot(all_pass=all_pass)
-        compliance = self._compliance(all_pass=all_pass)
-
-        headline = _headline(
-            diff,
-            snapshot,
-            compliance,
-            (),
-            alarm=_FEED_DOWN,
-        )
-
-        assert headline.startswith(_FEED_DOWN_PREFIX)
-
-
-class TestHeadlineForAnUnmeasuredMetric:
-    """#433: nothing breached, one metric unmeasured: INCOMPLETE, not BREACH."""
-
-    _CONVEXITY = "Crash convexity (-25% shock)"
-
-    def _compliance(
-        self,
-        *,
-        carry_passes: bool | None,
-        convexity_passes: bool | None,
-    ) -> IpsComplianceSection:
-        rows = (
-            IpsComplianceRow(
-                metric="Annual carry cost",
-                target="\u2264 1.00%",
-                actual="0.50%",
-                passes=carry_passes,
-            ),
-            IpsComplianceRow(
-                metric=self._CONVEXITY,
-                target="15.0%\u201325.0%",
-                actual="\u2014",
-                passes=convexity_passes,
-            ),
-        )
-        return IpsComplianceSection(
-            rows=rows,
-            all_pass=all(r.passes is True for r in rows),
-        )
-
-    def _headline(
-        self,
-        compliance: IpsComplianceSection,
-        *,
-        crossings: tuple[SnapshotChange, ...] = (),
-    ) -> str:
-        snapshot = replace(
-            _prior_snapshot(),
-            as_of=_AS_OF,
-            feed_alarm=False,
-            ips_compliance_all_pass=compliance.all_pass,
-            ips_compliance_rows=tuple(
-                (r.metric, r.passes) for r in compliance.rows
-            ),
-        )
-        diff = SnapshotDiff(
-            is_first_run=False,
-            prior_as_of=_PRIOR_AS_OF,
-            crossings=crossings,
-            material_moves=(),
-        )
-        return _headline(diff, snapshot, compliance, (), alarm=None)
-
-    def test_nothing_failing_and_one_unmeasured_is_incomplete(self) -> None:
-        headline = self._headline(
-            self._compliance(carry_passes=True, convexity_passes=None),
-        )
-
-        assert headline == (
-            f"INCOMPLETE: {self._CONVEXITY} could not be measured"
-        )
-
-    def test_incomplete_outranks_a_crossing_and_never_reads_no_action(
-        self,
-    ) -> None:
-        headline = self._headline(
-            self._compliance(carry_passes=True, convexity_passes=None),
-            crossings=(SnapshotChange(label="Decision verdict", detail="A"),),
-        )
-
-        assert headline.startswith("INCOMPLETE")
-
-    def test_a_breach_outranks_an_unmeasured_metric(self) -> None:
-        headline = self._headline(
-            self._compliance(carry_passes=False, convexity_passes=None),
-        )
-
-        assert headline.startswith("BREACH: Annual carry cost out of policy")
 
 
 class TestMonitorUrl:
@@ -1253,21 +1062,32 @@ class TestGoldenMarkdown:
         # string here is pinned by the fixture — the reasons are passed in
         # rather than derived — so this stays deterministic under the
         # clock-shift probe.
-        digest = build_weekly_digest(
-            report=report,
-            roll_records=(
-                _roll_record(
-                    RollVerdict.ROLL,
-                    strike=4150.0,
-                    reason="28d to maturity — inside the 180d roll window",
-                ),
-                _roll_record(
-                    RollVerdict.EXPIRED,
-                    strike=234.0,
-                    days_to_maturity=-30,
-                    maturity=datetime(2026, 7, 28, tzinfo=UTC),
-                ),
+        records = (
+            _roll_record(
+                RollVerdict.ROLL,
+                strike=4150.0,
+                reason="28d to maturity — inside the 180d roll window",
+                maturity=datetime(2026, 12, 31, tzinfo=UTC),
             ),
+            _roll_record(
+                RollVerdict.EXPIRED,
+                strike=234.0,
+                days_to_maturity=-30,
+                maturity=datetime(2026, 7, 28, tzinfo=UTC),
+            ),
+        )
+        # A real queue over the same records and a breached carry row, so
+        # the golden pins the queue section's layout (9c.4) as well.
+        queue = queue_of(
+            load_ips_config(_EXAMPLE_IPS_YAML),
+            rows=[row(CARRY, False, HedgeDirection.REDUCE)],
+            records=records,
+            as_of=_AS_OF,
+        )
+        digest = build_weekly_digest(
+            queue=queue,
+            report=report,
+            roll_records=records,
             history=(_prior_snapshot(),),
             as_of=_AS_OF,
             # The shipped example's triggers: the golden shows the plan's
@@ -1284,9 +1104,10 @@ class TestGoldenMarkdown:
 class TestRenderWeeklyDigestHtml:
     """render_weekly_digest_html() — smoke-tested, not byte-goldened."""
 
-    def _digest(self, **report_kwargs: object):
+    def _digest(self, queue: QueueOutcome = NO_QUEUE, **report_kwargs: object):
         report = _make_report(**report_kwargs)  # type: ignore[arg-type]
         return build_weekly_digest(
+            queue=queue,
             report=report,
             roll_records=(),
             history=(_prior_snapshot(),),
@@ -1302,14 +1123,20 @@ class TestRenderWeeklyDigestHtml:
         assert html.count("<body>") == 1
 
     def test_contains_headline_and_report_sections(self) -> None:
-        # Default fixture is within_budget=False vs prior's True — a
-        # compliance breach, which outranks a plain crossing (#296).
-        html = render_weekly_digest_html(self._digest())
+        # The subject is the queue's headline, and the queue is the first
+        # section under it, ahead of "What changed".
+        queue = queue_of(
+            load_ips_config(_EXAMPLE_IPS_YAML),
+            rows=[row(CARRY, False, HedgeDirection.REDUCE)],
+        )
+        html = render_weekly_digest_html(self._digest(queue))
 
-        assert "BREACH: Annual carry cost out of policy" in html
+        assert escape(queue.headline()) in html
+        assert "<h2>The action queue</h2>" in html
+        assert html.index("The action queue") < html.index("What changed")
         assert "<h2>3. Market Context</h2>" in html
         assert "<h2>6. IPS Compliance</h2>" in html
-        assert "<h2>7. Decision &amp; entry timing</h2>" in html
+        assert f"<h2>7. {escape(MARKET_TIMING_TITLE)}</h2>" in html
 
     def test_footer_renders_with_glossary_and_continuity_note(
         self,
@@ -1364,6 +1191,7 @@ class TestFeedAlarmBanner:
     @staticmethod
     def _digest(*, feed_down: bool) -> WeeklyDigest:
         return build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(feed_down=feed_down, within_budget=True),
             roll_records=(),
             as_of=_AS_OF,
@@ -1384,7 +1212,7 @@ class TestFeedAlarmBanner:
 
         assert _FEED_DOWN.sentence in md
         assert "## 6. IPS Compliance (on prices 4 sessions old)" in md
-        assert "## 7. Decision & entry timing (on prices 4 sessions old)" in md
+        assert f"## 7. {MARKET_TIMING_TITLE} (on prices 4 sessions old)" in md
 
     def test_the_html_says_and_marks_it_too(self) -> None:
         html = render_weekly_digest_html(self._digest(feed_down=True))
@@ -1403,6 +1231,7 @@ class TestBackupHeartbeatCaveat:
     def test_markdown_caveat_absent_by_default(self) -> None:
         report = _make_report(within_budget=True)
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             as_of=_AS_OF,
@@ -1415,6 +1244,7 @@ class TestBackupHeartbeatCaveat:
     def test_markdown_caveat_present_when_warning_set(self) -> None:
         report = _make_report(within_budget=True)
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             as_of=_AS_OF,
@@ -1432,6 +1262,7 @@ class TestBackupHeartbeatCaveat:
     def test_html_caveat_absent_by_default(self) -> None:
         report = _make_report(within_budget=True)
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             as_of=_AS_OF,
@@ -1444,6 +1275,7 @@ class TestBackupHeartbeatCaveat:
     def test_html_caveat_present_when_warning_set(self) -> None:
         report = _make_report(within_budget=True)
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             as_of=_AS_OF,
@@ -1458,6 +1290,7 @@ class TestBackupHeartbeatCaveat:
     def test_both_caveats_can_render_together(self) -> None:
         report = _make_report(feed_down=True, within_budget=True)
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             as_of=_AS_OF,
@@ -1517,6 +1350,7 @@ class TestFirstRunRendering:
     def test_markdown_states_first_snapshot(self) -> None:
         report = _make_report(within_budget=True)
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             as_of=_AS_OF,
@@ -1530,6 +1364,7 @@ class TestFirstRunRendering:
     def test_html_states_first_snapshot(self) -> None:
         report = _make_report(within_budget=True)
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=report,
             roll_records=(),
             as_of=_AS_OF,
@@ -1892,6 +1727,176 @@ class TestMainSendEmail:
             "https://hc-ping.com/x",
             label="digest",
         )
+
+
+class TestMainWithAQueueThatRaises:
+    """9c.4: nothing the queue does can cost the digest or its heartbeat.
+
+    A raise in the queue builder becomes a named line saying the queue could
+    not be built. The digest is still built, written and sent, and its
+    heartbeat still pings, because the queue is not allowed to stand between
+    the operator and the thing that would tell them something broke (#364).
+    """
+
+    @staticmethod
+    def _run(
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> tuple[int, object, object]:
+        TestMainWithAFailingFeed._send_env(monkeypatch)
+
+        def boom(*_args: object, **_kwargs: object) -> object:
+            msg = "synthetic queue failure"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(queue_inputs_module, "build_action_queue", boom)
+        with (
+            patch.object(weekly_report_module, "send_email") as mock_send,
+            patch.object(weekly_report_module, "ping") as mock_ping,
+        ):
+            exit_code = main(
+                [
+                    "--export-dir",
+                    str(seeded_export_dir.export_dir),
+                    "--ips-path",
+                    str(_EXAMPLE_IPS_YAML),
+                    "--as-of",
+                    "2026-08-05",
+                    "--send-email",
+                ],
+            )
+        return exit_code, mock_send, mock_ping
+
+    def test_it_still_sends_and_pings(
+        self,
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        exit_code, send, ping = self._run(seeded_export_dir, monkeypatch)
+
+        assert exit_code == 0
+        send.assert_called_once()  # type: ignore[attr-defined]
+        ping.assert_called_once()  # type: ignore[attr-defined]
+
+    def test_the_subject_says_it_is_unknown_never_quiet(
+        self,
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _, send, _ = self._run(seeded_export_dir, monkeypatch)
+
+        message = send.call_args.args[0]  # type: ignore[attr-defined]
+        assert "ACTION QUEUE UNAVAILABLE: RuntimeError" in message.subject
+        assert "NOTHING NEEDS YOU" not in message.subject
+        assert "NOTHING NEEDS YOU" not in message.html_body
+        assert "could not be built" in message.html_body
+
+    def test_the_rest_of_the_digest_and_its_snapshot_are_intact(
+        self,
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self._run(seeded_export_dir, monkeypatch)
+
+        weekly = seeded_export_dir.export_dir / "reports" / "weekly"
+        markdown = (weekly / "digest-2026-08-05.md").read_text("utf-8")
+        assert "## 6. IPS Compliance" in markdown
+        assert "## What changed" in markdown
+        assert (weekly / "snapshot-2026-08-05.json").exists()
+
+
+class TestEveryQueueAdjacentReadIsGuarded:
+    """9c.4: the reads that sit outside ``assemble_queue``'s own guard.
+
+    The queue's builder is not the only queue code the digest runs: the
+    snapshot's ROLL NOW keys and the drawing of the section are separate calls.
+    Each is made to raise here, and the digest must still be built, written,
+    sent and pinged.
+    """
+
+    @staticmethod
+    def _run(
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        module: object,
+        name: str,
+    ) -> tuple[int, object, object]:
+        TestMainWithAFailingFeed._send_env(monkeypatch)
+
+        def boom(*_args: object, **_kwargs: object) -> object:
+            msg = "synthetic failure"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(module, name, boom)
+        with (
+            patch.object(weekly_report_module, "send_email") as mock_send,
+            patch.object(weekly_report_module, "ping") as mock_ping,
+        ):
+            exit_code = main(
+                [
+                    "--export-dir",
+                    str(seeded_export_dir.export_dir),
+                    "--ips-path",
+                    str(_EXAMPLE_IPS_YAML),
+                    "--as-of",
+                    "2026-08-05",
+                    "--send-email",
+                ],
+            )
+        return exit_code, mock_send, mock_ping
+
+    def test_the_snapshots_roll_keys_cost_nothing_but_themselves(
+        self,
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        exit_code, send, ping = self._run(
+            seeded_export_dir,
+            monkeypatch,
+            weekly_report_module,
+            "roll_now_keys",
+        )
+
+        assert exit_code == 0
+        send.assert_called_once()  # type: ignore[attr-defined]
+        ping.assert_called_once()  # type: ignore[attr-defined]
+        weekly = seeded_export_dir.export_dir / "reports" / "weekly"
+        written = json.loads(
+            (weekly / "snapshot-2026-08-05.json").read_text("utf-8"),
+        )
+        # "Not recorded": a later run counts it as possibly longer.
+        assert written["roll_now_keys"] is None
+
+    @pytest.mark.parametrize(
+        ("name", "suffix"),
+        [("_markdown_items", "md"), ("_html_items", "html")],
+    )
+    def test_drawing_the_queue_cannot_cost_the_digest(
+        self,
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        suffix: str,
+    ) -> None:
+        exit_code, send, ping = self._run(
+            seeded_export_dir,
+            monkeypatch,
+            queue_render_module,
+            name,
+        )
+
+        assert exit_code == 0
+        send.assert_called_once()  # type: ignore[attr-defined]
+        ping.assert_called_once()  # type: ignore[attr-defined]
+        written = (
+            seeded_export_dir.export_dir
+            / "reports"
+            / "weekly"
+            / f"digest-2026-08-05.{suffix}"
+        ).read_text("utf-8")
+        assert "could not be built" in written
+        assert "IPS Compliance" in written
+        assert "NOTHING NEEDS YOU" not in written
 
 
 class TestMainWithAFailingFeed:

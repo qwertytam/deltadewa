@@ -1,6 +1,23 @@
-# Weekly Digest — BREACH: Annual carry cost out of policy (1st week)
+# Weekly Digest — DO THIS: Reduce the hedge: Annual carry cost out of policy (1st week) (+2 more)
 
 **As of:** 2026-08-05
+
+## The action queue
+
+**Do this**
+
+- **Reduce the hedge: Annual carry cost out of policy (1st week)**
+  - Annual carry cost a reading vs a band
+  - Standing since 2026-08-05 (1st week).
+  - How: Trim at the next roll rather than sell now.
+- **Roll long PUT 4,150 2026-12-31 now (1st week)**
+  - Time trigger: 28d to maturity — inside the 180d roll window. Convexity trigger also at ROLL. Rally trigger also at ROLL.
+  - Standing since 2026-08-05 (1st week).
+  - How: Open the Roll plan for the target strike and the cost of rolling, then place the roll on /design.
+- **Settle 1 lot that expired 2026-07-28**
+  - Still in the book past expiry: long PUT 234 2026-07-28.
+  - Since 2026-07-28.
+  - How: Record each settlement on /design's Settle form; the expired lot is priced at its intrinsic value until then.
 
 ## What changed
 
@@ -102,10 +119,12 @@ IPS schedule: 2 step(s) defined.
 
 **Recommended action — Annual carry cost:** Carry is above the IPS budget — trim size.
 
-## 7. Decision & entry timing
+## 7. Market timing (convexity × cost × gains)
 
 **Verdict:** MAINTAIN  
 **Rationale:** test rationale
+
+> This is the market-timing answer only. What the program as a whole needs is the action queue's, above.
 
 **Entry-timing recommendation:** test entry recommendation
 

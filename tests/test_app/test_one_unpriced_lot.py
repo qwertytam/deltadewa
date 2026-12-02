@@ -27,6 +27,7 @@ from deltadewa.analysis.monetization import (
     build_monetization_plan,
     compute_hedge_gain_pct,
 )
+from deltadewa.analysis.runs import roll_key, roll_runs
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages import monitor
 from deltadewa.app.pages.design import book as design_book
@@ -52,7 +53,6 @@ from deltadewa.reporting.weekly_report import build_and_render
 from deltadewa.reporting.weekly_snapshot import (
     WeeklySnapshot,
     diff_snapshots,
-    standing_roll_now,
 )
 from tests.clock_helpers import days_from_today
 from tests.feed_fixtures import (
@@ -540,17 +540,16 @@ class TestWeekOverWeek:
         unpriced: int,
         longer: bool,
     ) -> None:
-        current = replace(week, roll_now_legs=("PUT 3500",), unpriced_lots=0)
+        key = roll_key(None, "a-lot")
         before = replace(
             week,
             as_of=week.as_of - timedelta(days=7),
-            roll_now_legs=(),
+            roll_now_keys=(),
             worst_roll_verdict="HOLD",
             unpriced_lots=unpriced,
         )
 
-        run = standing_roll_now((before,), current)
+        runs = roll_runs((before,), [key], today=week.as_of)
 
-        assert run is not None
-        assert run.weeks == 1
-        assert run.may_be_longer is longer
+        assert runs[key].weeks == 1
+        assert runs[key].may_be_longer is longer
