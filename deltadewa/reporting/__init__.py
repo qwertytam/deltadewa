@@ -5,8 +5,6 @@ from deltadewa.reporting.console import ConsoleReporter
 from deltadewa.reporting.program_report import (
     HTML_STYLE,
     CostSection,
-    IpsComplianceRow,
-    IpsComplianceSection,
     ProgramReport,
     ProtectionSection,
     build_cost_section,
@@ -23,8 +21,6 @@ __all__ = [
     "HTML_STYLE",
     "ConsoleReporter",
     "CostSection",
-    "IpsComplianceRow",
-    "IpsComplianceSection",
     "PortfolioChangeTracker",
     "PortfolioLogger",
     "ProgramReport",

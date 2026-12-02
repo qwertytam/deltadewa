@@ -49,6 +49,9 @@ from typing import Final
 
 import pytest
 
+from deltadewa.analysis.compliance import (
+    IpsComplianceSection,
+)
 from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
@@ -74,7 +77,6 @@ from deltadewa.ips_config import (
 )
 from deltadewa.reporting.program_report import (
     CostSection,
-    IpsComplianceSection,
     ProtectionSection,
     build_ips_compliance,
     build_vega_section,

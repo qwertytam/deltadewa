@@ -1,0 +1,312 @@
+"""How long a condition has stood: runs of consecutive weekly snapshots.
+
+A breach or a leg at ROLL NOW is a *state*, not an event, so the reader needs
+to know for how many weeks it has stood. The weekly digest keeps one snapshot
+per run (``reporting/weekly_snapshot.py``); this module counts consecutive
+snapshots in which one condition held, ending at the live reading. Both the
+digest and the pages call it, so they cannot count differently (9c.4).
+
+Pure and over snapshot-shaped records (:class:`SnapshotRecord`), so
+``analysis/`` imports nothing from ``reporting/``.
+
+**One run per item key.** A run is keyed by what the action queue keys its
+item by (``breach:<metric>``, ``roll:<structure or position>``), so two legs
+never share a count. Before 9c.4 a roll run was keyed by a leg's label (its
+type and strike), which two expiries at one strike share: the later one
+inherited the earlier one's weeks.
+
+**Weeks are snapshots, not calendar weeks**, so a skipped cron week
+undercounts, and ``since`` says when the run really began. Snapshots under a
+week apart are one week.
+
+**Where the live reading sits.** The digest writes one snapshot per week and
+a page may be read any day. A live reading is counted as part of the digest
+week it falls in: when the newest snapshot is under :data:`WEEK_DAYS` old the
+live reading *replaces* it in the count (it is dated at that snapshot's day),
+and otherwise it is a new week. So a page read on a Wednesday says what the
+Monday digest said, not one week more.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from datetime import date
+
+__all__ = [
+    "BREACH_MAY_BE_LONGER_NOTE",
+    "MAY_BE_LONGER_NOTE",
+    "WEEK_DAYS",
+    "Run",
+    "SnapshotRecord",
+    "breach_key",
+    "breach_runs",
+    "current_week",
+    "roll_key",
+    "roll_runs",
+]
+
+#: A snapshot younger than this is the live reading's own week.
+WEEK_DAYS: Final = 7
+
+#: What a roll run says when :attr:`Run.may_be_longer` (shown beside it).
+MAY_BE_LONGER_NOTE: Final = (
+    "The ROLL NOW count may be longer than shown: it stops at an earlier "
+    "week that could not show every leg at ROLL NOW, because a lot was not "
+    "priced then, or its worst leg was at REVIEW in a snapshot written "
+    "before roll actions were stored."
+)
+
+#: A compliance row a past snapshot did not carry at all.
+_ABSENT: Final = object()
+
+#: Worst roll verdicts at which a week with no recorded keys may have had a
+#: leg at ROLL NOW (a REVIEW one hides a rally-driven ROLL NOW, #468).
+_UNRECORDED_ROLLS: Final = frozenset({"ROLL", "REVIEW"})
+
+#: What a breach run says when :attr:`Run.may_be_longer`.
+BREACH_MAY_BE_LONGER_NOTE: Final = (
+    "The count may be longer than shown: it stops at an earlier week in "
+    "which this row was unmeasured, or was not tracked."
+)
+
+
+class SnapshotRecord(Protocol):
+    """What a run reads of one week's snapshot (``WeeklySnapshot`` is one)."""
+
+    @property
+    def as_of(self) -> date:
+        """The report date the snapshot was taken for."""
+
+    @property
+    def ips_compliance_rows(self) -> tuple[tuple[str, bool | None], ...]:
+        """``(metric, passes)`` per compliance row; ``None`` is unmeasured."""
+
+    @property
+    def roll_now_keys(self) -> tuple[str, ...] | None:
+        """Item keys of every roll at ROLL NOW; ``None`` if not recorded."""
+
+    @property
+    def worst_roll_verdict(self) -> str:
+        """The worst roll verdict that week, as a word."""
+
+    @property
+    def unpriced_lots(self) -> int:
+        """How many held lots nothing priced that week."""
+
+
+@dataclass(frozen=True)
+class Run:
+    """How long one condition has stood, counted in snapshots.
+
+    Attributes:
+        key: The item key the run belongs to.
+        weeks: Consecutive snapshots in the run, the live reading included.
+        since: The day of the first snapshot in the run (or the live
+            reading's, when it is the first).
+        may_be_longer: ``True`` when the run stopped on a snapshot that could
+            not show the condition: one with a lot unpriced, one where the
+            row was unmeasured or not tracked, or, for a roll, one that
+            recorded no roll keys (written before they were kept) whose worst
+            leg was at ROLL or REVIEW. The run may be longer than counted,
+            which is said rather than guessed at: a count is never stretched
+            across a week that cannot be attributed to this item.
+
+    """
+
+    key: str
+    weeks: int
+    since: date
+    may_be_longer: bool = False
+
+
+def breach_key(metric: str) -> str:
+    """Return the item key of a breached compliance row."""
+    return f"breach:{metric}"
+
+
+def roll_key(structure_id: str | None, position_id: str) -> str:
+    """Return the item key of a roll: its structure's tag, else the leg's id.
+
+    Legs that share a structure tag roll as one trade, so they are one item
+    and one run; a leg standing alone is its own. The key is stable across
+    weeks while the lot is held, and a roll (new lots) starts a new run, as
+    it should.
+    """
+    return f"roll:{structure_id if structure_id is not None else position_id}"
+
+
+def current_week(
+    history: Sequence[SnapshotRecord],
+    today: date,
+) -> tuple[tuple[SnapshotRecord, ...], date]:
+    """Place the live reading among the snapshots.
+
+    Args:
+        history: Every snapshot written so far, in any order.
+        today: The day of the live reading.
+
+    Returns:
+        The earlier snapshots the live reading continues, and the day the
+        reading is counted at: the newest snapshot's own day when that is
+        under a week old (the live reading is that digest week's), else
+        *today*.
+
+    """
+    ordered = tuple(sorted(history, key=lambda snap: snap.as_of))
+    if ordered and 0 <= (today - ordered[-1].as_of).days < WEEK_DAYS:
+        return ordered[:-1], ordered[-1].as_of
+    return tuple(snap for snap in ordered if snap.as_of < today), today
+
+
+def _newest_first(
+    history: Sequence[SnapshotRecord],
+    counted_at: date,
+) -> list[SnapshotRecord]:
+    """Return one snapshot per week before *counted_at*, newest first.
+
+    Two snapshots under :data:`WEEK_DAYS` apart are one week (a digest run
+    again by hand, or with ``--as-of``): the newer is that week's reading and
+    the older is not counted as a week of its own. Without this the digest
+    and a page read a day later would disagree by a week, and the next
+    Monday's digest would inherit the excess.
+    """
+    kept: list[SnapshotRecord] = []
+    edge = counted_at
+    for snap in sorted(
+        (snap for snap in history if snap.as_of < counted_at),
+        key=lambda snap: snap.as_of,
+        reverse=True,
+    ):
+        if (edge - snap.as_of).days >= WEEK_DAYS:
+            kept.append(snap)
+            edge = snap.as_of
+    return kept
+
+
+def breach_runs(
+    history: Sequence[SnapshotRecord],
+    rows: Sequence[tuple[str, bool | None]],
+    *,
+    today: date,
+) -> Mapping[str, Run]:
+    """Count each currently breached metric's run, by item key.
+
+    Only a breach has a run length: an unmeasured row is not breaching, so it
+    neither starts a run nor extends one, and a snapshot where the metric
+    passed, was unmeasured or was absent ends it.
+
+    Args:
+        history: Every snapshot written so far.
+        rows: The live ``(metric, passes)`` rows.
+        today: The day of the live reading.
+
+    Returns:
+        One run per metric failing now, in row order; empty when none is.
+
+    """
+    failing = [metric for metric, passes in rows if passes is False]
+    if not failing:
+        return {}
+    earlier, counted_at = current_week(history, today)
+    ordered = _newest_first(earlier, counted_at)
+    runs: dict[str, Run] = {}
+    for metric in failing:
+        weeks = 1
+        since = counted_at
+        may_be_longer = False
+        for snap in ordered:
+            seen = dict(snap.ips_compliance_rows).get(metric, _ABSENT)
+            if seen is not False:
+                # A pass is a real end. Unmeasured, absent (the row was not
+                # tracked) or a lot left out cannot say the breach did not
+                # stand, so the run may be longer than counted.
+                may_be_longer = seen is not True or bool(snap.unpriced_lots)
+                break
+            weeks += 1
+            since = snap.as_of
+        key = breach_key(metric)
+        runs[key] = Run(
+            key=key,
+            weeks=weeks,
+            since=since,
+            may_be_longer=may_be_longer,
+        )
+    return runs
+
+
+def _was_rolling(snapshot: SnapshotRecord, key: str) -> bool:
+    """Whether a past snapshot had *key* at ROLL NOW.
+
+    Read off the keys it recorded. A snapshot that recorded none
+    (``roll_now_keys`` is ``None``: converted from before they were kept, or
+    built without the IPS) cannot say which lot was rolling, so it does not
+    extend any run; :func:`_hides_roll` says when that leaves the run
+    possibly longer. Stretching one lot's run across a week that may have
+    been another lot's would date a new item as old.
+    """
+    recorded = snapshot.roll_now_keys
+    return recorded is not None and key in recorded
+
+
+def _hides_roll(snapshot: SnapshotRecord) -> bool:
+    """Whether a snapshot could have hidden a leg at ROLL NOW.
+
+    One with a lot unpriced (no verdict was given for it), or one that
+    recorded no roll keys whose worst leg was at ROLL or REVIEW, where a
+    leg at ROLL NOW, or a REVIEW-driven one (#468), cannot be ruled out. A
+    snapshot that recorded its keys states what it saw, so a REVIEW week in
+    one is a real end to the run.
+    """
+    return bool(snapshot.unpriced_lots) or (
+        snapshot.roll_now_keys is None
+        and snapshot.worst_roll_verdict in _UNRECORDED_ROLLS
+    )
+
+
+def roll_runs(
+    history: Sequence[SnapshotRecord],
+    keys: Sequence[str],
+    *,
+    today: date,
+) -> Mapping[str, Run]:
+    """Count each roll item's run of snapshots at ROLL NOW, by item key.
+
+    Triggers on the **action**, not the verdict (#472): ROLL BY is due, not
+    overdue; DELAY is a deliberate deferral; CHECKED is a cleared review. None
+    of them starts a run, so the caller passes only the keys at ROLL NOW.
+
+    Args:
+        history: Every snapshot written so far.
+        keys: The item keys at ROLL NOW in the live reading.
+        today: The day of the live reading.
+
+    Returns:
+        One run per key; empty when *keys* is.
+
+    """
+    if not keys:
+        return {}
+    earlier, counted_at = current_week(history, today)
+    ordered = _newest_first(earlier, counted_at)
+    runs: dict[str, Run] = {}
+    for key in keys:
+        weeks = 1
+        since = counted_at
+        may_be_longer = False
+        for snap in ordered:
+            if not _was_rolling(snap, key):
+                may_be_longer = _hides_roll(snap)
+                break
+            weeks += 1
+            since = snap.as_of
+        runs[key] = Run(
+            key=key,
+            weeks=weeks,
+            since=since,
+            may_be_longer=may_be_longer,
+        )
+    return runs

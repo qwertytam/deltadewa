@@ -16,6 +16,12 @@ from typing import TYPE_CHECKING, Any, Final
 from zoneinfo import ZoneInfo
 
 from deltadewa.analysis.carry import carry_vs_budget
+from deltadewa.analysis.compliance import (
+    ComplianceStanding,
+    HedgeDirection,
+    IpsComplianceRow,
+    IpsComplianceSection,
+)
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     NOT_MEASURED,
@@ -30,11 +36,9 @@ from deltadewa.analysis.convexity_band import (
 )
 from deltadewa.analysis.crash_repricing import describe_expired_legs
 from deltadewa.analysis.decision_matrix import (
+    DecisionResult,
     DecisionVerdict,
-    UncoveredMetric,
-    UncoveredStatus,
     decision_matrix,
-    describe_not_covered,
     entry_timing_tree,
 )
 from deltadewa.analysis.market_environment import describe_skew_percentile
@@ -87,6 +91,16 @@ _RATIO_DISAMBIGUATION_URL: Final[str] = (
 #: Ratio Disambiguation page exists to keep those two apart. Both renderers
 #: read this one constant, and a test pins it against the figure's definition.
 CONVEXITY_ROW_LABEL: Final[str] = "Crash convexity (hedge gain % of book)"
+
+#: Section 7's title and what it covers (9c.4, #483). The verdict is the
+#: handbook's Part X.2 table (adequacy x cost x gains) and nothing more, so it
+#: says so beside itself: a ``MAINTAIN`` here is about market timing, and the
+#: program as a whole is the action queue's.
+MARKET_TIMING_TITLE: Final[str] = "Market timing (convexity × cost × gains)"  # ruff: ignore[ambiguous-unicode-character-string]  # the design note's title
+MARKET_TIMING_SCOPE: Final[str] = (
+    "This is the market-timing answer only. What the program as a whole "
+    "needs is the action queue's, above."
+)
 
 # Cites #70 ("Track hedge historical P&L"), the issue realized-gains
 # tracking is actually gated on — not the stale "(C4)" label this used to
@@ -540,123 +554,13 @@ class VegaSection:
         )
 
 
-class ComplianceStanding(StrEnum):
-    """The IPS compliance section's overall verdict (#433)."""
-
-    PASS = "PASS"  # ruff: ignore[hardcoded-password-string]  # a verdict word, not a credential
-    FAIL = "FAIL"
-    INCOMPLETE = "INCOMPLETE"
-
-
-@dataclass(frozen=True)
-class IpsComplianceRow:
-    """One row in the IPS compliance summary table.
-
-    Attributes:
-        action: Recommended remediation when this row fails — ``None``
-            exactly when ``passes`` is not True. Set by ``build_ips_compliance``
-            from the same ``CostSection``/``ProtectionSection`` fields that
-            already decided ``passes``; it explains an already-decided
-            failure, it never re-decides one (#307).
-        graded_by_decision: ``True`` on the one row the decision verdict is
-            graded on (crash convexity). The verdict reads no other row, so
-            every other failing or unmeasured row is something it did **not**
-            cover, which :func:`metrics_outside_the_verdict` reports beside it
-            (#465). Stated here, on the compliance definition, so a row added
-            later is "not covered" by default rather than by someone
-            remembering to list it.
-
-    """
-
-    metric: str
-    target: str
-    actual: str
-    passes: bool | None
-    action: str | None = None
-    graded_by_decision: bool = False
-
-
-@dataclass(frozen=True)
-class IpsComplianceSection:
-    """IPS compliance summary table.
-
-    A row's ``passes`` is ``True`` (in policy), ``False`` (a breach) or
-    ``None`` (**unmeasured**: the reading could not be taken, which is
-    neither; #433). The section's verdict has three states for the same
-    reason: :attr:`standing` is ``FAIL`` if any row is breached, otherwise
-    ``INCOMPLETE`` if any row is unmeasured, otherwise ``PASS``. An
-    unmeasured row never turns a PASS into a FAIL, and never lets the
-    section read PASS either.
-
-    Attributes:
-        rows: One row per compliance metric.
-        all_pass: True only when every row passes (so ``False`` for both
-            ``FAIL`` and ``INCOMPLETE``; use :attr:`standing` to tell them
-            apart).
-
-    """
-
-    rows: tuple[IpsComplianceRow, ...]
-    all_pass: bool
-
-    @property
-    def failing_metrics(self) -> tuple[str, ...]:
-        """The metrics that are breached (not the unmeasured ones)."""
-        return tuple(r.metric for r in self.rows if r.passes is False)
-
-    @property
-    def unmeasured_metrics(self) -> tuple[str, ...]:
-        """The metrics whose reading could not be taken."""
-        return tuple(r.metric for r in self.rows if r.passes is None)
-
-    @property
-    def standing(self) -> ComplianceStanding:
-        """The overall verdict: FAIL on a breach, else INCOMPLETE if unmeasured.
-
-        PASS only when every row is in policy: an unmeasured row never
-        reads as a pass.
-        """
-        if self.failing_metrics:
-            return ComplianceStanding.FAIL
-        if self.unmeasured_metrics:
-            return ComplianceStanding.INCOMPLETE
-        return ComplianceStanding.PASS
-
-
-def metrics_outside_the_verdict(
-    compliance: IpsComplianceSection,
-) -> tuple[UncoveredMetric, ...]:
-    """List the failing or unmeasured rows the decision verdict did not grade.
-
-    Read straight off the compliance rows (#298), the one definition of
-    "in policy": nothing here compares a reading to a band. A passing row is
-    not listed. The row the verdict itself is graded on
-    (``graded_by_decision``) is not listed either: the verdict and its
-    rationale already speak for it.
-
-    This is what lets a surface say "Not covered by this verdict" beside a
-    ``MAINTAIN`` (#465) without a second grader, and it is called where the
-    ``DecisionResult`` is built, not in each renderer.
-    """
-    return tuple(
-        UncoveredMetric(
-            metric=row.metric,
-            status=(
-                UncoveredStatus.FAIL
-                if row.passes is False
-                else UncoveredStatus.UNMEASURED
-            ),
-            actual=row.actual,
-            target=row.target,
-        )
-        for row in compliance.rows
-        if not row.graded_by_decision and row.passes is not True
-    )
-
-
 @dataclass(frozen=True)
 class DecisionSection:
     """Part X.2 decision-matrix + entry-timing verdict for this report.
+
+    This is the market-timing answer only (convexity x cost x gains). What
+    the program as a whole needs doing, with every IPS row read, is the
+    action queue's (9c.4, #483), not this verdict's.
 
     Attributes:
         verdict: ``DecisionResult.verdict.value`` (BUY/MAINTAIN/AVOID/
@@ -668,10 +572,6 @@ class DecisionSection:
             ``decision_matrix`` or ``entry_timing_tree`` withheld a real
             verdict for data-quality reasons; ``None`` when both returned
             one.
-        not_covered: ``DecisionResult.not_covered``: the failing or
-            unmeasured metrics the verdict did not grade (#465), rendered
-            beside it so ``MAINTAIN`` cannot read as a program-level
-            instruction while another IPS row is out.
 
     """
 
@@ -680,7 +580,6 @@ class DecisionSection:
     entry_recommendation: str
     should_enter: bool
     data_quality_note: str | None
-    not_covered: tuple[UncoveredMetric, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -778,15 +677,12 @@ def build_program_report(  # pylint: disable=too-many-arguments
         ips_vega=ips_config.vega,
     )
     market_context = _build_market_context(market_env, provenance_ledger)
-    # Built before the decision, not after: the verdict names the rows it did
-    # not grade, and they are read from this one definition (#465, #298).
     ips_compliance = build_ips_compliance(cost, protection, vega)
     decision = _build_decision(
         ips_config=ips_config,
         market_env=market_env,
         protection=protection,
         monetization_plan=monetization_plan,
-        ips_compliance=ips_compliance,
     )
 
     return ProgramReport(
@@ -808,26 +704,52 @@ def build_program_report(  # pylint: disable=too-many-arguments
     )
 
 
+def decision_result(
+    *,
+    ips_config: IpsConfig,
+    market_env: MarketEnvironment,
+    protection: ProtectionSection,
+    monetization_plan: MonetizationPlan | None,
+) -> DecisionResult | None:
+    """Return the market-timing verdict, or ``None`` with no convexity policy.
+
+    The one place ``decision_matrix`` is called for a book: this report's §7
+    and the action queue both read it (9c.4), so the verdict a reader sees
+    in §7 is the one the queue combined with the compliance rows.
+
+    Reuses ``protection.convexity_pct`` -- the row ``build_protection_section``
+    already matched to the IPS crash shock -- as ``decision_matrix``'s
+    ``convexity_now_pct``, rather than re-deriving it with a second,
+    differently-rounded search (#307).
+
+    Returns:
+        The verdict, or ``None`` when no IPS convexity policy is loaded:
+        there is nothing to grade adequacy against, and no number is
+        fabricated to feed the classifier. (A policy with an *unmeasured*
+        reading goes to ``decision_matrix``, which says so itself, #433.)
+
+    """
+    if protection.convexity is None:
+        return None
+    return decision_matrix(
+        market_env,
+        convexity_now_pct=protection.convexity_pct,
+        ips_convexity=ips_config.convexity,
+        monetization_plan=monetization_plan,
+    )
+
+
 def _build_decision(
     *,
     ips_config: IpsConfig,
     market_env: MarketEnvironment,
     protection: ProtectionSection,
     monetization_plan: MonetizationPlan | None,
-    ips_compliance: IpsComplianceSection,
 ) -> DecisionSection:
     """Compute the decision-matrix + entry-timing verdict for this report.
 
-    Reuses ``protection.convexity_pct`` — the row ``build_protection_section``
-    already matched to the IPS crash shock — as ``decision_matrix``'s
-    ``convexity_now_pct``, rather than re-deriving it with a second,
-    differently-rounded search. Before this, ``weekly_report.main()`` ran
-    its own bare-``==`` match for that figure, which could select a
-    different row than this one, and fell back to what was then called
-    ``payoff_ratio`` (a ratio, not a percent — renamed ``payoff_vs_premium``
-    in 4.2, #303) when it found none (#307). When no convexity
-    reading is available at all, no fabricated number is fed to the
-    classifier — a clear note is set instead.
+    The verdict is :func:`decision_result`'s. When there is none (no IPS
+    convexity policy), the section says so and carries no verdict.
     """
     me = ips_config.market_environment
     entry = entry_timing_tree(
@@ -839,7 +761,13 @@ def _build_decision(
         skew_low=me.skew_low_pctile / 100.0,
     )
 
-    if protection.convexity is None:
+    decision = decision_result(
+        ips_config=ips_config,
+        market_env=market_env,
+        protection=protection,
+        monetization_plan=monetization_plan,
+    )
+    if decision is None:
         return DecisionSection(
             verdict=DecisionVerdict.INSUFFICIENT_DATA.value,
             rationale=(
@@ -848,30 +776,18 @@ def _build_decision(
             ),
             entry_recommendation=entry.recommendation,
             should_enter=entry.should_enter,
-            # ProtectionSection.convexity is None: no IPS convexity policy
-            # was loaded. (A policy with an *unmeasured* reading goes to
-            # ``decision_matrix``, which says so itself, #433.)
             data_quality_note=(
                 "No convexity target is loaded from ips.yaml, so the hedge"
                 " cannot be graded against one."
             ),
-            not_covered=metrics_outside_the_verdict(ips_compliance),
         )
 
-    decision = decision_matrix(
-        market_env,
-        convexity_now_pct=protection.convexity_pct,
-        ips_convexity=ips_config.convexity,
-        not_covered=metrics_outside_the_verdict(ips_compliance),
-        monetization_plan=monetization_plan,
-    )
     return DecisionSection(
         verdict=decision.verdict.value,
         rationale=decision.rationale,
         entry_recommendation=entry.recommendation,
         should_enter=entry.should_enter,
         data_quality_note=decision.data_quality_note or entry.data_quality_note,
-        not_covered=decision.not_covered,
     )
 
 
@@ -1181,6 +1097,9 @@ def build_ips_compliance(
                     " bring theta back within budget."
                 )
             ),
+            direction=(
+                HedgeDirection.REDUCE if cost.within_budget is False else None
+            ),
         ),
     ]
 
@@ -1193,6 +1112,7 @@ def build_ips_compliance(
         actual_str = grading.display()
         passes = grading.meets
         action: str | None = None
+        direction: HedgeDirection | None = None
         if passes is not True:
             if grading.grade is ConvexityGrade.UNMEASURED:
                 action = (
@@ -1202,16 +1122,18 @@ def build_ips_compliance(
                     f" repriced row. {UNMEASURED_NOT_BREACHING}"
                 )
             elif grading.grade is ConvexityGrade.BELOW:
+                direction = HedgeDirection.ADD
                 action = (
                     "Convexity is below target — the book is"
                     " under-hedged; increase hedge size, or roll to a"
                     " cheaper/deeper structure, to raise convexity."
                 )
             else:
+                direction = HedgeDirection.REDUCE
                 action = (
                     "Convexity is above target — the book is"
-                    " over-hedged; consider monetizing or trimming to"
-                    " bring convexity back within band."
+                    " over-hedged; reduce hedge size, or monetize if gains"
+                    " are available, to bring convexity back within band."
                 )
         rows.append(
             IpsComplianceRow(
@@ -1223,7 +1145,7 @@ def build_ips_compliance(
                 actual=actual_str,
                 passes=passes,
                 action=action,
-                graded_by_decision=True,
+                direction=direction,
             ),
         )
     else:
@@ -1237,7 +1159,6 @@ def build_ips_compliance(
                     "No IPS convexity policy is loaded — load one to"
                     " enable crash-convexity compliance monitoring."
                 ),
-                graded_by_decision=True,
             ),
         )
 
@@ -1257,6 +1178,7 @@ def _unpriced_row(row: IpsComplianceRow, count: int) -> IpsComplianceRow:
         row,
         actual="—",
         passes=None,
+        direction=None,
         action=(
             f"{row.metric} {COULD_NOT_BE_MEASURED}: {lots_not_priced(count)}."
             f" See Market data. {UNMEASURED_NOT_BREACHING}"
@@ -1294,8 +1216,10 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
 
     passes = vega.meets_target
     action: str | None = None
+    direction: HedgeDirection | None = None
     if passes is not True:
         if vega.grade is ConvexityGrade.BELOW:
+            direction = HedgeDirection.ADD
             action = (
                 "Vega sufficiency is below the IPS floor — the book will"
                 " barely respond to a volatility spike; increase hedge"
@@ -1303,6 +1227,7 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
                 " strikes, to raise vega."
             )
         else:
+            direction = HedgeDirection.REDUCE
             action = (
                 "Vega sufficiency is above the IPS ceiling — the book is"
                 " vega-dominated rather than convexity-driven; trim vega"
@@ -1316,6 +1241,7 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
         actual=vega.display(),
         passes=passes,
         action=action,
+        direction=direction,
     )
 
 
@@ -1962,7 +1888,7 @@ def render_markdown(report: ProgramReport) -> str:
     block is a Markdown pipe table, followed by a recommended-action line
     for each failing row.  Pass/fail uses ✓/✗ symbols.  A blockquote
     caveat is injected in the market-context section when data quality is
-    STATIC or UNAVAILABLE.  §7 Decision & entry timing renders whenever
+    STATIC or UNAVAILABLE.  §7 Market timing renders whenever
     ``report.decision`` is set (#307).
 
     Args:
@@ -2134,19 +2060,18 @@ def render_markdown(report: ProgramReport) -> str:
         ]
         lines.append("")
 
-    # ── 7. Decision & entry timing ─────────────────────────────────────
+    # ── 7. Market timing ───────────────────────────────────────────────
     d = report.decision
     if d is not None:
         lines += [
-            f"## 7. Decision & entry timing{stale}",
+            f"## 7. {MARKET_TIMING_TITLE}{stale}",
             "",
             f"**Verdict:** {d.verdict}  ",
             f"**Rationale:** {d.rationale}",
             "",
+            f"> {MARKET_TIMING_SCOPE}",
+            "",
         ]
-        not_covered = describe_not_covered(d.not_covered, see="§6")
-        if not_covered is not None:
-            lines += [f"> ⚠ {not_covered}", ""]
         lines += [
             f"**Entry-timing recommendation:** {d.entry_recommendation}",
             "",
@@ -2161,14 +2086,6 @@ def render_markdown(report: ProgramReport) -> str:
 
 
 # ── HTML renderer ─────────────────────────────────────────────────────────
-
-
-def _not_covered_html(decision: DecisionSection) -> str:
-    """Render the "Not covered by this verdict" paragraph, or nothing (#465)."""
-    sentence = describe_not_covered(decision.not_covered, see="§6")
-    if sentence is None:
-        return ""
-    return f'<p class="note">&#9888; {escape(sentence)}</p>\n'
 
 
 # Public (no leading underscore): the M2.6 weekly digest reuses this verbatim
@@ -2317,11 +2234,12 @@ def render_html_body(report: ProgramReport) -> str:
             if d.data_quality_note is not None
             else ""
         )
-        decision_html = f"""<h2>7. Decision &amp; entry timing\
+        decision_html = f"""<h2>7. {escape(MARKET_TIMING_TITLE)}\
 {escape(_stale_suffix(mc))}</h2>
 <p><strong>Verdict:</strong> {escape(d.verdict)}</p>
 <p><strong>Rationale:</strong> {escape(d.rationale)}</p>
-{_not_covered_html(d)}<p><strong>Entry-timing recommendation:</strong> \
+<p class="note">{escape(MARKET_TIMING_SCOPE)}</p>
+<p><strong>Entry-timing recommendation:</strong> \
 {escape(d.entry_recommendation)}</p>
 {note_html}"""
 

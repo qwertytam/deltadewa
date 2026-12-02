@@ -74,16 +74,16 @@ if TYPE_CHECKING:
 
     from dash.development.base_component import Component
 
+    from deltadewa.analysis.compliance import (
+        IpsComplianceRow,
+        IpsComplianceSection,
+    )
     from deltadewa.analysis.hedge_efficiency import HedgeEfficiency
     from deltadewa.analysis.ladder import SizedLadder, UnmeasuredRung
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.vol_quote import VolQuote
-    from deltadewa.reporting.program_report import (
-        IpsComplianceRow,
-        IpsComplianceSection,
-    )
 
 _logger = logging.getLogger(__name__)
 

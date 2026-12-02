@@ -2,9 +2,13 @@
 
 import dataclasses
 import datetime
+from html import escape
 
 import pytest
 
+from deltadewa.analysis.compliance import (
+    IpsComplianceRow,
+)
 from deltadewa.analysis.convexity_band import grade_convexity
 from deltadewa.analysis.crash_payoff import (
     CrashConvexityResult,
@@ -54,7 +58,8 @@ from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.reporting.program_report import (
     CONVEXITY_ROW_LABEL,
     HTML_STYLE,
-    IpsComplianceRow,
+    MARKET_TIMING_SCOPE,
+    MARKET_TIMING_TITLE,
     ProgramReport,
     build_program_report,
     build_protection_section,
@@ -831,9 +836,10 @@ class TestRenderMarkdown:
         assert len(table_rows) >= 2
 
     def test_decision_section_present(self) -> None:
-        """§7 Decision & entry timing renders when report.decision is set."""
+        """§7 Market timing renders when report.decision is set."""
         md = render_markdown(_make_full_report())
-        assert "## 7. Decision & entry timing" in md
+        assert f"## 7. {MARKET_TIMING_TITLE}" in md
+        assert MARKET_TIMING_SCOPE in md
         assert "**Verdict:**" in md
         assert "**Entry-timing recommendation:**" in md
 
@@ -841,7 +847,7 @@ class TestRenderMarkdown:
         """§7 is skipped entirely for a report with no decision (#307)."""
         report = dataclasses.replace(_make_full_report(), decision=None)
         md = render_markdown(report)
-        assert "Decision & entry timing" not in md
+        assert MARKET_TIMING_TITLE not in md
 
     def test_recommended_action_line_for_failing_row(self) -> None:
         report = _build(theta_annual=-20_000.0, budget_pct=2.0)
@@ -1001,16 +1007,17 @@ class TestRenderHtml:
         assert "<script" not in html
 
     def test_decision_section_present(self) -> None:
-        """§7 Decision & entry timing renders when report.decision is set."""
+        """§7 Market timing renders when report.decision is set."""
         html = render_html(_make_full_report())
-        assert "7. Decision &amp; entry timing" in html
+        assert f"7. {escape(MARKET_TIMING_TITLE)}" in html
+        assert escape(MARKET_TIMING_SCOPE) in html
         assert "<strong>Verdict:</strong>" in html
 
     def test_decision_section_absent_when_none(self) -> None:
         """§7 is skipped entirely for a report with no decision (#307)."""
         report = dataclasses.replace(_make_full_report(), decision=None)
         html = render_html(report)
-        assert "Decision &amp; entry timing" not in html
+        assert escape(MARKET_TIMING_TITLE) not in html
 
     def test_recommended_action_line_for_failing_row(self) -> None:
         report = _build(theta_annual=-20_000.0, budget_pct=2.0)

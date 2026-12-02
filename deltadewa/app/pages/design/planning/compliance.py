@@ -25,13 +25,15 @@ from dash import Input, Output, html
 
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import (
-    compliance_sections_at_ips_anchor,
     compliance_strip,
     verdict_stale_mark,
 )
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now
+from deltadewa.reporting.compliance_sections import (
+    compliance_sections_at_ips_anchor,
+)
 from deltadewa.reporting.program_report import build_ips_compliance
 
 from ..book import BOOK_VERSION_STORE

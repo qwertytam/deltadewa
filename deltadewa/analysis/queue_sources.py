@@ -1,0 +1,1073 @@
+"""What each source puts in the action queue (9c.4, B1 and B2).
+
+One function per source, each returning :class:`ActionItem`s and nothing
+else; ranking, dedup and the headline are the builder's
+(:mod:`deltadewa.analysis.action_queue`). Every reading a source grades was
+graded before it got here: a compliance row's ``passes``, a roll's action, a
+trigger's status. Nothing in this module compares a number to a band, so
+there is one definition of "in policy" and the queue only reads it (#298).
+
+**B2 (#483): the verdict lives here, not in** ``decision_matrix``.
+:func:`combine_verdict` reads the compliance rows and the market-timing
+verdict together, so a program-level ``MAINTAIN`` is never said while a
+banded row fails, and the verdict itself stays the handbook's Part X.2 table.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, time, timedelta
+from typing import TYPE_CHECKING, Final
+
+from deltadewa.analysis.compliance import HedgeDirection
+from deltadewa.analysis.convexity_band import (
+    COULD_NOT_BE_MEASURED,
+    UNMEASURED_NOT_BREACHING,
+)
+from deltadewa.analysis.crash_repricing import is_expiry_reached
+from deltadewa.analysis.decision_matrix import DecisionVerdict
+from deltadewa.analysis.health import NO_LONG_PUTS_CLIFF_DAYS
+from deltadewa.analysis.hedge_triggers import TriggerStatus
+from deltadewa.analysis.queue_items import (
+    ActionItem,
+    ItemSource,
+    Level,
+    Where,
+)
+from deltadewa.analysis.roll_planner import (
+    RollAction,
+    leg_action,
+    leg_action_rank,
+    rally_review_unchecked,
+)
+from deltadewa.analysis.roll_status import RollVerdict, verdict_reason
+from deltadewa.analysis.runs import (
+    BREACH_MAY_BE_LONGER_NOTE,
+    MAY_BE_LONGER_NOTE,
+    breach_key,
+    roll_key,
+)
+from deltadewa.formatters.values import format_ordinal
+from deltadewa.marketdata.chain import is_trading_day
+from deltadewa.marketdata.releases import previous_trading_day
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from datetime import date
+
+    from deltadewa.analysis.compliance import IpsComplianceRow
+    from deltadewa.analysis.decision_matrix import DecisionResult
+    from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
+    from deltadewa.analysis.monetization import MonetizationPlan
+    from deltadewa.analysis.provenance import ProvenanceLedger
+    from deltadewa.analysis.roll_planner import LegAction
+    from deltadewa.analysis.roll_status import RollStatusRecord
+    from deltadewa.analysis.runs import Run
+    from deltadewa.ips_config import IpsConvexity, IpsTriggers
+    from deltadewa.portfolio.position import OptionPosition
+
+__all__ = [
+    "CONFLICT_KEY",
+    "FEED_DOWN_KEY",
+    "REFRESH_HOW",
+    "cliff_items",
+    "combine_verdict",
+    "dividend_items",
+    "expiry_items",
+    "feed_items",
+    "market_items",
+    "override_items",
+    "roll_items",
+    "roll_now_keys",
+    "trigger_items",
+]
+
+#: The one item two breached rows that pull opposite ways become (B2, step 5).
+CONFLICT_KEY: Final = "breach:conflict"
+#: The feed alarm's item, which subsumes what it causes.
+FEED_DOWN_KEY: Final = "feed:down"
+
+REFRESH_HOW: Final = (
+    "Run the market-data refresh, then restart the app (docs/RUNBOOK.md "
+    "section 9)."
+)
+
+
+# ── Words ────────────────────────────────────────────────────────────────
+
+
+def _weeks(run: Run | None) -> str:
+    """Say a run's length as ``" (3rd week)"``, or nothing without one."""
+    return "" if run is None else f" ({format_ordinal(run.weeks)} week)"
+
+
+def describe_leg(position: OptionPosition) -> str:
+    """Name a leg as the pages do, with its side and expiry.
+
+    The side because the legs of one structure roll as one item and a reader
+    must tell the protective put from the leg sold against it; the expiry so
+    two lots at one strike never read alike.
+    """
+    option = position.option
+    side = "short" if position.quantity < 0 else "long"
+    return (
+        f"{side} {option.option_type.value} {option.strike_price:,.0f} "
+        f"{option.maturity_date:%Y-%m-%d}"
+    )
+
+
+def _longest(
+    keys: Sequence[str],
+    runs: Mapping[str, Run],
+) -> tuple[int | None, date | None]:
+    """Return the longest run's weeks and the earliest start among *keys*.
+
+    The longest, never the shortest: a standing breach beside a new one is
+    not new (#492). ``(None, None)`` when none of them has a run.
+    """
+    found = [runs[key] for key in keys if key in runs]
+    if not found:
+        return None, None
+    return max(run.weeks for run in found), min(run.since for run in found)
+
+
+# ── Feed, overrides, dividend, market readings ───────────────────────────
+
+
+def feed_items(ledger: ProvenanceLedger) -> list[ActionItem]:
+    """Return the pricing feed's items: the alarm, and what is off the feed.
+
+    The alarm is Do this; a lot nothing prices, a lot on an old quote among
+    newer prices, and a resolver fault are Worth a look. None of the last
+    three is the alarm: one thinly quoted lot would hold that up for weeks
+    and hide a real outage.
+    """
+    items: list[ActionItem] = []
+    alarm = ledger.alarm
+    if alarm is not None:
+        items.append(
+            ActionItem(
+                key=FEED_DOWN_KEY,
+                level=Level.DO,
+                what="Restore the pricing feed",
+                why=alarm.sentence,
+                by=None,
+                since=None,
+                weeks=None,
+                how=REFRESH_HOW,
+                source=ItemSource.FEED,
+                where=Where.MARKET_DATA,
+            ),
+        )
+    if ledger.unmeasured:
+        count = len(ledger.unmeasured)
+        lots = "1 lot" if count == 1 else f"{count} lots"
+        items.append(
+            ActionItem(
+                key="feed:unmeasured",
+                level=Level.LOOK,
+                what=f"Price {lots} the feed cannot price",
+                why="; ".join(ledger.unmeasured),
+                by=None,
+                since=None,
+                weeks=None,
+                how=(
+                    "Check the contract is listed on the chain, or give "
+                    "the Market data panel's override a figure while it is "
+                    "not."
+                ),
+                source=ItemSource.FEED,
+                where=Where.MARKET_DATA,
+            ),
+        )
+    if ledger.old_quotes is not None:
+        items.append(
+            ActionItem(
+                key="feed:old-quotes",
+                level=Level.LOOK,
+                what="Check the lots priced on an old quote",
+                why=ledger.old_quotes.sentence,
+                by=None,
+                since=None,
+                weeks=None,
+                how=(
+                    "Run the market-data refresh; a thinly quoted contract "
+                    "can stay old for weeks without the feed being down."
+                ),
+                source=ItemSource.FEED,
+                where=Where.MARKET_DATA,
+            ),
+        )
+    if ledger.faults:
+        items.append(
+            ActionItem(
+                key="feed:fault",
+                level=Level.LOOK,
+                what="Look into a pricing fault",
+                why="; ".join(ledger.faults),
+                by=None,
+                since=None,
+                weeks=None,
+                how="Read the server log for the fault named here.",
+                source=ItemSource.FEED,
+                where=Where.MARKET_DATA,
+            ),
+        )
+    return items
+
+
+def override_items(ledger: ProvenanceLedger) -> list[ActionItem]:
+    """Return one Worth-a-look item per active override.
+
+    An override is an emergency tool: while one is active, the program prices
+    on a number a person typed, and the feed's own number is shown beside it.
+    """
+    return [
+        ActionItem(
+            key=f"override:{note.key}",
+            level=Level.LOOK,
+            what=f"Check the override on {note.label}",
+            why=note.sentence(),
+            by=None,
+            since=note.set_at.date(),
+            weeks=None,
+            how=(
+                "Clear it once the feed's own number is right; the Market "
+                "data panel's override section holds the forms."
+            ),
+            source=ItemSource.OVERRIDE,
+            where=Where.MARKET_DATA,
+        )
+        for note in ledger.overrides
+    ]
+
+
+def dividend_items(ledger: ProvenanceLedger) -> list[ActionItem]:
+    """Return the dividend item when its yield is due for confirmation.
+
+    The dividend yield is the one pricing input a person types, and the one
+    that has an age. Past ``review.dividend_yield_max_age_days`` it is Do
+    this.
+    """
+    dividend = ledger.dividend
+    if dividend is None or not dividend.due:
+        return []
+    return [
+        ActionItem(
+            key="dividend:yield",
+            level=Level.DO,
+            what="Confirm the dividend yield",
+            why=f"The yield is {dividend.detail}.",
+            by=None,
+            since=(
+                None
+                if dividend.confirmed_at is None
+                else dividend.confirmed_at.date()
+            ),
+            weeks=None,
+            how=(
+                "Check it against the published figure, then confirm it on "
+                "the Market data panel's dividend row."
+            ),
+            source=ItemSource.DIVIDEND,
+            where=Where.MARKET_DATA,
+        ),
+    ]
+
+
+def market_items(ledger: ProvenanceLedger) -> list[ActionItem]:
+    """Return the stale market-readings item, or none.
+
+    The VIX, term-structure and SKEW readings feed the timing verdict, which
+    withholds itself on stale data; they do not price the book. So this is
+    Worth a look, never the feed alarm.
+    """
+    note = ledger.market_readings_note
+    if note is None:
+        return []
+    return [
+        ActionItem(
+            key="market:series",
+            level=Level.LOOK,
+            what="Refresh the market readings",
+            why=note,
+            by=None,
+            since=None,
+            weeks=None,
+            how=REFRESH_HOW,
+            source=ItemSource.MARKET,
+            where=Where.MARKET_ENVIRONMENT,
+        ),
+    ]
+
+
+# ── Compliance and the verdict (B2) ──────────────────────────────────────
+
+
+def _monetize_how(plan: MonetizationPlan | None) -> str:
+    """Say what taking gains asks, from the schedule that fires."""
+    if plan is None or plan.recommended_cumulative_sell_pct <= 0:
+        return (
+            "Take gains: no schedule step asks for a sale yet; the "
+            "Monetization panel shows the steps."
+        )
+    return (
+        "Sell into strength: the schedule asks for about "
+        f"{plan.recommended_cumulative_sell_pct:.0f}% of the long puts "
+        f"(about ${plan.value_to_harvest:,.0f})."
+    )
+
+
+def _how(
+    direction: HedgeDirection,
+    decision: DecisionResult | None,
+    plan: MonetizationPlan | None,
+) -> str:
+    """Return how to act on a direction, the market verdict supplying it."""
+    verdict = None if decision is None else decision.verdict
+    if direction is HedgeDirection.REDUCE:
+        if verdict is DecisionVerdict.MONETIZE:
+            return _monetize_how(plan)
+        return "Trim at the next roll rather than sell now."
+    if verdict is DecisionVerdict.AVOID:
+        return "Wait for cheaper protection, then add."
+    if verdict is DecisionVerdict.BUY:
+        return "Add to the hedge now: protection is not expensive."
+    return "Add to the hedge at the next roll, or sooner."
+
+
+def _readings(rows: Sequence[IpsComplianceRow]) -> str:
+    """Quote each row's reading against its band."""
+    return "; ".join(f"{r.metric} {r.actual} vs {r.target}" for r in rows)
+
+
+def _may_be_longer(
+    rows: Sequence[IpsComplianceRow],
+    runs: Mapping[str, Run],
+) -> bool:
+    """Whether any breached row's run stopped where it could not be read."""
+    return any(
+        runs[key].may_be_longer
+        for key in (breach_key(row.metric) for row in rows)
+        if key in runs
+    )
+
+
+def _breach_why(
+    rows: Sequence[IpsComplianceRow],
+    runs: Mapping[str, Run],
+    *extra: str,
+) -> str:
+    """Quote the readings, then anything else a reader should weigh.
+
+    *extra* is said first (the market verdict that joined the item), then, if
+    a run may be longer than counted, that.
+    """
+    notes = list(extra)
+    if _may_be_longer(rows, runs):
+        notes.append(BREACH_MAY_BE_LONGER_NOTE)
+    return ". ".join([_readings(rows), *notes])
+
+
+def _oldest_first(
+    rows: Sequence[IpsComplianceRow],
+    runs: Mapping[str, Run],
+) -> list[IpsComplianceRow]:
+    """Order breached rows longest run first, then by name.
+
+    The item names each row with its own week, and a reader should meet the
+    oldest breach first. It also means the item reads, and is keyed, the same
+    whatever order the rows arrived in.
+    """
+
+    def age(row: IpsComplianceRow) -> int:
+        run = runs.get(breach_key(row.metric))
+        return 0 if run is None else run.weeks
+
+    return sorted(rows, key=lambda row: (-age(row), row.metric))
+
+
+def _joined_verdict(
+    direction: HedgeDirection,
+    decision: DecisionResult | None,
+) -> tuple[str, ...]:
+    """Return the market verdict's own reason when it joined the item.
+
+    A MONETIZE verdict joins a REDUCE item and supplies its *how*; its reason
+    comes with it, so the item does not say less than the verdict did.
+    """
+    if (
+        direction is HedgeDirection.REDUCE
+        and decision is not None
+        and decision.verdict is DecisionVerdict.MONETIZE
+    ):
+        return (f"Market timing: {decision.rationale}",)
+    return ()
+
+
+def _group_item(
+    direction: HedgeDirection,
+    rows: Sequence[IpsComplianceRow],
+    *,
+    decision: DecisionResult | None,
+    plan: MonetizationPlan | None,
+    runs: Mapping[str, Run],
+    stale: bool,
+) -> ActionItem:
+    """Return the one item for breached rows that all point one way (B2).
+
+    Each row is named with its own week, and the item's weeks are the
+    longest, so a standing breach beside a new one never reads as new (#492).
+    """
+    rows = _oldest_first(rows, runs)
+    keys = [breach_key(row.metric) for row in rows]
+    weeks, since = _longest(keys, runs)
+    verb = (
+        "Add to the hedge"
+        if direction is HedgeDirection.ADD
+        else "Reduce the hedge"
+    )
+    phrases = ", ".join(
+        f"{row.metric} out of policy{_weeks(runs.get(key))}"
+        for row, key in zip(rows, keys, strict=True)
+    )
+    return ActionItem(
+        key=(
+            keys[0]
+            if len(keys) == 1
+            else "breach:" + "+".join(sorted(row.metric for row in rows))
+        ),
+        level=Level.DO,
+        what=f"{verb}: {phrases}",
+        why=_breach_why(rows, runs, *_joined_verdict(direction, decision)),
+        by=None,
+        since=since,
+        weeks=weeks,
+        how=_how(direction, decision, plan),
+        source=ItemSource.BREACH,
+        where=Where.COMPLIANCE,
+        stale=stale,
+    )
+
+
+def _conflict_item(
+    rows: Sequence[IpsComplianceRow],
+    *,
+    runs: Mapping[str, Run],
+    stale: bool,
+) -> ActionItem:
+    """Return the one decision-needed item for rows pulling opposite ways.
+
+    No precedence chooses silently: this structure cannot satisfy both bands,
+    and which to give up is the operator's decision (B2, step 5).
+    """
+    rows = _oldest_first(rows, runs)
+    keys = [breach_key(row.metric) for row in rows]
+    weeks, since = _longest(keys, runs)
+    wants = ", ".join(
+        f"{row.metric} wants "
+        f"{'more' if row.direction is HedgeDirection.ADD else 'less'} hedge"
+        f"{_weeks(runs.get(key))}"
+        for row, key in zip(rows, keys, strict=True)
+    )
+    return ActionItem(
+        key=CONFLICT_KEY,
+        level=Level.DO,
+        what=f"Decision needed: {wants}",
+        why=_breach_why(
+            rows,
+            runs,
+            "This structure cannot satisfy both bands",
+        ),
+        by=None,
+        since=since,
+        weeks=weeks,
+        how=(
+            "Act on one band, restructure, or amend a band in ips.yaml "
+            "with a written rationale."
+        ),
+        source=ItemSource.BREACH,
+        where=Where.COMPLIANCE,
+        stale=stale,
+    )
+
+
+def _no_direction_item(
+    row: IpsComplianceRow,
+    *,
+    runs: Mapping[str, Run],
+    stale: bool,
+) -> ActionItem:
+    """Return the item for a breached row with no side to name.
+
+    The only such row is crash convexity with no convexity policy loaded: a
+    missing policy, not a band the book is on the wrong side of. It casts no
+    vote, and it is still something to do.
+    """
+    key = breach_key(row.metric)
+    run = runs.get(key)
+    return ActionItem(
+        key=key,
+        level=Level.DO,
+        what=f"Fix {row.metric}: out of policy{_weeks(run)}",
+        why=" ".join(
+            part
+            for part in (
+                row.action or f"{row.metric} {row.actual} vs {row.target}",
+                BREACH_MAY_BE_LONGER_NOTE
+                if run is not None and run.may_be_longer
+                else "",
+            )
+            if part
+        ),
+        by=None,
+        since=None if run is None else run.since,
+        weeks=None if run is None else run.weeks,
+        how="Load the missing policy in ips.yaml, then restart the app.",
+        source=ItemSource.BREACH,
+        where=Where.COMPLIANCE,
+        stale=stale,
+    )
+
+
+def _measure_item(
+    rows: Sequence[IpsComplianceRow],
+    *,
+    stale: bool,
+) -> ActionItem:
+    """Return the item for rows whose reading could not be taken.
+
+    Unmeasured is not breaching and not a pass (#433): it never votes, and it
+    is never read as a pass either, so it is an item of its own.
+    """
+    names = ", ".join(row.metric for row in rows)
+    what = (
+        f"Find out why {rows[0].metric} {COULD_NOT_BE_MEASURED}"
+        if len(rows) == 1
+        else f"Find out why {len(rows)} IPS metrics {COULD_NOT_BE_MEASURED}"
+    )
+    return ActionItem(
+        key="measure:compliance",
+        level=Level.LOOK,
+        what=what,
+        why=f"{names}: {UNMEASURED_NOT_BREACHING}",
+        by=None,
+        since=None,
+        weeks=None,
+        how="Read each row's note on the compliance strip for the cause.",
+        source=ItemSource.MEASURE,
+        where=Where.COMPLIANCE,
+        stale=stale,
+    )
+
+
+def _monetize_item(
+    decision: DecisionResult,
+    plan: MonetizationPlan | None,
+    *,
+    stale: bool,
+) -> ActionItem:
+    """Return the Worth-a-look item for a MONETIZE verdict on its own.
+
+    A judgement call the operator may decline, so it is never Do this (#494).
+    The monetization steps that fire are its *how*.
+    """
+    return ActionItem(
+        key="timing:monetize",
+        level=Level.LOOK,
+        what="Consider taking gains (monetize)",
+        why=decision.rationale,
+        by=None,
+        since=None,
+        weeks=None,
+        how=_monetize_how(plan),
+        source=ItemSource.TIMING,
+        where=Where.MONETIZATION,
+        stale=stale,
+    )
+
+
+def combine_verdict(
+    rows: Sequence[IpsComplianceRow],
+    decision: DecisionResult | None,
+    *,
+    plan: MonetizationPlan | None = None,
+    runs: Mapping[str, Run],
+    stale: bool = False,
+) -> tuple[ActionItem, ...]:
+    """Read every compliance row and the market verdict as one answer (B2).
+
+    The rule, from the design note:
+
+    1. Each **failing** row votes: ADD (convexity or vega below its floor) or
+       REDUCE (convexity or vega above its ceiling, carry over budget). The
+       direction was set where the row's ``passes`` was decided, never
+       re-derived here.
+    2. **Unmeasured rows never vote** (#433). They are one item of their own.
+    3. No failing row: MONETIZE is a Worth-a-look item; MAINTAIN, BUY and
+       AVOID add nothing.
+    4. All voting rows point **one way**: one Do-this item naming every row.
+       The market verdict supplies the *how*.
+    5. Voting rows point **opposite ways**: one decision-needed item, at
+       once. No precedence chooses silently.
+    6. A program-level MAINTAIN is therefore never said while a banded row
+       fails: with a failing row there is always a Do-this item.
+
+    A MONETIZE verdict joins a REDUCE item, whose *how* it supplies; beside
+    an ADD item or a conflict it would contradict, so it stays its own item.
+
+    Args:
+        rows: The IPS compliance rows.
+        decision: The market-timing verdict, or ``None`` when there is none.
+        plan: The monetization plan, for what selling would look like.
+        runs: Each breached row's run, by ``breach:<metric>``.
+        stale: Whether the prices are past the feed limit.
+
+    Returns:
+        The items, in no particular order.
+
+    """
+    failing = [row for row in rows if row.passes is False]
+    voting = [row for row in failing if row.direction is not None]
+    items = [
+        _no_direction_item(row, runs=runs, stale=stale)
+        for row in failing
+        if row.direction is None
+    ]
+    directions = {row.direction for row in voting if row.direction is not None}
+    reduced = False
+    if len(directions) > 1:
+        items.append(_conflict_item(voting, runs=runs, stale=stale))
+    elif directions:
+        direction = next(iter(directions))
+        reduced = direction is HedgeDirection.REDUCE
+        items.append(
+            _group_item(
+                direction,
+                voting,
+                decision=decision,
+                plan=plan,
+                runs=runs,
+                stale=stale,
+            ),
+        )
+    unmeasured = [row for row in rows if row.passes is None]
+    if unmeasured:
+        items.append(_measure_item(unmeasured, stale=stale))
+    if (
+        decision is not None
+        and decision.verdict is DecisionVerdict.MONETIZE
+        and not reduced
+    ):
+        items.append(_monetize_item(decision, plan, stale=stale))
+    return tuple(items)
+
+
+# ── Rolls and expiries ───────────────────────────────────────────────────
+
+
+def _expired(record: RollStatusRecord, as_of: date) -> bool:
+    """Whether a lot has reached its expiry on the program's day *as_of*.
+
+    The boundary the Settle form's unsettled-expiry prompt uses
+    (:func:`~deltadewa.analysis.crash_repricing.is_expiry_reached`), judged on
+    the program's day, not on the valuation date the app was seeded with at
+    boot: an app left running past midnight must not call a lot a live roll
+    here and an expired one there.
+    """
+    return is_expiry_reached(
+        record.position.option.maturity_date.date(),
+        valuation_date=datetime.combine(as_of, time.min),
+    )
+
+
+def _structures(
+    records: Sequence[RollStatusRecord],
+    as_of: date,
+) -> dict[str, list[RollStatusRecord]]:
+    """Group live roll records by the item they roll as, in book order.
+
+    Legs sharing a structure tag roll as one trade, so they are one item;
+    a leg standing alone is its own. Expired legs are not rolled, they are
+    settled, and are :func:`expiry_items`'.
+    """
+    groups: dict[str, list[RollStatusRecord]] = {}
+    for record in records:
+        if _expired(record, as_of):
+            continue
+        key = roll_key(
+            record.position.structure_id,
+            record.position.position_id,
+        )
+        groups.setdefault(key, []).append(record)
+    return groups
+
+
+#: Actions that ask nothing of the reader on their own.
+_QUIET: Final = frozenset({RollAction.HOLD, RollAction.CHECKED})
+#: Verdicts a leg can carry that the plan makes no standalone action for, when
+#: it is short: the badge says a trigger fired, and the plan is its structure's.
+_UNPLANNED_VERDICTS: Final = frozenset({RollVerdict.ROLL, RollVerdict.REVIEW})
+
+
+def _window_day(action: LegAction) -> int:
+    """Order two ROLL BY actions: the earlier window is the more urgent."""
+    return (
+        0 if action.window_opens is None else -action.window_opens.toordinal()
+    )
+
+
+def _decided(
+    legs: Sequence[RollStatusRecord],
+    triggers: IpsTriggers,
+) -> LegAction | None:
+    """Return the most urgent action among a structure's legs, or ``None``.
+
+    Two legs at one urgency are separated by their dates: of two ROLL BYs,
+    the earlier window is the structure's, so the deadline shown is the first
+    one that falls due, never whichever leg is listed first.
+    """
+    scored = [
+        (leg_action_rank(record, ips_triggers=triggers), decided)
+        for record in legs
+        if (decided := leg_action(record, ips_triggers=triggers)) is not None
+    ]
+    if not scored:
+        return None
+    return max(scored, key=lambda pair: (pair[0], _window_day(pair[1])))[1]
+
+
+def _unchecked(
+    legs: Sequence[RollStatusRecord],
+    triggers: IpsTriggers,
+) -> LegAction | None:
+    """Return a leg's action when its REVIEW condition could not be checked.
+
+    A rally REVIEW whose own condition could not be evaluated (#471) says so
+    in its rationale and is HOLD, which a sibling's CHECKED must not hide.
+    """
+    for record in legs:
+        if rally_review_unchecked(record):
+            return leg_action(record, ips_triggers=triggers)
+    return None
+
+
+def _unplanned(
+    legs: Sequence[RollStatusRecord],
+    triggers: IpsTriggers,
+) -> list[RollStatusRecord]:
+    """Return the legs graded for a roll that the plan makes no action for."""
+    return [
+        record
+        for record in legs
+        if record.verdict in _UNPLANNED_VERDICTS
+        and leg_action(record, ips_triggers=triggers) is None
+    ]
+
+
+def _roll_by_day(window_opens: date) -> date:
+    """Return the last day a roll can be placed before the window opens.
+
+    The window opening on a weekend or an exchange holiday names a day nothing
+    trades on, so the deadline is the session before it (#522).
+    """
+    if is_trading_day(window_opens):
+        return window_opens
+    return previous_trading_day(window_opens)
+
+
+def roll_now_keys(
+    records: Sequence[RollStatusRecord],
+    triggers: IpsTriggers,
+    as_of: date,
+) -> tuple[str, ...]:
+    """Return the item key of every structure whose action is ROLL NOW.
+
+    The one reading of "ROLL NOW" the queue's Do-this items, its runs and the
+    weekly snapshot's ``roll_now_keys`` all take, so the three cannot name
+    different legs.
+    """
+    keys: list[str] = []
+    for key, legs in _structures(records, as_of).items():
+        decided = _decided(legs, triggers)
+        if decided is not None and decided.action is RollAction.ROLL_NOW:
+            keys.append(key)
+    return tuple(keys)
+
+
+def _roll_item(  # pylint: disable=too-many-locals  # one item built from the action, its run and its siblings
+    key: str,
+    legs: Sequence[RollStatusRecord],
+    decided: LegAction,
+    *,
+    unchecked: LegAction | None,
+    unplanned: Sequence[RollStatusRecord],
+    run: Run | None,
+    stale: bool,
+) -> ActionItem | None:
+    """Return the item for a decided action, or ``None`` when it asks nothing.
+
+    ROLL NOW is Do this; ROLL BY, DELAY and a REVIEW whose condition could not
+    be checked are Worth a look. HOLD and CHECKED ask nothing, and nothing
+    here makes ROLL BY, DELAY or CHECKED Do this (#472). A leg of the structure
+    that is graded for a roll but has no action of its own is named in the
+    reason, so its verdict is not lost behind its sibling's.
+    """
+    label = " / ".join(describe_leg(leg.position) for leg in legs)
+    action = decided.action
+    reason = decided.rationale
+    if action is RollAction.ROLL_NOW:
+        level, what, by = Level.DO, f"Roll {label} now{_weeks(run)}", None
+    elif action is RollAction.ROLL_BY:
+        by = (
+            None
+            if decided.window_opens is None
+            else _roll_by_day(decided.window_opens)
+        )
+        level, what = Level.LOOK, f"Roll {label}"
+    elif action is RollAction.DELAY:
+        level, what, by = Level.LOOK, f"Roll {label} later (deferred)", None
+    elif action in _QUIET and unchecked is not None:
+        level, what, by = Level.LOOK, f"Review {label}", None
+        reason = unchecked.rationale
+    else:
+        return None
+    if unplanned:
+        names = ", ".join(describe_leg(leg.position) for leg in unplanned)
+        reason = (
+            f"{reason} Graded for a roll too, with no action of its own, and "
+            f"rolling with this structure: {names}."
+        )
+    if run is not None and run.may_be_longer:
+        reason = f"{reason} {MAY_BE_LONGER_NOTE}"
+    return ActionItem(
+        key=key,
+        level=level,
+        what=what,
+        why=reason,
+        by=by,
+        since=None if run is None else run.since,
+        weeks=None if run is None else run.weeks,
+        how=(
+            "Open the Roll plan for the target strike and the cost of "
+            "rolling, then place the roll on /design."
+        ),
+        source=ItemSource.ROLL,
+        where=Where.ROLL_PLAN,
+        stale=stale,
+    )
+
+
+def _unplanned_item(
+    key: str,
+    unplanned: Sequence[RollStatusRecord],
+    *,
+    stale: bool,
+) -> ActionItem:
+    """Return the item for a leg graded for a roll with no action of its own.
+
+    A short put graded ROLL or REVIEW has no standalone roll: it rolls with
+    the long put it is paired with, and the badge alone said nothing to do
+    (#495).
+    """
+    label = " / ".join(describe_leg(leg.position) for leg in unplanned)
+    return ActionItem(
+        key=key,
+        level=Level.LOOK,
+        what=f"No standalone roll for {label}: decide with its structure",
+        why=verdict_reason(unplanned[0]),
+        by=None,
+        since=None,
+        weeks=None,
+        how=(
+            "A short leg rolls with the long put it is paired with; decide "
+            "the whole structure on the Roll plan."
+        ),
+        source=ItemSource.ROLL,
+        where=Where.ROLL_PLAN,
+        stale=stale,
+    )
+
+
+def roll_items(
+    records: Sequence[RollStatusRecord],
+    triggers: IpsTriggers,
+    as_of: date,
+    *,
+    runs: Mapping[str, Run],
+    stale: bool,
+) -> list[ActionItem]:
+    """Return one item per structure that asks something of the reader.
+
+    Legs of one structure roll as one item, keyed by its tag (else the leg),
+    so a spread is never two items and two expiries at one strike are never
+    one. The structure's action is its most urgent leg's, and the earliest
+    date among legs at the same urgency.
+    """
+    items: list[ActionItem] = []
+    for key, legs in _structures(records, as_of).items():
+        decided = _decided(legs, triggers)
+        unplanned = _unplanned(legs, triggers)
+        item = (
+            None
+            if decided is None
+            else _roll_item(
+                key,
+                legs,
+                decided,
+                unchecked=_unchecked(legs, triggers),
+                unplanned=unplanned,
+                run=runs.get(key),
+                stale=stale,
+            )
+        )
+        if item is None and unplanned:
+            item = _unplanned_item(key, unplanned, stale=stale)
+        if item is not None:
+            items.append(item)
+    return items
+
+
+def expiry_items(
+    records: Sequence[RollStatusRecord],
+    as_of: date,
+) -> list[ActionItem]:
+    """Return one Do-this item per expiry date with lots left to settle.
+
+    A lot at or past its expiry is still in the book until a settlement is
+    recorded. Lots expiring the same day are one item.
+    """
+    by_date: dict[date, list[RollStatusRecord]] = {}
+    for record in records:
+        if _expired(record, as_of):
+            expiry = record.position.option.maturity_date.date()
+            by_date.setdefault(expiry, []).append(record)
+    items: list[ActionItem] = []
+    for expiry, legs in sorted(by_date.items()):
+        lots = "1 lot" if len(legs) == 1 else f"{len(legs)} lots"
+        names = ", ".join(describe_leg(leg.position) for leg in legs)
+        items.append(
+            ActionItem(
+                key=f"expiry:{expiry.isoformat()}",
+                level=Level.DO,
+                what=f"Settle {lots} that expired {expiry.isoformat()}",
+                why=f"Still in the book past expiry: {names}.",
+                by=None,
+                since=expiry,
+                weeks=None,
+                how=(
+                    "Record each settlement on /design's Settle form; the "
+                    "expired lot is priced at its intrinsic value until then."
+                ),
+                source=ItemSource.EXPIRY,
+                where=Where.TRADES,
+            ),
+        )
+    return items
+
+
+# ── Cliff and triggers ───────────────────────────────────────────────────
+
+
+def cliff_items(
+    days: int | None,
+    convexity: IpsConvexity,
+    *,
+    as_of: date,
+) -> list[ActionItem]:
+    """Return the convexity-cliff item when the runway is short.
+
+    The runway is the days until the nearest long put enters the high-gamma
+    window, where its convexity decays quickly. At or under
+    ``convexity.cliff_review_days`` it is Worth a look, and its deadline is
+    the date the runway ends.
+    """
+    if (
+        days is None
+        or days == NO_LONG_PUTS_CLIFF_DAYS
+        or days > convexity.cliff_review_days
+    ):
+        return []
+    if days == 0:
+        # The reading clamps at zero once a long put is inside the window, so
+        # zero means "already there", not "arrives today".
+        return [
+            ActionItem(
+                key="cliff:runway",
+                level=Level.LOOK,
+                what=(
+                    "Plan the roll: the nearest long put is already inside "
+                    "its high-gamma window"
+                ),
+                why=(
+                    "Inside that window its convexity decays quickly, so "
+                    "every day held costs more of it."
+                ),
+                by=None,
+                since=None,
+                weeks=None,
+                how=(
+                    "Roll it; the Convexity cliff panel shows how far inside "
+                    "the window the book is."
+                ),
+                source=ItemSource.CLIFF,
+                where=Where.CONVEXITY_CLIFF,
+            ),
+        ]
+    cliff = as_of + timedelta(days=days)
+    return [
+        ActionItem(
+            key="cliff:runway",
+            level=Level.LOOK,
+            what=f"Plan the roll before the cliff: runway {days} days",
+            why=(
+                f"The nearest long put enters its high-gamma window on "
+                f"{cliff.isoformat()}, where its convexity decays quickly."
+            ),
+            by=cliff,
+            since=None,
+            weeks=None,
+            how=(
+                "Roll before that date; the Convexity cliff panel shows the "
+                "runway."
+            ),
+            source=ItemSource.CLIFF,
+            where=Where.CONVEXITY_CLIFF,
+        ),
+    ]
+
+
+def trigger_items(
+    triggers: HedgeTriggerSet | None,
+    *,
+    stale: bool,
+) -> list[ActionItem]:
+    """Return an item for each rebalance trigger that has reached ACTION.
+
+    Only the delta and gamma triggers: theta, expiry and rally repeat what
+    carry and roll already say, so queueing them would say it twice.
+    """
+    if triggers is None:
+        return []
+    return [
+        ActionItem(
+            key=f"trigger:{name}",
+            level=Level.LOOK,
+            what=f"Review the {reading.label.lower()} trigger",
+            why=reading.reason,
+            by=None,
+            since=None,
+            weeks=None,
+            how=(
+                "Rebalance the hedge back inside its band; the Hedge "
+                "triggers panel shows the reading and its threshold."
+            ),
+            source=ItemSource.TRIGGER,
+            where=Where.HEDGE_TRIGGERS,
+            stale=stale,
+        )
+        for name, reading in (
+            ("delta", triggers.delta),
+            ("gamma", triggers.gamma),
+        )
+        if reading.status is TriggerStatus.ACTION
+    ]

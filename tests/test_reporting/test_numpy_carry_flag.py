@@ -24,10 +24,12 @@ import numpy as np
 import pytest
 
 from deltadewa.analysis.carry import carry_vs_budget
-from deltadewa.app.import_portfolio import main as import_portfolio_main
-from deltadewa.reporting.program_report import (
+from deltadewa.analysis.compliance import (
     ComplianceStanding,
     IpsComplianceSection,
+)
+from deltadewa.app.import_portfolio import main as import_portfolio_main
+from deltadewa.reporting.program_report import (
     build_cost_section,
     build_ips_compliance,
     build_protection_section,
