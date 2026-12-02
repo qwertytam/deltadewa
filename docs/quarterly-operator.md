@@ -1,8 +1,9 @@
 # Feed-only pricing and the quarterly operator (Batch 9c design note)
 
-**Status: approved design (9c.2, 2026-11-30).** Part A is built (9c.3);
-[As built (9c.3)](#as-built-9c3) records where the build differs. Part B is not
-built yet. It sets how 9c.3 to 9c.6 change the program. Line numbers are at
+**Status: approved design (9c.2, 2026-11-30).** Part A is built (9c.3), and
+Part B's B1 and B2, the action queue, are built (9c.4);
+[As built (9c.3)](#as-built-9c3) and [As built (9c.4)](#as-built-9c4) record
+where the build differs. B3 to B9 are not built yet. It sets how 9c.3 to 9c.6 change the program. Line numbers are at
 `69947bd`.
 
 **Inputs.** The 9c.1 orient report (typed-input inventory, seams, vocabulary,
@@ -547,8 +548,7 @@ a decision.
 
 **Not yet there**
 
-- The action queue is 9c.4. Until then an unpriced page shows the Market data
-  panel and one instruction, and the unpriced digest sends a short notice.
+- The action queue was 9c.4, and is built: see [As built (9c.4)](#as-built-9c4).
 
 ---
 
@@ -1131,6 +1131,115 @@ About 30 minutes, unaided, ending in the review-session confirm:
   Never a figure from the book.
 
 ---
+
+# As built (9c.4)
+
+Where B1 and B2 were built differently from the text above. Nothing here
+reopens a decision.
+
+**Modules.** The queue is three modules, so that the sources and the builder
+share one set of types with no import cycle: `analysis/queue_items.py` (the
+types and the headline), `analysis/queue_sources.py` (what each source
+contributes, and B2's `combine_verdict`) and `analysis/action_queue.py`
+(`build_action_queue`: gather, dedup, rank). One function,
+`reporting/queue_inputs.py`'s `assemble_queue`, reads everything the queue
+needs from a loaded state; `/monitor`, `/design` and the digest all call it,
+and `tests/test_queue_surfaces_agree.py` is the referee. It lives in
+`reporting/` because the digest builds the queue and `reporting/` never
+imports `app/`, which is also why `compliance_sections_at_ips_anchor` moved
+from `app/compliance.py` to `reporting/compliance_sections.py` and the compliance
+rows (`IpsComplianceRow`, `IpsComplianceSection`, `ComplianceStanding`) moved
+to `analysis/compliance.py`. `load_snapshot_history` moved from `weekly_report`
+to `weekly_snapshot`, so a page can read the history without importing the
+digest job.
+
+**Signatures that differ from B1.**
+
+- `build_action_queue(inputs, *, policy, as_of)` has no `now`: the ledger in
+  `QueueInputs` was already graded at the caller's instant.
+- `QueueInputs` is `ledger`, `compliance`, `decision`, `roll_records`,
+  `triggers`, `monetization`, `cliff_days` and `history`. The ledger carries
+  the alarm, old quotes, unmeasured lots, overrides and the dividend, so there
+  is no `ReviewState`; there is no `unsettled` (an expired lot is an `EXPIRED`
+  roll record, read off the same expiry boundary the Settle form uses) and no
+  `runs` (they are built inside from `history`). With nothing priced, every
+  field but `ledger` and `history` is empty.
+- No `decisions` and no `ActionItem.decision`: `BreachDecision` is B6, 9c.6.
+  Until then every breached row is Do this, and there is no week-N escalation
+  or accepted, ACT or AMEND state. B2's conflict is still "Decision needed",
+  at once, from its first week.
+- A queue that could not be built is a `QueueUnavailable` (the cause and the
+  feed alarm), which every surface renders as a named line.
+
+**Found by the 9c.4 audits and fixed in the PR.** An expired lot is judged on
+the program's day (`is_expiry_reached`, the Settle form's boundary), not the
+valuation date the app booted with. A ROLL BY item is due the session before
+the window opens when the window opens on a closed day. A structure takes the
+earlier of its legs' ROLL BY dates, names each leg's side, and names a short
+leg graded ROLL or REVIEW beside it. An unchecked rally REVIEW is not hidden by
+a sibling's CHECKED. The cliff folds only into a ROLL NOW or a dated roll due
+by then, and a runway of zero says "already inside". The feed alarm subsumes
+only what it says: a lot nothing prices subsumes the unmeasured rows, and
+nothing else is hidden. An item's stale mark is `stale_verdict_mark` (the
+alarm and a lot on an old quote), the one the strip and §6 read. `/design`
+redraws the queue after an edit. In the digest, the snapshot's keys and the
+drawing of the queue are guarded apart from the builder, so none costs the
+digest, its snapshot or its heartbeat.
+
+**Sources not built here, and what stands in.** These need IPS keys that are
+B8's, so 9c.6's: an override *past an age* (Do this), the review window (Worth
+a look), and the quarterly review (overdue or due). An active override is
+Worth a look until then. The dividend is Do this when `DividendReview.due`,
+which is `review.dividend_yield_max_age_days`; the example's 105 days is B8's
+`interval_days` (91) plus `grace_days` (14), so Do this lands where B1 puts it,
+and "due soon" waits for the interval key. A lot on an old quote is the one
+source B1's table omits and the 9c.3 notes assign to the queue: Worth a look,
+beside, never inside, the feed alarm.
+
+**One item per direction, not per row (B2 over #492's "each its own item").**
+Rows that point one way are one Do-this item naming each row **with its own
+week**, ordered longest run first; the item's weeks are the longest run, never
+the shortest, so (10, 1) reads 10 in either order. Each row still has its own
+run (`breach:<metric>`). Rows that pull opposite ways are one item,
+`breach:conflict`, which ranks above an ordinary breach. A breached row with no
+side to name (crash convexity with no policy loaded) is its own item and casts
+no vote. A MONETIZE verdict joins a REDUCE item and supplies its *how*; beside
+an ADD item or a conflict it would contradict, so it stays Worth a look on its
+own. This needed one new field: `IpsComplianceRow.direction`, set where
+`passes` is decided, from the same grade, so nothing is graded twice.
+
+**Weeks.** A run counts consecutive snapshots, with the live reading as the
+last. The digest writes one snapshot a week and a page can be read any day, so
+the live reading takes the day of the newest snapshot when that is under seven
+days old (it is that digest week's), and is a new week otherwise. A page read
+on Wednesday says what the Monday digest said. `analysis/runs.py` holds this.
+Roll runs are keyed `roll:<structure tag, else the leg's id>`, so two expiries
+at one strike keep separate counts; that needed the weekly snapshot's
+`roll_now_legs` (labels) replaced by the required `roll_now_keys`, converted
+by `upgrade_to_3` (a week with none stays none; a week with any becomes "not
+recorded", which ends a run and says it may be longer: counting it for any
+lot would date a young item as old). Breach runs say the same when they stop
+at a week the row was unmeasured, not tracked or a lot was unpriced, and two
+snapshots under a week apart count as one week.
+
+**Verdict, §7 and `not_covered`.** `decision_matrix` is the handbook's Part
+X.2 table again and takes no compliance. The #465 `not_covered` machinery
+(`UncoveredMetric`, `describe_not_covered`, `metrics_outside_the_verdict`,
+`graded_by_decision`) is removed outright: with the queue reading every row,
+nothing is left it does not grade. §7 and `/design`'s market-environment panel
+say "Market timing" and that they are the timing answer only. The rows'
+per-row `action` text (§6) is kept, as per-row remediation; the queue's item is
+the program-level answer.
+
+**Not in this PR (9c.5).** The legend, the five headline numbers, the queue
+replacing `/monitor`'s compliance panel, zones opening onto a queue item,
+"Decisions" renamed "Roll status", and the other B3 to B5 rewrites. The block
+sits above the existing panels on both pages and is not a panel (no table of
+contents entry).
+
+**Cost.** A page now builds the queue as well as its panels, so it computes
+the crash convexity, roll status and trigger readings a second time per load.
+If a page feels slow, cache the assembled inputs per request.
 
 # Unfiled candidate issues from 9c.1
 

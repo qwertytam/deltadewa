@@ -5,8 +5,9 @@ description: >-
   process rules that the code gate cannot see. It checks the branch is not
   main, that the PR has not already merged, that the changelog is handled, that
   every in-scope issue is closed by the PR body, that the version is untouched
-  outside a release branch, and whether tests were added or pinned tests were
-  edited. Reports PASS / FIX per line. Read-only: it reports, it never edits,
+  outside a release branch, whether tests were added or pinned tests were
+  edited, and that a field test is in the PR body and not in `docs/`. Reports
+  PASS / FIX per line. Read-only: it reports, it never edits,
   pushes, or opens anything.
 
   <example>
@@ -123,6 +124,17 @@ Do not guess a PR number or an issue list.
    the reviewer sees it. A branch that edits a pinned expected value and adds no
    new test is a FIX.
 
+7. **Field test is in the PR, not in `docs/`.** FIX if
+   `git diff main...HEAD --name-only` lists any path whose name contains
+   `field-test` or `field_test` (a per-change check belongs in the PR
+   description; `CLAUDE.md` "Workflow expectations"). With a PR, its body must
+   contain a `## Field test` heading with steps under it, **or** the phrase
+   `no field test:` followed by a reason; FIX if neither, and FIX if the
+   section holds only the template's comment. Do not judge whether the steps
+   are good, and do not read any result: results are recorded privately. With
+   no PR yet, report `PASS (no PR body yet)` for the body half and say it must
+   be rerun once the body exists.
+
 ## Execution rules
 
 - Read-only, **by convention, not by enforcement**: the harness grants write
@@ -158,7 +170,8 @@ a merged PR), if there is one. Under 40 lines total.
 
 - `CLAUDE.md` "Workflow expectations" and `docs/RELEASING.md` are the source of
   every rule here; if they change, this agent changes with them.
-- `.github/pull_request_template.md` carries checks 3 and 5 as checklist lines.
+- `.github/pull_request_template.md` carries checks 3, 5 and 7 as checklist
+  lines.
   This agent checks the *diff*, not whether a box was ticked.
 - Commit and PR attribution lines are not checked here.
 
