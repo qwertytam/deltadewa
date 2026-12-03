@@ -18,8 +18,11 @@ from typing import TYPE_CHECKING, Any, Final
 
 from dash import html
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.market_environment import assess_market_environment
-from deltadewa.analysis.queue_items import ActionQueue, Level
+from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.queue_items import ActionQueue, ItemSource, Level
+from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.queue_inputs import assemble_queue
@@ -42,6 +45,7 @@ __all__ = [
     "build_queue",
     "queue_block",
     "queue_body",
+    "roll_answer",
 ]
 
 #: The block's anchor, on both pages.
@@ -152,10 +156,53 @@ def render_queue(outcome: QueueOutcome) -> Component:
     )
 
 
+def roll_answer(outcome: QueueOutcome, *, unpriced_lots: int) -> str:
+    """Answer "do any legs need rolling?" from the queue's own roll items.
+
+    Read off the queue, not off the roll records, so a panel's first line
+    cannot disagree with the one place that says "do this".
+
+    Args:
+        outcome: The queue, or why there is none.
+        unpriced_lots: Held lots with no roll verdict. With any, the answer
+            is never "no".
+
+    Returns:
+        One sentence.
+
+    """
+    if not isinstance(outcome, ActionQueue):
+        return "Could not be read: the action queue could not be built."
+    rolls = [
+        item
+        for item in outcome.items
+        if item.source in {ItemSource.ROLL, ItemSource.EXPIRY}
+    ]
+    if not rolls:
+        if unpriced_lots:
+            why = lots_not_priced(unpriced_lots)
+            return f"{NOT_MEASURED.capitalize()}: {why}."
+        return "No."
+    first = rolls[0]
+    by = "" if first.by is None else f", by {first.by.isoformat()}"
+    more = f" (+{len(rolls) - 1} more above)" if len(rolls) > 1 else ""
+    # A dated roll is a yes with its date (B4); a deferral or a check with
+    # no date is not yet.
+    asked = first.level is Level.DO or first.by is not None
+    lead = "Yes" if asked else "Not yet, but watch"
+    unread = (
+        f" {lots_not_priced(unpriced_lots)}: not checked."
+        if unpriced_lots
+        else ""
+    )
+    return f"{lead}: {first.what}{by}{more}.{unread}"
+
+
 def queue_body(
     app: ProgramDashApp,
     ips_config: IpsConfig,
     *,
+    outcome: Callable[[], QueueOutcome] | None = None,
     market_env: Callable[[], MarketEnvironment] | None = None,
 ) -> Component:
     """Return what the block shows, degrading to a named error.
@@ -169,7 +216,9 @@ def queue_body(
 
     def _build() -> Component:
         return render_queue(
-            build_queue(app, ips_config, market_env=market_env),
+            outcome()
+            if outcome is not None
+            else build_queue(app, ips_config, market_env=market_env),
         )
 
     return safe_render(_build)
@@ -179,22 +228,33 @@ def queue_block(
     app: ProgramDashApp,
     ips_config: IpsConfig,
     *,
+    outcome: Callable[[], QueueOutcome] | None = None,
     market_env: Callable[[], MarketEnvironment] | None = None,
 ) -> Component:
-    """Return the block a page opens with.
+    """Return the block a page opens with, and the legend under it.
 
     The heading and anchor sit outside the guard, as every /monitor panel's
     do: a block built inside it loses its whole markup on a degrade, and the
     reader is left with a notice under no heading.
+
+    The legend is a sibling of the block, not part of it: it is the key to
+    the three levels, and inside the block its "Nothing needs you" would
+    read as the answer, even under a queue that could not be built.
     """
-    return html.Div(
+    block = html.Div(
         [
             html.H2("Does anything need doing?"),
             html.Div(
-                queue_body(app, ips_config, market_env=market_env),
+                queue_body(
+                    app,
+                    ips_config,
+                    outcome=outcome,
+                    market_env=market_env,
+                ),
                 id=QUEUE_BODY_ID,
             ),
         ],
         id=QUEUE_ANCHOR_ID,
         className="action-queue",
     )
+    return html.Div([block, legend_block()], className="queue-area")

@@ -19,13 +19,16 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.hedge_triggers import (
     HedgeTriggerThresholds,
     TriggerStatus,
     evaluate_hedge_trigger_set,
 )
+from deltadewa.analysis.vocabulary import say
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 
 from ..book import BOOK_VERSION_STORE
@@ -59,7 +62,7 @@ def _hedge_trigger_row(trigger: HedgeTriggerReason) -> html.Tr:
         [
             html.Td(
                 html.Span(
-                    trigger.status.value,
+                    say(trigger.status),
                     className=(
                         "verdict-badge verdict-badge--"
                         f"{trigger.status.value.lower()}"
@@ -102,30 +105,59 @@ def _hedge_triggers_panel_view(triggers: HedgeTriggerSet) -> Component:
     ]
     if triggers.actions:
         children.append(
+            # In priority order. The priority tags themselves are not
+            # printed: "URGENT" and "REVIEW" mean other things (9c.5, B3).
             html.Ul(
                 [
-                    html.Li(f"{priority}: {description}")
-                    for priority, description in triggers.actions
+                    html.Li(description)
+                    for _priority, description in triggers.actions
                 ],
                 className="trigger-actions",
+            ),
+        )
+        children.append(
+            html.P(
+                "Triggers only: the queue above says what the program needs.",
+                className="plain-language",
             ),
         )
     elif any(t.status is TriggerStatus.UNAVAILABLE for t in triggers):
         children.append(
             html.P(
-                "No action from the triggers that could be read. The ones "
-                "marked unavailable were not checked.",
+                "Triggers only: none of those that could be read asks for "
+                f"anything, and the ones marked {NOT_MEASURED} were not "
+                "checked. The queue above says what the program needs.",
                 className="plain-language",
             ),
         )
     else:
         children.append(
             html.P(
-                "No action required — every trigger is inside its band.",
+                "Triggers only: each is inside its band. The queue above "
+                "says what the program needs.",
                 className="plain-language",
             ),
         )
-    return html.Div(children)
+    question = question_line(
+        "Is the book still hedged the way policy says?",
+        _triggers_answer(triggers),
+    )
+    return html.Div([question, *children])
+
+
+def _triggers_answer(triggers: HedgeTriggerSet) -> str:
+    """Answer from the same readings the table below shows."""
+    asking = sum(t.status is TriggerStatus.ACTION for t in triggers)
+    if asking:
+        past = (
+            "trigger is past its band"
+            if asking == 1
+            else "triggers are past their bands"
+        )
+        return f"Worth a look: {asking} {past}."
+    if any(t.status is TriggerStatus.UNAVAILABLE for t in triggers):
+        return "Not fully checked: a trigger could not be read."
+    return "It is, on these triggers."
 
 
 def _render_hedge_triggers_panel_logic(

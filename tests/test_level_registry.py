@@ -1,0 +1,209 @@
+"""Every status word has a level and a gloss, and surfaces use no other (9c.5).
+
+Two halves. The first walks the package: a ``StrEnum`` is either classified in
+:mod:`deltadewa.analysis.vocabulary`, member by member, or listed there as not
+a status word. The second renders ``/monitor``, ``/design`` and the digest for
+an invented book, feed up and feed down, and fails on any capitalised word that
+is neither a registered one nor a known term.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+import deltadewa
+from deltadewa.analysis.queue_items import Level
+from deltadewa.analysis.vocabulary import (
+    LEGEND,
+    NO_WORD,
+    NOT_STATUS,
+    VOCABULARY,
+    legend_lines,
+    word_key,
+)
+from tests.feed_fixtures import FedProvider, make_provider, write_book
+from tests.test_queue_surfaces_agree import _Seen, _walk
+
+_PACKAGE = Path(deltadewa.__file__).parent
+
+
+def _str_enums() -> set[str]:
+    """Return the name of every ``StrEnum`` defined in the package."""
+    return {
+        node.name
+        for path in _PACKAGE.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ClassDef)
+        and any(getattr(base, "id", None) == "StrEnum" for base in node.bases)
+    }
+
+
+class TestEveryStatusHasALevelAndAGloss:
+    def test_every_str_enum_is_classified(self) -> None:
+        classified = {cls.__name__ for cls in VOCABULARY} | set(NOT_STATUS)
+
+        assert _str_enums() - classified == set()
+
+    def test_nothing_classified_has_gone(self) -> None:
+        classified = {cls.__name__ for cls in VOCABULARY} | set(NOT_STATUS)
+
+        assert classified - _str_enums() == set()
+
+    def test_nothing_is_both(self) -> None:
+        assert {cls.__name__ for cls in VOCABULARY} & set(NOT_STATUS) == set()
+
+    @pytest.mark.parametrize("enum", VOCABULARY, ids=lambda e: e.__name__)
+    def test_every_member_has_a_word(self, enum: type) -> None:
+        assert set(VOCABULARY[enum]) == set(enum)
+        for member, word in VOCABULARY[enum].items():
+            assert word.gloss, member
+
+    def test_the_legend_explains_all_three_levels(self) -> None:
+        assert {level for level, _ in LEGEND} == set(Level)
+        assert len(legend_lines()) == len(Level)
+
+
+# ── No surface says a word the registry does not hold ───────────────────
+
+#: Capitalised terms that are not status words: instruments, indices, files,
+#: the headline's own spelling of the levels and the alarm, the record words
+#: a trade is entered with, and section names in prose.
+_TERMS = frozenset(
+    {
+        "ATM",
+        "CALL",
+        "CBOE",
+        "DGS",
+        "DTE",
+        "EUROPEAN",
+        "AMERICAN",
+        "FRED",
+        "GBM",
+        "IPS",
+        "ITM",
+        "OTM",
+        "PUT",
+        "RUNBOOK",
+        "SKEW",
+        "SPX",
+        "SPXW",
+        "VII",
+        "VIX",
+        "VIXCLS",
+        "DOWN",
+        "FEED",
+        "PRICING",
+        "THIS",
+        "MONETIZATION",
+        "ROUTINE",
+        "EXPLORATION",
+        "PLANNING",
+        "BOOK",
+        "NET",
+    },
+)
+
+_CAPITALS = re.compile(r"\b[A-Z]{3,}\b")
+
+
+def _registered() -> frozenset[str]:
+    return frozenset(
+        token
+        for words in VOCABULARY.values()
+        for word in words.values()
+        for token in _CAPITALS.findall(word.text)
+    )
+
+
+def _strings(page: object) -> str:
+    found: list[str] = []
+    for node in _walk(page):
+        children = getattr(node, "children", None)
+        listed = children if isinstance(children, list) else [children]
+        found.extend(child for child in listed if isinstance(child, str))
+        for attribute in ("label", "title"):
+            value = getattr(node, attribute, None)
+            if isinstance(value, str):
+                found.append(value)
+    return " | ".join(found)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cache_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+
+
+@pytest.mark.parametrize("feed", ["up", "down"])
+def test_no_surface_says_an_unregistered_word(
+    tmp_path: Path,
+    feed: str,
+) -> None:
+    write_book(tmp_path)
+    seen = _Seen(
+        tmp_path,
+        make_provider() if feed == "up" else FedProvider(chains={}, rates={}),
+    )
+    known = _registered() | _TERMS
+
+    for name, text in (
+        ("/monitor", _strings(seen.monitor)),
+        ("/design", _strings(seen.design)),
+        ("digest", seen.digest),
+    ):
+        assert set(_CAPITALS.findall(text)) - known == set(), name
+
+
+class TestTheWordKey:
+    """A word a table prints is explained somewhere a reader can open."""
+
+    def test_every_printed_word_has_a_row(self) -> None:
+        # One row per word, however a table capitalises it.
+        listed = {word.casefold() for word, _levels, _meaning in word_key()}
+
+        for enum, words in VOCABULARY.items():
+            if enum is Level:
+                continue
+            for word in words.values():
+                if word.text not in {"", NO_WORD}:
+                    assert word.text.casefold() in listed, word.text
+
+    def test_both_pages_carry_it_closed(self, tmp_path: Path) -> None:
+        write_book(tmp_path)
+        seen = _Seen(tmp_path, make_provider())
+
+        for page in (seen.monitor, seen.design):
+            (key,) = [
+                n
+                for n in _walk(page)
+                if getattr(n, "className", None) == "word-key"
+            ]
+            assert not getattr(key, "open", False)
+
+
+@pytest.mark.parametrize("feed", ["up", "down"])
+def test_no_surface_says_graded(tmp_path: Path, feed: str) -> None:
+    """Found by the 9c.5 field test: a reader does not know the word.
+
+    "Grade" is the program's own name for checking a reading against a policy
+    line. A screen says what was checked, or that nothing passes or fails.
+    """
+    write_book(tmp_path)
+    seen = _Seen(
+        tmp_path,
+        make_provider() if feed == "up" else FedProvider(chains={}, rates={}),
+    )
+
+    for name, text in (
+        ("/monitor", _strings(seen.monitor)),
+        ("/design", _strings(seen.design)),
+        ("digest", seen.digest),
+        ("word key", " ".join(meaning for _w, _l, meaning in word_key())),
+    ):
+        assert not re.search(r"(?i)\b(un)?grad(e|ed|es|ing)\b", text), name

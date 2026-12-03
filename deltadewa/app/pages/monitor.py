@@ -25,6 +25,7 @@ what a single expired leg's crash-skew wing solve did before (#362).
 
 from __future__ import annotations
 
+from functools import cache
 from typing import TYPE_CHECKING, Any, Final
 
 from dash import Input, Output, Patch, dcc, html, no_update
@@ -33,7 +34,12 @@ from dash.exceptions import PreventUpdate
 
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.convexity_band import NOT_MEASURED, ConvexityGrade
+from deltadewa.analysis.carry import display_carry
+from deltadewa.analysis.convexity_band import (
+    NOT_MEASURED,
+    ConvexityGrade,
+    format_band_edge,
+)
 from deltadewa.analysis.crash_payoff import book_convexity_grading
 from deltadewa.analysis.crash_repricing import (
     gross_quantity,
@@ -50,8 +56,13 @@ from deltadewa.analysis.monitor_scenario import (
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import InputOrigin
 from deltadewa.analysis.provenance import build_provenance_ledger
-from deltadewa.analysis.roll_planner import leg_action_label, leg_reason
+from deltadewa.analysis.roll_planner import (
+    leg_action_label,
+    leg_reason,
+    unplanned_note,
+)
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
+from deltadewa.analysis.vocabulary import NO_WORD, VOCABULARY, say
 from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
@@ -60,9 +71,15 @@ from deltadewa.app.compliance import (
     verdict_stale_mark,
 )
 from deltadewa.app.ips_notice import build_no_ips_layout
-from deltadewa.app.market_data import build_market_data, heading_sentence
-from deltadewa.app.panel_guard import safe_render
-from deltadewa.app.queue_block import queue_block
+from deltadewa.app.legend import word_key_block
+from deltadewa.app.market_data import (
+    PRICED_ON_QUESTION,
+    build_market_data,
+    heading_answer,
+)
+from deltadewa.app.panel_guard import safe_render, safe_value
+from deltadewa.app.panel_head import collapsed_section, question_line
+from deltadewa.app.queue_block import build_queue, queue_block, roll_answer
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
     SectionGroup,
@@ -71,6 +88,7 @@ from deltadewa.app.section_nav import (
     section_wrapper,
 )
 from deltadewa.app.shape_notice import shape_notice_text
+from deltadewa.app.standing_block import five_numbers
 from deltadewa.app.unpriced import (
     book_figures_not_measured,
     build_unpriced_layout,
@@ -80,19 +98,26 @@ from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
 )
+from deltadewa.reporting.headline_numbers import build_headline_numbers
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.visualization.crash_charts_plotly import plot_scenario_curve
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+
     from deltadewa.analysis.convexity_band import ConvexityGrading
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.monitor_scenario import ScenarioResult
     from deltadewa.analysis.pricing_resolution import ResolvedInputs
+    from deltadewa.analysis.provenance import ProvenanceLedger
+    from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig, IpsTriggers
     from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
+    from deltadewa.reporting.headline_numbers import HeadlineNumber
     from deltadewa.state import ProgramState
 
 _SPOT_SLIDER_MIN = -50.0
@@ -135,15 +160,15 @@ _NET_HELP: Final = (
 # would point at nothing most of the time.
 _SECTION_COMPLIANCE: Final = SectionSpec(
     anchor_id="section-compliance",
-    title="Compliance",
+    title="Where the program stands",
 )
 _SECTION_CRASH_SCENARIO: Final = SectionSpec(
     anchor_id="section-crash-scenario",
     title="Crash scenario",
 )
 _SECTION_DECISIONS: Final = SectionSpec(
-    anchor_id="section-decisions",
-    title="Decisions",
+    anchor_id="section-roll-status",
+    title="Roll status",
 )
 _SECTION_POSITION_DETAIL: Final = SectionSpec(
     anchor_id="section-position-detail",
@@ -217,7 +242,7 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
     offset_text = (
         f"{result.offset_ratio:.2f}x"
         if result.offset_ratio is not None
-        else "n/a"
+        else NO_WORD
     )
     return [
         html.Div(
@@ -451,7 +476,7 @@ def _cost_panel(
     """
     budget_pct = ips_config.budget.annual_carry_pct
     if result.carry.within_budget is None:
-        verdict = f"not graded: {lots_not_priced(result.unpriced_lots)}"
+        verdict = f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}"
         verdict_class = "unmeasured"
     elif result.carry.within_budget:
         verdict, verdict_class = "within budget", "within"
@@ -480,11 +505,16 @@ def _cost_panel(
             [
                 html.Span("Carry", className="big-number-label"),
                 html.Span(
-                    fmt.percent(result.carry.carry_pct_of_notional),
+                    display_carry(
+                        result.carry.carry_pct_of_notional,
+                        budget_pct,
+                        places=1,
+                    ),
                     className="big-number",
                 ),
                 html.Span(
-                    f" of notional vs {fmt.percent(budget_pct)} budget "
+                    f" of notional vs "
+                    f"{format_band_edge(budget_pct, min_places=1)}% budget "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
@@ -531,7 +561,7 @@ def _verdict_badge(record: RollStatusRecord) -> html.Span:
     """Build a colored verdict badge for one roll status record."""
     modifier = record.verdict.value.lower()
     return html.Span(
-        record.verdict.value,
+        say(record.verdict),
         className=f"verdict-badge verdict-badge--{modifier}",
     )
 
@@ -541,8 +571,9 @@ def _decision_row(
     ips_triggers: IpsTriggers,
     *,
     unpriced_lots: int = 0,
+    unplanned: str | None = None,
 ) -> html.Div:
-    """Build one row of the DECISIONS list: badge, reason, convexity band.
+    """Build one row of the roll status list: badge, reason, convexity band.
 
     The plan's action follows the badge (#461): ``ROLL BY 2026-10-23`` for a
     leg in Rule 1's review buffer, from the same call ``/design``'s roll
@@ -576,13 +607,23 @@ def _decision_row(
             className="decision-note",
         )
     else:
-        trailing = band_bar(
-            value=record.crash_convexity_pct,
-            low=record.convexity_target_min_pct,
-            high=record.convexity_target_max_pct,
-            fmt=fmt.percent,
-            within=record.convexity_target_met,
-            value_text=record.convexity.display(),
+        # The book's figure, the same on every row: say so (#473).
+        trailing = html.Div(
+            [
+                html.Span(
+                    "Book-level crash convexity",
+                    className="decision-note",
+                ),
+                band_bar(
+                    value=record.crash_convexity_pct,
+                    low=record.convexity_target_min_pct,
+                    high=record.convexity_target_max_pct,
+                    fmt=fmt.percent,
+                    within=record.convexity_target_met,
+                    value_text=record.convexity.display(),
+                ),
+            ],
+            className="decision-band",
         )
     action = leg_action_label(record, ips_triggers=ips_triggers)
     return html.Div(
@@ -601,7 +642,8 @@ def _decision_row(
             html.Span(
                 f"{record.position.option.option_type.value} "
                 f"{record.position.option.strike_price:,.0f} — "
-                f"{leg_reason(record, ips_triggers=ips_triggers)}",
+                f"{leg_reason(record, ips_triggers=ips_triggers)}"
+                + ("" if unplanned is None else f" — {unplanned}"),
                 className="decision-reason",
             ),
             trailing,
@@ -634,7 +676,12 @@ def _decisions_section(
 ) -> html.Div:
     """Build the DECISIONS section: roll verdicts plus monetization."""
     roll_rows = [
-        _decision_row(record, ips_triggers, unpriced_lots=unpriced_lots)
+        _decision_row(
+            record,
+            ips_triggers,
+            unpriced_lots=unpriced_lots,
+            unplanned=unplanned_note(record, records),
+        )
         for record in records
     ]
 
@@ -646,7 +693,7 @@ def _decisions_section(
         gain_text = (
             fmt.percent(plan.current_gain_pct)
             if plan.current_gain_pct is not None
-            else "n/a"
+            else NO_WORD
         )
         monetization_children = [
             html.P(
@@ -664,13 +711,12 @@ def _decisions_section(
 
     return html.Div(
         [
-            html.H2("Decisions"),
             html.P(
-                "HOLD — no action needed. MONITOR — watching a metric "
-                "approach its threshold. REVIEW — a trigger has fired. "
-                "ROLL — time to replace this position. EXPIRED — this leg "
-                "is past its maturity: it is gone, not urgent, and is "
-                "excluded from the book's convexity.",
+                " ".join(
+                    f"{say(verdict)} — {word.gloss}."
+                    for verdict, word in VOCABULARY[RollVerdict].items()
+                )
+                + " An expired leg is excluded from the book's convexity.",
                 className="verdict-legend",
             ),
             html.P(
@@ -789,8 +835,8 @@ def _position_detail_footer(
 def _position_detail_table(
     records: list[RollStatusRecord],
     portfolio: OptionPortfolio,
-) -> html.Details:
-    """Build the collapsed position-detail table: the plain per-leg ledger."""
+) -> html.Div:
+    """Build the position-detail table: the plain per-leg ledger."""
     header = html.Tr(
         [
             html.Th("Strike"),
@@ -803,9 +849,8 @@ def _position_detail_table(
     )
     rows = [_position_row(record, portfolio) for record in records]
     rows += [_unpriced_position_row(leg) for leg in portfolio.unpriced_legs]
-    return html.Details(
+    return html.Div(
         [
-            html.Summary("Position detail"),
             html.Table(
                 [
                     html.Thead(header),
@@ -815,7 +860,6 @@ def _position_detail_table(
                 className="position-detail-table",
             ),
         ],
-        className="position-detail",
     )
 
 
@@ -909,10 +953,7 @@ def _build_scenario_explorer_panel(
         if portfolio.unpriced_legs:
             # The scenario and its carry are figures for the whole book.
             return html.Div(
-                [
-                    html.H2("Crash scenario"),
-                    book_figures_not_measured(portfolio),
-                ],
+                [book_figures_not_measured(portfolio)],
                 className="scenario-explorer",
             )
         convexity = ips_config.convexity
@@ -947,12 +988,7 @@ def _build_scenario_explorer_panel(
 
         return html.Div(
             [
-                html.H2(
-                    [
-                        "Crash scenario",
-                        basis_chip("basis: crash-skew (IPS anchor)"),
-                    ],
-                ),
+                html.P(basis_chip("basis: crash-skew (IPS anchor)")),
                 _spot_line(
                     app.program_state.resolution,
                     ips_config.program.instrument,
@@ -1099,67 +1135,154 @@ def _build_position_detail_panel(
     return safe_render(_build)
 
 
-def _build_market_data_panel(
+def _market_data_section(
     app: ProgramDashApp,
     ips_config: IpsConfig,
 ) -> Component:
-    """Build the read-only, collapsed Market data view; degrades alone.
+    """Build the read-only, collapsed Market data section; degrades alone.
 
-    Reassesses the market environment and rebuilds the ledger in its own
-    closure (#363): it shares nothing with the header's, so a raise in
-    either cannot take the other down. It needs no priced book, so the
-    unpriced page shows it too.
+    Reassesses the market environment and rebuilds the ledger (#363): it
+    shares nothing with the header's, so a raise in either cannot take the
+    other down. It needs no priced book, so the unpriced page shows it too.
+    The heading and its anchor stand outside both guards (N8a).
     """
 
-    def _build() -> Component:
+    @cache
+    def _read() -> tuple[ProvenanceLedger, datetime]:
         state = app.program_state
         environment = assess_market_environment(
             app.market_data,
             ips_config.market_environment,
         )
         now = program_now(ips_config.program.timezone)
-        ledger = build_provenance_ledger(
-            environment,
+        return (
+            build_provenance_ledger(
+                environment,
+                state.record,
+                ips_config.review,
+                resolution=state.resolution,
+                as_of=program_trading_date(ips_config.program.timezone).date(),
+                now=now,
+            ),
+            now,
+        )
+
+    def _body() -> Component:
+        ledger, now = _read()
+        state = app.program_state
+        return build_market_data(
             state.record,
-            ips_config.review,
-            resolution=state.resolution,
-            as_of=program_trading_date(ips_config.program.timezone).date(),
+            state.resolution,
+            ledger,
+            ips_config,
             now=now,
-        )
-        # The summary is the answer itself, so a reader gets it without
-        # opening the section.
-        return html.Details(
-            [
-                html.Summary(heading_sentence(ledger)),
-                build_market_data(
-                    state.record,
-                    state.resolution,
-                    ledger,
-                    ips_config,
-                    now=now,
-                    heading=False,
-                ),
-            ],
-            className="market-data-details",
+            heading=False,
         )
 
-    return safe_render(_build)
-
-
-def _market_data_section(
-    app: ProgramDashApp,
-    ips_config: IpsConfig,
-) -> Component:
-    """Wrap the Market data view with its heading and anchor."""
-    # The heading sits outside the panel's safe_render so a degraded panel
-    # keeps its title (N8a).
     return section_wrapper(
         _SECTION_MARKET_DATA,
+        collapsed_section(
+            _SECTION_MARKET_DATA.title,
+            PRICED_ON_QUESTION,
+            _answer(lambda: heading_answer(_read()[0])),
+            safe_render(_body),
+            class_name="market-data-details",
+        ),
+    )
+
+
+def _answer(read: Callable[[], str]) -> str:
+    """Return a panel's answer, or that it could not be checked.
+
+    The question line is built with the page, outside the panel's own guard,
+    so it has its own: a raise costs the answer and nothing else (#489).
+    """
+    value, _notice = safe_value(
+        read,
+        "Could not be read: see the server log.",
+        failed="A panel's answer could not be read.",
+    )
+    return value
+
+
+def _numbers_by_key(
+    app: ProgramDashApp,
+    ips_config: IpsConfig,
+) -> dict[str, HeadlineNumber]:
+    """Return the five headline numbers, by key."""
+    return {
+        number.key: number
+        for number in build_headline_numbers(
+            app.program_state,
+            ips_config,
+            as_of=program_trading_date(ips_config.program.timezone).date(),
+        )
+    }
+
+
+def _crash_answer(
+    numbers: dict[str, HeadlineNumber],
+    *,
+    stale_mark: str | None,
+) -> str:
+    """Answer the crash question from the same figures printed above it."""
+    gain, offset = numbers["hedge-gain"], numbers["offset-ratio"]
+    if gain.value == NOT_MEASURED:
+        return f"{NOT_MEASURED.capitalize()}: {gain.note}."
+    rest = (
+        "; there is no underlying loss to offset"
+        if offset.value == NO_WORD
+        else f", offsetting {offset.value} of the underlying's loss"
+    )
+    aged = "" if stale_mark is None else f" (read {stale_mark})"
+    return f"It gains {gain.value} {gain.note}{rest}{aged}."
+
+
+def _stale_mark(app: ProgramDashApp, ips_config: IpsConfig) -> str | None:
+    """Return the mark the compliance strip carries, for what sits by it."""
+    return verdict_stale_mark(
+        app.program_state.resolution,
+        now=program_now(ips_config.program.timezone),
+    )
+
+
+def _held_answer(state: ProgramState) -> str:
+    """Say how many lots are held, and how many nothing prices."""
+    count = len(state.record.legs)
+    lots = "lot" if count == 1 else "lots"
+    unpriced = len(state.portfolio.unpriced_legs)
+    tail = f"; {lots_not_priced(unpriced)}" if unpriced else ""
+    return f"{count} {lots}{tail}."
+
+
+def _standing_section(
+    app: ProgramDashApp,
+    ips_config: IpsConfig,
+    portfolio: OptionPortfolio,
+    numbers: Callable[[], dict[str, HeadlineNumber]],
+) -> Component:
+    """Build "Where the program stands": the strip, then the five numbers.
+
+    It takes the Compliance panel's place (B5): the one panel open by
+    default. The strip answers the question; each half degrades alone.
+    """
+    return section_wrapper(
+        _SECTION_COMPLIANCE,
         html.Div(
             [
-                html.H2(_SECTION_MARKET_DATA.title),
-                _build_market_data_panel(app, ips_config),
+                html.H2(_SECTION_COMPLIANCE.title),
+                question_line(
+                    "Is the book inside policy, and at what cost?", ""
+                ),
+                _build_compliance_panel(app, ips_config, portfolio),
+                safe_render(
+                    lambda: five_numbers(
+                        list(numbers().values()),
+                        stale_mark=_stale_mark(app, ips_config),
+                    ),
+                ),
             ],
+            className="standing",
         ),
     )
 
@@ -1192,6 +1315,15 @@ def render(app: ProgramDashApp) -> html.Div:
         )
     portfolio = app.program_state.portfolio
 
+    # Each is read once for the page, inside whichever guard asks first.
+    @cache
+    def queue() -> QueueOutcome:
+        return build_queue(app, ips_config)
+
+    @cache
+    def numbers() -> dict[str, HeadlineNumber]:
+        return _numbers_by_key(app, ips_config)
+
     # #357: each anchor wraps the panel's already-built (safe_render'd)
     # output rather than living inside that closure — see section_nav's
     # module docstring's /monitor case. A raise inside one of these still
@@ -1203,25 +1335,49 @@ def render(app: ProgramDashApp) -> html.Div:
             build_section_nav(
                 [SectionGroup(label=None, anchor_id=None, sections=_SECTIONS)],
             ),
-            queue_block(app, ips_config),
+            queue_block(app, ips_config, outcome=queue),
             _build_shape_notice_panel(portfolio),
-            section_wrapper(
-                _SECTION_COMPLIANCE,
-                _build_compliance_panel(app, ips_config, portfolio),
-            ),
+            _standing_section(app, ips_config, portfolio, numbers),
             section_wrapper(
                 _SECTION_CRASH_SCENARIO,
-                _build_scenario_explorer_panel(app, ips_config, portfolio),
+                collapsed_section(
+                    _SECTION_CRASH_SCENARIO.title,
+                    "What does the hedge do in the IPS crash?",
+                    _answer(
+                        lambda: _crash_answer(
+                            numbers(),
+                            stale_mark=_stale_mark(app, ips_config),
+                        ),
+                    ),
+                    _build_scenario_explorer_panel(app, ips_config, portfolio),
+                ),
             ),
             section_wrapper(
                 _SECTION_DECISIONS,
-                _build_decisions_panel(app, ips_config, portfolio),
+                collapsed_section(
+                    _SECTION_DECISIONS.title,
+                    "Do any legs need rolling?",
+                    _answer(
+                        lambda: roll_answer(
+                            queue(),
+                            unpriced_lots=len(portfolio.unpriced_legs),
+                        ),
+                    ),
+                    _build_decisions_panel(app, ips_config, portfolio),
+                ),
             ),
             section_wrapper(
                 _SECTION_POSITION_DETAIL,
-                _build_position_detail_panel(ips_config, portfolio),
+                collapsed_section(
+                    _SECTION_POSITION_DETAIL.title,
+                    "What is held?",
+                    _answer(lambda: _held_answer(app.program_state)),
+                    _build_position_detail_panel(ips_config, portfolio),
+                    class_name="position-detail",
+                ),
             ),
             _market_data_section(app, ips_config),
+            word_key_block(),
             _page_footer(),
         ],
         className="page page-monitor",

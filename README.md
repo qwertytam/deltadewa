@@ -35,7 +35,7 @@ job does, and when it fails the app prices on the last good close and says so.
 - **Roll Status** — per-position moneyness drift, time decay, and roll-up cost ladder
 - **Vega sufficiency, delta drift, convexity cliff** — banded against IPS policy on
   `/design`
-- **Sizing workbench, strike candidate browser, monetization planner** — drive the
+- **Ladder composer, strike candidate browser, monetization planner** — drive the
   `/design` page's PLANNING zone
 - **Decision matrix** — structured roll / monetization / re-risk checklist
 - **Program report** — IC/board format, delivered as the emailed weekly digest
@@ -123,10 +123,15 @@ its own audience and purpose.
 
 Read-mostly view of the current book, for routine checks and IC/board reporting.
 
-- Crash scenario explorer — spot/vol/quantity dials, payoff curve, scenario numbers
-- Cost panel, including the hedge-efficiency reading
-- Decisions — per-position roll verdicts with reasons, monetization schedule
-- Position detail ledger and Market data (both collapsed)
+Open by default: the action queue (what needs doing, and by when) and **Where
+the program stands** (the IPS compliance strip and five headline numbers).
+Everything else is closed, with its question and answer on the line that opens
+it:
+
+- Crash scenario — spot/vol/quantity dials, payoff curve, scenario numbers,
+  cost and the hedge-efficiency reading
+- Roll status — per-position roll verdicts with reasons, monetization schedule
+- Position detail ledger and Market data
 
 ### 🛠️ `/design` — Hedge Design
 

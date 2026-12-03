@@ -18,10 +18,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.convexity_band import NOT_MEASURED
+from deltadewa.analysis.decision_matrix import DecisionVerdict
+from deltadewa.analysis.hedge_triggers import TriggerStatus
 from deltadewa.analysis.market_environment import describe_lookback
 from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.vocabulary import say
 
 if TYPE_CHECKING:
+    from enum import StrEnum
+
     from deltadewa.reporting.program_report import ProgramReport
 
 # Noise floors: a move smaller than these is real but not worth a line in
@@ -431,6 +436,11 @@ def _optional_bool_crossing(
     )
 
 
+def _said(enum: type[StrEnum], stored: str) -> str:
+    """Return the word for a stored enum value, or the value if it is none."""
+    return say(enum(stored)) if stored in set(enum) else stored
+
+
 def _str_crossing(
     label: str,
     prior: str,
@@ -618,15 +628,15 @@ def diff_snapshots(
     verdict_and_band_candidates = (
         _str_crossing(
             "Market timing verdict",
-            prior.decision_verdict,
-            current.decision_verdict,
+            _said(DecisionVerdict, prior.decision_verdict),
+            _said(DecisionVerdict, current.decision_verdict),
         ),
         _worst_roll_crossing(prior, current),
         _expired_leg_crossing(prior, current),
         _str_crossing(
             "Rally trigger (since entry)",
-            prior.rally_status,
-            current.rally_status,
+            _said(TriggerStatus, prior.rally_status),
+            _said(TriggerStatus, current.rally_status),
         ),
         _optional_bool_crossing(
             "Convexity band",

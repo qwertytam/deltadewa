@@ -200,7 +200,7 @@ class TestSharedBookAcrossPages:
         # underlying_quantity=0.0 — the crash-scenario spot move produces
         # no underlying P&L to offset against.
         before_text = _collect_text(monitor.render(app))
-        assert "n/a" in before_text
+        assert "there is no underlying loss to offset" in before_text
 
         # underlying_quantity (Mo7/F3/B0) had no guarded mutator before
         # this milestone — /design's BOOK-zone dial is what reaches it.
@@ -209,7 +209,7 @@ class TestSharedBookAcrossPages:
         after_layout = monitor.render(app)
         offset_span = _find_offset_ratio_span(after_layout)
         assert offset_span is not None
-        assert offset_span != "n/a"
+        assert offset_span not in {"n/a", "—"}
 
 
 def _find_offset_ratio_span(node: object) -> str | None:
@@ -308,7 +308,7 @@ class TestCrossPageNav:
         layout = app.layout()
 
         # The degraded chrome still mounted (#381's own contract)...
-        assert "PROVENANCE UNAVAILABLE" in _collect_text(layout)
+        assert "PROVENANCE NOT READ" in _collect_text(layout)
         # ...and nav, which has no data dependency at all, is untouched.
         hrefs = _hrefs(layout)
         assert "/monitor" in hrefs

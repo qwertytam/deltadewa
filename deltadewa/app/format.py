@@ -15,6 +15,7 @@ from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
 )
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.clock import describe_stamp
 
 if TYPE_CHECKING:
@@ -33,10 +34,14 @@ def currency(value: float, *, decimals: int = 0) -> str:
             matters (e.g. reproducing an engine value exactly).
 
     Returns:
-        The formatted string, rounded to *decimals* places.
+        The formatted string, rounded to *decimals* places. A negative
+        amount leads with its sign (``"-$5"``), and one that rounds to
+        nothing has none (#473).
 
     """
-    return f"${value:,.{decimals}f}"
+    rounded = round(value, decimals)
+    sign = "-" if rounded < 0 else ""
+    return f"{sign}${abs(rounded):,.{decimals}f}"
 
 
 def signed_currency(value: float) -> str:
@@ -49,7 +54,8 @@ def signed_currency(value: float) -> str:
         E.g. ``"+$45,000"`` or ``"-$12,300"``.
 
     """
-    return f"{'+' if value >= 0 else '-'}${abs(value):,.0f}"
+    rounded = round(value)
+    return f"{'+' if rounded >= 0 else '-'}${abs(rounded):,.0f}"
 
 
 def percent(value: float, *, decimals: int = 1) -> str:
@@ -92,10 +98,10 @@ def unmeasured_candidate(reason: str) -> str:
             (``str(UnmeasuredVolError)``).
 
     Returns:
-        ``UNMEASURED``, the reason, and that it is not a breach.
+        "Not measured", the reason, and that it is not a breach.
 
     """
-    return f"UNMEASURED: {reason}. {UNMEASURED_NOT_BREACHING}"
+    return f"{NOT_MEASURED.capitalize()}: {reason}. {UNMEASURED_NOT_BREACHING}"
 
 
 def action_lines(label: str) -> str:
@@ -181,8 +187,9 @@ def compact_currency(value: float) -> str:
         the cent.
 
     """
-    scaled, suffix, decimals = _compact_parts(value)
-    return f"${scaled:,.{decimals}f}{suffix}"
+    scaled, suffix, decimals = _compact_parts(abs(value))
+    sign = "-" if value < 0 and round(scaled, decimals) else ""
+    return f"{sign}${scaled:,.{decimals}f}{suffix}"
 
 
 def signed_compact_currency(value: float) -> str:
@@ -196,7 +203,7 @@ def signed_compact_currency(value: float) -> str:
 
     """
     scaled, suffix, decimals = _compact_parts(abs(value))
-    sign = "+" if value >= 0 else "-"
+    sign = "-" if value < 0 and round(scaled, decimals) else "+"
     return f"{sign}${scaled:,.{decimals}f}{suffix}"
 
 
@@ -218,4 +225,4 @@ def roll_cost(
         return show(cost)
     if gap is not None:
         return f"{NOT_MEASURED}: {gap}"
-    return "n/a"
+    return NO_WORD

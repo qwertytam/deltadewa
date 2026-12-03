@@ -33,16 +33,25 @@ from __future__ import annotations
 
 import logging
 from functools import cache
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from dash import Input, Output, dcc, html
 
 from deltadewa import __version__
 from deltadewa.analysis.market_environment import assess_market_environment
+from deltadewa.analysis.queue_items import Level, QueueUnavailable
 from deltadewa.app.basis_chip import basis_chip
+from deltadewa.app.compliance import verdict_stale_mark
 from deltadewa.app.ips_notice import build_no_ips_layout
+from deltadewa.app.legend import word_key_block
 from deltadewa.app.panel_guard import safe_value
-from deltadewa.app.queue_block import QUEUE_BODY_ID, queue_block, queue_body
+from deltadewa.app.panel_head import question_line
+from deltadewa.app.queue_block import (
+    QUEUE_BODY_ID,
+    build_queue,
+    queue_block,
+    queue_body,
+)
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
     SectionGroup,
@@ -51,6 +60,7 @@ from deltadewa.app.section_nav import (
 )
 from deltadewa.app.shape_notice import shape_notice_text
 from deltadewa.app.unpriced import build_unpriced_layout
+from deltadewa.clock import program_now
 
 from . import book, trades
 from .exploration import (
@@ -72,16 +82,18 @@ from .planning import (
     position_aging,
     roll_plan,
     roll_status,
-    sizing,
     skew_beta,
 )
 from .planning import compliance as compliance_panel
 from .planning import market_env as market_env_panel
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from dash.development.base_component import Component
 
     from deltadewa.analysis.market_environment import MarketEnvironment
+    from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
@@ -127,7 +139,6 @@ _EXPLORATION_ZONE_ANCHOR: Final = "zone-exploration"
 _PLANNING_SECTIONS: Final = (
     compliance_panel.SECTION,
     market_env_panel.SECTION,
-    sizing.SECTION,
     ladder.SECTION,
     ladder_composer.SECTION,
     roll_plan.SECTION,
@@ -181,6 +192,82 @@ def _unpriced_layout(app: ProgramDashApp, ips_config: IpsConfig) -> html.Div:
     )
 
 
+# 9c.5: the three zones are closed by default. A zone holding the target of a
+# queue item that asks something renders open, decided here from the queue.
+_BOOK_ANSWER: Final = "zone-book-answer"
+_PLANNING_ANSWER: Final = "zone-planning-answer"
+_BOOK_ANCHORS: Final = frozenset(
+    spec.anchor_id
+    for spec in (
+        *book.SECTIONS_BEFORE_TRADES,
+        *trades.SECTIONS,
+        *book.SECTIONS_AFTER_TRADES,
+    )
+)
+_PLANNING_ANCHORS: Final = frozenset(s.anchor_id for s in _PLANNING_SECTIONS)
+_BOOK_QUESTION: Final = "Is there a trade to record?"
+_PLANNING_QUESTION: Final = "Is there something to look at here?"
+_EXPLORATION_QUESTION: Final = "What if the market moves?"
+
+
+def _pointing_at(outcome: QueueOutcome, anchors: frozenset[str]) -> int:
+    """Count the queue items that ask something and link into *anchors*."""
+    return sum(
+        item.where in anchors
+        for item in outcome.items
+        if item.level is not Level.NOTHING
+    )
+
+
+def _zone_state(
+    queue: Callable[[], QueueOutcome],
+    anchors: frozenset[str],
+) -> tuple[bool, str]:
+    """Return whether a zone starts open, and its one-line answer.
+
+    Guarded: with no queue to read the zone stays closed and says so.
+    """
+
+    def _read() -> tuple[bool, str]:
+        outcome = queue()
+        if isinstance(outcome, QueueUnavailable):
+            return (
+                False,
+                "Could not be read: the action queue could not be built.",
+            )
+        count = _pointing_at(outcome, anchors)
+        if not count:
+            return False, "Nothing above points here."
+        items = "item above points" if count == 1 else "items above point"
+        return True, f"{count} {items} here."
+
+    value, _notice = safe_value(
+        _read,
+        (False, "Could not be read: see the server log."),
+        failed="A zone's answer could not be read.",
+    )
+    return value
+
+
+def _zone(
+    heading: list[Any],
+    anchor_id: str,
+    line: Component,
+    body: Component,
+    *,
+    opened: bool,
+) -> html.Details:
+    """Build one zone: its heading and answer are the disclosure's summary."""
+    return html.Details(
+        [
+            html.Summary([html.H2(heading, id=anchor_id), line]),
+            body,
+        ],
+        className="collapsible zone",
+        open=opened,
+    )
+
+
 def _shape_notice_children(
     portfolio: OptionPortfolio,
 ) -> str | Component | None:
@@ -229,19 +316,42 @@ def render(app: ProgramDashApp) -> html.Div:
             ips_config.market_environment,
         )
 
-    book_zone = book.layout(
-        app=app,
-        portfolio=portfolio,
-        default_style=default_style,
-        trade_forms=trades.layout(),
+    # Read once: the block draws it and the zones open by it.
+    @cache
+    def queue() -> QueueOutcome:
+        return build_queue(app, ips_config, market_env=market_env)
+
+    # What old prices put beside an answer read on them.
+    stale_mark, _unread = safe_value(
+        lambda: verdict_stale_mark(
+            app.program_state.resolution,
+            now=program_now(ips_config.program.timezone),
+        ),
+        None,
+        failed="The age of the prices could not be read.",
     )
 
-    planning_zone = html.Div(
+    book_open, book_answer = _zone_state(queue, _BOOK_ANCHORS)
+    planning_open, planning_answer = _zone_state(queue, _PLANNING_ANCHORS)
+
+    book_zone = _zone(
+        ["Book"],
+        book.ZONE_ANCHOR,
+        html.Div(
+            question_line(_BOOK_QUESTION, book_answer),
+            id=_BOOK_ANSWER,
+        ),
+        book.layout(
+            app=app,
+            portfolio=portfolio,
+            default_style=default_style,
+            trade_forms=trades.layout(),
+        ),
+        opened=book_open,
+    )
+
+    planning_body = html.Div(
         [
-            html.H2(
-                ["Planning", basis_chip(_BASIS_CRASH_SKEW)],
-                id=_PLANNING_ZONE_ANCHOR,
-            ),
             html.P(
                 "Every panel below that prices the book prices the IPS "
                 "crash — the same basis /monitor's gauge uses. Those agree "
@@ -260,11 +370,7 @@ def render(app: ProgramDashApp) -> html.Div:
                 portfolio=portfolio,
                 ips_config=ips_config,
                 market_env=market_env,
-            ),
-            sizing.layout(
-                portfolio=portfolio,
-                ips_config=ips_config,
-                basis_crash_skew=_BASIS_CRASH_SKEW,
+                stale_mark=stale_mark,
             ),
             ladder.layout(
                 portfolio=portfolio,
@@ -309,18 +415,25 @@ def render(app: ProgramDashApp) -> html.Div:
                 ips_config=ips_config,
                 market_env=market_env,
                 basis_crash_skew=_BASIS_CRASH_SKEW,
+                stale_mark=stale_mark,
             ),
             back_to_top_link(),
         ],
         className="zone-planning",
     )
+    planning_zone = _zone(
+        ["Planning", basis_chip(_BASIS_CRASH_SKEW)],
+        _PLANNING_ZONE_ANCHOR,
+        html.Div(
+            question_line(_PLANNING_QUESTION, planning_answer),
+            id=_PLANNING_ANSWER,
+        ),
+        planning_body,
+        opened=planning_open,
+    )
 
-    exploration_zone = html.Div(
+    exploration_body = html.Div(
         [
-            html.H2(
-                ["Exploration", basis_chip(_BASIS_PROPORTIONAL)],
-                id=_EXPLORATION_ZONE_ANCHOR,
-            ),
             html.P(
                 "These grids price a generic volatility move — every leg "
                 "scaled so the vega-weighted average reaches the level on "
@@ -359,6 +472,13 @@ def render(app: ProgramDashApp) -> html.Div:
         ],
         className="zone-exploration",
     )
+    exploration_zone = _zone(
+        ["Exploration", basis_chip(_BASIS_PROPORTIONAL)],
+        _EXPLORATION_ZONE_ANCHOR,
+        question_line(_EXPLORATION_QUESTION),
+        exploration_body,
+        opened=False,
+    )
 
     # #357: derived from the same SECTION constants every panel's own
     # layout() renders its heading id from — see _PLANNING_SECTIONS/
@@ -393,7 +513,7 @@ def render(app: ProgramDashApp) -> html.Div:
         [
             html.H1("Design", id=TOP_ANCHOR_ID),
             section_nav,
-            queue_block(app, ips_config, market_env=market_env),
+            queue_block(app, ips_config, outcome=queue),
             html.Div(
                 _shape_notice_children(portfolio),
                 id="shape-notice",
@@ -402,6 +522,7 @@ def render(app: ProgramDashApp) -> html.Div:
             book_zone,
             planning_zone,
             exploration_zone,
+            word_key_block(),
             _page_footer(),
         ],
         className="page page-design",
@@ -454,14 +575,28 @@ def register_callbacks(  # pylint: disable=too-many-locals
 
     @app.callback(
         Output(QUEUE_BODY_ID, "children"),
+        Output(_BOOK_ANSWER, "children"),
+        Output(_PLANNING_ANSWER, "children"),
         Input(book.BOOK_VERSION_STORE, "data"),
         prevent_initial_call=True,
     )
-    def _redraw_queue(_version: int) -> Component:
+    def _redraw_queue(_version: int) -> tuple[Component, ...]:
         # An edit changes what the queue says (a settled lot, a new override,
         # a confirmed dividend), and the header already follows it, so the
-        # block must too or the page contradicts itself until it is reloaded.
-        return queue_body(app, ips_config)
+        # block and the zones' answers must too or the page contradicts
+        # itself until it is reloaded. Which zones are open is left alone.
+        @cache
+        def queue() -> QueueOutcome:
+            return build_queue(app, ips_config)
+
+        return (
+            queue_body(app, ips_config, outcome=queue),
+            question_line(_BOOK_QUESTION, _zone_state(queue, _BOOK_ANCHORS)[1]),
+            question_line(
+                _PLANNING_QUESTION,
+                _zone_state(queue, _PLANNING_ANCHORS)[1],
+            ),
+        )
 
     compliance_panel.register(app, ips_config=ips_config)
     convexity_cliff.register(app, ips_config=ips_config)
@@ -469,7 +604,6 @@ def register_callbacks(  # pylint: disable=too-many-locals
     hedge_triggers.register(app, ips_config=ips_config)
     delta_drift.register(app)
     skew_beta.register(app, ips_config=ips_config)
-    sizing.register(app, ips_config=ips_config)
     ladder.register(app, ips_config=ips_config)
     ladder_composer.register(app, ips_config=ips_config)
     roll_plan.register(app, ips_config=ips_config)

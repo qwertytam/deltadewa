@@ -14,8 +14,10 @@ from dash import Input, Output, html
 
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.health import NO_LONG_PUTS_CLIFF_DAYS
+from deltadewa.analysis.queue_items import Level
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 
 from ..book import BOOK_VERSION_STORE
@@ -40,19 +42,21 @@ SECTION: Final[SectionSpec] = SectionSpec(
 )
 
 
-def _cliff_verdict(days: int, conv: IpsConvexity) -> str:
-    """Grade the cliff runway against the IPS review/urgent lines.
+def _cliff_verdict(days: int, conv: IpsConvexity) -> tuple[Level, str]:
+    """Grade the cliff runway against the IPS review and urgent lines.
+
+    The level is the queue's own for a cliff (Worth a look at or under the
+    review line, 9c.5 B3): a runway is never Do this, since the roll it calls
+    for is its own item. The words say which line it has crossed.
 
     One-sided by construction: more runway is better without limit, so there
-    is no "too far from the cliff" verdict and deliberately no band bar. The
-    vocabulary matches the hedge-trigger panel's so the two read consistently
-    when a reader scans down the zone.
+    is no "too far from the cliff" verdict and deliberately no band bar.
     """
     if days <= conv.cliff_urgent_days:
-        return "URGENT"
+        return Level.LOOK, f"inside the {conv.cliff_urgent_days}-day line"
     if days <= conv.cliff_review_days:
-        return "REVIEW"
-    return "OK"
+        return Level.LOOK, f"inside the {conv.cliff_review_days}-day line"
+    return Level.NOTHING, f"outside the {conv.cliff_review_days}-day line"
 
 
 def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
@@ -67,53 +71,50 @@ def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
     sentinel's numeric value — see
     :data:`~deltadewa.analysis.health.NO_LONG_PUTS_CLIFF_DAYS`.
     """
+    question = "How long before the hedge starts losing convexity?"
     if days == NO_LONG_PUTS_CLIFF_DAYS:
-        return html.P(
-            "The book holds no long puts, so there is no hedge convexity to "
-            "decay and this metric does not apply.",
-            className="plain-language",
+        return html.Div(
+            [
+                question_line(question, "It does not apply."),
+                html.P(
+                    "The book holds no long puts, so there is no hedge "
+                    "convexity to decay and this metric does not apply.",
+                    className="plain-language",
+                ),
+            ],
         )
     lead = (
         "A long put loses convexity quickly once its remaining maturity gets "
         f"short. Counting from {conv.cliff_threshold_days} days to expiry as "
         "the start of that high-gamma region, "
     )
+    lines = (
+        f"IPS lines: {conv.cliff_review_days} and "
+        f"{conv.cliff_urgent_days} days."
+    )
+    level, line = _cliff_verdict(days, conv)
     if days == 0:
         # The engine floors the runway at zero, so it cannot say how far past
         # the boundary a leg already is: a put at 120 DTE and one at 30 DTE
         # both read 0 against a 180-day region. Saying "already inside"
         # rather than "0 days" keeps the panel from implying the two are the
         # same decision, without claiming a number it doesn't have.
-        return html.Div(
-            [
-                html.P(
-                    lead
-                    + "the nearest long put in the book is already inside it.",
-                    className="plain-language",
-                ),
-                html.P(
-                    "Past the cliff — URGENT. Convexity is already decaying; "
-                    "the roll trigger should have fired first "
-                    f"({conv.cliff_review_days}d review, "
-                    f"{conv.cliff_urgent_days}d urgent).",
-                    className="env-verdict",
-                ),
-            ],
+        answer = f"Runway: 0 days, already inside — {level.value}."
+        detail = (
+            lead + "the nearest long put in the book is already inside it. "
+            "Convexity is already decaying; the roll trigger should have "
+            f"fired first. {lines}"
         )
-    verdict = _cliff_verdict(days, conv)
+    else:
+        answer = f"Runway: {days:,} days, {line} — {level.value}."
+        detail = (
+            lead + "the nearest long put in the book has "
+            f"{days:,} days of runway before it gets there. {lines}"
+        )
     return html.Div(
         [
-            html.P(
-                lead + "the nearest long put in the book has "
-                f"{days:,} days of runway before it gets there.",
-                className="plain-language",
-            ),
-            html.P(
-                f"{days:,} days to the cliff — {verdict} against the IPS "
-                f"lines ({conv.cliff_review_days}d review, "
-                f"{conv.cliff_urgent_days}d urgent).",
-                className="env-verdict",
-            ),
+            question_line(question, answer),
+            html.P(detail, className="plain-language"),
         ],
     )
 

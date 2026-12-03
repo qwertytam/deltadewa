@@ -14,6 +14,7 @@ from dash import Input, Output, html
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
 
@@ -128,6 +129,7 @@ def layout(*, portfolio: OptionPortfolio) -> html.Div:
                 [SECTION.title, basis_chip(_BASIS_MINUS_5PCT)],
                 id=SECTION.anchor_id,
             ),
+            question_line("How does net delta change in a 5% fall?"),
             html.Div(
                 _render_delta_drift_panel_logic(portfolio=portfolio),
                 id="plan-delta-drift-panel",

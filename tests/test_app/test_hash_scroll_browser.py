@@ -45,6 +45,8 @@ def _assert_in_view_near_the_top(page: Page, anchor: str) -> None:
     height = page.viewport_size["height"]
     top = _top_of(page, anchor)
     assert -5 <= top <= height / 2, f"#{anchor} is at {top}px"
+    # A target inside a closed disclosure has no box and would read as 0px.
+    assert page.locator(f"#{anchor}").is_visible(), f"#{anchor} is hidden"
 
 
 @pytest.mark.parametrize(
@@ -100,3 +102,18 @@ def test_a_fragment_that_names_nothing_is_harmless(
 ) -> None:
     page.goto(f"{trade_app.url}/design#no-such-section", timeout=_LOAD_MS)
     page.wait_for_selector("#section-compliance", timeout=_LOAD_MS)
+
+
+def test_a_contents_link_opens_the_closed_zone_it_lands_in(
+    page: Page,
+    trade_app: TradeApp,  # ruff: ignore[redefined-while-unused]
+) -> None:
+    """9c.5: Exploration starts closed; its contents link must open it."""
+    page.goto(f"{trade_app.url}/design", timeout=_LOAD_MS)
+    link = page.locator('a[href="#section-vega-term"]')
+    link.wait_for(timeout=_LOAD_MS)
+    assert not page.locator("#section-vega-term").is_visible()
+
+    link.click()
+
+    page.locator("#section-vega-term").wait_for(timeout=_LOAD_MS)

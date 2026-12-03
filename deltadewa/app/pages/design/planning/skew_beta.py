@@ -20,6 +20,7 @@ from deltadewa.analysis.skew_beta import calculate_skew_beta
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
 
@@ -42,9 +43,9 @@ SECTION: Final[SectionSpec] = SectionSpec(
 _PANEL_ID = "plan-skew-beta-panel"
 
 _NO_BAND_TEXT = (
-    "No handbook band — the handbook grades skew beta only qualitatively "
+    "No handbook band — the handbook describes skew beta only in words "
     "(low for at-the-money puts, high for deep out-of-the-money tails) and "
-    "gives no number, so this reading is not graded. Skew exposure is not "
+    "gives no number, so nothing here passes or fails. Skew exposure is not "
     "skew level: how expensive skew is today is the market-environment "
     "panel's skew percentile. The handbook notes a hedge can carry strong "
     "skew exposure even while skew is expensive."
@@ -126,6 +127,7 @@ def layout(
                 [SECTION.title, basis_chip(_basis_label(ips_config))],
                 id=SECTION.anchor_id,
             ),
+            question_line("How much does a steeper skew move the hedge?"),
             html.Div(
                 _render_skew_beta_panel_logic(
                     portfolio=portfolio,

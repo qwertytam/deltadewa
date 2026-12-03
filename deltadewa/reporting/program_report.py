@@ -15,7 +15,7 @@ from html import escape
 from typing import TYPE_CHECKING, Any, Final
 from zoneinfo import ZoneInfo
 
-from deltadewa.analysis.carry import carry_vs_budget
+from deltadewa.analysis.carry import carry_vs_budget, display_carry
 from deltadewa.analysis.compliance import (
     ComplianceStanding,
     HedgeDirection,
@@ -51,6 +51,7 @@ from deltadewa.analysis.realized_carry import (
     latest_period,
     since_inception,
 )
+from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.marketdata.chain import is_trading_day
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -771,15 +772,14 @@ def _build_decision(
         return DecisionSection(
             verdict=DecisionVerdict.INSUFFICIENT_DATA.value,
             rationale=(
-                "No IPS convexity policy is loaded — hedge adequacy "
-                "cannot be assessed."
+                "No convexity band is loaded from ips.yaml, so hedge "
+                "adequacy cannot be assessed."
             ),
             entry_recommendation=entry.recommendation,
             should_enter=entry.should_enter,
-            data_quality_note=(
-                "No convexity target is loaded from ips.yaml, so the hedge"
-                " cannot be graded against one."
-            ),
+            # The market readings are not at fault here, so only what the
+            # entry-timing tree itself withheld is reported (#493).
+            data_quality_note=entry.data_quality_note,
         )
 
     return DecisionSection(
@@ -789,6 +789,11 @@ def _build_decision(
         should_enter=entry.should_enter,
         data_quality_note=decision.data_quality_note or entry.data_quality_note,
     )
+
+
+def _spaced(token: str) -> str:
+    """Print an entry-timing token as words: ``INSUFFICIENT DATA``."""
+    return token.replace("_", " ")
 
 
 def build_cost_section(
@@ -1081,18 +1086,22 @@ def build_ips_compliance(
     rendered on three surfaces and graded for policy on none of them, so a
     book below the floor read PASS.
     """
+    budget = format_band_edge(cost.budget_annual_pct, min_places=2)
     rows: list[IpsComplianceRow] = [
         IpsComplianceRow(
             metric="Annual carry cost",
-            target=f"≤ {cost.budget_annual_pct:.2f}% of notional",
-            actual=f"{cost.carry_pct_of_notional:.2f}%",
+            target=f"≤ {budget}% of notional",
+            actual=display_carry(
+                cost.carry_pct_of_notional,
+                cost.budget_annual_pct,
+            ),
             passes=cost.within_budget,
             action=(
                 None
                 if cost.within_budget is True
                 else (
                     "Carry is above the IPS budget of "
-                    f"{cost.budget_annual_pct:.2f}% — trim position"
+                    f"{budget}% — trim position"
                     " size, or roll to a less expensive structure, to"
                     " bring theta back within budget."
                 )
@@ -1200,7 +1209,7 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
     # The en dash matches the convexity row's own target string above,
     # built the same way and read on the same table, and an edge is never
     # rounded away: a 1.45 floor is "1.45%", not "1.4%" or "1.5%" (#469).
-    target = f"{vega.band_display()} per +10 vol pts"
+    target = f"{vega.band_display()} of total portfolio value per +10 vol pts"
     if vega.sufficiency_pct is None:
         return IpsComplianceRow(
             metric="Vega sufficiency",
@@ -1278,6 +1287,18 @@ def _fmt_pct(value: float | None, decimals: int = 2) -> str:
     if value is None:
         return "—"
     return f"{value:.{decimals}f}%"
+
+
+def _carry_text(cost: CostSection) -> str:
+    """Section 1's carry, printed as the budget test judges it (#493)."""
+    if cost.carry_pct_of_notional is None:
+        return "—"
+    return display_carry(cost.carry_pct_of_notional, cost.budget_annual_pct)
+
+
+def _budget_text(cost: CostSection) -> str:
+    """Section 1's budget, never rounded away."""
+    return f"{format_band_edge(cost.budget_annual_pct, min_places=2)}%"
 
 
 #: How many reasons a period is unreconcilable are listed before the rest
@@ -1498,7 +1519,7 @@ def realized_framing_rows(
     if section is None:  # pragma: no cover - callers check first
         return rows, notes
     if section.status is RealizedStatus.UNREADABLE:
-        rows.append(("Realized carry", "unavailable"))
+        rows.append(("Realized carry", NOT_MEASURED))
         notes.append(f"The position history could not be read: {section.error}")
     elif section.status is RealizedStatus.NOT_STARTED:
         rows.append(("Realized carry", "not started"))
@@ -1515,7 +1536,8 @@ def realized_framing_rows(
         )
         notes.append(
             f"No position history before {section.history_start}. The book "
-            f"held then is carried in at its {section.basis} {carried_in}.",
+            f"held then is carried in at its {str(section.basis).lower()} "
+            f"{carried_in}.",
         )
         if section.status is RealizedStatus.ONE_MARK:
             rows.append(
@@ -1608,6 +1630,10 @@ def _notes_html(notes: list[str]) -> str:
     return "".join(f'<p class="note">{escape(note)}</p>' for note in notes)
 
 
+#: The figure counts long put premium only, and says so (9c.5, B4).
+_PREMIUM_LABEL: Final = "Put premium paid (long legs)"
+
+
 def _premium_text(p: ProtectionSection) -> str:
     return f"{_fmt_money(p.premium_paid)} ({p.premium_basis})"
 
@@ -1616,7 +1642,7 @@ def _unpriced_cost_note(count: int) -> str:
     """Say why §1 shows no cost figure and grades none."""
     return (
         f"{lots_not_priced(count)}: no figure for the whole book is shown, "
-        "and carry is not graded."
+        "and carry is not checked against its budget."
     )
 
 
@@ -1724,7 +1750,7 @@ def _market_context_markdown(mc: MarketContextSection) -> list[str]:
         f"| VIX regime | {mc.regime_label or '—'} |",
         f"| SKEW percentile | {skew_str} |",
         f"| Hedge-cost verdict | {mc.hedge_cost_verdict or '—'} |",
-        f"| Data quality | {mc.freshness} |",
+        f"| Prices | {mc.freshness} |",
         f"| Market readings | {mc.market_readings_quality} |",
         "",
     ]
@@ -1767,7 +1793,7 @@ def _market_context_html(mc: MarketContextSection) -> str:
 <tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
 <tr><td>Hedge-cost verdict</td>\
 <td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
-<tr><td>Data quality</td><td>{escape(mc.freshness)}</td></tr>
+<tr><td>Prices</td><td>{escape(mc.freshness)}</td></tr>
 <tr><td>Market readings</td>\
 <td>{escape(mc.market_readings_quality)}</td></tr>
 </table>
@@ -1927,10 +1953,10 @@ def render_markdown(report: ProgramReport) -> str:
         ),
         (
             "| Carry as % of book notional | "
-            f"{_whole_book(_fmt_pct(c.carry_pct_of_notional), c.unpriced_lots)}"
+            f"{_whole_book(_carry_text(c), c.unpriced_lots)}"
             " |"
         ),
-        f"| IPS budget | ≤ {_fmt_pct(c.budget_annual_pct)} |",
+        f"| IPS budget | ≤ {_budget_text(c)} |",
         f"| Status | {_pass_fail_md(c.within_budget)} |",
         "",
     ]
@@ -1947,7 +1973,7 @@ def render_markdown(report: ProgramReport) -> str:
     crash_label = (
         f"{format_depth(p.ips_crash_pct)}% shock"
         if p.ips_crash_pct is not None
-        else "n/a (no IPS scenario)"
+        else f"{NO_WORD} (no IPS scenario)"
     )
     target_band = (
         f"{_band_text(p.convexity)} of book" if p.convexity is not None else "—"
@@ -1957,7 +1983,10 @@ def render_markdown(report: ProgramReport) -> str:
         "",
         "| Metric | Value |",
         "|--------|-------|",
-        f"| Premium paid | {_whole_book(_premium_text(p), c.unpriced_lots)} |",
+        (
+            f"| {_PREMIUM_LABEL} | "
+            f"{_whole_book(_premium_text(p), c.unpriced_lots)} |"
+        ),
         f"| IPS crash scenario | {crash_label} |",
         (
             "| Payoff ratio at crash | "
@@ -2066,14 +2095,15 @@ def render_markdown(report: ProgramReport) -> str:
         lines += [
             f"## 7. {MARKET_TIMING_TITLE}{stale}",
             "",
-            f"**Verdict:** {d.verdict}  ",
+            f"**Verdict:** {say(DecisionVerdict(d.verdict))}  ",
             f"**Rationale:** {d.rationale}",
             "",
             f"> {MARKET_TIMING_SCOPE}",
             "",
         ]
         lines += [
-            f"**Entry-timing recommendation:** {d.entry_recommendation}",
+            "**Entry-timing recommendation:** "
+            + _spaced(d.entry_recommendation),
             "",
         ]
         if d.data_quality_note is not None:
@@ -2202,7 +2232,7 @@ def render_html_body(report: ProgramReport) -> str:
     crash_label_html = (
         f"{format_depth(p.ips_crash_pct)}% shock"
         if p.ips_crash_pct is not None
-        else "n/a (no IPS scenario)"
+        else f"{NO_WORD} (no IPS scenario)"
     )
     target_band_html = (
         f"{_band_text(p.convexity).replace(chr(0x2013), '&ndash;')} of book"
@@ -2236,11 +2266,11 @@ def render_html_body(report: ProgramReport) -> str:
         )
         decision_html = f"""<h2>7. {escape(MARKET_TIMING_TITLE)}\
 {escape(_stale_suffix(mc))}</h2>
-<p><strong>Verdict:</strong> {escape(d.verdict)}</p>
+<p><strong>Verdict:</strong> {escape(say(DecisionVerdict(d.verdict)))}</p>
 <p><strong>Rationale:</strong> {escape(d.rationale)}</p>
 <p class="note">{escape(MARKET_TIMING_SCOPE)}</p>
 <p><strong>Entry-timing recommendation:</strong> \
-{escape(d.entry_recommendation)}</p>
+{escape(_spaced(d.entry_recommendation))}</p>
 {note_html}"""
 
     return_framing_html = _return_framing_html(report.return_framing)
@@ -2293,11 +2323,9 @@ def render_html_body(report: ProgramReport) -> str:
         escape(_whole_book(_fmt_money(c.total_theta_annual), c.unpriced_lots))
     }</td></tr>
 <tr><td>Carry as % of book notional</td>\
-<td>{
-        escape(_whole_book(_fmt_pct(c.carry_pct_of_notional), c.unpriced_lots))
-    }</td></tr>
+<td>{escape(_whole_book(_carry_text(c), c.unpriced_lots))}</td></tr>
 <tr><td>IPS budget</td>\
-<td>&le;&#160;{escape(_fmt_pct(c.budget_annual_pct))}</td></tr>
+<td>&le;&#160;{escape(_budget_text(c))}</td></tr>
 <tr><td>Status</td><td>{_pass_fail_html(c.within_budget)}</td></tr>
 </table>
 {unpriced_cost_html}
@@ -2305,7 +2333,7 @@ def render_html_body(report: ProgramReport) -> str:
 <h2>2. Protection</h2>
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
-<tr><td>Premium paid</td>\
+<tr><td>{_PREMIUM_LABEL}</td>\
 <td>{escape(_whole_book(_premium_text(p), c.unpriced_lots))}</td></tr>
 <tr><td>IPS crash scenario</td><td>{escape(crash_label_html)}</td></tr>
 <tr><td>Payoff ratio at crash</td>\

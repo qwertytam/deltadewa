@@ -35,6 +35,8 @@ from tests.feed_fixtures import (
     write_book,
 )
 
+from .conftest import open_sections
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
@@ -194,6 +196,7 @@ class TestAMonitorPageOpenedBeforeALotStoppedPricing:
     ) -> None:
         url, state = serve(make_provider())
         page.goto(f"{url}/monitor", timeout=_LOAD_MS)
+        open_sections(page)
         page.wait_for_selector("#scenario-numbers")
         assert "spot move" in page.inner_text(".scenario-explorer")
         page.evaluate("window.sameDocument = true")
@@ -210,8 +213,13 @@ class TestAMonitorPageOpenedBeforeALotStoppedPricing:
         assert state.portfolio.unpriced_legs
         page.fill("#qty-input", "900")
 
-        page.wait_for_selector(".scenario-explorer .unpriced-note")
+        # The reloaded page has its sections closed again.
+        page.wait_for_selector(
+            ".scenario-explorer .unpriced-note",
+            state="attached",
+        )
         assert not _same_document(page)
+        open_sections(page)
         body = page.inner_text("body")
         assert "spot move" not in body
         assert "1 lot not priced" in page.inner_text(_HEADER)

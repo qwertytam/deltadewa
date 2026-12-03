@@ -27,7 +27,7 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrading,
     classify_band,
 )
-from deltadewa.app.pages.design.planning import sizing as sizing_panel
+from deltadewa.app.pages.design.planning import vega_block
 from deltadewa.ips_config import IpsVega
 from deltadewa.reporting.program_report import (
     VegaSection,
@@ -125,7 +125,7 @@ class TestTheEdgesAreGradedAndDisplayed:
         )
         ips = dataclasses.replace(_ips(), vega=_BAND)
 
-        panel = sizing_panel._vega_sufficiency_block(FlatVolPortfolio(), ips)
+        panel = vega_block.vega_sufficiency_block(FlatVolPortfolio(), ips)
         text = _all_text(panel)
 
         assert f"moves {shown} of total portfolio value" in text, name
@@ -189,12 +189,16 @@ class TestTheBandEdgesAreNotRoundedAway:
 
         row = _vega_compliance_row(_section(2.0, band))
 
-        assert row.target == f"1.45%{_EN_DASH}4.0% per +10 vol pts"
+        assert row.target == (
+            f"1.45%{_EN_DASH}4.0% of total portfolio value per +10 vol pts"
+        )
 
     def test_the_shipped_band_reads_as_before(self) -> None:
         row = _vega_compliance_row(_section(2.0))
 
-        assert row.target == f"1.5%{_EN_DASH}4.0% per +10 vol pts"
+        assert row.target == (
+            f"1.5%{_EN_DASH}4.0% of total portfolio value per +10 vol pts"
+        )
 
     def test_an_unmeasured_reading_is_still_an_em_dash(self) -> None:
         section = _section(None)

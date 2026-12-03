@@ -531,7 +531,7 @@ class TestTheConstructedCase:
 
         assert "Recomputed:" in plan.rationale
         assert "still inside" in plan.rationale
-        assert "No roll warranted" in plan.rationale
+        assert "no roll needed" in plan.rationale
 
 
 # ---------------------------------------------------------------------------

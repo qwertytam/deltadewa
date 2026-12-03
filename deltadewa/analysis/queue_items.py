@@ -261,7 +261,7 @@ class QueueUnavailable:
         prefix = (
             "" if self.feed_alarm is None else f"{self.feed_alarm.headline} — "
         )
-        return f"{prefix}ACTION QUEUE UNAVAILABLE: {self.reason}"
+        return f"{prefix}ACTION QUEUE NOT BUILT: {self.reason}"
 
 
 #: What a surface gets back: the queue, or why there is none.

@@ -283,7 +283,7 @@ class TestAnUnpricedDigestWhoseQueueRaises:
         message = sent[1].call_args.args[0]  # type: ignore[attr-defined]
 
         assert "PRICING FEED DOWN" in message.subject
-        assert "ACTION QUEUE UNAVAILABLE" in message.subject
+        assert "ACTION QUEUE NOT BUILT" in message.subject
         assert "NOTHING NEEDS YOU" not in message.subject
         # The queue is what says what to do, so without it the notice does.
         assert "Run the market-data refresh" in message.html_body

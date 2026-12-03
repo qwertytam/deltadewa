@@ -163,7 +163,7 @@ class HedgeSizingResult:
 
 GROSS_SIZING_NOTE: Final[str] = (
     "Sized so the hedge's gross crash value covers the offset; convexity is "
-    "graded on the hedge's gain over what it is worth today (its cost, for a "
+    "measured on the hedge's gain over what it is worth today (its cost, for a "
     "new hedge), so a hedge sized exactly to the offset reads a little under "
     "it (gross sizing kept, #436)."
 )

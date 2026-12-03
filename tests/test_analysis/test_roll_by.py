@@ -315,7 +315,8 @@ class TestWhatDoesNotMove:
         assert record.action is RollAction.CHECKED
         assert record.window_opens is None
         assert record.driver == "rally"
-        assert record.rationale.startswith("Rally trigger:")
+        assert record.rationale.startswith("Checked: no roll needed.")
+        assert "Rally trigger:" in record.rationale
 
     def test_inside_the_window_is_still_roll_now(
         self,

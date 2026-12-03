@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from dash import Input, Output, html
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.crash_payoff import book_convexity_grading
 from deltadewa.analysis.decision_matrix import (
     decision_matrix,
@@ -31,10 +32,14 @@ from deltadewa.analysis.market_environment import (
     describe_skew_percentile,
 )
 from deltadewa.analysis.monetization import build_monetization_plan
+from deltadewa.analysis.vocabulary import say
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
+from deltadewa.app.compliance import verdict_stale_mark
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.clock import program_now
 from deltadewa.reporting.program_report import MARKET_TIMING_SCOPE
 
 from ..book import BOOK_VERSION_STORE
@@ -92,7 +97,7 @@ def _env_unavailable_row(label: str, why: str) -> Component:
     """
     return _env_metric_row(
         label=label,
-        headline="unavailable",
+        headline=NOT_MEASURED,
         detail=why,
     )
 
@@ -134,7 +139,7 @@ def _vol_regime_row(
     # rather than on the derived band position.
     return _env_metric_row(
         label="Vol regime",
-        headline=f"{market_env.regime_label.value} — VIX {market_env.vix:.1f}",
+        headline=f"{say(market_env.regime_label)} — VIX {market_env.vix:.1f}",
         detail=(
             f"IPS band {policy.vol_regime_low * 100:.0f}-"
             f"{policy.vol_regime_high * 100:.0f} VIX points{position}"
@@ -284,7 +289,7 @@ def format_timing_step(
     # new label still reads as words rather than a Python identifier.
     name = fmt.name if fmt is not None else step.label.replace("_", " ")
     if step.value is None:
-        value_text = "unavailable"
+        value_text = NOT_MEASURED
     elif fmt is not None:
         value_text = fmt.value(step.value, market_env)
     else:
@@ -322,6 +327,8 @@ def _market_env_panel_view(
     decision: DecisionResult,
     timing: EntryTimingResult,
     policy: IpsMarketEnvironment,
+    *,
+    stale_mark: str | None = None,
 ) -> Component:
     """Render the market environment panel: matrix inputs, then its verdict.
 
@@ -332,12 +339,18 @@ def _market_env_panel_view(
     digest — is what the 2026-08-06 re-audit found had lost them.
     """
     cost_text = (
-        market_env.hedge_cost_verdict.value
+        say(market_env.hedge_cost_verdict)
         if market_env.hedge_cost_verdict is not None
-        else "unavailable"
+        else NOT_MEASURED
     )
     return html.Div(
         [
+            question_line(
+                "Is now a good time to buy protection?",
+                f"Entry timing: {_verdict_word(timing.recommendation)}. "
+                f"Market timing: {say(decision.verdict)}."
+                + ("" if stale_mark is None else f" Read {stale_mark}."),
+            ),
             html.P(
                 "The three readings the decision matrix takes, and the "
                 'verdict they produce — so "should I buy today" can be '
@@ -357,7 +370,7 @@ def _market_env_panel_view(
                 className="env-verdict",
             ),
             html.P(
-                f"Market timing: {_verdict_word(decision.verdict.value)} — "
+                f"Market timing: {say(decision.verdict)} — "
                 f"{decision.rationale}",
                 className="env-verdict",
             ),
@@ -382,6 +395,7 @@ def _render_market_env_panel_logic(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     market_env: MarketEnvironment,
+    stale_mark: str | None = None,
 ) -> Component:
     """Render the market environment panel for the current book and feed."""
 
@@ -417,6 +431,7 @@ def _render_market_env_panel_logic(
                 skew_low=ips_config.market_environment.skew_low_pctile / 100.0,
             ),
             ips_config.market_environment,
+            stale_mark=stale_mark,
         )
 
     return _safe_render(_build)
@@ -427,6 +442,7 @@ def layout(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     market_env: Callable[[], MarketEnvironment],
+    stale_mark: str | None = None,
 ) -> html.Div:
     """Build the Market Environment panel."""
     return html.Div(
@@ -444,6 +460,7 @@ def layout(
                         portfolio=portfolio,
                         ips_config=ips_config,
                         market_env=market_env(),
+                        stale_mark=stale_mark,
                     ),
                 ),
                 id="plan-market-env-panel",
@@ -472,6 +489,10 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
                 market_env=assess_market_environment(
                     app.market_data,
                     ips_config.market_environment,
+                ),
+                stale_mark=verdict_stale_mark(
+                    app.program_state.resolution,
+                    now=program_now(ips_config.program.timezone),
                 ),
             ),
         )

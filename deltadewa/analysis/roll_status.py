@@ -23,6 +23,7 @@ from deltadewa.analysis.convexity_band import (
     UNMEASURED_NOT_BREACHING,
     ConvexityGrade,
     ConvexityGrading,
+    display_matching,
     grade_convexity,
 )
 from deltadewa.analysis.crash_repricing import (
@@ -487,8 +488,7 @@ def _convexity_recheck(convexity: ConvexityGrading) -> str:
     if convexity.grade is ConvexityGrade.WITHIN:
         return (
             f"Recomputed: crash convexity {convexity.display()} is"
-            f" still inside the {band}, so the target IS met and this"
-            " band calls for no roll."
+            f" still inside the {band}, so the protection target is met."
         )
     return (
         f"Recomputed: crash convexity {convexity.display()} is"
@@ -559,12 +559,24 @@ def _rally_trigger_verdict(
             ),
         )
 
-    reading = f"{rally_pct:+.1f}% rally since entry"
+    edges = (
+        triggers.rally_monitor_pct,
+        triggers.rally_review_pct,
+        triggers.rally_action_pct,
+        triggers.rally_urgent_pct,
+    )
+    shown = display_matching(
+        rally_pct,
+        lambda value: sum(value >= edge for edge in edges),
+        signed=True,
+    )
+    reading = f"{shown}% rally since entry"
     if rally_pct >= triggers.rally_urgent_pct:
         return TriggerReason(
             RollVerdict.ROLL,
             reason=(
-                f"{reading} — URGENT band (>{triggers.rally_urgent_pct:g}%):"
+                f"{reading} — urgent band ({triggers.rally_urgent_pct:g}% and"
+                " over):"
                 " original strikes may provide negligible protection; close"
                 " and re-establish"
             ),
@@ -573,7 +585,7 @@ def _rally_trigger_verdict(
         return TriggerReason(
             RollVerdict.ROLL,
             reason=(
-                f"{reading} — ACTION band ({triggers.rally_action_pct:g}-"
+                f"{reading} — action band ({triggers.rally_action_pct:g}-"
                 f"{triggers.rally_urgent_pct:g}%): strikes likely too deep"
                 " OTM; roll the ladder closer to spot"
             ),
@@ -582,7 +594,7 @@ def _rally_trigger_verdict(
         return TriggerReason(
             RollVerdict.REVIEW,
             reason=(
-                f"{reading} — REVIEW band ({triggers.rally_review_pct:g}-"
+                f"{reading} — review band ({triggers.rally_review_pct:g}-"
                 f"{triggers.rally_action_pct:g}%): roll strikes up if the"
                 " convexity target is no longer met."
                 f" {_convexity_recheck(convexity)}"
@@ -592,7 +604,7 @@ def _rally_trigger_verdict(
         return TriggerReason(
             RollVerdict.MONITOR,
             reason=(
-                f"{reading} — MONITOR band ({triggers.rally_monitor_pct:g}-"
+                f"{reading} — monitor band ({triggers.rally_monitor_pct:g}-"
                 f"{triggers.rally_review_pct:g}%): recompute crash convexity"
                 " at current spot"
             ),

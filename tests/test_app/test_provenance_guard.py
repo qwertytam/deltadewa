@@ -89,7 +89,7 @@ class TestServeLayoutGuard:
         response = client.get("/_dash-layout")
 
         assert response.status_code == 200
-        assert "PROVENANCE UNAVAILABLE" in response.get_data(as_text=True)
+        assert "PROVENANCE NOT READ" in response.get_data(as_text=True)
 
     def test_page_content_and_routing_survive_the_failure(
         self,
@@ -117,7 +117,7 @@ class TestServeLayoutGuard:
 
         body = client.get("/_dash-layout").get_data(as_text=True)
 
-        assert "PROVENANCE UNAVAILABLE" not in body
+        assert "PROVENANCE NOT READ" not in body
 
 
 class TestHealthGuard:

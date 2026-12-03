@@ -232,7 +232,7 @@ class TestTheLiquidityGrades:
         ("policy", "spread", "open_interest"),
         [
             (IpsLiquidity(10.0, 500), "(OK)", "(OK)"),
-            (IpsLiquidity(1.0, 5_000), "(Wide)", "(Thin)"),
+            (IpsLiquidity(1.0, 5_000), "(Over limit)", "(Thin)"),
         ],
     )
     def test_graded_against_the_policy(

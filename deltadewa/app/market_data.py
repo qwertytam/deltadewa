@@ -20,8 +20,6 @@ from dash import html
 
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.liquidity import (
-    OpenInterestGrade,
-    SpreadGrade,
     grade_open_interest,
     grade_spread,
     held_share_of_oi_pct,
@@ -33,6 +31,7 @@ from deltadewa.analysis.pricing_resolution import (
     describe_flags,
     origin_at,
 )
+from deltadewa.analysis.vocabulary import say
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
     rate_sessions_behind,
@@ -73,28 +72,25 @@ ORIGIN_CLASS: Final[dict[InputOrigin, str]] = {
     InputOrigin.UNMEASURED: "origin--unmeasured",
 }
 
-_SPREAD_WORDS: Final[dict[SpreadGrade, str]] = {
-    SpreadGrade.OK: "OK",
-    SpreadGrade.WIDE: "Wide",
-    SpreadGrade.UNGRADED: "",
-}
-
-_OI_WORDS: Final[dict[OpenInterestGrade, str]] = {
-    OpenInterestGrade.OK: "OK",
-    OpenInterestGrade.THIN: "Thin",
-    OpenInterestGrade.UNGRADED: "",
-}
+#: The Market data section's question, on both pages.
+PRICED_ON_QUESTION: Final = "What is the book priced on?"
 
 
 def heading_sentence(ledger: ProvenanceLedger) -> str:
     """Answer "what is the book priced on?" in one line."""
-    question = "What is the book priced on?"
+    return f"{PRICED_ON_QUESTION} {heading_answer(ledger)}"
+
+
+def heading_answer(ledger: ProvenanceLedger) -> str:
+    """Answer it alone, for a heading that already asks the question."""
     if not ledger.priced:
         return (
-            f"{question} Nothing yet: there is no spot or no rate from the "
-            "feed or its history."
+            "Nothing yet: there is no spot or no rate from the feed or its "
+            "history."
         )
-    return f"{question} {ledger.freshness_sentence}"
+    if ledger.overrides:
+        return f"{ledger.freshness_sentence} An override of yours is active."
+    return ledger.freshness_sentence
 
 
 def origin_words(value: ResolvedValue, *, now: datetime) -> str:
@@ -181,7 +177,7 @@ def _spread_text(
         return _DASH
     return _graded(
         f"{quote.spread_pct:.1f}%",
-        _SPREAD_WORDS[grade_spread(quote, policy)],
+        say(grade_spread(quote, policy)),
     )
 
 
@@ -194,7 +190,7 @@ def _open_interest_text(
         return _DASH
     text = _graded(
         f"{quote.open_interest:,}",
-        _OI_WORDS[grade_open_interest(quote, policy)],
+        say(grade_open_interest(quote, policy)),
     )
     share = held_share_of_oi_pct(quantity, quote)
     return text if share is None else f"{text}; you hold {share:.1f}%"

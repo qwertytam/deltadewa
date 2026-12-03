@@ -247,7 +247,7 @@ class TestOneBookFourSurfaces:
 
         assert sentence in seen.monitor
         assert sentence in seen.design
-        assert f"| Data quality | {sentence} |" in seen.digest
+        assert f"| Prices | {sentence} |" in seen.digest
 
     def test_the_digest_grades_the_book_as_the_pages_do(
         self,

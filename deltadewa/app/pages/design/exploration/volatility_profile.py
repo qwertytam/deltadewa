@@ -21,6 +21,7 @@ from deltadewa.analysis.volatility import build_volatility_profile
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
 
@@ -133,6 +134,7 @@ def layout(*, portfolio: OptionPortfolio) -> html.Div:
                 ],
                 id=SECTION.anchor_id,
             ),
+            question_line("What volatility is each leg priced at?"),
             html.Div(
                 _render_volatility_profile_panel_logic(
                     portfolio=portfolio,

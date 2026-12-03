@@ -76,6 +76,7 @@ from deltadewa.app.pages.design.planning import compliance as compliance_panel
 from deltadewa.app.pages.design.planning import (
     hedge_triggers as hedge_triggers_panel,
 )
+from deltadewa.app.pages.design.planning import ladder_composer
 from deltadewa.app.pages.design.planning.market_env import (
     _forward_variance_row,
 )
@@ -88,10 +89,15 @@ from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
 from tests.state_helpers import FlatFeedState
 
+from .conftest import open_sections
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from playwright.sync_api import Page
+
+    from deltadewa.ips_config import IpsConfig
+    from deltadewa.portfolio.core import OptionPortfolio
 
 _PAGE_LOAD_TIMEOUT_MS = 10_000
 _EXAMPLE_IPS_YAML = (
@@ -813,28 +819,31 @@ class TestBasisChip:
 
         # Zone header + sizing + strike candidates + ladder composer (8d) +
         # roll plan + roll status + monetization.
-        assert text.count(design._BASIS_CRASH_SKEW) == 7
+        assert text.count(design._BASIS_CRASH_SKEW) == 6
 
 
 class TestSizingLadderMaturityDefaults:
     """#316: the maturity dials teach the IPS's own tenor, not 0.5y."""
 
-    def test_sizing_maturity_default_comes_from_the_ips_entry_tenor(
+    def test_an_unstated_rung_maturity_comes_from_the_ips_entry_tenor(
         self,
         tmp_path: Path,
     ) -> None:
+        """#316: never a hardcoded tenor."""
         app = _app_with_ips(tmp_path)
         ips_config = app.ips_config
         assert ips_config is not None
+        tenor = ips_config.maturity_selection.entry_tenor_years
 
-        layout = design.render(app)
-
-        dial = _find_component(layout, "sizing-maturity-years")
-        assert dial is not None
-        assert dial.value == pytest.approx(
-            ips_config.maturity_selection.entry_tenor_years,
+        ladder, error = ladder_composer._parse_rungs(
+            "20",
+            default_tenor=tenor,
         )
-        assert dial.value != pytest.approx(0.5)
+
+        assert error is None
+        assert ladder is not None
+        assert ladder.rungs[0].maturity_years == pytest.approx(tenor)
+        assert tenor != pytest.approx(0.5)
 
     def test_ladder_maturities_default_comes_from_the_ips_range(
         self,
@@ -902,50 +911,46 @@ class TestShapeNotice:
         assert any("shape-notice" in key for key in app.callback_map)
 
 
-class TestSizingPanel:
-    """Sizing: rationale + answer, reacts to input, matches the engine."""
+def _sized(
+    portfolio: OptionPortfolio,
+    ips_config: IpsConfig,
+    rungs: str,
+) -> Component:
+    """Render the ladder composer for *rungs*; one rung is a sized candidate."""
+    return ladder_composer._render_composer_logic(
+        portfolio=portfolio,
+        ips_config=ips_config,
+        rungs_raw=rungs,
+    )
 
-    def test_recomputes_on_input_change(self, tmp_path: Path) -> None:
+
+class TestOneRungSizesACandidate:
+    """#440: what the Sizing workbench answered, the composer answers."""
+
+    @staticmethod
+    def _sizing_app(tmp_path: Path) -> tuple[ProgramState, IpsConfig]:
         app = _app_with_ips(tmp_path)
         state = app.program_state
         state.set_underlying_quantity(1_000.0)
         ips_config = state.ips_config
         assert ips_config is not None
+        return state, ips_config
 
-        narrow = design._render_sizing_panel_logic(
-            portfolio=state.portfolio,
-            ips_config=ips_config,
-            pct_otm=5.0,
-            maturity_years=0.5,
-        )
-        wide = design._render_sizing_panel_logic(
-            portfolio=state.portfolio,
-            ips_config=ips_config,
-            pct_otm=30.0,
-            maturity_years=0.5,
-        )
+    def test_recomputes_on_input_change(self, tmp_path: Path) -> None:
+        state, ips = self._sizing_app(tmp_path)
+
+        narrow = _sized(state.portfolio, ips, "5@0.5")
+        wide = _sized(state.portfolio, ips, "30@0.5")
 
         assert _collect_text(narrow) != _collect_text(wide)
 
-    def test_blank_inputs_show_incomplete_message_not_zeros(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        app = _app_with_ips(tmp_path)
-        state = app.program_state
-        state.set_underlying_quantity(1_000.0)
-        ips_config = state.ips_config
-        assert ips_config is not None
+    def test_a_blank_input_shows_no_zeros(self, tmp_path: Path) -> None:
+        state, ips = self._sizing_app(tmp_path)
 
-        panel = design._render_sizing_panel_logic(
-            portfolio=state.portfolio,
-            ips_config=ips_config,
-            pct_otm=None,
-            maturity_years=0.5,
-        )
+        text = _collect_text(_sized(state.portfolio, ips, ""))
 
-        text = _collect_text(panel)
-        assert "enter a strike" in text.lower()
+        assert "No rungs yet." in text
+        assert "contracts needed" not in text
         assert "$0" not in text
 
     def test_no_underlying_position_shows_engine_message_not_traceback(
@@ -953,104 +958,64 @@ class TestSizingPanel:
         tmp_path: Path,
     ) -> None:
         app = _app_with_ips(tmp_path)
-        state = app.program_state
-        ips_config = state.ips_config
+        ips_config = app.program_state.ips_config
         assert ips_config is not None
-        assert state.portfolio.underlying_quantity == pytest.approx(0.0)
 
-        panel = design._render_sizing_panel_logic(
-            portfolio=state.portfolio,
-            ips_config=ips_config,
-            pct_otm=20.0,
-            maturity_years=0.5,
-        )
+        panel = _sized(app.program_state.portfolio, ips_config, "20@0.5")
 
         text = _collect_text(panel).lower()
         assert "underlying position" in text
         assert "traceback" not in text
 
-    def test_matches_engine_values_on_a_fixture(self, tmp_path: Path) -> None:
-        app = _app_with_ips(tmp_path)
-        state = app.program_state
-        state.set_underlying_quantity(1_000.0)
-        ips_config = state.ips_config
-        assert ips_config is not None
-
-        panel = design._render_sizing_panel_logic(
-            portfolio=state.portfolio,
-            ips_config=ips_config,
-            pct_otm=20.0,
-            maturity_years=0.5,
-        )
+    def test_matches_size_hedge_on_a_fixture(self, tmp_path: Path) -> None:
+        state, ips = self._sizing_app(tmp_path)
         expected = size_hedge(
             state.portfolio,
-            ips_config,
+            ips,
             candidate_pct_otm=20.0,
             candidate_maturity_years=0.5,
         )
 
-        text = _collect_text(panel)
+        text = _collect_text(_sized(state.portfolio, ips, "20@0.5"))
+
         assert f"{expected.contracts_needed:,} contracts needed" in text
+        assert f"max affordable {expected.max_affordable_contracts:,}" in text
+        assert fmt.signed_currency(expected.carry_headroom) in text
+        assert fmt.currency(expected.per_contract_payoff, decimals=2) in text
+        assert fmt.currency(expected.per_contract_carry, decimals=2) in text
+        assert "beta-adjusted notional" in text
 
     def test_intrinsic_floor_shown_when_the_ips_opts_in(
         self,
         tmp_path: Path,
     ) -> None:
         """#273: ``convexity.crash_floor_reported`` true surfaces the floor."""
-        app = _app_with_ips(tmp_path)
-        state = app.program_state
-        state.set_underlying_quantity(1_000.0)
-        ips_config = state.ips_config
-        assert ips_config is not None
-        assert ips_config.convexity.crash_floor_reported is True
-
-        panel = design._render_sizing_panel_logic(
-            portfolio=state.portfolio,
-            ips_config=ips_config,
-            pct_otm=20.0,
-            maturity_years=0.5,
-        )
+        state, ips = self._sizing_app(tmp_path)
+        assert ips.convexity.crash_floor_reported is True
         expected = size_hedge(
             state.portfolio,
-            ips_config,
+            ips,
             candidate_pct_otm=20.0,
             candidate_maturity_years=0.5,
         )
 
-        floor = fmt.currency(
-            expected.per_contract_intrinsic_floor,
-            decimals=2,
+        text = _collect_text(_sized(state.portfolio, ips, "20@0.5"))
+
+        assert "Intrinsic floor / contract" in text
+        assert (
+            fmt.currency(expected.per_contract_intrinsic_floor, decimals=2)
+            in text
         )
-        assert f"(intrinsic floor {floor})" in _collect_text(panel)
 
     def test_intrinsic_floor_hidden_when_the_ips_opts_out(
         self,
         tmp_path: Path,
     ) -> None:
-        """#273: setting the key false must actually hide the floor.
-
-        The key was inert before this — it had one reader, in the retired
-        Jupyter display layer, so the only live surface rendered the floor
-        whatever the IPS said.
-        """
-        app = _app_with_ips(tmp_path)
-        state = app.program_state
-        state.set_underlying_quantity(1_000.0)
-        ips_config = state.ips_config
-        assert ips_config is not None
+        """#273: setting the key false must actually hide the floor."""
+        state, ips = self._sizing_app(tmp_path)
         opted_out = replace(
-            ips_config,
-            convexity=replace(
-                ips_config.convexity,
-                crash_floor_reported=False,
-            ),
-        )
-
-        panel = design._render_sizing_panel_logic(
-            portfolio=state.portfolio,
-            ips_config=opted_out,
-            pct_otm=20.0,
-            maturity_years=0.5,
+            ips,
+            convexity=replace(ips.convexity, crash_floor_reported=False),
         )
         expected = size_hedge(
             state.portfolio,
@@ -1059,28 +1024,12 @@ class TestSizingPanel:
             candidate_maturity_years=0.5,
         )
 
-        text = _collect_text(panel)
-        assert "intrinsic floor" not in text
+        text = _collect_text(_sized(state.portfolio, opted_out, "20@0.5"))
+
+        assert "Intrinsic floor" not in text
         # Only the floor goes: the rest of the candidate still renders.
         assert f"{expected.contracts_needed:,} contracts needed" in text
         assert fmt.currency(expected.per_contract_payoff, decimals=2) in text
-
-
-class TestSizingWorkbenchLegibility:
-    """#356: a bare '20' has no unit; a blank override has no empty cue."""
-
-    def test_pct_otm_input_carries_a_percent_suffix(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        app = _app_with_ips(tmp_path)
-
-        layout = design.render(app)
-
-        wrapper = _find_by_class(layout, "input-with-suffix")
-        assert wrapper is not None
-        assert _find_component(wrapper, "sizing-pct-otm") is not None
-        assert "%" in _collect_text(wrapper)
 
 
 class TestCandidateGridPanelContract:
@@ -1971,8 +1920,17 @@ class TestPositionAgingPanel:
 
         text = _collect_text(self._panel(app))
 
+        for words in (
+            "expired",
+            "inside the roll window",
+            "approaching the roll window",
+            "beyond the roll window",
+        ):
+            assert words in text
+        # The enum's names are not printed: two of them read as the roll
+        # verdict and the cliff grade (9c.5, B3).
         for label in BUCKET_ORDER:
-            assert label.value in text
+            assert label.value not in text
         assert "Expiration calendar" in text
         assert "Theta/day" in text
 
@@ -2062,6 +2020,14 @@ class TestPositionAgingPanel:
         assert _collect_text(self._panel(app)) != before
 
 
+_BOUNDARIES = ExpiryBoundaries(
+    urgent_days=30,
+    soon_days=90,
+    roll_due_days=270,
+    roll_review_days=405,
+)
+
+
 class TestExpirationCalendarNetVsGross:
     """#334: netting long against short must not read as an empty row."""
 
@@ -2085,7 +2051,7 @@ class TestExpirationCalendarNetVsGross:
             totals=totals,
         )
 
-        row = design._aging_calendar_row(entry)
+        row = design._aging_calendar_row(entry, _BOUNDARIES)
 
         assert getattr(row, "className", None) == "aging-row--offsetting"
         text = _collect_text(row)
@@ -2116,7 +2082,7 @@ class TestExpirationCalendarNetVsGross:
             totals=totals,
         )
 
-        row = design._aging_calendar_row(entry)
+        row = design._aging_calendar_row(entry, _BOUNDARIES)
 
         assert getattr(row, "className", None) is None
         text = _collect_text(row)
@@ -2142,7 +2108,7 @@ class TestExpirationCalendarNetVsGross:
             totals=totals,
         )
 
-        row = design._aging_calendar_row(entry)
+        row = design._aging_calendar_row(entry, _BOUNDARIES)
 
         text = _collect_text(row)
         assert "L " not in text
@@ -2499,7 +2465,7 @@ class TestMarketEnvironmentPanel:
 
         text = _collect_text(self._panel(tmp_path, env))
 
-        assert text.count("unavailable") >= 3
+        assert text.count("not measured") >= 3
         assert "Vol regime" in text
         assert "Skew percentile" in text
         assert "Forward variance" in text
@@ -2613,7 +2579,11 @@ class TestCompliancePanel:
 
         assert ("PASS" in design_text) == ("PASS" in reference_text)
         assert ("FAIL" in design_text) == ("FAIL" in reference_text)
-        assert design_text == reference_text
+        # The panel asks its question, and the strip is the whole answer.
+        assert design_text.split() == [
+            *["Is", "the", "book", "inside", "policy?"],
+            *reference_text.split(),
+        ]
 
 
 class TestHedgeTriggersPanel:
@@ -2689,7 +2659,7 @@ class TestHedgeTriggersPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert text.count("UNAVAILABLE") >= 3
+        assert text.count("not measured") >= 3
         assert "no underlying quantity set" in text
 
     def test_fired_triggers_produce_a_ranked_action_list(
@@ -2703,8 +2673,9 @@ class TestHedgeTriggersPanel:
         """
         text = _collect_text(self._panel(self._hedged_app(tmp_path)))
 
-        assert "URGENT" in text
         assert "Rebalance delta" in text
+        # The priority tag is not printed: it is not a status word (B3).
+        assert "URGENT" not in text
 
     def test_unread_triggers_are_not_called_inside_their_bands(
         self,
@@ -2719,8 +2690,8 @@ class TestHedgeTriggersPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert "No action from the triggers that could be read" in text
-        assert "No action required" not in text
+        assert "none of those that could be read" in text
+        assert "each is inside its band" not in text
 
     def test_quiet_book_says_so_rather_than_showing_an_empty_list(
         self,
@@ -2742,7 +2713,7 @@ class TestHedgeTriggersPanel:
             )
         )
 
-        assert "No action required" in text
+        assert "Triggers only: each is inside its band" in text
 
 
 class TestDeltaDriftPanel:
@@ -2853,7 +2824,7 @@ class TestConvexityCliffPanel:
 
         assert expected > ips_config.convexity.cliff_review_days
         assert f"{expected:,} days of runway" in text
-        assert "OK" in text
+        assert "Nothing needs you" in text
 
     def test_no_long_puts_reads_unavailable_not_the_sentinel(
         self,
@@ -2884,7 +2855,8 @@ class TestConvexityCliffPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert "URGENT" in text
+        assert f"inside the {conv.cliff_urgent_days}-day line" in text
+        assert "URGENT" not in text
 
     def test_review_between_the_two_lines(self, tmp_path: Path) -> None:
         app = _app_with_ips(tmp_path)
@@ -2899,7 +2871,8 @@ class TestConvexityCliffPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert "REVIEW" in text
+        assert "Worth a look" in text
+        assert "REVIEW" not in text
 
     def test_already_inside_the_region_is_not_reported_as_zero_runway(
         self,
@@ -2922,7 +2895,8 @@ class TestConvexityCliffPanel:
         text = _collect_text(self._panel(app))
 
         assert "already inside" in text
-        assert "URGENT" in text
+        assert "Worth a look" in text
+        assert "URGENT" not in text
         assert "0 days of runway" not in text
         assert "0 days to the cliff" not in text
 
@@ -2939,8 +2913,10 @@ class TestConvexityCliffPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert f"{conv.cliff_review_days}d review" in text
-        assert f"{conv.cliff_urgent_days}d urgent" in text
+        assert (
+            f"IPS lines: {conv.cliff_review_days} and "
+            f"{conv.cliff_urgent_days} days" in text
+        )
 
     def test_region_start_comes_from_policy_not_the_engine_default(
         self,
@@ -2984,15 +2960,10 @@ class TestVegaSufficiency:
     """Part X #4 on /design — the only Tier-1 item the rebuild dropped."""
 
     @staticmethod
-    def _panel(app: ProgramDashApp, **dials: float | None) -> Component:
+    def _panel(app: ProgramDashApp, rungs: str = "20@0.5") -> Component:
         ips_config = app.program_state.ips_config
         assert ips_config is not None
-        return design._render_sizing_panel_logic(
-            portfolio=app.program_state.portfolio,
-            ips_config=ips_config,
-            pct_otm=dials.get("pct_otm", 20.0),
-            maturity_years=dials.get("maturity_years", 0.5),
-        )
+        return _sized(app.program_state.portfolio, ips_config, rungs)
 
     def test_renders_beside_the_sized_candidate(
         self,
@@ -3042,7 +3013,7 @@ class TestVegaSufficiency:
 
         assert "options plus underlying" in text
 
-    def test_says_it_describes_the_book_not_the_candidate(
+    def test_says_it_describes_the_book_not_the_ladder(
         self,
         tmp_path: Path,
     ) -> None:
@@ -3051,27 +3022,27 @@ class TestVegaSufficiency:
 
         text = _collect_text(self._panel(app))
 
-        assert "not the candidate sized above" in text
+        assert "not the ladder above" in text
 
-    def test_survives_an_unfinished_dial(self, tmp_path: Path) -> None:
-        """An incomplete candidate must not take #4 off the page.
+    def test_survives_an_unfinished_entry(self, tmp_path: Path) -> None:
+        """No rungs typed must not take #4 off the page.
 
-        The reading depends on neither dial, so losing it with the
-        candidate would re-open the regression this commit closes.
+        The reading depends on no rung, so losing it with the ladder would
+        re-open the regression this restores.
         """
         app = _app_with_ips(tmp_path)
         _add_starter_position(app.program_state)
 
-        text = _collect_text(self._panel(app, pct_otm=None))
+        text = _collect_text(self._panel(app, ""))
 
-        assert "Enter a strike" in text
+        assert "No rungs yet." in text
         assert "Vega sufficiency" in text
 
     def test_survives_a_book_with_no_underlying(
         self,
         tmp_path: Path,
     ) -> None:
-        """size_hedge raises without an underlying; this reading doesn't."""
+        """Sizing raises without an underlying; this reading doesn't."""
         app = _app_with_ips(tmp_path)
         app.program_state.set_underlying_quantity(0.0)
         _add_starter_position(app.program_state)
@@ -3735,6 +3706,7 @@ class TestRemoveConfirmDialog:
         page.on("dialog", lambda dialog: dialog.dismiss())
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             ".position-table",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -3789,6 +3761,7 @@ class TestAddingTheSameValuesTwice:
         design_app: DesignAppHandle,
     ) -> None:
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#add-strike", timeout=_PAGE_LOAD_TIMEOUT_MS)
         before_count = len(design_app.state.portfolio.positions)
 
@@ -3858,6 +3831,7 @@ class TestAddPositionRace:
         )
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#add-strike", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before_count = len(design_app.state.portfolio.positions)
@@ -3934,6 +3908,7 @@ class TestAddPositionRace:
         )
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#add-strike", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before_count = len(design_app.state.portfolio.positions)
@@ -3991,6 +3966,7 @@ class TestImportUploadFromBrowser:
         )
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#import-upload", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         page.set_input_files(
@@ -4031,6 +4007,7 @@ class TestPlanningZoneRendersClientSide:
         page.on("pageerror", lambda exc: js_errors.append(str(exc)))
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(".zone-planning", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         assert js_errors == []
@@ -4040,7 +4017,7 @@ class TestPlanningZoneRendersClientSide:
         # Liquidity check with the one Market data panel). A count, not a
         # list, so a panel disappearing fails loudly; update it when a
         # panel is deliberately added or removed.
-        assert page.locator(".panel").count() == 20
+        assert page.locator(".panel").count() == 19
         assert page.locator("#plan-market-data-panel").count() == 1
         assert page.locator("#plan-book-changes-panel").count() == 1
         # Named explicitly because the count alone can't tell a lost panel
@@ -4069,6 +4046,7 @@ class TestLadderComposerClientSide:
         js_errors: list[str] = []
         page.on("pageerror", lambda exc: js_errors.append(str(exc)))
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             "#plan-ladder-composer-panel table",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -4161,6 +4139,7 @@ class TestExplorationZoneRendersClientSide:
         page.on("pageerror", lambda exc: js_errors.append(str(exc)))
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             ".zone-exploration",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -4187,6 +4166,7 @@ class TestExplorationZoneRendersClientSide:
         non-auto ``z-index`` on the live page, not just in the stylesheet.
         """
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             ".zone-exploration .dial-row",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -4232,6 +4212,7 @@ class TestPageFooter:
         design_app: DesignAppHandle,
     ) -> None:
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(".page-footer", timeout=_PAGE_LOAD_TIMEOUT_MS)
         assert page.locator(".page-footer").is_visible()
 

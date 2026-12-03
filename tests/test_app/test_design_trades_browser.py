@@ -584,3 +584,38 @@ class TestRemoveStillCorrectsATypo:
         history = trade_app.state.history.load()
         assert history.fills == ()
         assert [e.kind.value for e in history.edits] == ["DELETE"]
+
+
+class TestTheFormsOnANarrowScreen:
+    """#505 item 1: the Reason hint no longer stretches its cell."""
+
+    @pytest.mark.parametrize("form", ["close", "roll"])
+    def test_the_hint_sits_under_the_fields(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+        form: str,
+    ) -> None:
+        page.set_viewport_size({"width": 700, "height": 900})
+        _open(page, trade_app)
+        radios = page.locator(f"#{form}-reason")
+        radios.scroll_into_view_if_needed()
+        cell = page.locator(f".editor-field:has(#{form}-reason)")
+        hint = page.locator(
+            f".editor-form:has(#{form}-reason) .field-hint--wide",
+        )
+
+        cell_box = cell.bounding_box()
+        hint_box = hint.bounding_box()
+        assert cell_box is not None
+        assert hint_box is not None
+        # The cell holds a label and two radios, not a paragraph, so no
+        # tall blank block opens above its neighbours.
+        assert cell_box["height"] < 110
+        assert hint_box["y"] >= cell_box["y"] + cell_box["height"]
+        # And the hint takes the whole line of its form.
+        form_box = page.locator(
+            f".editor-form:has(#{form}-reason)",
+        ).bounding_box()
+        assert form_box is not None
+        assert hint_box["width"] >= form_box["width"] - 1

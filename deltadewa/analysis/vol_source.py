@@ -60,6 +60,7 @@ __all__ = [
     "VolQuote",
     "VolSource",
     "vol_basis_note",
+    "vol_origin_words",
 ]
 
 #: How many listed strikes either side to try before giving up on finding
@@ -82,6 +83,11 @@ _ORIGIN_WORDS: Final[tuple[tuple[VolOrigin, str], ...]] = (
     (VolOrigin.BETWEEN_STRIKES, "between listed strikes"),
     (VolOrigin.BETWEEN_EXPIRIES, "between listed expiries"),
 )
+
+
+def vol_origin_words(origin: VolOrigin) -> str:
+    """Say how a candidate's IV was decided, in the one set of words (#515)."""
+    return dict(_ORIGIN_WORDS)[origin]
 
 
 class ChainVolSource:

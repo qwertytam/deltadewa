@@ -566,3 +566,25 @@ class TestSizedFiguresAgreeWithTheShadowBook:
         )
         assert convexity < gross_pct
         assert convexity == pytest.approx(gross_pct - premium_pct, rel=1e-6)
+
+
+def test_a_one_rung_ladder_affords_what_size_hedge_does() -> None:
+    """#440: headroom and max affordable, carried into the composer."""
+    portfolio, ips = _portfolio(), _ips()
+    sized = size_ladder(
+        portfolio,
+        ips,
+        ProposedLadder(
+            rungs=(RungSpec(20.0, 1.0, 1.0),),
+            source=LadderSource.OPERATOR,
+        ),
+    )
+    single = size_hedge(
+        portfolio,
+        ips,
+        candidate_pct_otm=20.0,
+        candidate_maturity_years=1.0,
+    )
+
+    assert sized.max_affordable_contracts == single.max_affordable_contracts
+    assert sized.carry_headroom == pytest.approx(single.carry_headroom)

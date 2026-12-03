@@ -18,10 +18,15 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
-from deltadewa.analysis.roll_planner import build_roll_plan
+from deltadewa.analysis.convexity_band import NOT_MEASURED
+from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
+from deltadewa.analysis.roll_status import RollVerdict
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
 
@@ -61,7 +66,7 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
     strike_text = (
         f"{record.target_strike:,.0f}"
         if record.target_strike is not None
-        else "n/a"
+        else NO_WORD
     )
     cost_text = fmt.roll_cost(
         record.roll_up_cost,
@@ -74,7 +79,9 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
     action_text = (
         fmt.action_lines(record.action_label)
         if record.action_label is not None
-        else "—"
+        # HOLD is nothing to do, and no page prints it (9c.5, B3).
+        and record.action is not RollAction.HOLD
+        else NO_WORD
     )
     action_class = (
         "verdict-badge verdict-badge--excluded"
@@ -157,7 +164,7 @@ def _plan_group_header_row(
     """
     priced = next((r for r in legs if r.target_strike is not None), None)
     strike_text = (
-        f"target {priced.target_strike:,.0f}" if priced is not None else "n/a"
+        f"target {priced.target_strike:,.0f}" if priced is not None else NO_WORD
     )
     cost_text = fmt.roll_cost(
         None if priced is None else priced.roll_up_cost,
@@ -167,14 +174,59 @@ def _plan_group_header_row(
     return html.Tr(
         html.Td(
             f"{structure_id} — {len(legs)} legs, rolled as one structure "
-            f"({strike_text}, net cost {cost_text})",
+            f"({strike_text}; the structure, netted: {cost_text})",
             colSpan=6,
             className="plan-group-header",
         ),
     )
 
 
-def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
+def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
+    """Count what the plan's own rows below say.
+
+    "No" is never said with a lot unpriced: the time trigger needs only the
+    contract's terms, and the plan has no row for that lot.
+    """
+    expired = sum(r.verdict is RollVerdict.EXPIRED for r in records)
+    now = sum(r.action is RollAction.ROLL_NOW for r in records)
+    dated = sum(r.action is RollAction.ROLL_BY for r in records)
+    deferred = sum(r.action is RollAction.DELAY for r in records)
+    asks = [
+        f"{count} {'leg' if count == 1 else 'legs'} {phrase}"
+        for count, phrase in (
+            (now, "at ROLL NOW"),
+            (dated, "to roll by a date"),
+            (expired, "expired and not settled"),
+        )
+        if count
+    ]
+    unread = f" {lots_not_priced(unpriced)}: not checked." if unpriced else ""
+    if asks:
+        return f"Yes: {', '.join(asks)}.{unread}"
+    if deferred:
+        noun = "leg" if deferred == 1 else "legs"
+        return f"Not yet, but watch: {deferred} {noun} deferred.{unread}"
+    # A leg graded REVIEW or ROLL with no action, or one still HOLD because
+    # its condition could not be checked, is not a "no".
+    if any(
+        r.action in {None, RollAction.HOLD}
+        and r.verdict in {RollVerdict.REVIEW, RollVerdict.ROLL}
+        for r in records
+    ):
+        return (
+            "Not yet, but watch: a leg with a trigger fired has no roll "
+            f"decided, below.{unread}"
+        )
+    if unpriced:
+        return f"{NOT_MEASURED.capitalize()}: {lots_not_priced(unpriced)}."
+    return "No."
+
+
+def _roll_plan_panel_view(
+    records: list[RollPlanRecord],
+    *,
+    unpriced: int = 0,
+) -> Component:
     """Render the per-put roll plan: action, proposal, and reasoning.
 
     Deliberately a separate panel from the roll status table below it,
@@ -186,8 +238,10 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
     """
     intro = html.P(
         "One recommended action per leg — what to roll it to, and what "
-        "that roll would cost. Built on the same trigger grades as the "
-        "roll status table below, so the two never disagree. Two things "
+        "that roll would cost. Built on the same trigger results as the "
+        "roll status table below. The plan makes no recommendation for "
+        "some legs that table shows (a short leg, a call, an expired "
+        "lot): each is listed here with why. Two things "
         "can stop a fired trigger from becoming a roll: the handbook's "
         "gamma/theta judgement defers one that is warranted (DELAY), and "
         "a trigger whose own action is conditional — the rally REVIEW "
@@ -204,9 +258,14 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
         "the planner skipped must never just be absent.",
         className="plain-language",
     )
+    question = question_line(
+        "Do any legs need rolling, and to what?",
+        _plan_answer(records, unpriced=unpriced),
+    )
     if not records:
         return html.Div(
             [
+                question,
                 intro,
                 html.P(
                     "No positions in the book yet.",
@@ -220,7 +279,7 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
             html.Th("Action"),
             html.Th("Position"),
             html.Th("Target strike"),
-            html.Th("Roll-up cost"),
+            html.Th("Roll-up cost (structure, netted; + is paid)"),
             html.Th("Gamma / theta"),
             html.Th("Reasoning"),
         ],
@@ -234,6 +293,7 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
             rows.extend(_roll_plan_row(r) for r in legs)
     return html.Div(
         [
+            question,
             intro,
             html.Table(
                 [
@@ -258,6 +318,7 @@ def _render_roll_plan_panel_logic(
             "No roll plan for",
             lambda: _roll_plan_panel_view(
                 build_roll_plan(portfolio, ips_config),
+                unpriced=len(portfolio.unpriced_legs),
             ),
         ),
     )

@@ -127,7 +127,7 @@ def test_missing_reading_reads_as_unavailable() -> None:
     timing = entry_timing_tree(env, **_VIX_THRESHOLDS)
 
     assert format_timing_step(timing.steps[0], env).startswith(
-        "1. VIX: unavailable — ",
+        "1. VIX: not measured — ",
     )
 
 

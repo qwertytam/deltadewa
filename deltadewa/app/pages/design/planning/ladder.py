@@ -39,6 +39,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import NoticeKind, panel_notice
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 
 from ..book import BOOK_VERSION_STORE
@@ -488,6 +489,11 @@ def layout(
             html.H3(
                 [SECTION.title, basis_chip(basis_crash_skew)],
                 id=SECTION.anchor_id,
+            ),
+            question_line(
+                "What would each strike cost on its own?",
+                "Each row says whether that strike alone fits the budget and "
+                "the band; none is a recommendation.",
             ),
             html.Div(
                 [

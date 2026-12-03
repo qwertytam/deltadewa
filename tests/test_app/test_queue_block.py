@@ -208,8 +208,14 @@ class TestAnUnpricedPage:
         assert "Restore the pricing feed" in _text(_block(layout))
         assert "PRICING FEED DOWN" in text
         # The instruction is the queue's alone: the page's own notice says
-        # why nothing is priced, and nothing else says "do this".
-        assert text.count("Do this") == 1
+        # why nothing is priced, and nothing else says "do this" (the legend
+        # under the queue is the key to the word, not an instruction).
+        (legend,) = [
+            n
+            for n in _walk(layout)
+            if getattr(n, "className", None) == "level-legend"
+        ]
+        assert text.count("Do this") - _text(legend).count("Do this") == 1
 
 
 class TestTheDesignQueueFollowsAnEdit:

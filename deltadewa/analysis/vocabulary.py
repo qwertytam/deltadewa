@@ -1,0 +1,398 @@
+"""Every status word the program says, its level and what it means (9c.5, B3).
+
+Three levels rank everything a reader meets (:class:`Level`): **Do this**,
+**Worth a look** and **Nothing needs you**. Detail tables keep their precise
+words (``ROLL NOW``, ``INCOMPLETE``, ``CONTANGO``); this module says what each
+one is, once, and every surface asks it rather than printing an enum value.
+
+It lives in ``analysis/`` because the weekly digest needs the same words and
+legend as the pages, and ``reporting/`` never imports ``app/``.
+
+A word with no level of its own (``level=None``) is a **detail reading**: it
+describes something (the term-structure shape, a spread's width) and asks
+nothing. Whatever it implies for the program reaches a level through a
+compliance row or a queue item.
+
+``tests/test_level_registry.py`` fails when a ``StrEnum`` in the package is
+neither classified here nor listed in :data:`NOT_STATUS`, so a new status
+cannot reach a screen without a level and a gloss.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from deltadewa.analysis.compliance import ComplianceStanding
+from deltadewa.analysis.convexity_band import (
+    COULD_NOT_BE_MEASURED,
+    NOT_MEASURED,
+    ConvexityGrade,
+)
+from deltadewa.analysis.decision_matrix import DecisionVerdict
+from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
+from deltadewa.analysis.hedge_triggers import TriggerStatus
+from deltadewa.analysis.liquidity import OpenInterestGrade, SpreadGrade
+from deltadewa.analysis.market_environment import (
+    DataQuality,
+    HedgeCostVerdict,
+    RegimeLabel,
+    TermShape,
+)
+from deltadewa.analysis.pricing_resolution import InputOrigin
+from deltadewa.analysis.queue_items import Level
+from deltadewa.analysis.roll_planner import RollAction
+from deltadewa.analysis.roll_status import RollVerdict
+from deltadewa.marketdata import Source
+
+if TYPE_CHECKING:
+    from enum import StrEnum
+
+__all__ = [
+    "LEGEND",
+    "NOT_STATUS",
+    "NO_WORD",
+    "VOCABULARY",
+    "Word",
+    "legend_lines",
+    "level_of",
+    "say",
+    "word_key",
+]
+
+#: What a surface prints when there is nothing to show. "Not measured" is
+#: different: it means the program tried and could not.
+NO_WORD: Final = "—"
+
+
+@dataclass(frozen=True)
+class Word:
+    """One word as a reader meets it.
+
+    Attributes:
+        text: The word as printed.
+        level: What it asks of the reader, or ``None`` for a detail reading
+            that asks nothing by itself.
+        gloss: What it means, in a clause.
+
+    """
+
+    text: str
+    level: Level | None
+    gloss: str
+
+
+#: The one shared legend: the three levels, most urgent first.
+LEGEND: Final[tuple[tuple[Level, str], ...]] = (
+    (
+        Level.DO,
+        "something needs a decision or an action, by the date shown.",
+    ),
+    (
+        Level.LOOK,
+        "something changed or is coming due; no action required yet.",
+    ),
+    (
+        Level.NOTHING,
+        "everything is inside policy and priced on current data.",
+    ),
+)
+
+_DO: Final = Level.DO
+_LOOK: Final = Level.LOOK
+_QUIET: Final = Level.NOTHING
+
+_MARKET_QUALITY: Final[dict[str, Word]] = {
+    "LIVE": Word("LIVE", _QUIET, "fetched over the network just now"),
+    "CACHED": Word("CACHED", _QUIET, "fetched earlier, still in its time"),
+    "STALE": Word("STALE", _LOOK, "fetched data kept past its time"),
+    "STATIC": Word("STATIC", _LOOK, "made-up data, not from a market"),
+}
+
+#: Every status enum, member by member. The word, its level and its gloss.
+VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
+    Level: {
+        member: Word(member.value, member, gloss) for member, gloss in LEGEND
+    },
+    RollVerdict: {
+        RollVerdict.HOLD: Word(
+            "HOLD",
+            _QUIET,
+            "no trigger has fired; one that cannot be measured does not fire",
+        ),
+        RollVerdict.MONITOR: Word(
+            "MONITOR",
+            _QUIET,
+            "worth watching, near a trigger or over the convexity band; no "
+            "roll is asked",
+        ),
+        RollVerdict.REVIEW: Word("REVIEW", _LOOK, "a trigger has fired"),
+        RollVerdict.ROLL: Word(
+            "ROLL",
+            _DO,
+            "a trigger says replace this leg; the action beside it says "
+            "when, or why there is none",
+        ),
+        RollVerdict.EXPIRED: Word(
+            "EXPIRED",
+            _DO,
+            "past maturity: record its settlement",
+        ),
+    },
+    RollAction: {
+        RollAction.ROLL_NOW: Word("ROLL NOW", _DO, "replace the leg now"),
+        RollAction.ROLL_BY: Word(
+            "ROLL BY",
+            _LOOK,
+            "replace the leg by the date shown, before its window opens",
+        ),
+        RollAction.DELAY: Word(
+            "DELAY",
+            _LOOK,
+            "a roll is warranted but not worth making yet",
+        ),
+        RollAction.CHECKED: Word(
+            "CHECKED",
+            _QUIET,
+            "a trigger asked for a check; no roll is needed",
+        ),
+        RollAction.HOLD: Word(NO_WORD, _QUIET, "nothing to do"),
+    },
+    ComplianceStanding: {
+        ComplianceStanding.PASS: Word("PASS", _QUIET, "inside policy"),
+        ComplianceStanding.FAIL: Word("FAIL", _DO, "outside policy"),
+        ComplianceStanding.INCOMPLETE: Word(
+            "INCOMPLETE",
+            _LOOK,
+            f"nothing breached, but something {COULD_NOT_BE_MEASURED}",
+        ),
+    },
+    # Detail readings: the compliance row built on a grade carries the
+    # level, and a candidate graded "below" asks nothing.
+    ConvexityGrade: {
+        ConvexityGrade.WITHIN: Word("within", None, "inside the band"),
+        ConvexityGrade.BELOW: Word("below", None, "under the band"),
+        ConvexityGrade.ABOVE: Word("above", None, "over the band"),
+        ConvexityGrade.UNMEASURED: Word(
+            NOT_MEASURED,
+            None,
+            COULD_NOT_BE_MEASURED,
+        ),
+    },
+    TriggerStatus: {
+        TriggerStatus.OK: Word("OK", _QUIET, "inside its band"),
+        TriggerStatus.MONITOR: Word("MONITOR", _QUIET, "approaching its band"),
+        TriggerStatus.ACTION: Word(
+            "ACTION",
+            _LOOK,
+            "past its rebalance band",
+        ),
+        TriggerStatus.UNAVAILABLE: Word(
+            NOT_MEASURED,
+            _LOOK,
+            COULD_NOT_BE_MEASURED,
+        ),
+    },
+    DecisionVerdict: {
+        DecisionVerdict.MAINTAIN: Word(
+            "MAINTAIN",
+            _QUIET,
+            "market timing: keep what is held",
+        ),
+        DecisionVerdict.MONETIZE: Word(
+            "MONETIZE",
+            _LOOK,
+            "market timing: there are gains that could be taken",
+        ),
+        DecisionVerdict.BUY: Word(
+            "BUY",
+            None,
+            "market timing: protection is worth buying now",
+        ),
+        DecisionVerdict.AVOID: Word(
+            "AVOID",
+            None,
+            "market timing: protection is expensive now",
+        ),
+        DecisionVerdict.INSUFFICIENT_DATA: Word(
+            "INSUFFICIENT DATA",
+            _LOOK,
+            "market timing could not be judged",
+        ),
+    },
+    EfficiencyVerdict: {
+        EfficiencyVerdict.POOR: Word(
+            "POOR",
+            None,
+            "payoff per dollar of carry is under its band",
+        ),
+        EfficiencyVerdict.ACCEPTABLE: Word(
+            "ACCEPTABLE",
+            None,
+            "payoff per dollar of carry is inside its band",
+        ),
+        EfficiencyVerdict.ATTRACTIVE: Word(
+            "ATTRACTIVE",
+            None,
+            "payoff per dollar of carry is over its band",
+        ),
+    },
+    RegimeLabel: {
+        RegimeLabel.LOW: Word("LOW", None, "VIX low in, or under, the band"),
+        RegimeLabel.NORMAL: Word("NORMAL", None, "VIX mid-way up the band"),
+        RegimeLabel.HIGH: Word("HIGH", None, "VIX high in, or over, the band"),
+    },
+    TermShape: {
+        TermShape.CONTANGO: Word(
+            "CONTANGO",
+            None,
+            "later volatility priced above near",
+        ),
+        TermShape.FLAT: Word("FLAT", None, "near and later about equal"),
+        TermShape.BACKWARDATION: Word(
+            "BACKWARDATION",
+            None,
+            "near volatility priced above later",
+        ),
+    },
+    HedgeCostVerdict: {
+        HedgeCostVerdict.CHEAP: Word("CHEAP", None, "protection costs little"),
+        HedgeCostVerdict.FAIR: Word("FAIR", None, "protection fairly priced"),
+        HedgeCostVerdict.EXPENSIVE: Word(
+            "EXPENSIVE",
+            None,
+            "protection costs a lot",
+        ),
+    },
+    DataQuality: {
+        **{DataQuality(key): word for key, word in _MARKET_QUALITY.items()},
+        DataQuality.UNAVAILABLE: Word(
+            "UNAVAILABLE",
+            _LOOK,
+            "the provider returned nothing",
+        ),
+    },
+    Source: {Source(key): word for key, word in _MARKET_QUALITY.items()},
+    InputOrigin: {
+        InputOrigin.FETCHED: Word("Fetched", _QUIET, "from the feed"),
+        InputOrigin.LAST_GOOD: Word(
+            "Last good",
+            _QUIET,
+            "the last close the feed gave",
+        ),
+        InputOrigin.FILL: Word(
+            "From your fill",
+            _QUIET,
+            "never quoted, so solved from its opening price",
+        ),
+        InputOrigin.OVERRIDE: Word(
+            "Override",
+            _LOOK,
+            "a value you set in place of the feed's",
+        ),
+        InputOrigin.EXPIRED: Word(
+            "Expired",
+            _DO,
+            "priced at intrinsic value until settled",
+        ),
+        InputOrigin.UNMEASURED: Word(
+            NOT_MEASURED,
+            _LOOK,
+            "nothing can price it",
+        ),
+    },
+    SpreadGrade: {
+        SpreadGrade.OK: Word("OK", None, "spread inside the IPS line"),
+        SpreadGrade.WIDE: Word("Over limit", None, "spread over the IPS line"),
+        SpreadGrade.UNGRADED: Word("", None, "no spread to check"),
+    },
+    OpenInterestGrade: {
+        OpenInterestGrade.OK: Word(
+            "OK", None, "open interest meets the minimum"
+        ),
+        OpenInterestGrade.THIN: Word(
+            "Thin", None, "open interest below the minimum"
+        ),
+        OpenInterestGrade.UNGRADED: Word("", None, "no open interest to check"),
+    },
+}
+
+#: ``StrEnum`` classes that are not status words, and why. A new enum is
+#: either here or in :data:`VOCABULARY`.
+NOT_STATUS: Final[dict[str, str]] = {
+    "CloseReason": "recorded by the operator on a trade",
+    "EditKind": "what a book edit was",
+    "EntryKind": "which form an entry came from",
+    "ExerciseStyle": "a contract's terms",
+    "ExpiryBucketLabel": "internal: the panel prints plain phrases",
+    "HedgeAdequacy": "internal: the decision's prose says it",
+    "HedgeDirection": "internal: the queue says Add or Reduce",
+    "FillKind": "what a trade was",
+    "ItemSource": "internal: where a queue item came from",
+    "LadderSource": "internal: where a ladder's rungs came from",
+    "MarkBasis": "how a mark was priced",
+    "MatchFlag": "internal: printed as prose by describe_flags",
+    "NoticeKind": "internal: how a notice is styled",
+    "OptionType": "a contract's terms",
+    "OverrideKind": "internal: which input an override replaces",
+    "PortfolioAction": "internal: the change log's verbs",
+    "PremiumBasis": "internal: which premium a figure used",
+    "RealizedStatus": "internal: printed as sentences",
+    "VolOrigin": "internal: printed as prose by vol_source",
+    "VolRegimeBasis": "internal: which regime measure was used",
+}
+
+
+def say(member: StrEnum) -> str:
+    """Return the word a surface prints for *member*.
+
+    Raises:
+        KeyError: If *member*'s enum is not a status enum.
+
+    """
+    return VOCABULARY[type(member)][member].text
+
+
+def level_of(member: StrEnum) -> Level | None:
+    """Return what *member* asks of a reader; ``None`` for a detail word.
+
+    Raises:
+        KeyError: If *member*'s enum is not a status enum.
+
+    """
+    return VOCABULARY[type(member)][member].level
+
+
+def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
+    """Return every printed word once, with its level and what it means.
+
+    A word two enums share (``OK``, ``MONITOR``) is one row carrying both
+    meanings. A word that prints as nothing, or as the dash, has no row, and
+    the three levels are the legend's.
+
+    Returns:
+        ``(word, levels, meaning)`` rows in alphabetical order.
+
+    """
+    spelt: dict[str, str] = {}
+    levels: dict[str, dict[Level | None, None]] = {}
+    glosses: dict[str, dict[str, None]] = {}
+    for enum, words in VOCABULARY.items():
+        if enum is Level:
+            continue
+        for word in words.values():
+            if word.text in {"", NO_WORD}:
+                continue
+            key = word.text.casefold()
+            spelt.setdefault(key, word.text)
+            levels.setdefault(key, {})[word.level] = None
+            glosses.setdefault(key, {})[word.gloss] = None
+    return tuple(
+        (spelt[key], tuple(levels[key]), "; or ".join(glosses[key]))
+        for key in sorted(spelt)
+    )
+
+
+def legend_lines() -> tuple[str, ...]:
+    """Return the legend, one line per level: ``Do this — …``."""
+    return tuple(f"{level.value} — {meaning}" for level, meaning in LEGEND)

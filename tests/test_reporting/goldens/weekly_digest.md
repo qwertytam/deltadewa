@@ -19,6 +19,15 @@
   - Since 2026-07-28.
   - How: Record each settlement on /design's Settle form; the expired lot is priced at its intrinsic value until then.
 
+## Where the program stands
+
+IPS compliance: FAIL — Annual carry cost 1.15% vs. target ≤ 1.00% of notional.
+
+| Reading | Value | |
+|---|---|---|
+| Hedge gain | +$1,000 | a |
+| Next roll date | due now |  |
+
 ## What changed
 
 Compared against the snapshot from 2026-07-29.
@@ -69,7 +78,7 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 
 | Metric | Value |
 |--------|-------|
-| Premium paid | $300,000 (paid) |
+| Put premium paid (long legs) | $300,000 (paid) |
 | IPS crash scenario | -25% shock |
 | Payoff ratio at crash | 8.5× |
 | Crash convexity (hedge gain % of book) | 19.0% |
@@ -86,7 +95,7 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 | VIX regime | NORMAL |
 | SKEW percentile | 45th percentile (trailing 1y) |
 | Hedge-cost verdict | FAIR |
-| Data quality | Prices from the 2026-08-04 close. |
+| Prices | Prices from the 2026-08-04 close. |
 | Market readings | CACHED |
 
 ## 4. Return Framing
@@ -133,6 +142,9 @@ IPS schedule: 2 step(s) defined.
 Running v2.0.1
 Dashboard: bookmark this program's own /monitor page — ask the operator for the address if you don't already have it saved.
 No digest for two weeks usually means the system itself is down, not a quiet market — see the continuity annex: https://qwertytam.github.io/deltadewa-handbook/part-7/continuity-planning/
+Do this — something needs a decision or an action, by the date shown.
+Worth a look — something changed or is coming due; no action required yet.
+Nothing needs you — everything is inside policy and priced on current data.
 Theta: the ongoing daily cost of holding this hedge in a normal market — like an insurance premium (§1 Cost, above).
 Convexity: how much value the hedge itself gains if a crash happens — the reason it's held (§2 Protection, above).
 IPS: Investment Policy Statement — this program's own written rules behind every PASS/FAIL above (§6 IPS Compliance).

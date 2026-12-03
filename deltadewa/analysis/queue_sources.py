@@ -76,6 +76,7 @@ __all__ = [
     "feed_items",
     "market_items",
     "override_items",
+    "roll_by_day",
     "roll_items",
     "roll_now_keys",
     "trigger_items",
@@ -764,7 +765,7 @@ def _unplanned(
     ]
 
 
-def _roll_by_day(window_opens: date) -> date:
+def roll_by_day(window_opens: date) -> date:
     """Return the last day a roll can be placed before the window opens.
 
     The window opening on a weekend or an exchange holiday names a day nothing
@@ -821,9 +822,15 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
         by = (
             None
             if decided.window_opens is None
-            else _roll_by_day(decided.window_opens)
+            else roll_by_day(decided.window_opens)
         )
         level, what = Level.LOOK, f"Roll {label}"
+        if by is not None and by != decided.window_opens:
+            # Two dates would otherwise read as two answers.
+            reason = (
+                f"{reason} The date it is due by is the last session before "
+                "the window opens."
+            )
     elif action is RollAction.DELAY:
         level, what, by = Level.LOOK, f"Roll {label} later (deferred)", None
     elif action in _QUIET and unchecked is not None:
@@ -834,8 +841,8 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
     if unplanned:
         names = ", ".join(describe_leg(leg.position) for leg in unplanned)
         reason = (
-            f"{reason} Graded for a roll too, with no action of its own, and "
-            f"rolling with this structure: {names}."
+            f"{reason} A trigger has also fired on a leg with no action of its "
+            f"own, which rolls with this structure: {names}."
         )
     if run is not None and run.may_be_longer:
         reason = f"{reason} {MAY_BE_LONGER_NOTE}"
@@ -865,9 +872,8 @@ def _unplanned_item(
 ) -> ActionItem:
     """Return the item for a leg graded for a roll with no action of its own.
 
-    A short put graded ROLL or REVIEW has no standalone roll: it rolls with
-    the long put it is paired with, and the badge alone said nothing to do
-    (#495).
+    A short put or a call graded ROLL or REVIEW has no standalone roll, and
+    the badge alone said nothing to do (#495).
     """
     label = " / ".join(describe_leg(leg.position) for leg in unplanned)
     return ActionItem(
@@ -879,8 +885,8 @@ def _unplanned_item(
         since=None,
         weeks=None,
         how=(
-            "A short leg rolls with the long put it is paired with; decide "
-            "the whole structure on the Roll plan."
+            "The Roll plan makes no recommendation for this leg on its own; "
+            "read why there, and decide with whatever it is held against."
         ),
         source=ItemSource.ROLL,
         where=Where.ROLL_PLAN,

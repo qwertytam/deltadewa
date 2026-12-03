@@ -230,7 +230,7 @@ class TestRows:
         assert "After-hedge return since 2026-11-07" in labels
         assert notes[0] == (
             "No position history before 2026-11-07. The book held then is "
-            "carried in at its MODEL mark of $10,000."
+            "carried in at its model mark of $10,000."
         )
         assert any("will not agree" in note for note in notes)
 
@@ -364,7 +364,7 @@ class TestRows:
             mark_note="no mark taken — the mark step failed: boom",
         )
         rows, notes = realized_framing_rows(_framing(section))
-        assert dict(rows)["Realized carry"] == "unavailable"
+        assert dict(rows)["Realized carry"] == "not measured"
         assert notes == [
             "The position history could not be read: events.jsonl:3: malformed",
             "This week: no mark taken — the mark step failed: boom.",

@@ -129,28 +129,15 @@ class TestBandBarLabels:
         marker_left = _marker(bar).style["left"]
         assert _value_label(bar).style["left"] == marker_left
 
-    def test_scale_labels_name_low_high_and_the_track_extremes(self) -> None:
+    def test_scale_labels_name_the_band_edges_only(self) -> None:
+        """#473: the track's own extremes are padding, and are not labelled."""
         bar = band_bar(value=20.0, low=15.0, high=25.0)
 
-        labels = _scale_labels(bar).children
-        edge_start, low_label, high_label, edge_end = labels
+        low_label, high_label = _scale_labels(bar).children
         assert low_label.children == "15.0"
         assert high_label.children == "25.0"
-        # Domain is low/high padded 25% each side: pad = 2.5.
-        assert edge_start.children == "12.5"
-        assert edge_end.children == "27.5"
 
-    def test_edge_labels_have_no_inline_position_style(self) -> None:
-        # 0%/100% is exact by construction (they *are* the domain's own
-        # extremes), so CSS pins them with left:0/right:0 rather than a
-        # computed inline style.
-        bar = band_bar(value=20.0, low=15.0, high=25.0)
-
-        edge_start, _low, _high, edge_end = _scale_labels(bar).children
-        assert not hasattr(edge_start, "style")
-        assert not hasattr(edge_end, "style")
-
-    def test_mid_labels_are_positioned_at_low_and_high(self) -> None:
+    def test_edge_labels_are_positioned_at_low_and_high(self) -> None:
         bar = band_bar(value=20.0, low=15.0, high=25.0)
         good_zone = _good_zone(bar)
         zone_left = good_zone.style["left"]
@@ -158,19 +145,18 @@ class TestBandBarLabels:
             good_zone.style["width"].rstrip("%"),
         )
 
-        _edge_start, low_label, high_label, _edge_end = _scale_labels(
-            bar,
-        ).children
+        low_label, high_label = _scale_labels(bar).children
         assert low_label.style["left"] == zone_left
         assert float(high_label.style["left"].rstrip("%")) == pytest.approx(
             zone_right_pct,
         )
 
-    def test_domain_extends_to_cover_a_wildly_out_of_range_value(self) -> None:
+    def test_squeezed_edges_share_one_label(self) -> None:
+        """A reading far outside the band leaves no room for two."""
         bar = band_bar(value=-500.0, low=15.0, high=25.0)
 
-        edge_start, *_rest = _scale_labels(bar).children
-        assert edge_start.children == "-500.0"
+        (label,) = _scale_labels(bar).children
+        assert label.children == "15.0 to 25.0"
 
     def test_custom_fmt_is_used_for_every_label(self) -> None:
         bar = band_bar(
@@ -180,13 +166,10 @@ class TestBandBarLabels:
             fmt=lambda v: f"${v:.0f}",
         )
 
-        labels = _scale_labels(bar).children
-        edge_start, low_label, high_label, edge_end = labels
+        low_label, high_label = _scale_labels(bar).children
         assert _value_label(bar).children == "$20"
         assert low_label.children == "$15"
         assert high_label.children == "$25"
-        assert edge_start.children == "$12"
-        assert edge_end.children == "$28"
 
 
 class TestMarkerFollowsTheCallersVerdict:

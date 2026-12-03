@@ -307,9 +307,9 @@ def safe_chrome(build: Callable[[], Component]) -> Component:
                     className="chrome-stamp",
                 ),
                 html.Div(
-                    "PROVENANCE UNAVAILABLE — the freshness check itself "
-                    "failed, so nothing on this page has been graded for "
-                    "staleness. Treat every number here as unverified "
+                    "PROVENANCE NOT READ — the freshness check itself "
+                    "failed, so nothing on this page has been checked for "
+                    "age. Treat every number here as unverified "
                     "and see the server log.",
                     className=(
                         f"chrome-banner chrome-banner--{NoticeKind.ERROR}"

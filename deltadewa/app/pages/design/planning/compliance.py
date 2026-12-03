@@ -29,6 +29,7 @@ from deltadewa.app.compliance import (
     verdict_stale_mark,
 )
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now
 from deltadewa.reporting.compliance_sections import (
@@ -75,13 +76,17 @@ def _render_compliance_panel_logic(
             protection_section,
             vega_section,
         )
-        return compliance_strip(
+        strip = compliance_strip(
             compliance,
             stale_mark=verdict_stale_mark(
                 resolution,
                 now=program_now(ips_config.program.timezone),
             ),
             excluded_expired=protection_section.excluded_expired_legs,
+        )
+        # The strip is the answer.
+        return html.Div(
+            [question_line("Is the book inside policy?", ""), strip]
         )
 
     return _safe_render(_build)

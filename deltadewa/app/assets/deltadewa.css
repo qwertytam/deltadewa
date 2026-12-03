@@ -517,6 +517,18 @@ body {
    plan's own words, so the verdict and the action it leads to read as one
    statement. Recessive: the badge is the verdict, this is what follows. */
 
+/* The plan's "no recommendation" beside a ROLL or REVIEW badge (#495), and
+   the caption naming the book-level bar (#473). */
+.roll-unplanned {
+  font-size: 0.8rem;
+  font-style: italic;
+  color: #555;
+}
+
+.decision-band {
+  flex-shrink: 0;
+}
+
 .roll-action {
   display: block;
   margin-top: 0.15rem;
@@ -842,26 +854,17 @@ fieldset.editor-form {
   min-width: 140px;
 }
 
+/* #505: a hint that explains a whole form takes its own line. */
+.field-hint--wide {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .editor-field label {
   display: block;
   font-size: 0.8rem;
   color: #555;
   margin-bottom: 4px;
-}
-
-/* #356: a unit suffix beside an otherwise-bare numeric input (e.g. the
-   sizing workbench's Strike (% OTM)), so the value doesn't read as an
-   unlabelled bare number next to fields like Maturity. */
-
-.input-with-suffix {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.input-suffix {
-  color: #555;
-  font-size: 0.85rem;
 }
 
 .position-table {
@@ -999,6 +1002,15 @@ fieldset.editor-form {
 
 .queue-item__link {
   font-size: 0.82rem;
+}
+
+/* The one shared legend (9c.5), under the queue it explains. */
+.level-legend {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: #555;
 }
 
 .import-confirm-row {
@@ -1398,4 +1410,91 @@ fieldset.trade-leg {
   margin-top: 16px;
   padding-top: 8px;
   border-top: 1px solid #ddd;
+}
+
+/* ── Verdict first (9c.5) ──────────────────────────────────────────────── */
+
+.panel-question {
+  margin: 4px 0 10px;
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+
+.collapsible {
+  margin-bottom: 16px;
+}
+
+.collapsible > summary {
+  cursor: pointer;
+}
+
+/* The heading and the answer read as the disclosure's own label. */
+.collapsible > summary h2 {
+  display: inline-block;
+  margin: 0;
+}
+
+.standing {
+  margin-bottom: 20px;
+}
+
+.headline-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.headline-number {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+  border: 1px solid #e3e3e3;
+  border-radius: 8px;
+  background: #fff;
+  break-inside: avoid;
+}
+
+.headline-number__value {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.headline-number__note {
+  font-size: 0.8rem;
+  color: #555;
+}
+
+/* A printout shows every section, closed or not (9c.5): collapsed panels
+ * would otherwise print as headings alone. ::details-content is the part of
+ * a disclosure that is hidden while it is closed. */
+@media print {
+  .collapsible::details-content {
+    content-visibility: visible;
+    display: block;
+  }
+}
+
+/* /monitor's closed sections are one card each, whatever is inside. */
+.page-monitor .collapsible {
+  background: #fff;
+  border: 1px solid #e3e3e3;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 6%);
+  padding: 14px 20px;
+  margin-bottom: 16px;
+}
+
+.page-monitor .collapsible .scenario-explorer,
+.page-monitor .collapsible .decisions-section {
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* Every status word, explained (9c.5): closed, above the page footer. */
+.word-key {
+  margin: 8px 0 20px;
+  font-size: 0.85rem;
 }

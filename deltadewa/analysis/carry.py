@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from deltadewa import constants as const
+from deltadewa.analysis.convexity_band import display_matching
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
 from deltadewa.utils import abs_sum
 
@@ -33,6 +34,32 @@ class CarryBudgetStatus:
     carry_pct_of_notional: float
     within_budget: bool | None
     theta_annual: float
+
+
+def display_carry(
+    carry_pct: float,
+    budget_pct: float,
+    *,
+    places: int = 2,
+) -> str:
+    """Print an annual carry so it never reads on the other side of budget.
+
+    The budget is a ceiling, met at or under it (:func:`carry_vs_budget`). A
+    reading a hair over it takes more decimals rather than print equal to
+    the budget beside FAIL (#493).
+
+    Returns:
+        The percentage with its sign, e.g. ``"1.50%"`` or ``"1.504%"``.
+
+    """
+    return (
+        display_matching(
+            carry_pct,
+            lambda value: value <= budget_pct,
+            places=places,
+        )
+        + "%"
+    )
 
 
 def carry_vs_budget(

@@ -9,15 +9,49 @@ values that already exist on ``ScenarioResult``/``RollStatusRecord``.
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Final
 
 from dash import html
 
 _DOMAIN_PAD_FRACTION = 0.25
+#: Closer than this (percent of the track) the two edge labels would collide.
+_EDGE_LABEL_MIN_GAP_PCT: Final = 20.0
 
 
 def _default_fmt(value: float) -> str:
     """Format a label when the caller doesn't supply its own units."""
     return f"{value:.1f}"
+
+
+def _edge_labels(
+    low: float,
+    high: float,
+    fmt: Callable[[float], str],
+    *,
+    at: Callable[[float], float],
+) -> list[html.Span]:
+    """Label the band's two edges, and nothing else on the track (#473).
+
+    The track's own extremes are not labelled: they are padding, not policy,
+    and on a short track they ran into the edges' labels. When a reading far
+    outside the band squeezes the two edges together, they share one label.
+    """
+    if at(high) - at(low) < _EDGE_LABEL_MIN_GAP_PCT:
+        return [
+            html.Span(
+                f"{fmt(low)} to {fmt(high)}",
+                className="band-label band-label--mid",
+                style={"left": f"{(at(low) + at(high)) / 2}%"},
+            ),
+        ]
+    return [
+        html.Span(
+            fmt(edge),
+            className="band-label band-label--mid",
+            style={"left": f"{at(edge)}%"},
+        )
+        for edge in (low, high)
+    ]
 
 
 def band_bar(
@@ -29,13 +63,12 @@ def band_bar(
     within: bool | None = None,
     value_text: str | None = None,
 ) -> html.Div:
-    """Build a horizontal "is this in range" bar, labelled at five points.
+    """Build a horizontal "is this in range" bar, edges and value labelled.
 
     A shaded good-zone ``[low, high]`` and a marker at *value*,
-    colour-coded by whether *value* falls inside the zone. Five points
-    are labelled so a reader isn't left inferring the scale from the
-    prose above the bar: the track's own left/right extremes, ``low``,
-    ``high``, and *value* itself at the marker.
+    colour-coded by whether *value* falls inside the zone. ``low``,
+    ``high`` and *value* itself are labelled, so a reader isn't left
+    inferring the scale from the prose above the bar.
 
     Domain is padded 25% beyond ``[low, high]`` on each side, and
     further extended to include *value* itself if *value* falls outside
@@ -47,7 +80,7 @@ def band_bar(
         value: The value to mark on the bar.
         low: The lower bound of the good zone.
         high: The upper bound of the good zone.
-        fmt: Formats each of the five labels in the caller's own units
+        fmt: Formats each label in the caller's own units
             — a percentage panel passes
             :func:`deltadewa.app.format.percent`, a dollar panel
             :func:`deltadewa.app.format.currency`. Defaults to one
@@ -64,8 +97,7 @@ def band_bar(
     Returns:
         An ``html.Div`` (class ``band-bar``) containing a ``.band-track``
         (``.band-good-zone``, ``.band-marker`` and the *value* label) and
-        a ``.band-scale-labels`` row naming the track's own extremes,
-        ``low`` and ``high``.
+        a ``.band-scale-labels`` row naming ``low`` and ``high``.
 
     Raises:
         ValueError: If ``low >= high``.
@@ -116,26 +148,7 @@ def band_bar(
                 className="band-track",
             ),
             html.Div(
-                [
-                    html.Span(
-                        fmt(domain_low),
-                        className="band-label band-label--edge-start",
-                    ),
-                    html.Span(
-                        fmt(low),
-                        className="band-label band-label--mid",
-                        style={"left": f"{_pct(low)}%"},
-                    ),
-                    html.Span(
-                        fmt(high),
-                        className="band-label band-label--mid",
-                        style={"left": f"{_pct(high)}%"},
-                    ),
-                    html.Span(
-                        fmt(domain_high),
-                        className="band-label band-label--edge-end",
-                    ),
-                ],
+                _edge_labels(low, high, fmt, at=_pct),
                 className="band-scale-labels",
             ),
         ],

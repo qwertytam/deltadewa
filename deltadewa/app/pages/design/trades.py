@@ -436,6 +436,18 @@ _REASONS: Final[tuple[str, str]] = (
 # such memory (the same fix as the add-position form's, ``book.py``).
 
 
+def _reason_hint() -> Component:
+    """Say what the Reason choice does, on a line under the fields.
+
+    Inside the Reason cell it made that cell several times taller than its
+    neighbours, and the row is bottom-aligned (#505).
+    """
+    return html.P(
+        f"Reason: {_REASON_HINT}",
+        className="field-hint field-hint--wide",
+    )
+
+
 def _close_fields() -> Component:
     return html.Fieldset(
         [
@@ -476,7 +488,6 @@ def _close_fields() -> Component:
                     options=list(_REASONS),
                     value=None,
                 ),
-                _REASON_HINT,
             ),
             _field(
                 "Trade date",
@@ -492,6 +503,7 @@ def _close_fields() -> Component:
                 id="close-review",
                 className="btn btn-primary",
             ),
+            _reason_hint(),
         ],
         className="editor-form",
     )
@@ -603,7 +615,6 @@ def _roll_fields() -> Component:
                             options=list(_REASONS),
                             value=None,
                         ),
-                        _REASON_HINT,
                     ),
                     _field(
                         "Trade date",
@@ -625,6 +636,7 @@ def _roll_fields() -> Component:
                         id="roll-review",
                         className="btn btn-primary",
                     ),
+                    _reason_hint(),
                 ],
                 className="editor-form",
             ),

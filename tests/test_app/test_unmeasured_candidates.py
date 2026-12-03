@@ -21,7 +21,7 @@ from deltadewa.analysis.strike_ladder import (
 from deltadewa.analysis.vol_source import ChainVolSource
 from deltadewa.app import format as fmt
 from deltadewa.app.pages.design.planning import ladder as grid_panel
-from deltadewa.app.pages.design.planning import ladder_composer, sizing
+from deltadewa.app.pages.design.planning import ladder_composer
 from deltadewa.constants import OptionType
 from deltadewa.ips_config import IpsPricingFeed
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
@@ -83,17 +83,6 @@ def _book(*, fed: bool = True) -> OptionPortfolio:
     return book
 
 
-def _sizing_text(book: OptionPortfolio, years: float) -> str:
-    return _collect_text(
-        sizing._render_sizing_panel_logic(
-            portfolio=book,
-            ips_config=_ips(),
-            pct_otm=20.0,
-            maturity_years=years,
-        ),
-    )
-
-
 def _composer_text(book: OptionPortfolio, rungs: str) -> str:
     return _collect_text(
         ladder_composer._render_composer_logic(
@@ -140,11 +129,10 @@ class TestTheThreeCandidateSurfacesAgree:
         book = _book()
         texts = (
             _grid_text(book, f"{years}"),
-            _sizing_text(book, years),
             _composer_text(book, f"20@{years}:100"),
         )
 
-        assert ["UNMEASURED" in text for text in texts] == [unmeasured] * 3
+        assert ["Not measured:" in text for text in texts] == [unmeasured] * 2
 
     def test_in_the_same_words(self) -> None:
         book = _book()
@@ -153,7 +141,6 @@ class TestTheThreeCandidateSurfacesAgree:
         assert f"last listed expiry, {_last_listed()}," in sentence
         assert "Unmeasured, not breaching." in sentence
         assert sentence in _grid_text(book, f"{_PAST}")
-        assert sentence in _sizing_text(book, _PAST)
         assert sentence in _composer_text(book, f"20@{_PAST}:100")
 
 
@@ -172,11 +159,11 @@ class TestNothingIsPricedOffTheChain:
         assert [cell.maturity_years for cell in grid.unmeasured] == [_PAST]
         assert grid.unsolvable == []
 
-    def test_the_sizing_panel_gives_no_count_carry_or_verdict(self) -> None:
-        text = _sizing_text(_book(), _PAST)
+    def test_one_unmeasured_rung_still_shows_the_target(self) -> None:
+        text = _composer_text(_book(), f"20@{_PAST}")
 
         assert "must recover" in text
-        for absent in ("contracts needed", "Achieved convexity", "budget"):
+        for absent in ("contracts needed", "Intrinsic floor", "budget"):
             assert absent not in text
 
     def test_one_unmeasured_rung_leaves_the_ladder_without_totals(
@@ -184,7 +171,7 @@ class TestNothingIsPricedOffTheChain:
     ) -> None:
         text = _composer_text(_book(), f"20@{_INSIDE}:50, 30@{_PAST}:50")
 
-        assert "This ladder is UNMEASURED: 1 of its 2 rung(s)" in text
+        assert "This ladder is not measured: 1 of its 2 rung(s)" in text
         assert "Not sized: the ladder is unmeasured." in text
         for absent in ("Scorecard", "Crash gain by depth", "annual carry"):
             assert absent not in text
@@ -202,10 +189,9 @@ class TestWhatStaysAsItWas:
 
         for text in (
             _grid_text(book, f"{_INSIDE}"),
-            _sizing_text(book, _INSIDE),
             _composer_text(book, f"20@{_INSIDE}:100"),
         ):
-            assert "UNMEASURED" in text
+            assert "Not measured:" in text
             assert "no option chain" in text
 
     def test_a_roll_past_the_chain_is_unmeasured_too(self) -> None:
@@ -240,7 +226,7 @@ class TestARollCostWithNoMarketVolatility:
         [
             (1234.0, None, "+$1,234"),
             (None, "there is no option chain", "not measured: there is no"),
-            (None, None, "n/a"),
+            (None, None, "—"),
         ],
     )
     def test_the_cell(

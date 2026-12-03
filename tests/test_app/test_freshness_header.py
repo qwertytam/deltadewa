@@ -91,7 +91,7 @@ class TestTheOneBanner:
         cls, text = _lines(chrome)[0]
         assert cls == "chrome-banner chrome-banner--stale"
         assert text.startswith("PRICING FEED DOWN: prices from")
-        assert "Verdicts on it are marked stale." in text
+        assert "Verdicts on it say how old it is." in text
 
     def test_nothing_priced_is_the_unavailable_banner(self) -> None:
         chrome = _chrome(_ledger(_HEALTHY, _resolution(priced=False)))

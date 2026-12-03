@@ -30,7 +30,7 @@ from deltadewa.constants import CALENDAR_DAYS_PER_MONTH
 from deltadewa.ips_config import load_ips_config
 from tests.state_helpers import FlatFeedState
 
-from .conftest import EXAMPLE_IPS
+from .conftest import EXAMPLE_IPS, open_sections
 from .roll_book import (
     LEGS,
     SPOT,
@@ -154,6 +154,7 @@ class TestRollSurfacesRenderInTheBrowser:
             f"{live_app_with_ips_url}/monitor",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
+        open_sections(page)
         page.wait_for_selector(".decision-row", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         printed = page.locator(".decision-action").all_inner_texts()
@@ -182,11 +183,11 @@ class TestRollSurfacesRenderInTheBrowser:
         panel = page.locator("#plan-roll-plan-panel")
         badges = panel.locator(".verdict-badge").all_inner_texts()
 
-        # The plan prints HOLD for a leg with no trigger; /monitor and the
-        # status table print nothing for it, so it is added here.
+        # A leg with no trigger gets a dash in the plan and nothing on the
+        # other two surfaces: HOLD is not printed at page level (B3).
         # The badge style upper-cases its text.
         assert sorted(badges) == sorted(
-            label.upper() for label in [*_shown_labels(), "HOLD"]
+            label.upper() for label in [*_shown_labels(), "—"]
         )
         assert "Traceback" not in page.content()
 

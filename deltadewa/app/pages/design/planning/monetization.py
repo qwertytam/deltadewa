@@ -17,10 +17,14 @@ from dash import Input, Output, html
 
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.monetization import build_monetization_plan
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
+from deltadewa.app.compliance import verdict_stale_mark
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.clock import program_now
 
 from ..book import BOOK_VERSION_STORE
 
@@ -57,7 +61,11 @@ def _monetization_step_row(step: MonetizationStepStatus) -> html.Tr:
     )
 
 
-def _monetization_panel_view(plan: MonetizationPlan) -> Component:
+def _monetization_panel_view(
+    plan: MonetizationPlan,
+    *,
+    stale_mark: str | None = None,
+) -> Component:
     """Render the full IPS monetization schedule at the current mark.
 
     Unlike /monitor's one-sentence summary, shows every schedule step —
@@ -73,7 +81,7 @@ def _monetization_panel_view(plan: MonetizationPlan) -> Component:
         gain_text = (
             fmt.percent(plan.current_gain_pct)
             if plan.current_gain_pct is not None
-            else "n/a"
+            else NO_WORD
         )
         header = html.Tr(
             [
@@ -109,7 +117,23 @@ def _monetization_panel_view(plan: MonetizationPlan) -> Component:
         children.append(
             html.P(plan.vol_spike_context, className="vol-spike-context"),
         )
-    return html.Div(children)
+    answer = _gains_answer(plan)
+    if stale_mark is not None:
+        answer = f"{answer} Read {stale_mark}."
+    question = question_line("Are there gains to take?", answer)
+    return html.Div([question, *children])
+
+
+def _gains_answer(plan: MonetizationPlan) -> str:
+    """Answer from the plan the panel goes on to detail."""
+    if plan.unevaluated_reason is not None:
+        return "Not judged: the reason is below."
+    if plan.recommended_cumulative_sell_pct > 0:
+        return (
+            "Yes: the schedule says sell "
+            f"{fmt.percent(plan.recommended_cumulative_sell_pct)} in all."
+        )
+    return "No: no step of the schedule has been reached."
 
 
 def _render_monetization_panel_logic(
@@ -117,6 +141,7 @@ def _render_monetization_panel_logic(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     market_env: MarketEnvironment | None,
+    stale_mark: str | None = None,
 ) -> Component:
     """Render the monetization panel at the current mark."""
     return _safe_render(
@@ -126,6 +151,7 @@ def _render_monetization_panel_logic(
                 ips_config,
                 market_env=market_env,
             ),
+            stale_mark=stale_mark,
         ),
     )
 
@@ -136,6 +162,7 @@ def layout(
     ips_config: IpsConfig,
     market_env: Callable[[], MarketEnvironment],
     basis_crash_skew: str,
+    stale_mark: str | None = None,
 ) -> html.Div:
     """Build the Monetization panel."""
     return html.Div(
@@ -150,6 +177,7 @@ def layout(
                         portfolio=portfolio,
                         ips_config=ips_config,
                         market_env=market_env(),
+                        stale_mark=stale_mark,
                     ),
                 ),
                 id="plan-monetization-panel",
@@ -174,6 +202,10 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
                 market_env=assess_market_environment(
                     app.market_data,
                     ips_config.market_environment,
+                ),
+                stale_mark=verdict_stale_mark(
+                    app.program_state.resolution,
+                    now=program_now(ips_config.program.timezone),
                 ),
             ),
         )

@@ -1,5 +1,7 @@
 """Tests for deltadewa.app.format — pure formatting helpers."""
 
+import pytest
+
 from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
@@ -11,6 +13,7 @@ from deltadewa.analysis.roll_status import (
     TriggerReason,
     verdict_reason,
 )
+from deltadewa.app import format as fmt
 from deltadewa.app.format import (
     compact_currency,
     currency,
@@ -28,7 +31,7 @@ class TestCurrency:
         assert currency(1_234_567.0) == "$1,234,567"
 
     def test_negative(self) -> None:
-        assert currency(-1_234.0) == "$-1,234"
+        assert currency(-1_234.0) == "-$1,234"
 
     def test_zero(self) -> None:
         assert currency(0.0) == "$0"
@@ -188,3 +191,24 @@ class TestRollVerdictReason:
         )
 
         assert verdict_reason(record) == "rally reason"
+
+
+class TestNegativeAmountsLeadWithTheirSign:
+    """#473: "-$5", and never a negative zero."""
+
+    @pytest.mark.parametrize(
+        ("value", "decimals", "shown"),
+        [
+            (-5.0, 0, "-$5"),
+            (-0.0, 2, "$0.00"),
+            (-0.004, 2, "$0.00"),
+            (-0.4, 0, "$0"),
+        ],
+    )
+    def test_currency(self, value: float, decimals: int, shown: str) -> None:
+        assert fmt.currency(value, decimals=decimals) == shown
+
+    def test_the_signed_forms_have_no_negative_zero(self) -> None:
+        assert fmt.signed_currency(-0.4) == "+$0"
+        assert fmt.signed_compact_currency(-0.0001).startswith("+$0")
+        assert fmt.compact_currency(-1_500_000.0).startswith("-$1.5")

@@ -300,13 +300,15 @@ class TestRender:
     def test_unreadable_input_is_an_input_notice(self) -> None:
         panel = self._render("nonsense")
 
-        assert "panel-notice--input" in str(panel.className)  # type: ignore[attr-defined]
+        ladder, _vega = panel.children  # type: ignore[attr-defined]
+        assert "panel-notice--input" in str(ladder.className)
         assert "Could not read" in _text(panel)
 
     def test_no_underlying_is_blocked_with_a_pointer(self) -> None:
         panel = self._render("20@1.5:35, 30@1.5:40", qty=0.0)
 
-        assert "panel-notice--blocked" in str(panel.className)  # type: ignore[attr-defined]
+        ladder, _vega = panel.children  # type: ignore[attr-defined]
+        assert "panel-notice--blocked" in str(ladder.className)
         assert "BOOK zone" in _text(panel)
 
     def test_valid_ladder_shows_rungs_scorecard_and_depths(self) -> None:
