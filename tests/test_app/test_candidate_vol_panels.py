@@ -113,7 +113,9 @@ class TestComposer:
         text = _collect_text(ladder_composer._rung_table(sized))
 
         assert "IV (basis)" in text
-        assert "between_strikes" in text
+        assert "between listed strikes" in text
+        # #515: the words, never the enum's name.
+        assert "between_" not in text
 
     def test_the_comparability_note_is_about_the_surface_not_a_flat_vol(
         self,

@@ -57,7 +57,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from deltadewa.ips_config import IpsConvexity
 
@@ -194,6 +194,39 @@ def classify_band(
     if value_pct > max_pct:
         return ConvexityGrade.ABOVE
     return ConvexityGrade.WITHIN
+
+
+def display_matching(
+    value: float,
+    classify: Callable[[float], object],
+    *,
+    places: int = 1,
+    signed: bool = False,
+) -> str:
+    """Print *value* so the printed figure is judged as the raw one was.
+
+    The rule of :func:`display_graded` for a reading judged some other way (a
+    ceiling, a set of trigger bands, a non-zero test): *places* decimals
+    unless rounding would change what *classify* says of the number, then as
+    many more as it takes (up to four).
+
+    Args:
+        value: The raw reading.
+        classify: What the program decides from a reading.
+        places: The fewest decimals to show.
+        signed: Print a leading ``+`` on a positive reading.
+
+    Returns:
+        The number as text, with no unit. If four decimals still round across
+        the decision, the shortest text that round-trips the value.
+
+    """
+    sign = "+" if signed else ""
+    for digits in range(places, _EDGE_MAX_PLACES + 1):
+        text = f"{value:{sign}.{digits}f}"
+        if classify(float(text)) == classify(value):
+            return text
+    return f"{value:{sign}}"
 
 
 def display_graded(

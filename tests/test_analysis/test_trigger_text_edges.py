@@ -154,10 +154,10 @@ class TestTheRallyBandsPrintTheirEdges:
     @pytest.mark.parametrize(
         ("rally_pct", "verdict", "phrase"),
         [
-            (17.6, RollVerdict.ROLL, "URGENT band (>17.5%)"),
-            (12.6, RollVerdict.ROLL, "ACTION band (12.5-17.5%)"),
-            (7.6, RollVerdict.REVIEW, "REVIEW band (7.5-12.5%)"),
-            (2.6, RollVerdict.MONITOR, "MONITOR band (2.5-7.5%)"),
+            (17.6, RollVerdict.ROLL, "urgent band (17.5% and over)"),
+            (12.6, RollVerdict.ROLL, "action band (12.5-17.5%)"),
+            (7.6, RollVerdict.REVIEW, "review band (7.5-12.5%)"),
+            (2.6, RollVerdict.MONITOR, "monitor band (2.5-7.5%)"),
             (2.4, RollVerdict.HOLD, "below the 2.5% monitor band"),
         ],
         ids=["urgent", "action", "review", "monitor", "below"],
@@ -192,7 +192,7 @@ class TestTheRallyBandsPrintTheirEdges:
         )
 
         assert record.rally_trigger.verdict is RollVerdict.REVIEW
-        assert "REVIEW band (8-" not in record.rally_trigger.reason
+        assert "review band (8-" not in record.rally_trigger.reason
 
     def test_whole_edges_still_print_without_a_decimal(
         self,
@@ -200,7 +200,7 @@ class TestTheRallyBandsPrintTheirEdges:
     ) -> None:
         record = _status(monkeypatch, _ips(), days=400, rally_pct=12.0)
 
-        assert "REVIEW band (10-15%)" in record.rally_trigger.reason
+        assert "review band (10-15%)" in record.rally_trigger.reason
 
 
 class TestTheBookLevelRallySentenceDoesToo:

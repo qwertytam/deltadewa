@@ -680,7 +680,10 @@ class TestBuildProgramReport:
         report = _build(ips_convexity=None)
         assert report.decision is not None
         assert report.decision.verdict == "INSUFFICIENT_DATA"
-        assert report.decision.data_quality_note is not None
+        assert "No convexity band is loaded" in report.decision.rationale
+        # A missing policy is not a data-quality withholding (#493).
+        assert report.decision.data_quality_note is None
+        assert "withheld: market readings" not in render_markdown(report)
 
 
 # ── render_markdown ───────────────────────────────────────────────────────

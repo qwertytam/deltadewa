@@ -69,7 +69,7 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 
 | Metric | Value |
 |--------|-------|
-| Premium paid | $300,000 (paid) |
+| Put premium paid (long legs) | $300,000 (paid) |
 | IPS crash scenario | -25% shock |
 | Payoff ratio at crash | 8.5× |
 | Crash convexity (hedge gain % of book) | 19.0% |

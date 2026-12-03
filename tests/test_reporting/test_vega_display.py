@@ -189,12 +189,16 @@ class TestTheBandEdgesAreNotRoundedAway:
 
         row = _vega_compliance_row(_section(2.0, band))
 
-        assert row.target == f"1.45%{_EN_DASH}4.0% per +10 vol pts"
+        assert row.target == (
+            f"1.45%{_EN_DASH}4.0% of total portfolio value per +10 vol pts"
+        )
 
     def test_the_shipped_band_reads_as_before(self) -> None:
         row = _vega_compliance_row(_section(2.0))
 
-        assert row.target == f"1.5%{_EN_DASH}4.0% per +10 vol pts"
+        assert row.target == (
+            f"1.5%{_EN_DASH}4.0% of total portfolio value per +10 vol pts"
+        )
 
     def test_an_unmeasured_reading_is_still_an_em_dash(self) -> None:
         section = _section(None)

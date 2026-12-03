@@ -33,7 +33,12 @@ from dash.exceptions import PreventUpdate
 
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.convexity_band import NOT_MEASURED, ConvexityGrade
+from deltadewa.analysis.carry import display_carry
+from deltadewa.analysis.convexity_band import (
+    NOT_MEASURED,
+    ConvexityGrade,
+    format_band_edge,
+)
 from deltadewa.analysis.crash_payoff import book_convexity_grading
 from deltadewa.analysis.crash_repricing import (
     gross_quantity,
@@ -50,7 +55,11 @@ from deltadewa.analysis.monitor_scenario import (
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import InputOrigin
 from deltadewa.analysis.provenance import build_provenance_ledger
-from deltadewa.analysis.roll_planner import leg_action_label, leg_reason
+from deltadewa.analysis.roll_planner import (
+    leg_action_label,
+    leg_reason,
+    unplanned_note,
+)
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
 from deltadewa.analysis.vocabulary import VOCABULARY, say
 from deltadewa.app import format as fmt
@@ -481,11 +490,16 @@ def _cost_panel(
             [
                 html.Span("Carry", className="big-number-label"),
                 html.Span(
-                    fmt.percent(result.carry.carry_pct_of_notional),
+                    display_carry(
+                        result.carry.carry_pct_of_notional,
+                        budget_pct,
+                        places=1,
+                    ),
                     className="big-number",
                 ),
                 html.Span(
-                    f" of notional vs {fmt.percent(budget_pct)} budget "
+                    f" of notional vs "
+                    f"{format_band_edge(budget_pct, min_places=1)}% budget "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
@@ -542,8 +556,9 @@ def _decision_row(
     ips_triggers: IpsTriggers,
     *,
     unpriced_lots: int = 0,
+    unplanned: str | None = None,
 ) -> html.Div:
-    """Build one row of the DECISIONS list: badge, reason, convexity band.
+    """Build one row of the roll status list: badge, reason, convexity band.
 
     The plan's action follows the badge (#461): ``ROLL BY 2026-10-23`` for a
     leg in Rule 1's review buffer, from the same call ``/design``'s roll
@@ -577,13 +592,23 @@ def _decision_row(
             className="decision-note",
         )
     else:
-        trailing = band_bar(
-            value=record.crash_convexity_pct,
-            low=record.convexity_target_min_pct,
-            high=record.convexity_target_max_pct,
-            fmt=fmt.percent,
-            within=record.convexity_target_met,
-            value_text=record.convexity.display(),
+        # The book's figure, the same on every row: say so (#473).
+        trailing = html.Div(
+            [
+                html.Span(
+                    "Book-level crash convexity",
+                    className="decision-note",
+                ),
+                band_bar(
+                    value=record.crash_convexity_pct,
+                    low=record.convexity_target_min_pct,
+                    high=record.convexity_target_max_pct,
+                    fmt=fmt.percent,
+                    within=record.convexity_target_met,
+                    value_text=record.convexity.display(),
+                ),
+            ],
+            className="decision-band",
         )
     action = leg_action_label(record, ips_triggers=ips_triggers)
     return html.Div(
@@ -602,7 +627,8 @@ def _decision_row(
             html.Span(
                 f"{record.position.option.option_type.value} "
                 f"{record.position.option.strike_price:,.0f} — "
-                f"{leg_reason(record, ips_triggers=ips_triggers)}",
+                f"{leg_reason(record, ips_triggers=ips_triggers)}"
+                + ("" if unplanned is None else f" — {unplanned}"),
                 className="decision-reason",
             ),
             trailing,
@@ -635,7 +661,12 @@ def _decisions_section(
 ) -> html.Div:
     """Build the DECISIONS section: roll verdicts plus monetization."""
     roll_rows = [
-        _decision_row(record, ips_triggers, unpriced_lots=unpriced_lots)
+        _decision_row(
+            record,
+            ips_triggers,
+            unpriced_lots=unpriced_lots,
+            unplanned=unplanned_note(record, records),
+        )
         for record in records
     ]
 

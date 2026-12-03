@@ -813,10 +813,10 @@ class TestRallyTrigger:
         ("rally_pct", "expected", "band"),
         [
             (2.0, RollVerdict.HOLD, "below the 5% monitor band"),
-            (7.0, RollVerdict.MONITOR, "MONITOR band"),
-            (12.0, RollVerdict.REVIEW, "REVIEW band"),
-            (17.0, RollVerdict.ROLL, "ACTION band"),
-            (25.0, RollVerdict.ROLL, "URGENT band"),
+            (7.0, RollVerdict.MONITOR, "monitor band"),
+            (12.0, RollVerdict.REVIEW, "review band"),
+            (17.0, RollVerdict.ROLL, "action band"),
+            (25.0, RollVerdict.ROLL, "urgent band"),
         ],
     )
     def test_the_handbook_bands(

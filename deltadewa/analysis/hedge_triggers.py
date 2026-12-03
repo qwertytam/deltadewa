@@ -28,7 +28,10 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 import deltadewa.constants as const
-from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
+from deltadewa.analysis.convexity_band import (
+    UNMEASURED_NOT_BREACHING,
+    display_matching,
+)
 from deltadewa.analysis.crash_repricing import is_expired
 from deltadewa.analysis.health import delta_deviation_from_target
 from deltadewa.analysis.priced_book import lots_not_priced
@@ -138,6 +141,8 @@ class HedgeTriggerThresholds:
     gamma_drift_high_pct: float = 5.0
     rally_monitor_pct: float = 5.0
     rally_action_pct: float = 15.0
+    rally_review_pct: float = 10.0
+    rally_urgent_pct: float = 20.0
 
     @classmethod
     def from_ips(cls, triggers: IpsTriggers) -> HedgeTriggerThresholds:
@@ -158,10 +163,11 @@ class HedgeTriggerThresholds:
             book-level set carries the outer two so the digest and the
             hedge-trigger panel can report one reading for the book.
 
-            ``rally_review_pct``/``rally_urgent_pct`` are deliberately not
-            mapped: ``TriggerStatus`` has three gradable levels, so the
-            book-level reading bands on monitor/action and names the
-            handbook band it actually landed in.
+            ``TriggerStatus`` has three gradable levels, so the book-level
+            reading is graded on monitor/action alone.
+            ``rally_review_pct``/``rally_urgent_pct`` move no status: they
+            let :func:`rally_reason` name the handbook band the reading
+            landed in, and say which status it is shown as here (#493).
 
             Until #297 the IPS carried a single ``rally_rebalance_pct``
             that was consumed by nothing at all, and an earlier wording of
@@ -182,6 +188,8 @@ class HedgeTriggerThresholds:
             gamma_drift_high_pct=triggers.gamma_drift_high_pct,
             rally_monitor_pct=triggers.rally_monitor_pct,
             rally_action_pct=triggers.rally_action_pct,
+            rally_review_pct=triggers.rally_review_pct,
+            rally_urgent_pct=triggers.rally_urgent_pct,
         )
 
 
@@ -527,15 +535,40 @@ def rally_reason(
         )
 
     rally, leg = worst
-    reading = f"{leg} is {rally:+.1f}% from its entry spot"
+    edges = (
+        t.rally_monitor_pct,
+        t.rally_review_pct,
+        t.rally_action_pct,
+        t.rally_urgent_pct,
+    )
+    shown = display_matching(
+        rally,
+        lambda value: sum(value >= edge for edge in edges),
+        signed=True,
+    )
+    reading = f"{leg} is {shown}% from its entry spot"
     if rally >= t.rally_action_pct:
+        band = (
+            f"{t.rally_urgent_pct:g}% urgent band"
+            if rally >= t.rally_urgent_pct
+            else f"{t.rally_action_pct:g}% action band"
+        )
         return HedgeTriggerReason(
             label=label,
             status=TriggerStatus.ACTION,
             reason=(
-                f"{reading}, at or past the {t.rally_action_pct:g}% action"
-                " band — strikes are likely too deep OTM; roll the ladder"
-                " closer to spot"
+                f"{reading}, at or past the {band} — strikes are likely too"
+                " deep OTM; roll the ladder closer to spot"
+            ),
+        )
+    if t.rally_review_pct <= rally < t.rally_action_pct:
+        return HedgeTriggerReason(
+            label=label,
+            status=TriggerStatus.MONITOR,
+            reason=(
+                f"{reading}, in the {t.rally_review_pct:g}-"
+                f"{t.rally_action_pct:g}% review band, shown as MONITOR here;"
+                " Roll status by tranche grades each leg REVIEW"
             ),
         )
     if rally >= t.rally_monitor_pct:

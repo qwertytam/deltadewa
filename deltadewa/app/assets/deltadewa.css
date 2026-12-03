@@ -517,6 +517,18 @@ body {
    plan's own words, so the verdict and the action it leads to read as one
    statement. Recessive: the badge is the verdict, this is what follows. */
 
+/* The plan's "no recommendation" beside a ROLL or REVIEW badge (#495), and
+   the caption naming the book-level bar (#473). */
+.roll-unplanned {
+  font-size: 0.8rem;
+  font-style: italic;
+  color: #555;
+}
+
+.decision-band {
+  flex-shrink: 0;
+}
+
 .roll-action {
   display: block;
   margin-top: 0.15rem;
@@ -840,6 +852,12 @@ fieldset.editor-form {
 .editor-field {
   flex: 1 1 160px;
   min-width: 140px;
+}
+
+/* #505: a hint that explains a whole form takes its own line. */
+.field-hint--wide {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .editor-field label {

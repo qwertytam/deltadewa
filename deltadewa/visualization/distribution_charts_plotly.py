@@ -15,6 +15,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from deltadewa.colours import DEFAULT_PALETTE
+from deltadewa.formatters.values import format_ordinal
 from deltadewa.portfolio.monte_carlo import drift_measure_label
 
 if TYPE_CHECKING:
@@ -247,7 +248,8 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
         line_dash="dash",
         line_color=_EXPECTED_COLOR,
         annotation_text=(
-            f"Expected (~{expected_percentile * 100:.0f}th %ile, "
+            "Expected (~"
+            f"{format_ordinal(round(expected_percentile * 100))} %ile, "
             f"{drift_label} drift)"
         ),
         # #332: the CDF curve asymptotes toward 1.0 at the top of this

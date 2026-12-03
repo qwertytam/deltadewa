@@ -16,8 +16,13 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
-from deltadewa.analysis.roll_planner import leg_action_label
+from deltadewa.analysis.roll_planner import (
+    leg_action,
+    leg_action_label,
+    unplanned_note,
+)
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
+from deltadewa.analysis.vocabulary import say
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -29,6 +34,7 @@ from ..book import BOOK_VERSION_STORE
 if TYPE_CHECKING:
     from dash.development.base_component import Component
 
+    from deltadewa.analysis.roll_planner import LegAction
     from deltadewa.analysis.roll_status import MoneynessDrift, RollStatusRecord
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig, IpsTriggers
@@ -80,9 +86,29 @@ def _leg_convexity_text(record: RollStatusRecord) -> str:
     return f"{contribution:+.2f} pp"
 
 
+def _decided_elsewhere(
+    record: RollStatusRecord,
+    decided: LegAction | None,
+) -> str:
+    """Name the deciding trigger beside a rally review that lost (#473).
+
+    A rally in its review band can say the protection target is still met
+    in the same row as ``ROLL BY``; the action is another trigger's.
+    """
+    if (
+        decided is None
+        or decided.driver in {None, "rally"}
+        or record.rally_trigger.verdict is not RollVerdict.REVIEW
+    ):
+        return ""
+    return f" The {decided.driver} trigger decides this leg."
+
+
 def _roll_record_row(
     record: RollStatusRecord,
     ips_triggers: IpsTriggers,
+    *,
+    unplanned: str | None = None,
 ) -> html.Tr:
     """One position's roll status, with all three trigger reasons (G3).
 
@@ -92,6 +118,7 @@ def _roll_record_row(
     """
     position = record.position
     action = leg_action_label(record, ips_triggers=ips_triggers)
+    decided = leg_action(record, ips_triggers=ips_triggers)
     cost_text = fmt.roll_cost(
         record.estimated_roll_up_cost,
         record.roll_cost_gap,
@@ -102,7 +129,7 @@ def _roll_record_row(
             html.Td(
                 [
                     html.Span(
-                        record.verdict.value,
+                        say(record.verdict),
                         className=(
                             "verdict-badge verdict-badge--"
                             f"{record.verdict.value.lower()}"
@@ -118,6 +145,11 @@ def _roll_record_row(
                         if action is not None
                         else []
                     ),
+                    *(
+                        [html.Div(unplanned, className="roll-unplanned")]
+                        if unplanned is not None
+                        else []
+                    ),
                 ],
             ),
             html.Td(
@@ -129,16 +161,17 @@ def _roll_record_row(
             html.Td(cost_text),
             html.Td(_leg_convexity_text(record)),
             html.Td(
-                f"Time: {record.time_trigger.verdict.value} — "
+                f"Time: {say(record.time_trigger.verdict)} — "
                 f"{record.time_trigger.reason}"
             ),
             html.Td(
-                f"Convexity (book): {record.convexity_trigger.verdict.value}"
+                f"Convexity (book): {say(record.convexity_trigger.verdict)}"
                 f" — {record.convexity_trigger.reason}",
             ),
             html.Td(
-                f"Rally: {record.rally_trigger.verdict.value} — "
-                f"{record.rally_trigger.reason}",
+                f"Rally: {say(record.rally_trigger.verdict)} — "
+                f"{record.rally_trigger.reason}"
+                f"{_decided_elsewhere(record, decided)}",
             ),
         ],
     )
@@ -183,14 +216,21 @@ def _roll_panel_view(
             # column unless the header says which it is.
             html.Th("OTM entry / now (this leg)"),
             html.Th("DTE / window"),
-            html.Th("Est. roll-up cost"),
+            html.Th("Est. roll-up cost (this leg alone)"),
             html.Th("This leg's convexity"),
             html.Th("Time trigger"),
             html.Th("Convexity trigger (book)"),
             html.Th("Rally trigger (this leg)"),
         ],
     )
-    rows = [_roll_record_row(record, ips_triggers) for record in records]
+    rows = [
+        _roll_record_row(
+            record,
+            ips_triggers,
+            unplanned=unplanned_note(record, records),
+        )
+        for record in records
+    ]
     return html.Div(
         [
             intro,

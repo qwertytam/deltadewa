@@ -30,12 +30,15 @@ from deltadewa.analysis.book_changes import (
 from deltadewa.analysis.realized_carry import reconcile_book
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE
 from deltadewa.formatters.values import format_currency
 from deltadewa.history_store import HistoryCorruptError
 
 from ..book import BOOK_VERSION_STORE
 
 if TYPE_CHECKING:
+    from zoneinfo import ZoneInfo
+
     from dash.development.base_component import Component
 
     from deltadewa.app.factory import ProgramDashApp
@@ -78,9 +81,16 @@ def _type_cell(change: BookChange) -> str:
     return change.kind
 
 
-def _change_row(change: BookChange, *, show_since: bool) -> html.Tr:
+def _change_row(
+    change: BookChange,
+    *,
+    show_since: bool,
+    zone: ZoneInfo,
+) -> html.Tr:
+    # The program's clock, named in the column header (#505).
+    recorded = change.recorded_at.astimezone(zone)
     cells = [
-        html.Td(change.recorded_at.strftime("%Y-%m-%d %H:%M")),
+        html.Td(recorded.strftime("%Y-%m-%d %H:%M %Z")),
         html.Td(str(change.when)),
         html.Td(_type_cell(change)),
         html.Td(change.lot or "whole book"),
@@ -176,8 +186,13 @@ def _book_changes_view(app: ProgramDashApp) -> Component:
         return html.Div(body)
 
     show_since = log.since_last_mark is not None
+    zone = (
+        app.ips_config.program.timezone
+        if app.ips_config is not None
+        else DEFAULT_PROGRAM_TIMEZONE
+    )
     header = [
-        "Recorded",
+        f"Recorded ({zone.key})",
         "Effective",
         "Type",
         "Contract",
@@ -194,7 +209,10 @@ def _book_changes_view(app: ProgramDashApp) -> Component:
             [
                 html.Thead(html.Tr([html.Th(label) for label in header])),
                 html.Tbody(
-                    [_change_row(c, show_since=show_since) for c in log.rows],
+                    [
+                        _change_row(c, show_since=show_since, zone=zone)
+                        for c in log.rows
+                    ],
                 ),
             ],
             className="planning-table",

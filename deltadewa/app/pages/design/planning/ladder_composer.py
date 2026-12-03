@@ -57,7 +57,7 @@ from deltadewa.analysis.ladder import (
     unmeasured_rungs,
 )
 from deltadewa.analysis.sizing import GROSS_SIZING_NOTE
-from deltadewa.analysis.vol_source import vol_basis_note
+from deltadewa.analysis.vol_source import vol_basis_note, vol_origin_words
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import Scorecard, scorecard
@@ -474,7 +474,9 @@ def _rung_iv_text(quote: VolQuote | None) -> str:
     """Show a rung's IV and how it was decided (9b, D3)."""
     if quote is None:
         return "n/a"
-    return f"{fmt.percent(quote.vol * 100.0)} ({quote.origin.value.lower()})"
+    return (
+        f"{fmt.percent(quote.vol * 100.0)} ({vol_origin_words(quote.origin)})"
+    )
 
 
 def _rung_table(sized: SizedLadder) -> html.Table:

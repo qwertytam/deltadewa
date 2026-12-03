@@ -116,6 +116,7 @@ from deltadewa.analysis.roll_planner import (
     leg_action_label,
     leg_action_rank,
     leg_reason,
+    unplanned_note,
 )
 from deltadewa.analysis.vocabulary import legend_lines, say
 from deltadewa.clock import program_now, program_trading_date
@@ -273,11 +274,19 @@ def _roll_leg_rows(
         RollLegRow(
             verdict=say(record.verdict),
             leg=_leg_label(record),
-            reason=_leg_reason(record, ips_triggers),
+            reason=_with_note(
+                _leg_reason(record, ips_triggers),
+                unplanned_note(record, records),
+            ),
             action=_leg_action(record, ips_triggers),
         )
         for record in records
     )
+
+
+def _with_note(reason: str, note: str | None) -> str:
+    """Add the plan's "nothing for this leg" beside its reason (#495)."""
+    return reason if note is None else f"{reason}. {note}"
 
 
 def _leg_reason(

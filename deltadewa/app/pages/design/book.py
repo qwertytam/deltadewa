@@ -150,6 +150,8 @@ def _position_row(
             html.Td(f"{position.expiry}"),
             html.Td(f"{position.quantity:,.0f}"),
             html.Td(entry_premium_text),
+            # Legs sharing a tag roll as one (#505).
+            html.Td(position.structure_id or ""),
             html.Td(
                 dcc.ConfirmDialogProvider(
                     id={"type": "remove-confirm", "index": index},
@@ -241,6 +243,7 @@ def _render_position_table_logic(
             html.Th("Expiry"),
             html.Th("Quantity"),
             html.Th("Entry premium"),
+            html.Th("Structure"),
             html.Th(""),
         ],
     )

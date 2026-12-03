@@ -40,6 +40,7 @@ from deltadewa import constants as const
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     ConvexityGrade,
+    display_matching,
     format_band_edge,
 )
 from deltadewa.analysis.roll_status import (
@@ -482,9 +483,11 @@ def _checked_rationale(record: RollStatusRecord) -> str:
     wording the recomputation a second time and risking the two drifting.
     """
     return (
-        f"Rally trigger: {record.rally_trigger.reason}"
-        " No roll warranted while that holds; revisit if convexity leaves"
-        " the band or the rally reaches the action band."
+        "Checked: no roll needed. A rally triggered a check; the protection"
+        " target is still met."
+        f" Rally trigger: {record.rally_trigger.reason}"
+        " Revisit if convexity leaves the band or the rally reaches the"
+        " action band."
     )
 
 
@@ -504,11 +507,17 @@ def _delay_rationale(
     """
     drift = record.moneyness.drift_pct
     nearer_pct = abs(drift) if drift is not None else 0.0
+    nearer = display_matching(nearer_pct, lambda value: value > 0.0)
+    window = ips_triggers.roll_at_months_remaining
+    months = display_matching(
+        months_to_maturity,
+        lambda value: value > window,
+    )
     return (
         f"Roll warranted ({record.time_trigger.verdict}) but deferring:"
-        f" the put has moved {nearer_pct:.1f}% nearer the money since"
+        f" the put has moved {nearer}% nearer the money since"
         " entry, so it is gaining gamma;"
-        f" {months_to_maturity:.1f} mo to expiry is still outside the"
+        f" {months} mo to expiry is still outside the"
         f" {ips_triggers.roll_at_months_remaining:g} mo roll window;"
         f" and crash convexity {record.convexity.display()} is inside the"
         f" {record.convexity.band_display(sep='-')} IPS target band."
@@ -824,6 +833,40 @@ def _exclusion_reason(
             else "short put — no standalone roll recommendation (#333)"
         )
     return None
+
+
+#: The verdicts a reader takes as "do something with this leg".
+_READS_AS_AN_INSTRUCTION: Final = (RollVerdict.REVIEW, RollVerdict.ROLL)
+
+
+def unplanned_note(
+    record: RollStatusRecord,
+    records: Sequence[RollStatusRecord],
+) -> str | None:
+    """Why the plan has nothing for a leg graded ROLL or REVIEW (#495).
+
+    A short put, or a call, can be graded by its triggers and still get no
+    recommendation (#333). Beside such a badge every surface prints this, the
+    plan's own excluded reason, so the verdict is not read as an instruction.
+
+    Args:
+        record: The leg.
+        records: Every leg's status, which says what structure it is in.
+
+    Returns:
+        The plan's words, or ``None`` for a leg the plan does recommend on, a
+        verdict that asks nothing, or an expired leg (which says so itself).
+
+    """
+    if record.verdict not in _READS_AS_AN_INSTRUCTION:
+        return None
+    (structure,) = [
+        s
+        for s in group_into_structures([r.position for r in records])
+        if any(leg is record.position for leg in s.legs)
+    ]
+    reason = _exclusion_reason(record.position, record, structure)
+    return None if reason is None else f"Roll plan: {reason}."
 
 
 def leg_reason(

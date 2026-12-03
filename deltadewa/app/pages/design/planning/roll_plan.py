@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
-from deltadewa.analysis.roll_planner import build_roll_plan
+from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -74,7 +75,9 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
     action_text = (
         fmt.action_lines(record.action_label)
         if record.action_label is not None
-        else "—"
+        # HOLD is nothing to do, and no page prints it (9c.5, B3).
+        and record.action is not RollAction.HOLD
+        else NO_WORD
     )
     action_class = (
         "verdict-badge verdict-badge--excluded"
@@ -167,7 +170,7 @@ def _plan_group_header_row(
     return html.Tr(
         html.Td(
             f"{structure_id} — {len(legs)} legs, rolled as one structure "
-            f"({strike_text}, net cost {cost_text})",
+            f"({strike_text}; the structure, netted: {cost_text})",
             colSpan=6,
             className="plan-group-header",
         ),
@@ -187,7 +190,9 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
     intro = html.P(
         "One recommended action per leg — what to roll it to, and what "
         "that roll would cost. Built on the same trigger grades as the "
-        "roll status table below, so the two never disagree. Two things "
+        "roll status table below. The plan makes no recommendation for "
+        "some legs that table grades (a short leg, a call, an expired "
+        "lot): each is listed here with why. Two things "
         "can stop a fired trigger from becoming a roll: the handbook's "
         "gamma/theta judgement defers one that is warranted (DELAY), and "
         "a trigger whose own action is conditional — the rally REVIEW "
@@ -220,7 +225,7 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
             html.Th("Action"),
             html.Th("Position"),
             html.Th("Target strike"),
-            html.Th("Roll-up cost"),
+            html.Th("Roll-up cost (structure, netted)"),
             html.Th("Gamma / theta"),
             html.Th("Reasoning"),
         ],
