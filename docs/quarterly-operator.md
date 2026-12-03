@@ -1237,6 +1237,12 @@ replacing `/monitor`'s compliance panel, zones opening onto a queue item,
 sits above the existing panels on both pages and is not a panel (no table of
 contents entry).
 
+**Links across pages (found by the field test).** B5 rules out `assets/*.js`.
+An item's link from `/monitor` to a `/design` anchor still needs the browser,
+which alone knows the fragment, so `app/hash_scroll.py` is one inline
+`clientside_callback` with a browser test. It is not a scroll-spy and not a
+disclosure opener: 9c.5's open zones are still decided server-side.
+
 **Cost.** A page now builds the queue as well as its panels, so it computes
 the crash convexity, roll status and trigger readings a second time per load.
 If a page feels slow, cache the assembled inputs per request.

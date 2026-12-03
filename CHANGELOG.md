@@ -25,6 +25,11 @@ the digest's subject. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to
 
 ### The action queue (9c.4)
 
+- **A link to a section on another page lands on it.** "Open on /design" from
+  `/monitor` stopped at the top of `/design`, because the panels are not there
+  when the browser looks for the anchor. A short inline script now scrolls to
+  the section once the page content arrives, and stops at the reader's first
+  scroll, key or click.
 - **One queue says "do this", in three levels: Do this, Worth a look, Nothing
   needs you.** `/monitor` and `/design` open with it, and the digest has it
   as its first section; all three read the one queue, built by one function
