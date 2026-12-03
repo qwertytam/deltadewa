@@ -92,10 +92,10 @@ def unmeasured_candidate(reason: str) -> str:
             (``str(UnmeasuredVolError)``).
 
     Returns:
-        ``UNMEASURED``, the reason, and that it is not a breach.
+        "Not measured", the reason, and that it is not a breach.
 
     """
-    return f"UNMEASURED: {reason}. {UNMEASURED_NOT_BREACHING}"
+    return f"{NOT_MEASURED.capitalize()}: {reason}. {UNMEASURED_NOT_BREACHING}"
 
 
 def action_lines(label: str) -> str:

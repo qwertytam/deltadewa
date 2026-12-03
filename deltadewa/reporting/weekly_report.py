@@ -117,6 +117,7 @@ from deltadewa.analysis.roll_planner import (
     leg_action_rank,
     leg_reason,
 )
+from deltadewa.analysis.vocabulary import legend_lines, say
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.heartbeat import ping
 from deltadewa.history_cli import MarkOutcome, take_mark
@@ -270,7 +271,7 @@ def _roll_leg_rows(
     """
     return tuple(
         RollLegRow(
-            verdict=record.verdict.value,
+            verdict=say(record.verdict),
             leg=_leg_label(record),
             reason=_leg_reason(record, ips_triggers),
             action=_leg_action(record, ips_triggers),
@@ -631,7 +632,11 @@ def _monitor_url() -> str | None:
     return f"http://{bind_addr}:{_MONITOR_PORT}/monitor"
 
 
-def _footer_facts(*, glossary: bool = True) -> tuple[str, ...]:
+def _footer_facts(
+    *,
+    glossary: bool = True,
+    legend: bool = True,
+) -> tuple[str, ...]:
     """Facts appended to the digest footer, one per line (#319, Batch 6).
 
     Everything here is either always true (the version, the dashboard) or,
@@ -642,6 +647,9 @@ def _footer_facts(*, glossary: bool = True) -> tuple[str, ...]:
     a reader at something that is not there. A tuple, not a hardcoded
     string, so a further fact can be added without restructuring this
     function or its callers.
+
+    With *legend*, the three levels the queue ranks by are explained, in the
+    words the pages use (9c.5); a message with no queue passes ``False``.
     """
     monitor_url = _monitor_url()
     dashboard_fact = (
@@ -662,6 +670,8 @@ def _footer_facts(*, glossary: bool = True) -> tuple[str, ...]:
             f"{_CONTINUITY_ANNEX_URL}"
         ),
     ]
+    if legend:
+        facts.extend(legend_lines())
     if glossary:
         facts.extend(f"{term}: {definition}" for term, definition in _GLOSSARY)
     return tuple(facts)
@@ -1431,7 +1441,7 @@ def _send_build_failure_alert(exc: Exception, *, as_of: date) -> None:
     detail = escape(f"{type(exc).__name__}: {exc}")
     footer_html = "\n".join(
         f'<p class="note">{_linkify_urls(escape(fact))}</p>'
-        for fact in _footer_facts(glossary=False)
+        for fact in _footer_facts(glossary=False, legend=False)
     )
     subject = f"Weekly Hedge Digest — FAILED to build ({as_of})"
     body_html = f"""<!DOCTYPE html>

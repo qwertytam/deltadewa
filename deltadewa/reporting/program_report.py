@@ -51,6 +51,7 @@ from deltadewa.analysis.realized_carry import (
     latest_period,
     since_inception,
 )
+from deltadewa.analysis.vocabulary import say
 from deltadewa.marketdata.chain import is_trading_day
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -789,6 +790,11 @@ def _build_decision(
         should_enter=entry.should_enter,
         data_quality_note=decision.data_quality_note or entry.data_quality_note,
     )
+
+
+def _spaced(token: str) -> str:
+    """Print an entry-timing token as words: ``INSUFFICIENT DATA``."""
+    return token.replace("_", " ")
 
 
 def build_cost_section(
@@ -2066,14 +2072,15 @@ def render_markdown(report: ProgramReport) -> str:
         lines += [
             f"## 7. {MARKET_TIMING_TITLE}{stale}",
             "",
-            f"**Verdict:** {d.verdict}  ",
+            f"**Verdict:** {say(DecisionVerdict(d.verdict))}  ",
             f"**Rationale:** {d.rationale}",
             "",
             f"> {MARKET_TIMING_SCOPE}",
             "",
         ]
         lines += [
-            f"**Entry-timing recommendation:** {d.entry_recommendation}",
+            "**Entry-timing recommendation:** "
+            + _spaced(d.entry_recommendation),
             "",
         ]
         if d.data_quality_note is not None:
@@ -2236,11 +2243,11 @@ def render_html_body(report: ProgramReport) -> str:
         )
         decision_html = f"""<h2>7. {escape(MARKET_TIMING_TITLE)}\
 {escape(_stale_suffix(mc))}</h2>
-<p><strong>Verdict:</strong> {escape(d.verdict)}</p>
+<p><strong>Verdict:</strong> {escape(say(DecisionVerdict(d.verdict)))}</p>
 <p><strong>Rationale:</strong> {escape(d.rationale)}</p>
 <p class="note">{escape(MARKET_TIMING_SCOPE)}</p>
 <p><strong>Entry-timing recommendation:</strong> \
-{escape(d.entry_recommendation)}</p>
+{escape(_spaced(d.entry_recommendation))}</p>
 {note_html}"""
 
     return_framing_html = _return_framing_html(report.return_framing)

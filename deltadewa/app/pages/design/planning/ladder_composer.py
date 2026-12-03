@@ -732,7 +732,7 @@ def _unmeasured_ladder_view(
     return html.Div(
         [
             html.P(
-                f"This ladder is UNMEASURED: {len(gaps)} of its "
+                f"This ladder is {NOT_MEASURED}: {len(gaps)} of its "
                 f"{len(ladder.rungs)} rung(s) cannot be priced. No contract "
                 "count, total, grade or crash profile is shown, because a "
                 f"ladder is sized and graded as a whole. "

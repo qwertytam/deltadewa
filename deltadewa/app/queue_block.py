@@ -20,6 +20,7 @@ from dash import html
 
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.queue_items import ActionQueue, Level
+from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.queue_inputs import assemble_queue
@@ -181,13 +182,17 @@ def queue_block(
     *,
     market_env: Callable[[], MarketEnvironment] | None = None,
 ) -> Component:
-    """Return the block a page opens with.
+    """Return the block a page opens with, and the legend under it.
 
     The heading and anchor sit outside the guard, as every /monitor panel's
     do: a block built inside it loses its whole markup on a degrade, and the
     reader is left with a notice under no heading.
+
+    The legend is a sibling of the block, not part of it: it is the key to
+    the three levels, and inside the block its "Nothing needs you" would
+    read as the answer, even under a queue that could not be built.
     """
-    return html.Div(
+    block = html.Div(
         [
             html.H2("Does anything need doing?"),
             html.Div(
@@ -198,3 +203,4 @@ def queue_block(
         id=QUEUE_ANCHOR_ID,
         className="action-queue",
     )
+    return html.Div([block, legend_block()], className="queue-area")

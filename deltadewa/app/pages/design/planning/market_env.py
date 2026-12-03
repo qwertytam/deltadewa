@@ -31,6 +31,7 @@ from deltadewa.analysis.market_environment import (
     describe_skew_percentile,
 )
 from deltadewa.analysis.monetization import build_monetization_plan
+from deltadewa.analysis.vocabulary import say
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -134,7 +135,7 @@ def _vol_regime_row(
     # rather than on the derived band position.
     return _env_metric_row(
         label="Vol regime",
-        headline=f"{market_env.regime_label.value} — VIX {market_env.vix:.1f}",
+        headline=f"{say(market_env.regime_label)} — VIX {market_env.vix:.1f}",
         detail=(
             f"IPS band {policy.vol_regime_low * 100:.0f}-"
             f"{policy.vol_regime_high * 100:.0f} VIX points{position}"
@@ -332,7 +333,7 @@ def _market_env_panel_view(
     digest — is what the 2026-08-06 re-audit found had lost them.
     """
     cost_text = (
-        market_env.hedge_cost_verdict.value
+        say(market_env.hedge_cost_verdict)
         if market_env.hedge_cost_verdict is not None
         else "unavailable"
     )
@@ -357,7 +358,7 @@ def _market_env_panel_view(
                 className="env-verdict",
             ),
             html.P(
-                f"Market timing: {_verdict_word(decision.verdict.value)} — "
+                f"Market timing: {say(decision.verdict)} — "
                 f"{decision.rationale}",
                 className="env-verdict",
             ),

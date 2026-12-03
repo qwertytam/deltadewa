@@ -60,6 +60,26 @@ def _day_range_text(low: int, high: int) -> str:
     return f"{low}-{high}d"
 
 
+def _bucket_words(
+    label: ExpiryBucketLabel,
+    boundaries: ExpiryBoundaries,
+) -> str:
+    """Name a bucket in plain words (9c.5, B3).
+
+    The enum's own names are not printed: "ROLL REVIEW" and "URGENT" read as
+    the roll verdict and the cliff grade, which they are not.
+    """
+    words = {
+        ExpiryBucketLabel.EXPIRED: "expired",
+        ExpiryBucketLabel.URGENT: f"under {boundaries.urgent_days} days",
+        ExpiryBucketLabel.SOON: f"under {boundaries.soon_days} days",
+        ExpiryBucketLabel.ROLL_DUE: "inside the roll window",
+        ExpiryBucketLabel.ROLL_REVIEW: "approaching the roll window",
+        ExpiryBucketLabel.LONG_TERM: "beyond the roll window",
+    }
+    return words[label]
+
+
 def _expiry_window_text(
     label: ExpiryBucketLabel,
     boundaries: ExpiryBoundaries,
@@ -162,7 +182,7 @@ def _aging_bucket_row(
     show_gross = totals.is_offsetting
     return html.Tr(
         [
-            html.Td(total.label.value),
+            html.Td(_bucket_words(total.label, boundaries)),
             html.Td(_expiry_window_text(total.label, boundaries)),
             html.Td(f"{total.legs}"),
             html.Td(f"{total.contracts:+,}" if total.contracts else "0"),
@@ -183,7 +203,10 @@ def _aging_bucket_row(
     )
 
 
-def _aging_calendar_row(entry: ExpiryCalendarEntry) -> html.Tr:
+def _aging_calendar_row(
+    entry: ExpiryCalendarEntry,
+    boundaries: ExpiryBoundaries,
+) -> html.Tr:
     """One dated roll-off: every leg sharing this maturity."""
     totals = entry.totals
     show_gross = totals.is_offsetting
@@ -191,7 +214,7 @@ def _aging_calendar_row(entry: ExpiryCalendarEntry) -> html.Tr:
         [
             html.Td(entry.maturity_date.strftime("%Y-%m-%d")),
             html.Td(f"{entry.days_to_expiry}d"),
-            html.Td(entry.bucket.value),
+            html.Td(_bucket_words(entry.bucket, boundaries)),
             html.Td(f"{entry.legs}"),
             html.Td(f"{entry.contracts:+,}"),
             _net_and_gross_cell(
@@ -257,7 +280,10 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
                 ),
             ),
             html.Tbody(
-                [_aging_calendar_row(entry) for entry in aging.calendar],
+                [
+                    _aging_calendar_row(entry, aging.boundaries)
+                    for entry in aging.calendar
+                ],
             ),
         ],
         className="planning-table",

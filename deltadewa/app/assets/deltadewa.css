@@ -1001,6 +1001,15 @@ fieldset.editor-form {
   font-size: 0.82rem;
 }
 
+/* The one shared legend (9c.5), under the queue it explains. */
+.level-legend {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: #555;
+}
+
 .import-confirm-row {
   margin-top: 8px;
   padding: 8px 12px;

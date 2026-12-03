@@ -627,7 +627,7 @@ class TestSectionNav:
         assert _hrefs(toc) == [
             "#section-compliance",
             "#section-crash-scenario",
-            "#section-decisions",
+            "#section-roll-status",
             "#section-position-detail",
             "#section-market-data",
         ]
@@ -867,7 +867,7 @@ class TestPanelIsolation:
         # ...every other panel is still present...
         assert _find_component(layout, "shape-notice") is not None
         assert _find_component(layout, "compliance-strip") is not None
-        assert "Decisions" in str(layout)
+        assert "Roll status" in str(layout)
         assert "Position detail" in str(layout)
         # ...and the failure is visible on the page, not only in the log.
         assert "Something went wrong" in str(layout)
@@ -922,7 +922,7 @@ class TestPanelIsolation:
         assert _find_component(layout, "compliance-strip") is None
         assert _find_component(layout, "spot-slider") is None
         assert _find_component(layout, "shape-notice") is not None
-        assert "Decisions" in str(layout)
+        assert "Roll status" in str(layout)
         assert "Position detail" in str(layout)
         assert "Something went wrong" in str(layout)
 
@@ -1035,7 +1035,7 @@ class TestExpiredLegDoesNotBreakMonitor:
         assert "Something went wrong" not in str(layout)
         assert _find_component(layout, "compliance-strip") is not None
         assert _find_component(layout, "spot-slider") is not None
-        assert "Decisions" in str(layout)
+        assert "Roll status" in str(layout)
         assert "Position detail" in str(layout)
 
 

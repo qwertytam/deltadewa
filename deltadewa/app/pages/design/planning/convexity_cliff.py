@@ -14,6 +14,7 @@ from dash import Input, Output, html
 
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.health import NO_LONG_PUTS_CLIFF_DAYS
+from deltadewa.analysis.queue_items import Level
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.section_nav import SectionSpec
@@ -40,19 +41,21 @@ SECTION: Final[SectionSpec] = SectionSpec(
 )
 
 
-def _cliff_verdict(days: int, conv: IpsConvexity) -> str:
-    """Grade the cliff runway against the IPS review/urgent lines.
+def _cliff_verdict(days: int, conv: IpsConvexity) -> tuple[Level, str]:
+    """Grade the cliff runway against the IPS review and urgent lines.
+
+    The level is the queue's own for a cliff (Worth a look at or under the
+    review line, 9c.5 B3): a runway is never Do this, since the roll it calls
+    for is its own item. The words say which line it has crossed.
 
     One-sided by construction: more runway is better without limit, so there
-    is no "too far from the cliff" verdict and deliberately no band bar. The
-    vocabulary matches the hedge-trigger panel's so the two read consistently
-    when a reader scans down the zone.
+    is no "too far from the cliff" verdict and deliberately no band bar.
     """
     if days <= conv.cliff_urgent_days:
-        return "URGENT"
+        return Level.LOOK, f"inside the {conv.cliff_urgent_days}-day line"
     if days <= conv.cliff_review_days:
-        return "REVIEW"
-    return "OK"
+        return Level.LOOK, f"inside the {conv.cliff_review_days}-day line"
+    return Level.NOTHING, f"outside the {conv.cliff_review_days}-day line"
 
 
 def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
@@ -92,15 +95,19 @@ def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
                     className="plain-language",
                 ),
                 html.P(
-                    "Past the cliff — URGENT. Convexity is already decaying; "
-                    "the roll trigger should have fired first "
-                    f"({conv.cliff_review_days}d review, "
-                    f"{conv.cliff_urgent_days}d urgent).",
+                    "Runway: 0 days, already inside — "
+                    f"{_cliff_verdict(days, conv)[0].value}. Convexity is "
+                    "already decaying; the roll trigger should have fired "
+                    f"first. IPS lines: {conv.cliff_review_days} and "
+                    f"{conv.cliff_urgent_days} days.",
                     className="env-verdict",
                 ),
             ],
         )
-    verdict = _cliff_verdict(days, conv)
+    level, line = _cliff_verdict(days, conv)
+    lines = (
+        f"IPS lines: {conv.cliff_review_days} and {conv.cliff_urgent_days} days"
+    )
     return html.Div(
         [
             html.P(
@@ -109,9 +116,7 @@ def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
                 className="plain-language",
             ),
             html.P(
-                f"{days:,} days to the cliff — {verdict} against the IPS "
-                f"lines ({conv.cliff_review_days}d review, "
-                f"{conv.cliff_urgent_days}d urgent).",
+                f"Runway: {days:,} days, {line} — {level.value}. {lines}.",
                 className="env-verdict",
             ),
         ],

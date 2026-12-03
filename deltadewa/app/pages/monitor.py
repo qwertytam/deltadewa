@@ -52,6 +52,7 @@ from deltadewa.analysis.pricing_resolution import InputOrigin
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.roll_planner import leg_action_label, leg_reason
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
+from deltadewa.analysis.vocabulary import VOCABULARY, say
 from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
@@ -142,8 +143,8 @@ _SECTION_CRASH_SCENARIO: Final = SectionSpec(
     title="Crash scenario",
 )
 _SECTION_DECISIONS: Final = SectionSpec(
-    anchor_id="section-decisions",
-    title="Decisions",
+    anchor_id="section-roll-status",
+    title="Roll status",
 )
 _SECTION_POSITION_DETAIL: Final = SectionSpec(
     anchor_id="section-position-detail",
@@ -531,7 +532,7 @@ def _verdict_badge(record: RollStatusRecord) -> html.Span:
     """Build a colored verdict badge for one roll status record."""
     modifier = record.verdict.value.lower()
     return html.Span(
-        record.verdict.value,
+        say(record.verdict),
         className=f"verdict-badge verdict-badge--{modifier}",
     )
 
@@ -664,13 +665,13 @@ def _decisions_section(
 
     return html.Div(
         [
-            html.H2("Decisions"),
+            html.H2(_SECTION_DECISIONS.title),
             html.P(
-                "HOLD — no action needed. MONITOR — watching a metric "
-                "approach its threshold. REVIEW — a trigger has fired. "
-                "ROLL — time to replace this position. EXPIRED — this leg "
-                "is past its maturity: it is gone, not urgent, and is "
-                "excluded from the book's convexity.",
+                " ".join(
+                    f"{say(verdict)} — {word.gloss}."
+                    for verdict, word in VOCABULARY[RollVerdict].items()
+                )
+                + " An expired leg is excluded from the book's convexity.",
                 className="verdict-legend",
             ),
             html.P(

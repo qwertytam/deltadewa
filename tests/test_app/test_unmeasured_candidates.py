@@ -144,7 +144,7 @@ class TestTheThreeCandidateSurfacesAgree:
             _composer_text(book, f"20@{years}:100"),
         )
 
-        assert ["UNMEASURED" in text for text in texts] == [unmeasured] * 3
+        assert ["Not measured:" in text for text in texts] == [unmeasured] * 3
 
     def test_in_the_same_words(self) -> None:
         book = _book()
@@ -184,7 +184,7 @@ class TestNothingIsPricedOffTheChain:
     ) -> None:
         text = _composer_text(_book(), f"20@{_INSIDE}:50, 30@{_PAST}:50")
 
-        assert "This ladder is UNMEASURED: 1 of its 2 rung(s)" in text
+        assert "This ladder is not measured: 1 of its 2 rung(s)" in text
         assert "Not sized: the ladder is unmeasured." in text
         for absent in ("Scorecard", "Crash gain by depth", "annual carry"):
             assert absent not in text
@@ -205,7 +205,7 @@ class TestWhatStaysAsItWas:
             _sizing_text(book, _INSIDE),
             _composer_text(book, f"20@{_INSIDE}:100"),
         ):
-            assert "UNMEASURED" in text
+            assert "Not measured:" in text
             assert "no option chain" in text
 
     def test_a_roll_past_the_chain_is_unmeasured_too(self) -> None:

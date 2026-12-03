@@ -1971,8 +1971,17 @@ class TestPositionAgingPanel:
 
         text = _collect_text(self._panel(app))
 
+        for words in (
+            "expired",
+            "inside the roll window",
+            "approaching the roll window",
+            "beyond the roll window",
+        ):
+            assert words in text
+        # The enum's names are not printed: two of them read as the roll
+        # verdict and the cliff grade (9c.5, B3).
         for label in BUCKET_ORDER:
-            assert label.value in text
+            assert label.value not in text
         assert "Expiration calendar" in text
         assert "Theta/day" in text
 
@@ -2062,6 +2071,14 @@ class TestPositionAgingPanel:
         assert _collect_text(self._panel(app)) != before
 
 
+_BOUNDARIES = ExpiryBoundaries(
+    urgent_days=30,
+    soon_days=90,
+    roll_due_days=270,
+    roll_review_days=405,
+)
+
+
 class TestExpirationCalendarNetVsGross:
     """#334: netting long against short must not read as an empty row."""
 
@@ -2085,7 +2102,7 @@ class TestExpirationCalendarNetVsGross:
             totals=totals,
         )
 
-        row = design._aging_calendar_row(entry)
+        row = design._aging_calendar_row(entry, _BOUNDARIES)
 
         assert getattr(row, "className", None) == "aging-row--offsetting"
         text = _collect_text(row)
@@ -2116,7 +2133,7 @@ class TestExpirationCalendarNetVsGross:
             totals=totals,
         )
 
-        row = design._aging_calendar_row(entry)
+        row = design._aging_calendar_row(entry, _BOUNDARIES)
 
         assert getattr(row, "className", None) is None
         text = _collect_text(row)
@@ -2142,7 +2159,7 @@ class TestExpirationCalendarNetVsGross:
             totals=totals,
         )
 
-        row = design._aging_calendar_row(entry)
+        row = design._aging_calendar_row(entry, _BOUNDARIES)
 
         text = _collect_text(row)
         assert "L " not in text
@@ -2689,7 +2706,7 @@ class TestHedgeTriggersPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert text.count("UNAVAILABLE") >= 3
+        assert text.count("not measured") >= 3
         assert "no underlying quantity set" in text
 
     def test_fired_triggers_produce_a_ranked_action_list(
@@ -2703,8 +2720,9 @@ class TestHedgeTriggersPanel:
         """
         text = _collect_text(self._panel(self._hedged_app(tmp_path)))
 
-        assert "URGENT" in text
         assert "Rebalance delta" in text
+        # The priority tag is not printed: it is not a status word (B3).
+        assert "URGENT" not in text
 
     def test_unread_triggers_are_not_called_inside_their_bands(
         self,
@@ -2719,8 +2737,8 @@ class TestHedgeTriggersPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert "No action from the triggers that could be read" in text
-        assert "No action required" not in text
+        assert "none of those that could be read" in text
+        assert "each is inside its band" not in text
 
     def test_quiet_book_says_so_rather_than_showing_an_empty_list(
         self,
@@ -2742,7 +2760,7 @@ class TestHedgeTriggersPanel:
             )
         )
 
-        assert "No action required" in text
+        assert "Triggers only: each is inside its band" in text
 
 
 class TestDeltaDriftPanel:
@@ -2853,7 +2871,7 @@ class TestConvexityCliffPanel:
 
         assert expected > ips_config.convexity.cliff_review_days
         assert f"{expected:,} days of runway" in text
-        assert "OK" in text
+        assert "Nothing needs you" in text
 
     def test_no_long_puts_reads_unavailable_not_the_sentinel(
         self,
@@ -2884,7 +2902,8 @@ class TestConvexityCliffPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert "URGENT" in text
+        assert f"inside the {conv.cliff_urgent_days}-day line" in text
+        assert "URGENT" not in text
 
     def test_review_between_the_two_lines(self, tmp_path: Path) -> None:
         app = _app_with_ips(tmp_path)
@@ -2899,7 +2918,8 @@ class TestConvexityCliffPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert "REVIEW" in text
+        assert "Worth a look" in text
+        assert "REVIEW" not in text
 
     def test_already_inside_the_region_is_not_reported_as_zero_runway(
         self,
@@ -2922,7 +2942,8 @@ class TestConvexityCliffPanel:
         text = _collect_text(self._panel(app))
 
         assert "already inside" in text
-        assert "URGENT" in text
+        assert "Worth a look" in text
+        assert "URGENT" not in text
         assert "0 days of runway" not in text
         assert "0 days to the cliff" not in text
 
@@ -2939,8 +2960,10 @@ class TestConvexityCliffPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert f"{conv.cliff_review_days}d review" in text
-        assert f"{conv.cliff_urgent_days}d urgent" in text
+        assert (
+            f"IPS lines: {conv.cliff_review_days} and "
+            f"{conv.cliff_urgent_days} days" in text
+        )
 
     def test_region_start_comes_from_policy_not_the_engine_default(
         self,
