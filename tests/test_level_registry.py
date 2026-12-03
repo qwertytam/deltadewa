@@ -185,3 +185,25 @@ class TestTheWordKey:
                 if getattr(n, "className", None) == "word-key"
             ]
             assert not getattr(key, "open", False)
+
+
+@pytest.mark.parametrize("feed", ["up", "down"])
+def test_no_surface_says_graded(tmp_path: Path, feed: str) -> None:
+    """Found by the 9c.5 field test: a reader does not know the word.
+
+    "Grade" is the program's own name for checking a reading against a policy
+    line. A screen says what was checked, or that nothing passes or fails.
+    """
+    write_book(tmp_path)
+    seen = _Seen(
+        tmp_path,
+        make_provider() if feed == "up" else FedProvider(chains={}, rates={}),
+    )
+
+    for name, text in (
+        ("/monitor", _strings(seen.monitor)),
+        ("/design", _strings(seen.design)),
+        ("digest", seen.digest),
+        ("word key", " ".join(meaning for _w, _l, meaning in word_key())),
+    ):
+        assert not re.search(r"(?i)\b(un)?grad(e|ed|es|ing)\b", text), name

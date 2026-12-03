@@ -66,7 +66,7 @@ def test_says_there_is_no_band_and_grades_nothing(tmp_path: Path) -> None:
     text = _text(_app(tmp_path))
 
     assert "No handbook band" in text
-    assert "not graded" in text
+    assert "nothing here passes or fails" in text
     # No grading words for the reading itself (the handbook's own
     # qualitative words appear only inside the quoted explanation).
     reading = text.split(".")[0]

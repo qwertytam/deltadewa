@@ -304,12 +304,16 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
     SpreadGrade: {
         SpreadGrade.OK: Word("OK", None, "spread inside the IPS line"),
         SpreadGrade.WIDE: Word("Over limit", None, "spread over the IPS line"),
-        SpreadGrade.UNGRADED: Word("", None, "no spread to grade"),
+        SpreadGrade.UNGRADED: Word("", None, "no spread to check"),
     },
     OpenInterestGrade: {
-        OpenInterestGrade.OK: Word("OK", None, "open interest at or above"),
-        OpenInterestGrade.THIN: Word("Thin", None, "open interest under"),
-        OpenInterestGrade.UNGRADED: Word("", None, "no open interest to grade"),
+        OpenInterestGrade.OK: Word(
+            "OK", None, "open interest meets the minimum"
+        ),
+        OpenInterestGrade.THIN: Word(
+            "Thin", None, "open interest below the minimum"
+        ),
+        OpenInterestGrade.UNGRADED: Word("", None, "no open interest to check"),
     },
 }
 

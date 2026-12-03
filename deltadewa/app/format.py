@@ -15,6 +15,7 @@ from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
 )
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.clock import describe_stamp
 
 if TYPE_CHECKING:
@@ -224,4 +225,4 @@ def roll_cost(
         return show(cost)
     if gap is not None:
         return f"{NOT_MEASURED}: {gap}"
-    return "n/a"
+    return NO_WORD

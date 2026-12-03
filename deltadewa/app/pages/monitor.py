@@ -476,7 +476,7 @@ def _cost_panel(
     """
     budget_pct = ips_config.budget.annual_carry_pct
     if result.carry.within_budget is None:
-        verdict = f"not graded: {lots_not_priced(result.unpriced_lots)}"
+        verdict = f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}"
         verdict_class = "unmeasured"
     elif result.carry.within_budget:
         verdict, verdict_class = "within budget", "within"

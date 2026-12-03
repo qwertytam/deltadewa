@@ -568,7 +568,7 @@ def rally_reason(
             reason=(
                 f"{reading}, in the {t.rally_review_pct:g}-"
                 f"{t.rally_action_pct:g}% review band, shown as MONITOR here;"
-                " Roll status by tranche grades each leg REVIEW"
+                " Roll status by tranche shows each such leg as REVIEW"
             ),
         )
     if rally >= t.rally_monitor_pct:

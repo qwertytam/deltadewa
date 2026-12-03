@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 __all__ = ["NOT_GRADED", "collapsed_section", "question_line"]
 
 #: What a panel that grades nothing says in place of an answer.
-NOT_GRADED: Final = "A view: nothing here is graded."
+NOT_GRADED: Final = "For information: nothing here passes or fails."
 
 
 def question_line(question: str, answer: str = NOT_GRADED) -> html.P:

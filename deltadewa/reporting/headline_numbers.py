@@ -211,7 +211,10 @@ def _next_roll(
     if not opens:
         records = evaluate_roll_status(state.portfolio, ips_config)
         if any(unplanned_note(record, records) for record in records):
-            return "none due", "but a graded leg has no plan: see Roll status"
+            return (
+                "none due",
+                "but a leg with a trigger fired has no plan: see Roll status",
+            )
         return "none due", "no long put has a roll date"
     first = min(opens)
     # The queue's own deadline: the session before a window that opens on a

@@ -190,7 +190,7 @@ def _roll_panel_view(
     intro = html.P(
         "The evidence behind the roll plan above — every position in "
         "the book, and how each of its three IPS triggers reads. The "
-        "plan turns these grades into an action; this table is where "
+        "plan turns these results into an action; this table is where "
         "you check one.",
         className="plain-language",
     )

@@ -98,7 +98,7 @@ class TestTheRollPanelsDoNotClaimToNeverDisagree:
         text = _collect_text(design.render(app))
 
         assert "never disagree" not in text.split("Roll plan")[1][:900]
-        assert "no recommendation for some legs that table grades" in text
+        assert "no recommendation for some legs that table shows" in text
 
 
 class TestPositionsShowTheirStructure:

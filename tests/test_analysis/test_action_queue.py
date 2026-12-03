@@ -507,7 +507,7 @@ class TestWhatTheAuditsFound:
         queue = _q(records=[long_leg, short_leg])
 
         (item,) = [i for i in queue.items if i.source is ItemSource.ROLL]
-        assert "rolling with this structure" in item.why
+        assert "rolls with this structure" in item.why
         assert "short PUT 5,000" in item.why
 
     def test_a_standalone_short_put_graded_review_has_an_item(self) -> None:

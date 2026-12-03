@@ -296,7 +296,7 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
                 "expiry_soon_days, and the roll window "
                 "(roll_at_months_remaining x roll_review_buffer). The two roll "
                 "buckets are the same window the roll status table "
-                "grades against, so the two panels cannot disagree.",
+                "uses, so the two panels cannot disagree.",
                 className="plain-language",
             ),
             html.P(

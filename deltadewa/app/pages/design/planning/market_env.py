@@ -347,6 +347,7 @@ def _market_env_panel_view(
         [
             question_line(
                 "Is now a good time to buy protection?",
+                f"Entry timing: {_verdict_word(timing.recommendation)}. "
                 f"Market timing: {say(decision.verdict)}."
                 + ("" if stale_mark is None else f" Read {stale_mark}."),
             ),

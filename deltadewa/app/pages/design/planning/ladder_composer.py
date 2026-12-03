@@ -133,7 +133,7 @@ _CONVEXITY_CAVEAT = (
 _DEPTH_FOOTNOTE = (
     "Only the IPS depth is compared with the convexity band: the handbook "
     "states the band at one depth, and a figure at any other depth cannot "
-    "be read against it. The other depths are shown, not graded."
+    "be read against it. The other depths are shown only."
 )
 
 _RUNG_PATTERN: Final = re.compile(
@@ -824,8 +824,8 @@ def _unmeasured_ladder_view(
             html.P(
                 f"This ladder is {NOT_MEASURED}: {len(gaps)} of its "
                 f"{len(ladder.rungs)} rung(s) cannot be priced. No contract "
-                "count, total, grade or crash profile is shown, because a "
-                f"ladder is sized and graded as a whole. "
+                "count, total, pass or fail, or crash profile is shown, "
+                "because a ladder is sized and checked as a whole. "
                 f"{UNMEASURED_NOT_BREACHING}",
                 className="unsolvable-note",
             ),

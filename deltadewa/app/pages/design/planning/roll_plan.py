@@ -214,8 +214,8 @@ def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
         for r in records
     ):
         return (
-            "Not yet, but watch: a graded leg has no roll decided, "
-            f"below.{unread}"
+            "Not yet, but watch: a leg with a trigger fired has no roll "
+            f"decided, below.{unread}"
         )
     if unpriced:
         return f"{NOT_MEASURED.capitalize()}: {lots_not_priced(unpriced)}."
@@ -238,9 +238,9 @@ def _roll_plan_panel_view(
     """
     intro = html.P(
         "One recommended action per leg — what to roll it to, and what "
-        "that roll would cost. Built on the same trigger grades as the "
+        "that roll would cost. Built on the same trigger results as the "
         "roll status table below. The plan makes no recommendation for "
-        "some legs that table grades (a short leg, a call, an expired "
+        "some legs that table shows (a short leg, a call, an expired "
         "lot): each is listed here with why. Two things "
         "can stop a fired trigger from becoming a roll: the handbook's "
         "gamma/theta judgement defers one that is warranted (DELAY), and "

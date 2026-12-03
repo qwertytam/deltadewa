@@ -841,8 +841,8 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
     if unplanned:
         names = ", ".join(describe_leg(leg.position) for leg in unplanned)
         reason = (
-            f"{reason} Graded for a roll too, with no action of its own, and "
-            f"rolling with this structure: {names}."
+            f"{reason} A trigger has also fired on a leg with no action of its "
+            f"own, which rolls with this structure: {names}."
         )
     if run is not None and run.may_be_longer:
         reason = f"{reason} {MAY_BE_LONGER_NOTE}"

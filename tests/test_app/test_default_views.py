@@ -193,5 +193,7 @@ class TestThePanelsAsk:
             "Are there gains to take?",
         ):
             assert any(line.startswith(question) for line in lines), question
-        views = [line for line in lines if "nothing here is graded" in line]
+        views = [
+            line for line in lines if "nothing here passes or fails" in line
+        ]
         assert len(views) >= 8

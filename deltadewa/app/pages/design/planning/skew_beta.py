@@ -43,9 +43,9 @@ SECTION: Final[SectionSpec] = SectionSpec(
 _PANEL_ID = "plan-skew-beta-panel"
 
 _NO_BAND_TEXT = (
-    "No handbook band — the handbook grades skew beta only qualitatively "
+    "No handbook band — the handbook describes skew beta only in words "
     "(low for at-the-money puts, high for deep out-of-the-money tails) and "
-    "gives no number, so this reading is not graded. Skew exposure is not "
+    "gives no number, so nothing here passes or fails. Skew exposure is not "
     "skew level: how expensive skew is today is the market-environment "
     "panel's skew percentile. The handbook notes a hedge can carry strong "
     "skew exposure even while skew is expensive."

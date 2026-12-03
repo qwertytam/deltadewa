@@ -226,7 +226,7 @@ class TestARollCostWithNoMarketVolatility:
         [
             (1234.0, None, "+$1,234"),
             (None, "there is no option chain", "not measured: there is no"),
-            (None, None, "n/a"),
+            (None, None, "—"),
         ],
     )
     def test_the_cell(

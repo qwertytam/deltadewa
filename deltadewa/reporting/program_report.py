@@ -51,7 +51,7 @@ from deltadewa.analysis.realized_carry import (
     latest_period,
     since_inception,
 )
-from deltadewa.analysis.vocabulary import say
+from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.marketdata.chain import is_trading_day
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -1642,7 +1642,7 @@ def _unpriced_cost_note(count: int) -> str:
     """Say why §1 shows no cost figure and grades none."""
     return (
         f"{lots_not_priced(count)}: no figure for the whole book is shown, "
-        "and carry is not graded."
+        "and carry is not checked against its budget."
     )
 
 
@@ -1973,7 +1973,7 @@ def render_markdown(report: ProgramReport) -> str:
     crash_label = (
         f"{format_depth(p.ips_crash_pct)}% shock"
         if p.ips_crash_pct is not None
-        else "n/a (no IPS scenario)"
+        else f"{NO_WORD} (no IPS scenario)"
     )
     target_band = (
         f"{_band_text(p.convexity)} of book" if p.convexity is not None else "—"
@@ -2232,7 +2232,7 @@ def render_html_body(report: ProgramReport) -> str:
     crash_label_html = (
         f"{format_depth(p.ips_crash_pct)}% shock"
         if p.ips_crash_pct is not None
-        else "n/a (no IPS scenario)"
+        else f"{NO_WORD} (no IPS scenario)"
     )
     target_band_html = (
         f"{_band_text(p.convexity).replace(chr(0x2013), '&ndash;')} of book"

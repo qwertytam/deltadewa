@@ -27,7 +27,8 @@ _logger = logging.getLogger(__name__)
 _ASKING = (Level.DO, Level.LOOK)
 
 _NOTHING_SENTENCE = (
-    "Nothing needs you: every graded IPS band is met, and nothing else is due."
+    "Nothing needs you: every IPS band the program checks is met, and nothing "
+    "else is due."
 )
 _UNAVAILABLE_SENTENCE = (
     "The action queue could not be built ({reason}), so this report cannot "
