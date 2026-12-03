@@ -23,6 +23,7 @@ from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
 from deltadewa.marketdata import MarketDataError
@@ -254,6 +255,7 @@ def layout(
                 ],
                 id=SECTION.anchor_id,
             ),
+            question_line("How wide is the range of outcomes?"),
             html.Div(
                 [
                     html.Div(

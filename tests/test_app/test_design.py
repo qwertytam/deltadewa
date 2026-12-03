@@ -89,6 +89,8 @@ from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
 from tests.state_helpers import FlatFeedState
 
+from .conftest import open_sections
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -2576,7 +2578,11 @@ class TestCompliancePanel:
 
         assert ("PASS" in design_text) == ("PASS" in reference_text)
         assert ("FAIL" in design_text) == ("FAIL" in reference_text)
-        assert design_text == reference_text
+        # The panel asks its question, and the strip is the whole answer.
+        assert design_text.split() == [
+            *["Is", "the", "book", "inside", "policy?"],
+            *reference_text.split(),
+        ]
 
 
 class TestHedgeTriggersPanel:
@@ -3699,6 +3705,7 @@ class TestRemoveConfirmDialog:
         page.on("dialog", lambda dialog: dialog.dismiss())
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             ".position-table",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -3753,6 +3760,7 @@ class TestAddingTheSameValuesTwice:
         design_app: DesignAppHandle,
     ) -> None:
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#add-strike", timeout=_PAGE_LOAD_TIMEOUT_MS)
         before_count = len(design_app.state.portfolio.positions)
 
@@ -3822,6 +3830,7 @@ class TestAddPositionRace:
         )
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#add-strike", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before_count = len(design_app.state.portfolio.positions)
@@ -3898,6 +3907,7 @@ class TestAddPositionRace:
         )
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#add-strike", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before_count = len(design_app.state.portfolio.positions)
@@ -3955,6 +3965,7 @@ class TestImportUploadFromBrowser:
         )
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#import-upload", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         page.set_input_files(
@@ -3995,6 +4006,7 @@ class TestPlanningZoneRendersClientSide:
         page.on("pageerror", lambda exc: js_errors.append(str(exc)))
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(".zone-planning", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         assert js_errors == []
@@ -4033,6 +4045,7 @@ class TestLadderComposerClientSide:
         js_errors: list[str] = []
         page.on("pageerror", lambda exc: js_errors.append(str(exc)))
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             "#plan-ladder-composer-panel table",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -4125,6 +4138,7 @@ class TestExplorationZoneRendersClientSide:
         page.on("pageerror", lambda exc: js_errors.append(str(exc)))
 
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             ".zone-exploration",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -4151,6 +4165,7 @@ class TestExplorationZoneRendersClientSide:
         non-auto ``z-index`` on the live page, not just in the stylesheet.
         """
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             ".zone-exploration .dial-row",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -4196,6 +4211,7 @@ class TestPageFooter:
         design_app: DesignAppHandle,
     ) -> None:
         page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(".page-footer", timeout=_PAGE_LOAD_TIMEOUT_MS)
         assert page.locator(".page-footer").is_visible()
 

@@ -22,6 +22,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_guard import safe_value
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
 from deltadewa.visualization.stress_charts_plotly import (
@@ -158,6 +159,9 @@ def layout(
             html.H3(
                 [SECTION.title, basis_chip(basis_proportional)],
                 id=SECTION.anchor_id,
+            ),
+            question_line(
+                "What is the book worth if spot and volatility move?"
             ),
             html.Div(
                 [

@@ -47,6 +47,21 @@ EXAMPLE_IPS = (
 """The tracked template: the real ``config/ips.yaml`` is gitignored (#245)."""
 
 
+def open_sections(page: Page, *, skip: str = "") -> None:
+    """Open every collapsed section the way a reader does: click its summary.
+
+    /monitor's panels below "Where the program stands" are closed by default
+    (9c.5), so a test that reads or drives one opens it first. *skip* names a
+    class to leave closed, for a test about that disclosure itself.
+    """
+    page.wait_for_selector("details.collapsible > summary")
+    for details in page.locator("details.collapsible").all():
+        if skip and skip in (details.get_attribute("class") or ""):
+            continue
+        if details.get_attribute("open") is None:
+            details.locator("> summary").click()
+
+
 @contextmanager
 def _serving(app: ProgramDashApp) -> Iterator[str]:
     """Serve *app* on a free local port; yield its base URL, then shut down."""

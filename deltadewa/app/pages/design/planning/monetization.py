@@ -20,6 +20,7 @@ from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 
 from ..book import BOOK_VERSION_STORE
@@ -109,7 +110,20 @@ def _monetization_panel_view(plan: MonetizationPlan) -> Component:
         children.append(
             html.P(plan.vol_spike_context, className="vol-spike-context"),
         )
-    return html.Div(children)
+    question = question_line("Are there gains to take?", _gains_answer(plan))
+    return html.Div([question, *children])
+
+
+def _gains_answer(plan: MonetizationPlan) -> str:
+    """Answer from the plan the panel goes on to detail."""
+    if plan.unevaluated_reason is not None:
+        return "Not judged: the reason is below."
+    if plan.recommended_cumulative_sell_pct > 0:
+        return (
+            "Yes: the schedule says sell "
+            f"{fmt.percent(plan.recommended_cumulative_sell_pct)} in all."
+        )
+    return "No: no step of the schedule has been reached."
 
 
 def _render_monetization_panel_logic(

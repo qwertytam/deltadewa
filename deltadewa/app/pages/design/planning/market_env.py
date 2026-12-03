@@ -35,6 +35,7 @@ from deltadewa.analysis.vocabulary import say
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.reporting.program_report import MARKET_TIMING_SCOPE
 
@@ -339,6 +340,10 @@ def _market_env_panel_view(
     )
     return html.Div(
         [
+            question_line(
+                "Is now a good time to buy protection?",
+                f"Market timing: {say(decision.verdict)}.",
+            ),
             html.P(
                 "The three readings the decision matrix takes, and the "
                 'verdict they produce — so "should I buy today" can be '

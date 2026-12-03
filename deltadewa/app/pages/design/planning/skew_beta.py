@@ -20,6 +20,7 @@ from deltadewa.analysis.skew_beta import calculate_skew_beta
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
 
@@ -126,6 +127,7 @@ def layout(
                 [SECTION.title, basis_chip(_basis_label(ips_config))],
                 id=SECTION.anchor_id,
             ),
+            question_line("How much does a steeper skew move the hedge?"),
             html.Div(
                 _render_skew_beta_panel_logic(
                     portfolio=portfolio,

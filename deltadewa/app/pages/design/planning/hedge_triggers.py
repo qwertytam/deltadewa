@@ -28,6 +28,7 @@ from deltadewa.analysis.hedge_triggers import (
 from deltadewa.analysis.vocabulary import say
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 
 from ..book import BOOK_VERSION_STORE
@@ -131,7 +132,22 @@ def _hedge_triggers_panel_view(triggers: HedgeTriggerSet) -> Component:
                 className="plain-language",
             ),
         )
-    return html.Div(children)
+    question = question_line(
+        "Is the book still hedged the way policy says?",
+        _triggers_answer(triggers),
+    )
+    return html.Div([question, *children])
+
+
+def _triggers_answer(triggers: HedgeTriggerSet) -> str:
+    """Answer from the same readings the table below shows."""
+    asking = sum(t.status is TriggerStatus.ACTION for t in triggers)
+    if asking:
+        noun = "trigger is" if asking == 1 else "triggers are"
+        return f"Worth a look: {asking} {noun} past its band."
+    if any(t.status is TriggerStatus.UNAVAILABLE for t in triggers):
+        return "Not fully checked: a trigger could not be read."
+    return "Yes, on these triggers."
 
 
 def _render_hedge_triggers_panel_logic(

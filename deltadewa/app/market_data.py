@@ -86,15 +86,23 @@ _OI_WORDS: Final[dict[OpenInterestGrade, str]] = {
 }
 
 
+#: The Market data section's question, on both pages.
+PRICED_ON_QUESTION: Final = "What is the book priced on?"
+
+
 def heading_sentence(ledger: ProvenanceLedger) -> str:
     """Answer "what is the book priced on?" in one line."""
-    question = "What is the book priced on?"
+    return f"{PRICED_ON_QUESTION} {heading_answer(ledger)}"
+
+
+def heading_answer(ledger: ProvenanceLedger) -> str:
+    """Answer it alone, for a heading that already asks the question."""
     if not ledger.priced:
         return (
-            f"{question} Nothing yet: there is no spot or no rate from the "
-            "feed or its history."
+            "Nothing yet: there is no spot or no rate from the feed or its "
+            "history."
         )
-    return f"{question} {ledger.freshness_sentence}"
+    return ledger.freshness_sentence
 
 
 def origin_words(value: ResolvedValue, *, now: datetime) -> str:

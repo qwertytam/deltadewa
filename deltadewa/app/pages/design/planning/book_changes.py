@@ -29,6 +29,7 @@ from deltadewa.analysis.book_changes import (
 )
 from deltadewa.analysis.realized_carry import reconcile_book
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE
 from deltadewa.formatters.values import format_currency
@@ -202,8 +203,9 @@ def _book_changes_view(app: ProgramDashApp) -> Component:
     ]
     if show_since:
         header.append("After last mark")
-    body += [
-        html.P(_headline(log), className="env-verdict"),
+    body = [
+        question_line("What has changed in the book?", _headline(log)),
+        *body,
         html.P(_history_note(log), className="plain-language"),
         html.Table(
             [

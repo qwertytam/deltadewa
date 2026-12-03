@@ -12,6 +12,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.compliance import ComplianceStanding
+from deltadewa.analysis.convexity_band import (
+    COULD_NOT_BE_MEASURED,
+    NOT_MEASURED,
+)
 from deltadewa.analysis.crash_payoff import compute_crash_convexity
 from deltadewa.analysis.crash_repricing import CrashShock
 from deltadewa.analysis.maturity import MaturityBuckets
@@ -22,6 +27,7 @@ from deltadewa.reporting.program_report import (
 )
 
 if TYPE_CHECKING:
+    from deltadewa.analysis.compliance import IpsComplianceSection
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.reporting.program_report import (
@@ -30,7 +36,7 @@ if TYPE_CHECKING:
         VegaSection,
     )
 
-__all__ = ["compliance_sections_at_ips_anchor"]
+__all__ = ["compliance_sections_at_ips_anchor", "compliance_sentence"]
 
 
 def compliance_sections_at_ips_anchor(
@@ -68,3 +74,84 @@ def compliance_sections_at_ips_anchor(
         ips_vega=ips_config.vega,
     )
     return cost_section, protection_section, vega_section
+
+
+def _metric_list(compliance: IpsComplianceSection) -> str:
+    """Name every metric the compliance section actually graded (#409).
+
+    Lower-cased and comma-joined with a trailing "and", e.g. ``"carry
+    cost, crash convexity and vega sufficiency"``. The PASS line is built
+    from this rather than from a hand-written list of metric names, so a
+    row added to ``build_ips_compliance`` cannot leave the sentence
+    describing a narrower question than the verdict answers.
+
+    Metric names are lower-cased only at their first character, so "IPS" and
+    similar stay as written: the row labels are title-cased for a table
+    header and this sentence is prose.
+    """
+    names = [row.metric[:1].lower() + row.metric[1:] for row in compliance.rows]
+    if len(names) == 1:
+        return names[0]
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def compliance_sentence(
+    compliance: IpsComplianceSection,
+    *,
+    stale_mark: str | None,
+) -> tuple[str, str]:
+    """Say the compliance strip in one line, and which of the three it is.
+
+    ``/monitor``'s and ``/design``'s strips and the digest's "Where the
+    program stands" print this one sentence.
+
+    Args:
+        compliance: The graded rows.
+        stale_mark: What old prices put beside the verdict, or ``None``.
+
+    Returns:
+        The sentence, and ``"pass"``, ``"fail"`` or ``"incomplete"``.
+
+    """
+    standing = compliance.standing
+    lead = (
+        "IPS compliance"
+        if stale_mark is None
+        else f"IPS compliance ({stale_mark})"
+    )
+    if standing is ComplianceStanding.PASS:
+        return (
+            f"{lead}: PASS — {_metric_list(compliance)} all within policy.",
+            "pass",
+        )
+    if standing is ComplianceStanding.INCOMPLETE:
+        # Nothing is breached, but a banded metric could not be read: not a
+        # PASS (it was not checked) and not a FAIL (nothing breached). With
+        # every row unmeasured, as with one lot unpriced, "nothing is out of
+        # policy" would reassure about a book nothing graded.
+        unmeasured = compliance.unmeasured_metrics
+        found = (
+            "nothing could be checked:"
+            if len(unmeasured) == len(compliance.rows)
+            else "nothing is out of policy, but"
+        )
+        return (
+            (
+                f"{lead}: INCOMPLETE — {found} {', '.join(unmeasured)} "
+                f"{COULD_NOT_BE_MEASURED}."
+            ),
+            "incomplete",
+        )
+    clauses = [
+        f"{row.metric} {row.actual} vs. target {row.target}"
+        for row in compliance.rows
+        if row.passes is False
+    ]
+    text = f"{lead}: FAIL — " + "; ".join(clauses) + "."
+    if compliance.unmeasured_metrics:
+        text += (
+            f" {NOT_MEASURED.capitalize()}: "
+            + ", ".join(compliance.unmeasured_metrics)
+            + "."
+        )
+    return text, "fail"

@@ -17,6 +17,7 @@ from deltadewa.analysis.health import NO_LONG_PUTS_CLIFF_DAYS
 from deltadewa.analysis.queue_items import Level
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 
 from ..book import BOOK_VERSION_STORE
@@ -70,55 +71,50 @@ def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
     sentinel's numeric value — see
     :data:`~deltadewa.analysis.health.NO_LONG_PUTS_CLIFF_DAYS`.
     """
+    question = "How long before the hedge starts losing convexity?"
     if days == NO_LONG_PUTS_CLIFF_DAYS:
-        return html.P(
-            "The book holds no long puts, so there is no hedge convexity to "
-            "decay and this metric does not apply.",
-            className="plain-language",
+        return html.Div(
+            [
+                question_line(question, "It does not apply."),
+                html.P(
+                    "The book holds no long puts, so there is no hedge "
+                    "convexity to decay and this metric does not apply.",
+                    className="plain-language",
+                ),
+            ],
         )
     lead = (
         "A long put loses convexity quickly once its remaining maturity gets "
         f"short. Counting from {conv.cliff_threshold_days} days to expiry as "
         "the start of that high-gamma region, "
     )
+    lines = (
+        f"IPS lines: {conv.cliff_review_days} and "
+        f"{conv.cliff_urgent_days} days."
+    )
+    level, line = _cliff_verdict(days, conv)
     if days == 0:
         # The engine floors the runway at zero, so it cannot say how far past
         # the boundary a leg already is: a put at 120 DTE and one at 30 DTE
         # both read 0 against a 180-day region. Saying "already inside"
         # rather than "0 days" keeps the panel from implying the two are the
         # same decision, without claiming a number it doesn't have.
-        return html.Div(
-            [
-                html.P(
-                    lead
-                    + "the nearest long put in the book is already inside it.",
-                    className="plain-language",
-                ),
-                html.P(
-                    "Runway: 0 days, already inside — "
-                    f"{_cliff_verdict(days, conv)[0].value}. Convexity is "
-                    "already decaying; the roll trigger should have fired "
-                    f"first. IPS lines: {conv.cliff_review_days} and "
-                    f"{conv.cliff_urgent_days} days.",
-                    className="env-verdict",
-                ),
-            ],
+        answer = f"Runway: 0 days, already inside — {level.value}."
+        detail = (
+            lead + "the nearest long put in the book is already inside it. "
+            "Convexity is already decaying; the roll trigger should have "
+            f"fired first. {lines}"
         )
-    level, line = _cliff_verdict(days, conv)
-    lines = (
-        f"IPS lines: {conv.cliff_review_days} and {conv.cliff_urgent_days} days"
-    )
+    else:
+        answer = f"Runway: {days:,} days, {line} — {level.value}."
+        detail = (
+            lead + "the nearest long put in the book has "
+            f"{days:,} days of runway before it gets there. {lines}"
+        )
     return html.Div(
         [
-            html.P(
-                lead + "the nearest long put in the book has "
-                f"{days:,} days of runway before it gets there.",
-                className="plain-language",
-            ),
-            html.P(
-                f"Runway: {days:,} days, {line} — {level.value}. {lines}.",
-                className="env-verdict",
-            ),
+            question_line(question, answer),
+            html.P(detail, className="plain-language"),
         ],
     )
 

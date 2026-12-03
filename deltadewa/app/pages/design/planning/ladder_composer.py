@@ -67,6 +67,7 @@ from deltadewa.app.compliance import Scorecard, scorecard
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, status_message
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 
 from ..book import BOOK_VERSION_STORE
@@ -840,6 +841,20 @@ def _unmeasured_ladder_view(
     )
 
 
+def _ladder_answer(
+    sized: SizedLadder,
+    compliance: IpsComplianceSection,
+) -> str:
+    """Answer from the ladder's own scorecard, shown below."""
+    size = f"{sized.total_contracts:,} contracts"
+    if compliance.standing is ComplianceStanding.PASS:
+        return f"{size}, and it passes every IPS check."
+    if compliance.standing is ComplianceStanding.INCOMPLETE:
+        return f"{size}; not every IPS check could be measured."
+    failing = ", ".join(r.metric for r in compliance.rows if r.passes is False)
+    return f"{size}, but it fails: {failing}."
+
+
 def _composer_view(
     *,
     ladder: ProposedLadder,
@@ -908,6 +923,13 @@ def _composer_view(
                 className="unsolvable-note",
             ),
         )
+    children.insert(
+        0,
+        question_line(
+            "What would a new ladder look like, and would it pass?",
+            _ladder_answer(sized, proposal.compliance),
+        ),
+    )
     return html.Div(children)
 
 

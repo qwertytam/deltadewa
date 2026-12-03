@@ -764,7 +764,6 @@ def layout(
     """
     return html.Div(
         [
-            html.H2("Book", id=ZONE_ANCHOR),
             html.Div(
                 [
                     html.Label("Underlying quantity"),

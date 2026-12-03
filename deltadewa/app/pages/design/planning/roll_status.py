@@ -26,6 +26,7 @@ from deltadewa.analysis.vocabulary import say
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
 
@@ -193,9 +194,20 @@ def _roll_panel_view(
         "you check one.",
         className="plain-language",
     )
+    flagged = sum(
+        r.verdict in {RollVerdict.REVIEW, RollVerdict.ROLL, RollVerdict.EXPIRED}
+        for r in records
+    )
+    question = question_line(
+        "Which legs have a trigger asking for attention?",
+        f"{flagged} of {len(records)} priced legs."
+        if flagged
+        else f"None of the {len(records)} priced legs.",
+    )
     if not records:
         return html.Div(
             [
+                question,
                 intro,
                 html.P(
                     "No positions in the book yet.",
@@ -233,6 +245,7 @@ def _roll_panel_view(
     ]
     return html.Div(
         [
+            question,
             intro,
             html.Table(
                 [html.Thead(header), html.Tbody(rows)],

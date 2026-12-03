@@ -1411,3 +1411,66 @@ fieldset.trade-leg {
   padding-top: 8px;
   border-top: 1px solid #ddd;
 }
+
+/* ── Verdict first (9c.5) ──────────────────────────────────────────────── */
+
+.panel-question {
+  margin: 4px 0 10px;
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+
+.collapsible {
+  margin-bottom: 16px;
+}
+
+.collapsible > summary {
+  cursor: pointer;
+}
+
+/* The heading and the answer read as the disclosure's own label. */
+.collapsible > summary h2 {
+  display: inline-block;
+  margin: 0;
+}
+
+.standing {
+  margin-bottom: 20px;
+}
+
+.headline-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.headline-number {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+  border: 1px solid #e3e3e3;
+  border-radius: 8px;
+  background: #fff;
+  break-inside: avoid;
+}
+
+.headline-number__value {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.headline-number__note {
+  font-size: 0.8rem;
+  color: #555;
+}
+
+/* A printout shows every section, closed or not (9c.5): collapsed panels
+ * would otherwise print as headings alone. ::details-content is the part of
+ * a disclosure that is hidden while it is closed. */
+@media print {
+  .collapsible::details-content {
+    content-visibility: visible;
+    display: block;
+  }
+}

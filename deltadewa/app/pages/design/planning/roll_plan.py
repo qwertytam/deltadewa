@@ -19,10 +19,12 @@ from typing import TYPE_CHECKING, Final
 from dash import Input, Output, html
 
 from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
+from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
 
@@ -177,6 +179,28 @@ def _plan_group_header_row(
     )
 
 
+def _plan_answer(records: list[RollPlanRecord]) -> str:
+    """Count what the plan's own rows below say."""
+    expired = sum(r.verdict is RollVerdict.EXPIRED for r in records)
+    now = sum(r.action is RollAction.ROLL_NOW for r in records)
+    dated = sum(r.action is RollAction.ROLL_BY for r in records)
+    deferred = sum(r.action is RollAction.DELAY for r in records)
+    asks = [
+        text
+        for count, text in (
+            (now, f"{now} at ROLL NOW"),
+            (dated, f"{dated} to roll by a date"),
+            (expired, f"{expired} expired and not settled"),
+        )
+        if count
+    ]
+    if asks:
+        return f"Yes: {', '.join(asks)} (legs)."
+    if deferred:
+        return f"Not yet: {deferred} deferred."
+    return "No: no priced leg is at ROLL NOW or ROLL BY."
+
+
 def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
     """Render the per-put roll plan: action, proposal, and reasoning.
 
@@ -209,9 +233,14 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
         "the planner skipped must never just be absent.",
         className="plain-language",
     )
+    question = question_line(
+        "Do any legs need rolling, and to what?",
+        _plan_answer(records),
+    )
     if not records:
         return html.Div(
             [
+                question,
                 intro,
                 html.P(
                     "No positions in the book yet.",
@@ -239,6 +268,7 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
             rows.extend(_roll_plan_row(r) for r in legs)
     return html.Div(
         [
+            question,
             intro,
             html.Table(
                 [

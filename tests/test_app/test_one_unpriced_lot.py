@@ -359,9 +359,7 @@ class TestMonitorAndDigest:
 
         assert panel is not None
         text = collect_text(panel)
-        assert text.startswith(
-            "Crash scenario Not measured while a lot is not priced",
-        )
+        assert text.startswith("Not measured while a lot is not priced")
         assert f"({_DAYS_LEFT}d to expiry)" in text
         assert ("/design shows the priced lots' figures" in text) is priced
         for figure in ("Annual carry", "Hedge value", "Offset ratio", "$"):

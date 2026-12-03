@@ -25,13 +25,6 @@ from typing import TYPE_CHECKING
 from dash import html
 from dash.development.base_component import Component
 
-from deltadewa.analysis.compliance import (
-    ComplianceStanding,
-)
-from deltadewa.analysis.convexity_band import (
-    COULD_NOT_BE_MEASURED,
-    NOT_MEASURED,
-)
 from deltadewa.analysis.monitor_scenario import (
     build_scenario,
     ips_anchor_dials,
@@ -43,6 +36,7 @@ from deltadewa.analysis.pricing_resolution import (
 )
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
+    compliance_sentence,
 )
 from deltadewa.reporting.program_report import (
     build_ips_compliance,
@@ -111,25 +105,6 @@ def scorecard(
     return Scorecard(compliance=compliance, efficiency=scenario.efficiency)
 
 
-def metric_list(compliance: IpsComplianceSection) -> str:
-    """Name every metric the compliance section actually graded (#409).
-
-    Lower-cased and comma-joined with a trailing "and", e.g. ``"carry
-    cost, crash convexity and vega sufficiency"``. The PASS line is built
-    from this rather than from a hand-written list of metric names, so a
-    row added to ``build_ips_compliance`` cannot leave the sentence
-    describing a narrower question than the verdict answers.
-
-    Metric names are lower-cased only at their first character — "IPS" and
-    similar stay as written — because the row labels are title-cased for a
-    table header and this sentence is prose.
-    """
-    names = [row.metric[:1].lower() + row.metric[1:] for row in compliance.rows]
-    if len(names) == 1:
-        return names[0]
-    return f"{', '.join(names[:-1])} and {names[-1]}"
-
-
 def verdict_stale_mark(
     resolution: ResolvedInputs,
     *,
@@ -185,53 +160,7 @@ def compliance_strip(
         exactly that, rather than pinning a string).
 
     """
-    standing = compliance.standing
-    lead = (
-        "IPS compliance"
-        if stale_mark is None
-        else f"IPS compliance ({stale_mark})"
-    )
-    if standing is ComplianceStanding.PASS:
-        # The metrics are named from the rows themselves, never spelled out
-        # here (#409). The old wording enumerated "carry and crash
-        # convexity" as a literal, which stayed narrowly true while
-        # ``build_ips_compliance`` silently omitted a third banded IPS
-        # metric — a reader taking PASS to mean "in policy" had no way to
-        # see the sentence was describing a smaller question than they
-        # were asking. Deriving it means the line cannot narrow again
-        # without the row disappearing too.
-        text = f"{lead}: PASS — {metric_list(compliance)} all within policy."
-        modifier = "pass"
-    elif standing is ComplianceStanding.INCOMPLETE:
-        # Nothing is breached, but a banded metric could not be read: not a
-        # PASS (it was not checked) and not a FAIL (nothing breached). With
-        # every row unmeasured, as with one lot unpriced, "nothing is out of
-        # policy" would reassure about a book nothing graded.
-        unmeasured = compliance.unmeasured_metrics
-        found = (
-            "nothing could be checked:"
-            if len(unmeasured) == len(compliance.rows)
-            else "nothing is out of policy, but"
-        )
-        text = (
-            f"{lead}: INCOMPLETE — {found} {', '.join(unmeasured)} "
-            f"{COULD_NOT_BE_MEASURED}."
-        )
-        modifier = "incomplete"
-    else:
-        clauses = [
-            f"{row.metric} {row.actual} vs. target {row.target}"
-            for row in compliance.rows
-            if row.passes is False
-        ]
-        text = f"{lead}: FAIL — " + "; ".join(clauses) + "."
-        if compliance.unmeasured_metrics:
-            text += (
-                f" {NOT_MEASURED.capitalize()}: "
-                + ", ".join(compliance.unmeasured_metrics)
-                + "."
-            )
-        modifier = "fail"
+    text, modifier = compliance_sentence(compliance, stale_mark=stale_mark)
 
     children: list[Component] = [
         html.P(

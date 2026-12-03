@@ -30,7 +30,7 @@ from deltadewa.constants import CALENDAR_DAYS_PER_MONTH
 from deltadewa.ips_config import load_ips_config
 from tests.state_helpers import FlatFeedState
 
-from .conftest import EXAMPLE_IPS
+from .conftest import EXAMPLE_IPS, open_sections
 from .roll_book import (
     LEGS,
     SPOT,
@@ -154,6 +154,7 @@ class TestRollSurfacesRenderInTheBrowser:
             f"{live_app_with_ips_url}/monitor",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
+        open_sections(page)
         page.wait_for_selector(".decision-row", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         printed = page.locator(".decision-action").all_inner_texts()

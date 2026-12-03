@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Any, Final
 from dash import html
 
 from deltadewa.analysis.market_environment import assess_market_environment
-from deltadewa.analysis.queue_items import ActionQueue, Level
+from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.queue_items import ActionQueue, ItemSource, Level
 from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
 from deltadewa.clock import program_now, program_trading_date
@@ -43,6 +44,7 @@ __all__ = [
     "build_queue",
     "queue_block",
     "queue_body",
+    "roll_answer",
 ]
 
 #: The block's anchor, on both pages.
@@ -153,10 +155,44 @@ def render_queue(outcome: QueueOutcome) -> Component:
     )
 
 
+def roll_answer(outcome: QueueOutcome, *, unpriced_lots: int) -> str:
+    """Answer "do any legs need rolling?" from the queue's own roll items.
+
+    Read off the queue, not off the roll records, so a panel's first line
+    cannot disagree with the one place that says "do this".
+
+    Args:
+        outcome: The queue, or why there is none.
+        unpriced_lots: Held lots with no roll verdict. With any, the answer
+            is never "no".
+
+    Returns:
+        One sentence.
+
+    """
+    if not isinstance(outcome, ActionQueue):
+        return "Not checked: the action queue could not be built."
+    rolls = [
+        item
+        for item in outcome.items
+        if item.source in {ItemSource.ROLL, ItemSource.EXPIRY}
+    ]
+    if rolls:
+        first = rolls[0]
+        by = "" if first.by is None else f", by {first.by.isoformat()}"
+        more = f" (+{len(rolls) - 1} more above)" if len(rolls) > 1 else ""
+        lead = "Yes" if first.level is Level.DO else "Not yet, but watch"
+        return f"{lead}: {first.what}{by}{more}."
+    if unpriced_lots:
+        return f"Not checked: {lots_not_priced(unpriced_lots)}."
+    return "No."
+
+
 def queue_body(
     app: ProgramDashApp,
     ips_config: IpsConfig,
     *,
+    outcome: Callable[[], QueueOutcome] | None = None,
     market_env: Callable[[], MarketEnvironment] | None = None,
 ) -> Component:
     """Return what the block shows, degrading to a named error.
@@ -170,7 +206,9 @@ def queue_body(
 
     def _build() -> Component:
         return render_queue(
-            build_queue(app, ips_config, market_env=market_env),
+            outcome()
+            if outcome is not None
+            else build_queue(app, ips_config, market_env=market_env),
         )
 
     return safe_render(_build)
@@ -180,6 +218,7 @@ def queue_block(
     app: ProgramDashApp,
     ips_config: IpsConfig,
     *,
+    outcome: Callable[[], QueueOutcome] | None = None,
     market_env: Callable[[], MarketEnvironment] | None = None,
 ) -> Component:
     """Return the block a page opens with, and the legend under it.
@@ -196,7 +235,12 @@ def queue_block(
         [
             html.H2("Does anything need doing?"),
             html.Div(
-                queue_body(app, ips_config, market_env=market_env),
+                queue_body(
+                    app,
+                    ips_config,
+                    outcome=outcome,
+                    market_env=market_env,
+                ),
                 id=QUEUE_BODY_ID,
             ),
         ],

@@ -109,7 +109,11 @@ from deltadewa.analysis.hedge_triggers import (
 )
 from deltadewa.analysis.maturity import MaturityBuckets
 from deltadewa.analysis.priced_book import lots_not_priced
-from deltadewa.analysis.pricing_resolution import FeedAlarm, feed_alarm
+from deltadewa.analysis.pricing_resolution import (
+    FeedAlarm,
+    feed_alarm,
+    stale_verdict_mark,
+)
 from deltadewa.analysis.queue_items import ActionQueue
 from deltadewa.analysis.queue_sources import REFRESH_HOW, roll_now_keys
 from deltadewa.analysis.roll_planner import (
@@ -123,12 +127,16 @@ from deltadewa.clock import program_now, program_trading_date
 from deltadewa.heartbeat import ping
 from deltadewa.history_cli import MarkOutcome, take_mark
 from deltadewa.marketdata import read_only_provider_for
+from deltadewa.reporting.compliance_sections import (
+    compliance_sentence,
+)
 from deltadewa.reporting.email_smtp import (
     EmailDeliveryError,
     EmailMessage,
     SmtpConfig,
     send_email,
 )
+from deltadewa.reporting.headline_numbers import build_headline_numbers
 from deltadewa.reporting.program_report import (
     HTML_STYLE,
     ProgramReport,
@@ -158,6 +166,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.ips_config import IpsConfig, IpsTriggers
+    from deltadewa.reporting.headline_numbers import HeadlineNumber
 
 _logger = logging.getLogger(__name__)
 
@@ -415,6 +424,8 @@ class WeeklyDigest:
         elapsed_days: Days this ``weekly_carry_cost`` was integrated over
             (actual gap to the prior snapshot, or a nominal week on the
             first run).
+        numbers: The five headline numbers (9c.5), as ``/monitor`` prints
+            them; empty only for a digest assembled without them.
         backup_heartbeat_warning: Human-readable caveat when
             ``ops/backup-exports.sh``'s last heartbeat ping failed, or
             ``None`` when it's unconfigured, unavailable, or last
@@ -430,6 +441,7 @@ class WeeklyDigest:
     elapsed_days: int
     roll_legs: tuple[RollLegRow, ...] = ()
     backup_heartbeat_warning: str | None = None
+    numbers: tuple[HeadlineNumber, ...] = ()
 
     @property
     def headline(self) -> str:
@@ -468,6 +480,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
     backup_heartbeat_warning: str | None = None,
     realized: RealizedCarrySection | None = None,
     ips_triggers: IpsTriggers | None = None,
+    numbers: Sequence[HeadlineNumber] = (),
 ) -> WeeklyDigest:
     """Pure assembly: report + roll records + history -> a WeeklyDigest.
 
@@ -619,6 +632,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         weekly_carry_cost=weekly_carry_cost,
         elapsed_days=elapsed_days,
         backup_heartbeat_warning=backup_heartbeat_warning,
+        numbers=tuple(numbers),
     )
 
 
@@ -808,6 +822,43 @@ def _roll_legs_html(rows: tuple[RollLegRow, ...]) -> str:
     )
 
 
+def _standing_sentence(digest: WeeklyDigest) -> str:
+    """Say the compliance strip, marked stale as §6 is."""
+    context = digest.report.market_context
+    sentence, _kind = compliance_sentence(
+        digest.report.ips_compliance,
+        stale_mark=stale_verdict_mark(context.alarm, context.old_quotes),
+    )
+    return sentence
+
+
+def _standing_markdown(digest: WeeklyDigest) -> list[str]:
+    """Render "Where the program stands": the strip, then the five numbers."""
+    lines = ["## Where the program stands", "", _standing_sentence(digest), ""]
+    if digest.numbers:
+        lines += ["| Reading | Value | |", "|---|---|---|"]
+        lines += [
+            f"| {n.label} | {n.value} | {n.note or ''} |"
+            for n in digest.numbers
+        ]
+        lines.append("")
+    return lines
+
+
+def _standing_html(digest: WeeklyDigest) -> str:
+    """Render the same section as HTML."""
+    rows = "".join(
+        f"<tr><td>{escape(n.label)}</td><td><strong>{escape(n.value)}</strong>"
+        f"</td><td>{escape(n.note or '')}</td></tr>"
+        for n in digest.numbers
+    )
+    table = f"\n<table>{rows}</table>" if rows else ""
+    return (
+        "<h2>Where the program stands</h2>\n"
+        f"<p>{escape(_standing_sentence(digest))}</p>{table}"
+    )
+
+
 def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
     """Render the change-led lede, followed by the full program report."""
     s = digest.snapshot
@@ -833,6 +884,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
         lines += [f"> ⚠ **{digest.backup_heartbeat_warning}**", ""]
 
     lines += queue_markdown(digest.queue)
+    lines += _standing_markdown(digest)
     lines += ["## What changed", ""]
     if diff.is_first_run:
         lines += [
@@ -952,6 +1004,7 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
 {caveat_html}
 {backup_heartbeat_html}
 {queue_html(digest.queue)}
+{_standing_html(digest)}
 <h2>What changed</h2>
 {change_html}
 {_roll_legs_html(digest.roll_legs)}
@@ -1255,6 +1308,7 @@ def build_and_render(
         backup_heartbeat_warning=_read_backup_heartbeat_warning(export_dir),
         realized=_realized_section(state, mark_outcome),
         ips_triggers=ips_config.triggers,
+        numbers=build_headline_numbers(state, ips_config, as_of=as_of),
     )
 
     return _RenderedDigest(

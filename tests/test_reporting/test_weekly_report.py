@@ -39,6 +39,7 @@ from deltadewa.reporting import queue_inputs as queue_inputs_module
 from deltadewa.reporting import queue_render as queue_render_module
 from deltadewa.reporting import weekly_report as weekly_report_module
 from deltadewa.reporting.email_smtp import EmailDeliveryError
+from deltadewa.reporting.headline_numbers import HeadlineNumber
 from deltadewa.reporting.program_report import (
     MARKET_TIMING_TITLE,
     CostSection,
@@ -1094,6 +1095,11 @@ class TestGoldenMarkdown:
             # action for the ROLL leg (#461), where the roll window is the
             # same 180 days the fixture's reason says.
             ips_triggers=load_ips_config(_EXAMPLE_IPS_YAML).triggers,
+            # Invented figures: the golden pins where the five numbers sit.
+            numbers=(
+                HeadlineNumber("hedge-gain", "Hedge gain", "+$1,000", "a"),
+                HeadlineNumber("next-roll", "Next roll date", "due now"),
+            ),
         )
 
         rendered = render_weekly_digest_markdown(digest)

@@ -53,6 +53,8 @@ from tests.clock_helpers import days_from_today
 from tests.layout_helpers import collect_text
 from tests.state_helpers import FlatFeedState
 
+from .conftest import open_sections
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -650,7 +652,7 @@ class TestMarketDataSection:
     ) -> None:
         layout = monitor.render(monitor_app.app)
 
-        details = _find_by_class(layout, "market-data-details")
+        details = _find_by_class(layout, "collapsible market-data-details")
         assert details is not None
         assert type(details).__name__ == "Details"
         assert not getattr(details, "open", False)
@@ -664,10 +666,12 @@ class TestMarketDataSection:
         """Read without opening it, and asked only once."""
         layout = monitor.render(monitor_app.app)
 
-        details = _find_by_class(layout, "market-data-details")
+        details = _find_by_class(layout, "collapsible market-data-details")
         assert details is not None
         summary = collect_text(details.children[0])
-        assert summary.startswith("What is the book priced on? Prices from")
+        assert summary.startswith(
+            "Market data What is the book priced on?   Prices from",
+        )
         body = collect_text(details.children[1:])
         assert "What is the book priced on?" not in body
 
@@ -814,6 +818,7 @@ class TestComplianceStrip:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             "#compliance-strip",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -949,7 +954,12 @@ class TestPanelIsolation:
         layout = monitor.render(monitor_app.app)
 
         assert _find_component(layout, "monetization-panel") is None
-        assert _find_by_class(layout, "market-data-details") is None
+        # The heading and its answer line stand outside the guard, and the
+        # answer says it was not checked rather than answering.
+        details = _find_by_class(layout, "collapsible market-data-details")
+        assert details is not None
+        assert "Not checked" in collect_text(details.children[0])
+        assert "panel-notice" in str(details.children[1:])
         assert _find_component(layout, "compliance-strip") is not None
         assert _find_component(layout, "shape-notice") is not None
         assert _find_component(layout, "spot-slider") is not None
@@ -1083,6 +1093,7 @@ class TestAgreement:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             "#hedge-value-shocked",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1114,6 +1125,7 @@ class TestCallbacksFireAndReturnValues:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#payoff-curve", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before_numbers = page.inner_text("#scenario-numbers")
@@ -1154,6 +1166,7 @@ class TestCallbacksFireAndReturnValues:
         do, so the curve must reshape when only the quantity dial moves.
         """
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#payoff-curve", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before_curve = page.evaluate(
@@ -1185,6 +1198,7 @@ class TestCallbacksFireAndReturnValues:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#payoff-curve", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before = page.inner_text("#scenario-numbers")
@@ -1209,6 +1223,7 @@ class TestCallbacksFireAndReturnValues:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#payoff-curve", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before = page.inner_text("#scenario-numbers")
@@ -1236,6 +1251,7 @@ class TestCostSection:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             "#carry-theta-annual",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1270,6 +1286,7 @@ class TestCostSection:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         ips_config = monitor_app.state.ips_config
@@ -1300,6 +1317,7 @@ class TestCostSection:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             "#carry-theta-annual",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1332,6 +1350,7 @@ class TestCostSection:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             "#carry-theta-annual",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1690,6 +1709,7 @@ class TestHedgeEfficiencySentence:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before = page.inner_text("#cost-panel")
@@ -1730,6 +1750,7 @@ class TestHedgeEfficiencySentence:
         figure = fmt.currency(expected.efficiency.ratio, decimals=2)
 
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
         assert figure in page.inner_text("#cost-panel")
 
@@ -1767,6 +1788,7 @@ class TestHedgeEfficiencySentence:
         its own. Pinned because "just make it a gauge" is the natural drift.
         """
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         efficiency_line = page.locator(
@@ -1797,6 +1819,7 @@ class TestMonetizationUnavailableState:
         assert all(p.entry_premium is None for p in long_puts)
 
         _assert_renders_cleanly(page, f"{monitor_app.url}/monitor")
+        open_sections(page)
         page.wait_for_selector(
             "#monetization-panel",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1823,6 +1846,7 @@ class TestMonetizationUnavailableState:
         assert all(p.entry_premium is not None for p in long_puts)
 
         _assert_renders_cleanly(page, f"{monitor_app_paid_gain.url}/monitor")
+        open_sections(page)
         page.wait_for_selector(
             "#monetization-panel",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1846,6 +1870,7 @@ class TestScenarioLocalGuard:
         before_files = set(monitor_app.export_dir.iterdir())
 
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector("#payoff-curve", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         vol_slider = page.locator('#vol-slider [role="slider"]')
@@ -1878,6 +1903,7 @@ class TestCollapsedPositionTable:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page, skip="position-detail")
         page.wait_for_selector(
             "details.position-detail",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1891,6 +1917,7 @@ class TestCollapsedPositionTable:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page, skip="position-detail")
         page.wait_for_selector(
             "details.position-detail summary",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1906,6 +1933,7 @@ class TestCollapsedPositionTable:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page, skip="position-detail")
         page.wait_for_selector(
             "details.position-detail summary",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -1957,6 +1985,7 @@ class TestCollapsedPositionTable:
     ) -> None:
         """#337: the total row, not a sum of the rendered row strings."""
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page, skip="position-detail")
         page.wait_for_selector(
             "details.position-detail summary",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -2018,6 +2047,7 @@ class TestPageFooter:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(".page-footer", timeout=_PAGE_LOAD_TIMEOUT_MS)
         assert page.locator(".page-footer").is_visible()
 
@@ -2036,6 +2066,7 @@ class TestShapeNotice:
     ) -> None:
         """``monitor_app``'s book has puts but no underlying set."""
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
         page.wait_for_selector(
             ".shape-notice",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -2053,6 +2084,7 @@ class TestShapeNotice:
             f"{monitor_app_conforming.url}/monitor",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
+        open_sections(page)
         # #react-entry-point is the pre-render mount point — it exists in
         # the raw HTML shell before the pathname callback populates the
         # page, so waiting on it alone races the client-side render (the
@@ -2101,3 +2133,31 @@ class TestNoIpsRender:
         assert page.locator("#vol-slider").count() == 0
         assert page.locator("#qty-input").count() == 0
         assert page.locator("#payoff-curve").count() == 0
+
+
+class TestSectionsOpenedByAReader:
+    """9c.5: the panels start closed, and work once opened."""
+
+    def test_the_chart_fills_its_section_once_opened(
+        self,
+        page: Page,
+        monitor_app: MonitorAppHandle,
+    ) -> None:
+        """A chart drawn while hidden must not stay at a default width."""
+        page.set_viewport_size({"width": 1400, "height": 900})
+        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        page.wait_for_selector(
+            "#payoff-curve .js-plotly-plot",
+            state="attached",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        assert not page.locator("#payoff-curve").is_visible()
+
+        open_sections(page)
+        page.wait_for_function(
+            "() => { const box = document.querySelector('#payoff-curve');"
+            " const svg = box.querySelector('.main-svg');"
+            " return svg && box.clientWidth > 0 && Math.abs("
+            "svg.getBoundingClientRect().width - box.clientWidth) < 2; }",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )

@@ -19,6 +19,7 @@ from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.maturity import MaturityBuckets
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
+from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
 
@@ -109,6 +110,7 @@ def layout(
                 ],
                 id=SECTION.anchor_id,
             ),
+            question_line("Which maturities carry the vega?"),
             html.Div(
                 _render_vega_term_panel_logic(
                     portfolio=portfolio,

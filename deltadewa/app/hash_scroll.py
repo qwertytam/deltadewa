@@ -7,10 +7,15 @@ fragment (it is never sent to the server), so this is one inline
 ``clientside_callback``, not an ``assets/*.js`` file, and
 ``tests/test_app/test_hash_scroll_browser.py`` is what checks it.
 
-It is not a scroll-spy (see :mod:`deltadewa.app.section_nav`): it runs once
-when the page content arrives, keeps the section in place while the panels
-above it are still filling in, and stops at the reader's first wheel, touch,
-key or click, or after a few seconds.
+It also opens whatever closed section holds the target (9c.5): the zones and
+panels are collapsed by default, and not every browser opens a disclosure for
+a fragment link by itself, so a contents link could otherwise land on
+nothing. That happens on arrival and on every later fragment change.
+
+It is not a scroll-spy (see :mod:`deltadewa.app.section_nav`). On arrival it
+keeps the section in place while the panels above it are still filling in,
+and stops at the reader's first wheel, touch, key or click, or after a few
+seconds.
 """
 
 from __future__ import annotations
@@ -29,13 +34,43 @@ _STORE_ID: Final = "hash-scroll"
 
 _SCRIPT: Final = """
 function(children) {
+    const reveal = () => {
+        const id = window.location.hash.slice(1);
+        const target = id ? document.getElementById(id) : null;
+        if (!target) {
+            return null;
+        }
+        for (let node = target; node; node = node.parentElement) {
+            if (node.tagName === "DETAILS") {
+                node.open = true;
+            }
+        }
+        target.querySelectorAll(":scope > details").forEach((d) => {
+            d.open = true;
+        });
+        return target;
+    };
+    if (!window.deltadewaReveal) {
+        window.deltadewaReveal = true;
+        window.addEventListener("hashchange", () => {
+            const target = reveal();
+            if (target) {
+                target.scrollIntoView();
+            }
+        });
+        document.addEventListener("click", (event) => {
+            if (event.target.closest("a[href^='#']")) {
+                window.setTimeout(reveal, 0);
+            }
+        });
+    }
     const id = window.location.hash.slice(1);
     if (!children || !id) {
         return window.dash_clientside.no_update;
     }
     const events = ["wheel", "touchstart", "keydown", "mousedown"];
     const align = () => {
-        const target = document.getElementById(id);
+        const target = reveal();
         if (target) {
             target.scrollIntoView();
         }

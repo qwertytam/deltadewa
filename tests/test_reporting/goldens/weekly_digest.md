@@ -19,6 +19,15 @@
   - Since 2026-07-28.
   - How: Record each settlement on /design's Settle form; the expired lot is priced at its intrinsic value until then.
 
+## Where the program stands
+
+IPS compliance: FAIL — Annual carry cost 1.15% vs. target ≤ 1.00% of notional.
+
+| Reading | Value | |
+|---|---|---|
+| Hedge gain | +$1,000 | a |
+| Next roll date | due now |  |
+
 ## What changed
 
 Compared against the snapshot from 2026-07-29.

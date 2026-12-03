@@ -117,6 +117,7 @@ class _Seen:
                 export_dir=tmp_path,
             )
             assert isinstance(rendered.digest.queue, ActionQueue)
+            self.numbers = rendered.digest.numbers
             self.queue = rendered.digest.queue
             self.subject = rendered.digest.headline
             self.digest = rendered.markdown
@@ -181,6 +182,53 @@ class TestOneBookThreeSurfaces:
         if seen.queue.top(Level.DO):
             assert seen.subject.startswith(("DO THIS", "PRICING FEED DOWN"))
         assert "NO ACTION" not in seen.subject
+
+
+def _page_numbers(page: Component) -> dict[str, str]:
+    """Return the five headline values a page rendered, by key."""
+    found: dict[str, str] = {}
+    for node in _walk(page):
+        props = getattr(node, "to_plotly_json", dict)().get("props", {})
+        if "data-number" in props:
+            _label, value, _note = node.children
+            found[props["data-number"]] = value.children
+    return found
+
+
+class TestTheFiveNumbersAgree:
+    """9c.5: /monitor and the digest print one reading of each."""
+
+    def test_monitor_and_digest_print_the_same_five(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        write_book(tmp_path)
+        seen = _Seen(tmp_path, make_provider())
+
+        digest = {number.key: number.value for number in seen.numbers}
+
+        assert len(digest) == 5
+        assert "not measured" not in digest["hedge-gain"]
+        assert _page_numbers(seen.monitor) == digest
+        for number in seen.numbers:
+            assert f"| {number.label} | {number.value} |" in seen.digest
+
+    def test_both_print_the_same_strip_sentence(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        write_book(tmp_path)
+        seen = _Seen(tmp_path, make_provider())
+
+        (strip,) = [
+            node
+            for node in _walk(seen.monitor)
+            if getattr(node, "id", None) == "compliance-strip"
+        ]
+        sentence = strip.children[0].children
+
+        assert sentence.startswith("IPS compliance")
+        assert sentence in seen.digest
 
 
 class TestAFeedDown:
