@@ -17,6 +17,7 @@ from dash import Input, Output, html
 
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.monetization import build_monetization_plan
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -74,7 +75,7 @@ def _monetization_panel_view(plan: MonetizationPlan) -> Component:
         gain_text = (
             fmt.percent(plan.current_gain_pct)
             if plan.current_gain_pct is not None
-            else "n/a"
+            else NO_WORD
         )
         header = html.Tr(
             [

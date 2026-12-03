@@ -533,7 +533,7 @@ class TestBuildProgramReport:
         assert mc.freshness == ledger.freshness_sentence
         assert (mc.alarm is not None) is alarmed
         md = render_markdown(report)
-        assert f"| Data quality | {ledger.freshness_sentence} |" in md
+        assert f"| Prices | {ledger.freshness_sentence} |" in md
         assert ("PRICING FEED DOWN" in md) is alarmed
         assert ("## 6. IPS Compliance (on prices" in md) is alarmed
         assert ("PRICING FEED DOWN" in render_html_body(report)) is alarmed

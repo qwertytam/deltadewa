@@ -27,6 +27,7 @@ from deltadewa.analysis.monitor_scenario import (
     ips_anchor_dials,
 )
 from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.queue_sources import roll_by_day
 from deltadewa.analysis.realized_carry import since_inception
 from deltadewa.analysis.roll_planner import RollAction, leg_action
 from deltadewa.analysis.roll_status import (
@@ -159,7 +160,12 @@ def _realized_cost(state: ProgramState) -> tuple[str, str | None]:
     history = store.load()
     carry = since_inception(history)
     if carry is None:
-        return _NOT_YET, "it takes two weekly marks"
+        return _NOT_YET, (
+            "one weekly mark so far; it takes two"
+            if history.marks
+            else "the position history has not started; it takes two weekly "
+            "marks once it has"
+        )
     if carry.leaves_out_lots:
         return _unmeasured("a lot was unpriced at one of the marks")
     notes = [f"since {carry.start}, before monetization"]
@@ -199,11 +205,17 @@ def _next_roll(
     if count:
         return _unmeasured(lots_not_priced(count))
     if not opens:
-        return "none due", "no long put is held"
+        return "none due", "no long put has a roll date"
     first = min(opens)
-    days = max((first - as_of).days, 0)
+    # The queue's own deadline: the session before a window that opens on a
+    # closed day, so the countdown and "Due by" are one date.
+    due = roll_by_day(first)
+    days = max((due - as_of).days, 0)
     unit = "day" if days == 1 else "days"
-    return f"{days:,} {unit}", f"the next roll window opens {first}"
+    note = f"roll by {due}"
+    if due != first:
+        note += f", before the window opens {first}"
+    return f"{days:,} {unit}", note
 
 
 def build_headline_numbers(

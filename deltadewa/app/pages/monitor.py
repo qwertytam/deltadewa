@@ -62,7 +62,7 @@ from deltadewa.analysis.roll_planner import (
     unplanned_note,
 )
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
-from deltadewa.analysis.vocabulary import VOCABULARY, say
+from deltadewa.analysis.vocabulary import NO_WORD, VOCABULARY, say
 from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
@@ -71,6 +71,7 @@ from deltadewa.app.compliance import (
     verdict_stale_mark,
 )
 from deltadewa.app.ips_notice import build_no_ips_layout
+from deltadewa.app.legend import word_key_block
 from deltadewa.app.market_data import (
     PRICED_ON_QUESTION,
     build_market_data,
@@ -241,7 +242,7 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
     offset_text = (
         f"{result.offset_ratio:.2f}x"
         if result.offset_ratio is not None
-        else "n/a"
+        else NO_WORD
     )
     return [
         html.Div(
@@ -692,7 +693,7 @@ def _decisions_section(
         gain_text = (
             fmt.percent(plan.current_gain_pct)
             if plan.current_gain_pct is not None
-            else "n/a"
+            else NO_WORD
         )
         monetization_children = [
             html.P(
@@ -1198,7 +1199,7 @@ def _answer(read: Callable[[], str]) -> str:
     """
     value, _notice = safe_value(
         read,
-        "Not checked: see the server log.",
+        "Could not be read: see the server log.",
         failed="A panel's answer could not be read.",
     )
     return value
@@ -1219,14 +1220,29 @@ def _numbers_by_key(
     }
 
 
-def _crash_answer(numbers: dict[str, HeadlineNumber]) -> str:
+def _crash_answer(
+    numbers: dict[str, HeadlineNumber],
+    *,
+    stale_mark: str | None,
+) -> str:
     """Answer the crash question from the same figures printed above it."""
     gain, offset = numbers["hedge-gain"], numbers["offset-ratio"]
     if gain.value == NOT_MEASURED:
         return f"{NOT_MEASURED.capitalize()}: {gain.note}."
-    return (
-        f"It gains {gain.value} {gain.note}, offsetting {offset.value} of "
-        "the underlying's loss."
+    rest = (
+        "; there is no underlying loss to offset"
+        if offset.value == NO_WORD
+        else f", offsetting {offset.value} of the underlying's loss"
+    )
+    aged = "" if stale_mark is None else f" (read {stale_mark})"
+    return f"It gains {gain.value} {gain.note}{rest}{aged}."
+
+
+def _stale_mark(app: ProgramDashApp, ips_config: IpsConfig) -> str | None:
+    """Return the mark the compliance strip carries, for what sits by it."""
+    return verdict_stale_mark(
+        app.program_state.resolution,
+        now=program_now(ips_config.program.timezone),
     )
 
 
@@ -1259,7 +1275,12 @@ def _standing_section(
                     "Is the book inside policy, and at what cost?", ""
                 ),
                 _build_compliance_panel(app, ips_config, portfolio),
-                safe_render(lambda: five_numbers(list(numbers().values()))),
+                safe_render(
+                    lambda: five_numbers(
+                        list(numbers().values()),
+                        stale_mark=_stale_mark(app, ips_config),
+                    ),
+                ),
             ],
             className="standing",
         ),
@@ -1322,7 +1343,12 @@ def render(app: ProgramDashApp) -> html.Div:
                 collapsed_section(
                     _SECTION_CRASH_SCENARIO.title,
                     "What does the hedge do in the IPS crash?",
-                    _answer(lambda: _crash_answer(numbers())),
+                    _answer(
+                        lambda: _crash_answer(
+                            numbers(),
+                            stale_mark=_stale_mark(app, ips_config),
+                        ),
+                    ),
                     _build_scenario_explorer_panel(app, ips_config, portfolio),
                 ),
             ),
@@ -1351,6 +1377,7 @@ def render(app: ProgramDashApp) -> html.Div:
                 ),
             ),
             _market_data_section(app, ips_config),
+            word_key_block(),
             _page_footer(),
         ],
         className="page page-monitor",

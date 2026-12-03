@@ -364,7 +364,7 @@ class TestRows:
             mark_note="no mark taken — the mark step failed: boom",
         )
         rows, notes = realized_framing_rows(_framing(section))
-        assert dict(rows)["Realized carry"] == "unavailable"
+        assert dict(rows)["Realized carry"] == "not measured"
         assert notes == [
             "The position history could not be read: events.jsonl:3: malformed",
             "This week: no mark taken — the mark step failed: boom.",

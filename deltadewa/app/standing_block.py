@@ -23,9 +23,17 @@ def _data_key(number: HeadlineNumber) -> dict[str, Any]:
     return {"data-number": number.key}
 
 
-def five_numbers(numbers: Sequence[HeadlineNumber]) -> html.Div:
-    """Return the five figures, each with what it is and what qualifies it."""
-    return html.Div(
+def five_numbers(
+    numbers: Sequence[HeadlineNumber],
+    *,
+    stale_mark: str | None = None,
+) -> html.Div:
+    """Return the five figures, each with what it is and what qualifies it.
+
+    With *stale_mark*, the line the strip and the queue carry stands over the
+    figures too: they are read on the same old prices.
+    """
+    grid = html.Div(
         [
             html.Div(
                 [
@@ -42,4 +50,15 @@ def five_numbers(numbers: Sequence[HeadlineNumber]) -> html.Div:
             for number in numbers
         ],
         className="headline-numbers",
+    )
+    if stale_mark is None:
+        return grid
+    return html.Div(
+        [
+            html.P(
+                f"These figures are read {stale_mark}.",
+                className="env-verdict env-verdict--warn",
+            ),
+            grid,
+        ],
     )

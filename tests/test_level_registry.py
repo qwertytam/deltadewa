@@ -19,9 +19,11 @@ import deltadewa
 from deltadewa.analysis.queue_items import Level
 from deltadewa.analysis.vocabulary import (
     LEGEND,
+    NO_WORD,
     NOT_STATUS,
     VOCABULARY,
     legend_lines,
+    word_key,
 )
 from tests.feed_fixtures import FedProvider, make_provider, write_book
 from tests.test_queue_surfaces_agree import _Seen, _walk
@@ -156,3 +158,29 @@ def test_no_surface_says_an_unregistered_word(
         ("digest", seen.digest),
     ):
         assert set(_CAPITALS.findall(text)) - known == set(), name
+
+
+class TestTheWordKey:
+    """A word a table prints is explained somewhere a reader can open."""
+
+    def test_every_printed_word_has_a_row(self) -> None:
+        listed = {word for word, _levels, _meaning in word_key()}
+
+        for enum, words in VOCABULARY.items():
+            if enum is Level:
+                continue
+            for word in words.values():
+                if word.text not in {"", NO_WORD}:
+                    assert word.text in listed, word.text
+
+    def test_both_pages_carry_it_closed(self, tmp_path: Path) -> None:
+        write_book(tmp_path)
+        seen = _Seen(tmp_path, make_provider())
+
+        for page in (seen.monitor, seen.design):
+            (key,) = [
+                n
+                for n in _walk(page)
+                if getattr(n, "className", None) == "word-key"
+            ]
+            assert not getattr(key, "open", False)

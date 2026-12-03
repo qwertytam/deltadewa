@@ -95,7 +95,7 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 | VIX regime | NORMAL |
 | SKEW percentile | 45th percentile (trailing 1y) |
 | Hedge-cost verdict | FAIR |
-| Data quality | Prices from the 2026-08-04 close. |
+| Prices | Prices from the 2026-08-04 close. |
 | Market readings | CACHED |
 
 ## 4. Return Framing

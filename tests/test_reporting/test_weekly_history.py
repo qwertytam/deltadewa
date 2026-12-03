@@ -139,7 +139,7 @@ def test_unreadable_history_degrades_section_four(export_dir: Path) -> None:
     assert _run(export_dir) == _EXIT_OK
     text = _digest_text(export_dir)
     assert "The position history could not be read:" in text
-    assert "| Realized carry | unavailable |" in text
+    assert "| Realized carry | not measured |" in text
 
 
 def test_empty_book_is_refused_but_still_marked(

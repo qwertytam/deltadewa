@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
+from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
 from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.analysis.vocabulary import NO_WORD
@@ -64,7 +65,7 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
     strike_text = (
         f"{record.target_strike:,.0f}"
         if record.target_strike is not None
-        else "n/a"
+        else NO_WORD
     )
     cost_text = fmt.roll_cost(
         record.roll_up_cost,
@@ -162,7 +163,7 @@ def _plan_group_header_row(
     """
     priced = next((r for r in legs if r.target_strike is not None), None)
     strike_text = (
-        f"target {priced.target_strike:,.0f}" if priced is not None else "n/a"
+        f"target {priced.target_strike:,.0f}" if priced is not None else NO_WORD
     )
     cost_text = fmt.roll_cost(
         None if priced is None else priced.roll_up_cost,
@@ -179,29 +180,45 @@ def _plan_group_header_row(
     )
 
 
-def _plan_answer(records: list[RollPlanRecord]) -> str:
-    """Count what the plan's own rows below say."""
+def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
+    """Count what the plan's own rows below say.
+
+    "No" is never said with a lot unpriced: the time trigger needs only the
+    contract's terms, and the plan has no row for that lot.
+    """
     expired = sum(r.verdict is RollVerdict.EXPIRED for r in records)
     now = sum(r.action is RollAction.ROLL_NOW for r in records)
     dated = sum(r.action is RollAction.ROLL_BY for r in records)
     deferred = sum(r.action is RollAction.DELAY for r in records)
     asks = [
-        text
-        for count, text in (
-            (now, f"{now} at ROLL NOW"),
-            (dated, f"{dated} to roll by a date"),
-            (expired, f"{expired} expired and not settled"),
+        f"{count} {'leg' if count == 1 else 'legs'} {phrase}"
+        for count, phrase in (
+            (now, "at ROLL NOW"),
+            (dated, "to roll by a date"),
+            (expired, "expired and not settled"),
         )
         if count
     ]
     if asks:
-        return f"Yes: {', '.join(asks)} (legs)."
+        return f"Yes: {', '.join(asks)}."
     if deferred:
-        return f"Not yet: {deferred} deferred."
-    return "No: no priced leg is at ROLL NOW or ROLL BY."
+        noun = "leg" if deferred == 1 else "legs"
+        return f"Not yet, but watch: {deferred} {noun} deferred."
+    if unpriced:
+        return f"Not checked: {lots_not_priced(unpriced)}."
+    if any(
+        r.action is None and r.verdict in {RollVerdict.REVIEW, RollVerdict.ROLL}
+        for r in records
+    ):
+        return "Not yet, but watch: a graded leg has no plan of its own, below."
+    return "No."
 
 
-def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
+def _roll_plan_panel_view(
+    records: list[RollPlanRecord],
+    *,
+    unpriced: int = 0,
+) -> Component:
     """Render the per-put roll plan: action, proposal, and reasoning.
 
     Deliberately a separate panel from the roll status table below it,
@@ -235,7 +252,7 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
     )
     question = question_line(
         "Do any legs need rolling, and to what?",
-        _plan_answer(records),
+        _plan_answer(records, unpriced=unpriced),
     )
     if not records:
         return html.Div(
@@ -254,7 +271,7 @@ def _roll_plan_panel_view(records: list[RollPlanRecord]) -> Component:
             html.Th("Action"),
             html.Th("Position"),
             html.Th("Target strike"),
-            html.Th("Roll-up cost (structure, netted)"),
+            html.Th("Roll-up cost (structure, netted; + is paid)"),
             html.Th("Gamma / theta"),
             html.Th("Reasoning"),
         ],
@@ -293,6 +310,7 @@ def _render_roll_plan_panel_logic(
             "No roll plan for",
             lambda: _roll_plan_panel_view(
                 build_roll_plan(portfolio, ips_config),
+                unpriced=len(portfolio.unpriced_legs),
             ),
         ),
     )

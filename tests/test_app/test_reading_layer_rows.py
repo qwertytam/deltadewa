@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
     from deltadewa.app.factory import ProgramDashApp
 
-_NOTE = "Roll plan: short put — no standalone roll recommendation (#333)."
+_NOTE = "Roll plan: short put — no standalone roll recommendation."
 
 
 @pytest.fixture

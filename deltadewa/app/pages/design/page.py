@@ -42,6 +42,7 @@ from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.queue_items import Level, QueueUnavailable
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.ips_notice import build_no_ips_layout
+from deltadewa.app.legend import word_key_block
 from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.queue_block import (
@@ -228,16 +229,19 @@ def _zone_state(
     def _read() -> tuple[bool, str]:
         outcome = queue()
         if isinstance(outcome, QueueUnavailable):
-            return False, "Not checked: the action queue could not be built."
+            return (
+                False,
+                "Could not be read: the action queue could not be built.",
+            )
         count = _pointing_at(outcome, anchors)
         if not count:
             return False, "Nothing above points here."
         items = "item above points" if count == 1 else "items above point"
-        return True, f"Yes: {count} {items} here."
+        return True, f"{count} {items} here."
 
     value, _notice = safe_value(
         _read,
-        (False, "Not checked: see the server log."),
+        (False, "Could not be read: see the server log."),
         failed="A zone's answer could not be read.",
     )
     return value
@@ -504,6 +508,7 @@ def render(app: ProgramDashApp) -> html.Div:
             book_zone,
             planning_zone,
             exploration_zone,
+            word_key_block(),
             _page_footer(),
         ],
         className="page page-design",

@@ -830,7 +830,7 @@ def _exclusion_reason(
             "short leg — rolls with its structure, priced in the "
             "structure's netted cost"
             if structure.is_spread
-            else "short put — no standalone roll recommendation (#333)"
+            else "short put — no standalone roll recommendation"
         )
     return None
 

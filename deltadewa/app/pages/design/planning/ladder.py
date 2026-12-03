@@ -490,7 +490,11 @@ def layout(
                 [SECTION.title, basis_chip(basis_crash_skew)],
                 id=SECTION.anchor_id,
             ),
-            question_line("What would each strike cost on its own?"),
+            question_line(
+                "What would each strike cost on its own?",
+                "Each row says whether that strike alone fits the budget and "
+                "the band; none is a recommendation.",
+            ),
             html.Div(
                 [
                     html.Div(

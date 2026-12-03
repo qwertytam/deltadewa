@@ -22,7 +22,7 @@ from deltadewa.analysis.roll_planner import (
     unplanned_note,
 )
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
-from deltadewa.analysis.vocabulary import say
+from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -49,11 +49,11 @@ SECTION: Final[SectionSpec] = SectionSpec(
 
 
 def _otm_pair_text(moneyness: MoneynessDrift) -> str:
-    """Format "entry OTM% / current OTM%", entry as "n/a" when unrecorded."""
+    """Format "entry OTM% / current OTM%", entry as NO_WORD when unrecorded."""
     entry = (
         fmt.signed_percent(moneyness.entry_otm_pct)
         if moneyness.entry_otm_pct is not None
-        else "n/a"
+        else NO_WORD
     )
     return f"{entry} / {fmt.signed_percent(moneyness.current_otm_pct)}"
 
@@ -83,7 +83,7 @@ def _leg_convexity_text(record: RollStatusRecord) -> str:
     """
     contribution = record.leg_convexity_contribution_pct
     if contribution is None:
-        return "n/a"
+        return NO_WORD
     return f"{contribution:+.2f} pp"
 
 

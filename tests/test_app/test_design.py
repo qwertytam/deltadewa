@@ -2464,7 +2464,7 @@ class TestMarketEnvironmentPanel:
 
         text = _collect_text(self._panel(tmp_path, env))
 
-        assert text.count("unavailable") >= 3
+        assert text.count("not measured") >= 3
         assert "Vol regime" in text
         assert "Skew percentile" in text
         assert "Forward variance" in text

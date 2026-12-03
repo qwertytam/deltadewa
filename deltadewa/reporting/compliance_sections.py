@@ -20,6 +20,7 @@ from deltadewa.analysis.convexity_band import (
 from deltadewa.analysis.crash_payoff import compute_crash_convexity
 from deltadewa.analysis.crash_repricing import CrashShock
 from deltadewa.analysis.maturity import MaturityBuckets
+from deltadewa.analysis.vocabulary import say
 from deltadewa.reporting.program_report import (
     build_cost_section,
     build_protection_section,
@@ -121,7 +122,10 @@ def compliance_sentence(
     )
     if standing is ComplianceStanding.PASS:
         return (
-            f"{lead}: PASS — {_metric_list(compliance)} all within policy.",
+            (
+                f"{lead}: {say(standing)} — {_metric_list(compliance)} all "
+                "within policy."
+            ),
             "pass",
         )
     if standing is ComplianceStanding.INCOMPLETE:
@@ -137,7 +141,7 @@ def compliance_sentence(
         )
         return (
             (
-                f"{lead}: INCOMPLETE — {found} {', '.join(unmeasured)} "
+                f"{lead}: {say(standing)} — {found} {', '.join(unmeasured)} "
                 f"{COULD_NOT_BE_MEASURED}."
             ),
             "incomplete",
@@ -147,7 +151,7 @@ def compliance_sentence(
         for row in compliance.rows
         if row.passes is False
     ]
-    text = f"{lead}: FAIL — " + "; ".join(clauses) + "."
+    text = f"{lead}: {say(standing)} — " + "; ".join(clauses) + "."
     if compliance.unmeasured_metrics:
         text += (
             f" {NOT_MEASURED.capitalize()}: "

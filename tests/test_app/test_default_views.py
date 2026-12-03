@@ -165,7 +165,7 @@ class TestDesign:
         zones = _collapsibles(design.render(app))
 
         assert not any(is_open for is_open, _ in zones.values())
-        assert "Not checked" in zones["Planning"][1]
+        assert "Could not be read" in zones["Planning"][1]
 
 
 class TestThePanelsAsk:

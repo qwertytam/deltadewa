@@ -111,7 +111,7 @@ _FLAG_REASONS: Final[dict[MatchFlag, str]] = {
     MatchFlag.ABSENT: "not listed on the chain",
     MatchFlag.ZERO_BID: "no bid",
     MatchFlag.NO_ASK: "no ask",
-    MatchFlag.WIDE: "spread too wide",
+    MatchFlag.WIDE: "spread too wide to price from",
     MatchFlag.CROSSED: "bid above ask",
     MatchFlag.NO_SOLVE: "no volatility reproduces the mid",
     MatchFlag.STALE_QUOTE: "quote past the feed-down limit",

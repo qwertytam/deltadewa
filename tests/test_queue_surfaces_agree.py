@@ -24,18 +24,28 @@ from deltadewa.app import queue_block
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages import design, monitor
 from deltadewa.clock import program_trading_date
-from deltadewa.marketdata import default_cache_dir, write_cache_manifest
+from deltadewa.marketdata import (
+    Source,
+    default_cache_dir,
+    write_cache_manifest,
+)
 from deltadewa.reporting.weekly_report import (
     build_and_render,
     build_unpriced_notice,
 )
+from tests.clock_helpers import days_from_today
 from tests.feed_fixtures import (
+    FRED_PCT,
+    STRIKES,
     FedProvider,
+    fed_chain,
     feed_ips,
+    leg_expiry,
     load_state,
     make_provider,
     write_book,
 )
+from tests.layout_helpers import collect_text
 
 if TYPE_CHECKING:
     from datetime import date
@@ -299,3 +309,31 @@ class TestWeeksAgreeBetweenDigests:
         assert _page_keys(page.monitor) == [
             i.key for i in digest_week.queue.items
         ]
+
+
+class TestOldPricesAreSaidBesideTheFiveNumbers:
+    """The figures are read on the same prices as the strip they sit under."""
+
+    def test_both_surfaces_mark_them(self, tmp_path: Path) -> None:
+        write_book(tmp_path)
+        # The only chain there is was taken two weeks ago.
+        old = FedProvider(
+            chains={
+                "SPX": fed_chain(
+                    leg_expiry().date(),
+                    STRIKES,
+                    program_day=days_from_today(-14),
+                ),
+            },
+            rates={"DGS1": FRED_PCT},
+            feed_source=Source.STALE,
+        )
+        seen = _Seen(tmp_path, old)
+
+        page = collect_text(seen.monitor)
+
+        assert seen.subject.startswith("PRICING FEED DOWN")
+        assert "These figures are read on prices" in page
+        assert "These figures are read on prices" in seen.digest
+        assert "(read on prices" in page  # the crash answer
+        assert "a quiet week" not in seen.digest

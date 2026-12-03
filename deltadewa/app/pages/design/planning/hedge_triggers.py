@@ -115,6 +115,12 @@ def _hedge_triggers_panel_view(triggers: HedgeTriggerSet) -> Component:
                 className="trigger-actions",
             ),
         )
+        children.append(
+            html.P(
+                "Triggers only: the queue above says what the program needs.",
+                className="plain-language",
+            ),
+        )
     elif any(t.status is TriggerStatus.UNAVAILABLE for t in triggers):
         children.append(
             html.P(
@@ -143,11 +149,15 @@ def _triggers_answer(triggers: HedgeTriggerSet) -> str:
     """Answer from the same readings the table below shows."""
     asking = sum(t.status is TriggerStatus.ACTION for t in triggers)
     if asking:
-        noun = "trigger is" if asking == 1 else "triggers are"
-        return f"Worth a look: {asking} {noun} past its band."
+        past = (
+            "trigger is past its band"
+            if asking == 1
+            else "triggers are past their bands"
+        )
+        return f"Worth a look: {asking} {past}."
     if any(t.status is TriggerStatus.UNAVAILABLE for t in triggers):
         return "Not fully checked: a trigger could not be read."
-    return "Yes, on these triggers."
+    return "It is, on these triggers."
 
 
 def _render_hedge_triggers_panel_logic(

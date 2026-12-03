@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from dash import html
 
-from deltadewa.analysis.vocabulary import LEGEND
+from deltadewa.analysis.vocabulary import LEGEND, word_key
 
-__all__ = ["legend_block"]
+__all__ = ["legend_block", "word_key_block"]
 
 
 def legend_block() -> html.Ul:
@@ -24,4 +24,44 @@ def legend_block() -> html.Ul:
             for level, meaning in LEGEND
         ],
         className="level-legend",
+    )
+
+
+def word_key_block() -> html.Details:
+    """Return every status word with its level and meaning, closed."""
+    rows = [
+        html.Tr(
+            [
+                html.Td(word),
+                html.Td(
+                    ", ".join(
+                        "detail only" if level is None else level.value
+                        for level in levels
+                    ),
+                ),
+                html.Td(meaning),
+            ],
+        )
+        for word, levels, meaning in word_key()
+    ]
+    return html.Details(
+        [
+            html.Summary("What each word means"),
+            html.Table(
+                [
+                    html.Thead(
+                        html.Tr(
+                            [
+                                html.Th("Word"),
+                                html.Th("What it asks of you"),
+                                html.Th("Meaning"),
+                            ],
+                        ),
+                    ),
+                    html.Tbody(rows),
+                ],
+                className="planning-table",
+            ),
+        ],
+        className="word-key",
     )

@@ -23,13 +23,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.compliance import ComplianceStanding, HedgeDirection
+from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     NOT_MEASURED,
     ConvexityGrade,
 )
-from deltadewa.analysis.decision_matrix import DecisionVerdict, HedgeAdequacy
+from deltadewa.analysis.decision_matrix import DecisionVerdict
 from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
 from deltadewa.analysis.hedge_triggers import TriggerStatus
 from deltadewa.analysis.liquidity import OpenInterestGrade, SpreadGrade
@@ -57,6 +57,7 @@ __all__ = [
     "legend_lines",
     "level_of",
     "say",
+    "word_key",
 ]
 
 #: What a surface prints when there is nothing to show. "Not measured" is
@@ -114,11 +115,16 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         member: Word(member.value, member, gloss) for member, gloss in LEGEND
     },
     RollVerdict: {
-        RollVerdict.HOLD: Word("HOLD", _QUIET, "no trigger has fired"),
+        RollVerdict.HOLD: Word(
+            "HOLD",
+            _QUIET,
+            "no trigger has fired; one that cannot be measured does not fire",
+        ),
         RollVerdict.MONITOR: Word(
             "MONITOR",
             _QUIET,
-            "a reading is approaching its trigger",
+            "worth watching, near a trigger or over the convexity band; no "
+            "roll is asked",
         ),
         RollVerdict.REVIEW: Word("REVIEW", _LOOK, "a trigger has fired"),
         RollVerdict.ROLL: Word(
@@ -212,19 +218,6 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "market timing could not be judged",
         ),
     },
-    HedgeAdequacy: {
-        HedgeAdequacy.UNDER: Word("UNDER", None, "less hedge than the band"),
-        HedgeAdequacy.ADEQUATE: Word("ADEQUATE", None, "hedge inside the band"),
-        HedgeAdequacy.OVER: Word("OVER", None, "more hedge than the band"),
-    },
-    HedgeDirection: {
-        HedgeDirection.ADD: Word("add", None, "the row wants more hedge"),
-        HedgeDirection.REDUCE: Word(
-            "reduce",
-            None,
-            "the row wants less hedge",
-        ),
-    },
     EfficiencyVerdict: {
         EfficiencyVerdict.POOR: Word(
             "POOR",
@@ -243,9 +236,9 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         ),
     },
     RegimeLabel: {
-        RegimeLabel.LOW: Word("LOW", None, "VIX under the IPS band"),
-        RegimeLabel.NORMAL: Word("NORMAL", None, "VIX inside the IPS band"),
-        RegimeLabel.HIGH: Word("HIGH", None, "VIX over the IPS band"),
+        RegimeLabel.LOW: Word("LOW", None, "VIX low in, or under, the band"),
+        RegimeLabel.NORMAL: Word("NORMAL", None, "VIX mid-way up the band"),
+        RegimeLabel.HIGH: Word("HIGH", None, "VIX high in, or over, the band"),
     },
     TermShape: {
         TermShape.CONTANGO: Word(
@@ -291,7 +284,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "never quoted, so solved from its opening price",
         ),
         InputOrigin.OVERRIDE: Word(
-            "Your override",
+            "Override",
             _LOOK,
             "a value you set in place of the feed's",
         ),
@@ -325,7 +318,9 @@ NOT_STATUS: Final[dict[str, str]] = {
     "EditKind": "what a book edit was",
     "EntryKind": "which form an entry came from",
     "ExerciseStyle": "a contract's terms",
-    "ExpiryBucketLabel": "internal: the panel prints day ranges",
+    "ExpiryBucketLabel": "internal: the panel prints plain phrases",
+    "HedgeAdequacy": "internal: the decision's prose says it",
+    "HedgeDirection": "internal: the queue says Add or Reduce",
     "FillKind": "what a trade was",
     "ItemSource": "internal: where a queue item came from",
     "LadderSource": "internal: where a ladder's rungs came from",
@@ -360,6 +355,33 @@ def level_of(member: StrEnum) -> Level | None:
 
     """
     return VOCABULARY[type(member)][member].level
+
+
+def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
+    """Return every printed word once, with its level and what it means.
+
+    A word two enums share (``OK``, ``MONITOR``) is one row carrying both
+    meanings. A word that prints as nothing, or as the dash, has no row, and
+    the three levels are the legend's.
+
+    Returns:
+        ``(word, levels, meaning)`` rows in alphabetical order.
+
+    """
+    levels: dict[str, dict[Level | None, None]] = {}
+    glosses: dict[str, dict[str, None]] = {}
+    for enum, words in VOCABULARY.items():
+        if enum is Level:
+            continue
+        for word in words.values():
+            if word.text in {"", NO_WORD}:
+                continue
+            levels.setdefault(word.text, {})[word.level] = None
+            glosses.setdefault(word.text, {})[word.gloss] = None
+    return tuple(
+        (text, tuple(levels[text]), "; or ".join(glosses[text]))
+        for text in sorted(levels, key=str.lower)
+    )
 
 
 def legend_lines() -> tuple[str, ...]:

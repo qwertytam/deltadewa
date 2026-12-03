@@ -171,7 +171,7 @@ def roll_answer(outcome: QueueOutcome, *, unpriced_lots: int) -> str:
 
     """
     if not isinstance(outcome, ActionQueue):
-        return "Not checked: the action queue could not be built."
+        return "Could not be read: the action queue could not be built."
     rolls = [
         item
         for item in outcome.items
@@ -181,7 +181,10 @@ def roll_answer(outcome: QueueOutcome, *, unpriced_lots: int) -> str:
         first = rolls[0]
         by = "" if first.by is None else f", by {first.by.isoformat()}"
         more = f" (+{len(rolls) - 1} more above)" if len(rolls) > 1 else ""
-        lead = "Yes" if first.level is Level.DO else "Not yet, but watch"
+        # A dated roll is a yes with its date (B4); a deferral or a check
+        # with no date is not yet.
+        asked = first.level is Level.DO or first.by is not None
+        lead = "Yes" if asked else "Not yet, but watch"
         return f"{lead}: {first.what}{by}{more}."
     if unpriced_lots:
         return f"Not checked: {lots_not_priced(unpriced_lots)}."

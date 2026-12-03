@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from dash import Input, Output, html
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.crash_payoff import book_convexity_grading
 from deltadewa.analysis.decision_matrix import (
     decision_matrix,
@@ -94,7 +95,7 @@ def _env_unavailable_row(label: str, why: str) -> Component:
     """
     return _env_metric_row(
         label=label,
-        headline="unavailable",
+        headline=NOT_MEASURED,
         detail=why,
     )
 
@@ -286,7 +287,7 @@ def format_timing_step(
     # new label still reads as words rather than a Python identifier.
     name = fmt.name if fmt is not None else step.label.replace("_", " ")
     if step.value is None:
-        value_text = "unavailable"
+        value_text = NOT_MEASURED
     elif fmt is not None:
         value_text = fmt.value(step.value, market_env)
     else:
@@ -336,7 +337,7 @@ def _market_env_panel_view(
     cost_text = (
         say(market_env.hedge_cost_verdict)
         if market_env.hedge_cost_verdict is not None
-        else "unavailable"
+        else NOT_MEASURED
     )
     return html.Div(
         [

@@ -396,6 +396,14 @@ def _convexity_row(
     )
 
 
+def _all_checks(compliance: IpsComplianceSection) -> bool | None:
+    """Pass, fail, or not measured: never FAIL for a row nothing could read."""
+    standing = compliance.standing
+    if standing is ComplianceStanding.INCOMPLETE:
+        return None
+    return standing is ComplianceStanding.PASS
+
+
 def _scorecard_table(
     baseline: Scorecard,
     proposal: Scorecard,
@@ -447,11 +455,11 @@ def _scorecard_table(
                 html.Td("All IPS checks above"),
                 html.Td("every row passes"),
                 html.Td(
-                    _badge(baseline.compliance.all_pass),
+                    _badge(_all_checks(baseline.compliance)),
                     className="scorecard-cell",
                 ),
                 html.Td(
-                    _badge(proposal.compliance.all_pass),
+                    _badge(_all_checks(proposal.compliance)),
                     className="scorecard-cell",
                 ),
             ],

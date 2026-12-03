@@ -1519,7 +1519,7 @@ def realized_framing_rows(
     if section is None:  # pragma: no cover - callers check first
         return rows, notes
     if section.status is RealizedStatus.UNREADABLE:
-        rows.append(("Realized carry", "unavailable"))
+        rows.append(("Realized carry", NOT_MEASURED))
         notes.append(f"The position history could not be read: {section.error}")
     elif section.status is RealizedStatus.NOT_STARTED:
         rows.append(("Realized carry", "not started"))
@@ -1749,7 +1749,7 @@ def _market_context_markdown(mc: MarketContextSection) -> list[str]:
         f"| VIX regime | {mc.regime_label or '—'} |",
         f"| SKEW percentile | {skew_str} |",
         f"| Hedge-cost verdict | {mc.hedge_cost_verdict or '—'} |",
-        f"| Data quality | {mc.freshness} |",
+        f"| Prices | {mc.freshness} |",
         f"| Market readings | {mc.market_readings_quality} |",
         "",
     ]
@@ -1792,7 +1792,7 @@ def _market_context_html(mc: MarketContextSection) -> str:
 <tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
 <tr><td>Hedge-cost verdict</td>\
 <td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
-<tr><td>Data quality</td><td>{escape(mc.freshness)}</td></tr>
+<tr><td>Prices</td><td>{escape(mc.freshness)}</td></tr>
 <tr><td>Market readings</td>\
 <td>{escape(mc.market_readings_quality)}</td></tr>
 </table>

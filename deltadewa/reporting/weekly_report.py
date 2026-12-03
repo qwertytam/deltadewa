@@ -824,18 +824,45 @@ def _roll_legs_html(rows: tuple[RollLegRow, ...]) -> str:
 
 def _standing_sentence(digest: WeeklyDigest) -> str:
     """Say the compliance strip, marked stale as §6 is."""
-    context = digest.report.market_context
     sentence, _kind = compliance_sentence(
         digest.report.ips_compliance,
-        stale_mark=stale_verdict_mark(context.alarm, context.old_quotes),
+        stale_mark=_stale_mark(digest),
     )
     return sentence
+
+
+def _stale_mark(digest: WeeklyDigest) -> str | None:
+    """Return what a reading on old prices carries beside it, if anything."""
+    context = digest.report.market_context
+    return stale_verdict_mark(context.alarm, context.old_quotes)
+
+
+def _aged_line(digest: WeeklyDigest) -> str | None:
+    """Say the five numbers rest on old prices, when they do."""
+    mark = _stale_mark(digest)
+    return None if mark is None else f"These figures are read {mark}."
+
+
+def _quiet_week(digest: WeeklyDigest) -> str:
+    """Say nothing changed, and on what: old prices cannot show a change."""
+    mark = _stale_mark(digest)
+    if mark is not None:
+        return (
+            f"No threshold crossing or material move is recorded, read {mark}."
+        )
+    return (
+        "No changes crossed a threshold this week, and no material moves "
+        "either — a quiet week."
+    )
 
 
 def _standing_markdown(digest: WeeklyDigest) -> list[str]:
     """Render "Where the program stands": the strip, then the five numbers."""
     lines = ["## Where the program stands", "", _standing_sentence(digest), ""]
     if digest.numbers:
+        aged = _aged_line(digest)
+        if aged is not None:
+            lines += [f"> ⚠ {aged}", ""]
         lines += ["| Reading | Value | |", "|---|---|---|"]
         lines += [
             f"| {n.label} | {n.value} | {n.note or ''} |"
@@ -853,6 +880,9 @@ def _standing_html(digest: WeeklyDigest) -> str:
         for n in digest.numbers
     )
     table = f"\n<table>{rows}</table>" if rows else ""
+    aged = _aged_line(digest)
+    if aged is not None and rows:
+        table = f"\n<p><strong>{escape(aged)}</strong></p>{table}"
     return (
         "<h2>Where the program stands</h2>\n"
         f"<p>{escape(_standing_sentence(digest))}</p>{table}"
@@ -911,13 +941,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
         if moves_md:
             lines.append(moves_md)
         if not diff.crossings and not diff.material_moves:
-            lines += [
-                (
-                    "No changes crossed a threshold this week, and no "
-                    "material moves either — a quiet week."
-                ),
-                "",
-            ]
+            lines += [_quiet_week(digest), ""]
 
     lines += _roll_legs_markdown(digest.roll_legs)
     unpriced = digest.report.cost.unpriced_lots
@@ -985,8 +1009,7 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
             diff.material_moves,
         )
         quiet_html = (
-            "<p>No changes crossed a threshold this week, and no "
-            "material moves either &mdash; a quiet week.</p>"
+            f"<p>{escape(_quiet_week(digest))}</p>"
             if not diff.crossings and not diff.material_moves
             else ""
         )

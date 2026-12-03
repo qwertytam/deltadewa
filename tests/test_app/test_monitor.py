@@ -958,7 +958,7 @@ class TestPanelIsolation:
         # answer says it was not checked rather than answering.
         details = _find_by_class(layout, "collapsible market-data-details")
         assert details is not None
-        assert "Not checked" in collect_text(details.children[0])
+        assert "Could not be read" in collect_text(details.children[0])
         assert "panel-notice" in str(details.children[1:])
         assert _find_component(layout, "compliance-strip") is not None
         assert _find_component(layout, "shape-notice") is not None
