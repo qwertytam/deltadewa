@@ -346,6 +346,29 @@ class SizedLadder:
         )
 
     @property
+    def carry_headroom(self) -> float:
+        """Annual carry budget left over, in dollars; negative is over."""
+        return self.basis.carry_budget - self.implied_annual_carry
+
+    @property
+    def max_affordable_contracts(self) -> int | None:
+        """Most contracts the carry budget supports at these weights.
+
+        :func:`~deltadewa.analysis.sizing.size_from_unit` on the weighted
+        ladder unit, as sizing uses it, so a one-rung ladder gives
+        ``size_hedge``'s figure. ``None`` when the unit costs no carry, so no
+        count is the limit.
+        """
+        weights = self.ladder.normalized_weights
+        unit_carry = sum(
+            w * r.metrics.per_contract_carry
+            for w, r in zip(weights, self.rungs, strict=True)
+        )
+        if unit_carry <= 0.0:
+            return None
+        return math.floor(self.basis.carry_budget / unit_carry)
+
+    @property
     def covers_offset(self) -> bool:
         """Whether the ladder's crash value meets the required offset."""
         return self.combined_crash_value >= self.basis.required_crash_offset

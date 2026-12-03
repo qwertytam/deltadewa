@@ -84,9 +84,6 @@ from .planning.roll_plan import _roll_plan_row as _roll_plan_row
 from .planning.roll_status import (
     _render_roll_panel_logic as _render_roll_panel_logic,
 )
-from .planning.sizing import (
-    _render_sizing_panel_logic as _render_sizing_panel_logic,
-)
 from .trades import CLOSE as CLOSE
 from .trades import ROLL as ROLL
 from .trades import SETTLE as SETTLE

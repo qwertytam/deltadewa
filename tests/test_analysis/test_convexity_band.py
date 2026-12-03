@@ -344,7 +344,7 @@ class TestEveryConvexityBandBarTakesTheGrade:
                 ):
                     offenders.append(f"{path.name}:{node.lineno}")
 
-        assert checked >= 2, "the guard found no convexity band bars to check"
+        assert checked >= 1, "the guard found no convexity band bars to check"
         assert not offenders, offenders
 
 

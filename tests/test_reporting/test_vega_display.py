@@ -27,7 +27,7 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrading,
     classify_band,
 )
-from deltadewa.app.pages.design.planning import sizing as sizing_panel
+from deltadewa.app.pages.design.planning import vega_block
 from deltadewa.ips_config import IpsVega
 from deltadewa.reporting.program_report import (
     VegaSection,
@@ -125,7 +125,7 @@ class TestTheEdgesAreGradedAndDisplayed:
         )
         ips = dataclasses.replace(_ips(), vega=_BAND)
 
-        panel = sizing_panel._vega_sufficiency_block(FlatVolPortfolio(), ips)
+        panel = vega_block.vega_sufficiency_block(FlatVolPortfolio(), ips)
         text = _all_text(panel)
 
         assert f"moves {shown} of total portfolio value" in text, name

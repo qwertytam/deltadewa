@@ -74,7 +74,6 @@ from deltadewa.app.compliance import (
     compliance_strip,
     scorecard,
 )
-from deltadewa.app.pages.design.planning.sizing import _convexity_verdict
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import (
     IpsBudget,
@@ -452,14 +451,6 @@ class TestComputedSurfacesAgreeWithTheReferee:
         assert sized.meets_convexity_target is referee.meets
         assert sized.achieved_convexity.grade is referee.grade
         assert cell.achieved_convexity.grade is cell_referee(cell, ips)
-        assert (
-            _convexity_verdict(sized)
-            == {
-                ConvexityGrade.WITHIN: "within",
-                ConvexityGrade.BELOW: "below",
-                ConvexityGrade.ABOVE: "above",
-            }[referee.grade]
-        )
 
 
 def cell_referee(cell: GridCell, ips: IpsConfig) -> ConvexityGrade:
@@ -692,9 +683,9 @@ class TestAnEmptyBookIsUnmeasuredOnVegaToo:
 
     def test_the_design_vega_panel_says_it_could_not_measure(self) -> None:
         """Its ``value is None`` branch used to be marked unreachable."""
-        from deltadewa.app.pages.design.planning import sizing as sizing_panel
+        from deltadewa.app.pages.design.planning import vega_block
 
-        block = sizing_panel._vega_sufficiency_block(_empty_book(), _ips())
+        block = vega_block.vega_sufficiency_block(_empty_book(), _ips())
         text = _all_text(block)
 
         assert COULD_NOT_BE_MEASURED in text
@@ -715,16 +706,14 @@ def _all_text(component: Any) -> str:
 class TestGrossSizingIsDisclosedBesideEveryCoversTheOffset:
     """#436 (decided GROSS): the caveat sits where the claim is made."""
 
-    def test_the_sizing_panel_carries_the_note(self) -> None:
-        from deltadewa.app.pages.design.planning import sizing as sizing_panel
+    def test_the_ladder_composer_carries_the_note(self) -> None:
+        from deltadewa.app.pages.design.planning import ladder_composer
 
-        result = size_hedge(
-            _book(),
-            _ips(),
-            candidate_pct_otm=10.0,
-            candidate_maturity_years=1.0,
+        panel = ladder_composer._render_composer_logic(
+            portfolio=_book(),
+            ips_config=_ips(),
+            rungs_raw="10@1.0",
         )
-        panel = sizing_panel._sizing_panel_view(result, _ips())
 
         assert GROSS_SIZING_NOTE in _all_text(panel)
 
@@ -733,23 +722,22 @@ class TestGrossSizingIsDisclosedBesideEveryCoversTheOffset:
 
         assert GROSS_SIZING_NOTE in ladder_panel._ALONE_NOTE
 
-    def test_a_zero_offset_candidate_is_not_called_below_target(self) -> None:
+    def test_a_zero_offset_ladder_is_not_called_below_target(self) -> None:
         """No contracts needed is not an under-hedge (false-green audit)."""
-        from deltadewa.app.pages.design.planning import sizing as sizing_panel
+        from deltadewa.app.pages.design.planning import ladder_composer
 
         generous = replace(
             _ips(),
             drawdown=replace(_ips().drawdown, max_tolerance_pct=90.0),
         )
-        result = size_hedge(
-            _book(),
-            generous,
-            candidate_pct_otm=10.0,
-            candidate_maturity_years=1.0,
+        text = _all_text(
+            ladder_composer._render_composer_logic(
+                portfolio=_book(),
+                ips_config=generous,
+                rungs_raw="10@1.0",
+            ),
         )
-        text = _all_text(sizing_panel._sizing_panel_view(result, generous))
 
-        assert result.contracts_needed == 0
         assert "No contracts are needed" in text
         assert "below target" not in text
         assert GROSS_SIZING_NOTE not in text
@@ -826,38 +814,6 @@ def _all_marker_classes(component: Any) -> list[str]:
 
 class TestBandMarkersFollowTheGrade:
     """#434: every convexity band bar's colour is the referee's grade."""
-
-    @pytest.mark.parametrize(
-        ("side", "expected"),
-        [
-            ("at_min", "band-marker--within"),
-            ("at_max", "band-marker--within"),
-            ("below", "band-marker--outside"),
-            ("above", "band-marker--outside"),
-        ],
-    )
-    def test_the_sizing_panel_bar(self, side: str, expected: str) -> None:
-        from deltadewa.app.pages.design.planning import sizing as sizing_panel
-
-        reading = TestComputedSurfacesAgreeWithTheReferee._reading()
-        band = {
-            "at_min": (reading, reading + 10.0),
-            "at_max": (reading - 10.0, reading),
-            "below": (reading + 1e-6, reading + 10.0),
-            "above": (reading - 10.0, reading - 1e-6),
-        }[side]
-        ips = TestComputedSurfacesAgreeWithTheReferee._with_band(*band)
-        result = size_hedge(
-            _book(),
-            ips,
-            candidate_pct_otm=10.0,
-            candidate_maturity_years=1.0,
-        )
-        panel = sizing_panel._sizing_panel_view(result, ips)
-        # The carry bar comes first; the convexity bar is the last band bar.
-        classes = _all_marker_classes(panel)
-
-        assert expected in classes[-1]
 
     def test_the_monitor_roll_row_bar(self) -> None:
         from deltadewa.app.pages import monitor
@@ -1103,26 +1059,17 @@ class TestUnmeasuredIsSaidTheSameWayEverywhere:
         assert row.action is not None
         assert row.action.endswith(UNMEASURED_NOT_BREACHING)
 
-    def test_the_sizing_and_grid_words_use_the_shared_phrase(self) -> None:
+    def test_the_grid_words_use_the_shared_phrase(self) -> None:
         from deltadewa.app.pages.design.planning import ladder as grid
-        from deltadewa.app.pages.design.planning import sizing as panel
 
-        sized = size_hedge(
-            _book(),
-            _ips(),
-            candidate_pct_otm=10.0,
-            candidate_maturity_years=1.0,
-        )
         unmeasured = grade_convexity(
             None, _ips().convexity, at_shock_pct=_DEPTH
         )
-        result = replace(sized, achieved_convexity=unmeasured)
         cell = replace(
             TestTheCandidateGridNamesWhatFails()._cell_for((0.0, 1.0)),
             achieved_convexity=unmeasured,
         )
 
-        assert NOT_MEASURED in panel._convexity_verdict(result)
         assert NOT_MEASURED in grid._budget_band_verdict(cell)
 
 

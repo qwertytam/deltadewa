@@ -72,7 +72,6 @@ from .planning import (
     position_aging,
     roll_plan,
     roll_status,
-    sizing,
     skew_beta,
 )
 from .planning import compliance as compliance_panel
@@ -127,7 +126,6 @@ _EXPLORATION_ZONE_ANCHOR: Final = "zone-exploration"
 _PLANNING_SECTIONS: Final = (
     compliance_panel.SECTION,
     market_env_panel.SECTION,
-    sizing.SECTION,
     ladder.SECTION,
     ladder_composer.SECTION,
     roll_plan.SECTION,
@@ -260,11 +258,6 @@ def render(app: ProgramDashApp) -> html.Div:
                 portfolio=portfolio,
                 ips_config=ips_config,
                 market_env=market_env,
-            ),
-            sizing.layout(
-                portfolio=portfolio,
-                ips_config=ips_config,
-                basis_crash_skew=_BASIS_CRASH_SKEW,
             ),
             ladder.layout(
                 portfolio=portfolio,
@@ -469,7 +462,6 @@ def register_callbacks(  # pylint: disable=too-many-locals
     hedge_triggers.register(app, ips_config=ips_config)
     delta_drift.register(app)
     skew_beta.register(app, ips_config=ips_config)
-    sizing.register(app, ips_config=ips_config)
     ladder.register(app, ips_config=ips_config)
     ladder_composer.register(app, ips_config=ips_config)
     roll_plan.register(app, ips_config=ips_config)

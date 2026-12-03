@@ -19,14 +19,9 @@ from deltadewa.analysis.ladder import (
     RungSpec,
     size_ladder,
 )
-from deltadewa.analysis.sizing import size_hedge
 from deltadewa.analysis.strike_ladder import build_candidate_grid
 from deltadewa.app.pages.design.exploration import monte_carlo
-from deltadewa.app.pages.design.planning import (
-    ladder,
-    ladder_composer,
-    sizing,
-)
+from deltadewa.app.pages.design.planning import ladder, ladder_composer
 from deltadewa.constants import OptionType
 from deltadewa.marketdata import StaticProvider
 from deltadewa.portfolio.vol_quote import (
@@ -57,24 +52,6 @@ def _ladder() -> ProposedLadder:
         rungs=(RungSpec(20.0, 1.5, 60.0), RungSpec(30.0, 1.5, 40.0)),
         source=LadderSource.OPERATOR,
     )
-
-
-class TestSizing:
-    def test_a_priced_candidate_names_its_iv_and_basis(self) -> None:
-        book = _portfolio(10_000.0)
-        book.vol_source = _Smile()
-        result = size_hedge(
-            book,
-            _ips(),
-            candidate_pct_otm=20.0,
-            candidate_maturity_years=1.0,
-        )
-
-        text = _collect_text(sizing._vol_basis_children(result))
-
-        assert "Priced at an IV of" in text
-        assert "between strikes" in text
-        assert "between listed strikes" in text
 
 
 class TestStrikeGrid:

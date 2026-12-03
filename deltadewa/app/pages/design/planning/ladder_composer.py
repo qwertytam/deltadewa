@@ -38,6 +38,7 @@ from dash import (
     no_update,
 )
 
+from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
@@ -56,9 +57,11 @@ from deltadewa.analysis.ladder import (
     size_ladder,
     unmeasured_rungs,
 )
-from deltadewa.analysis.sizing import GROSS_SIZING_NOTE
+from deltadewa.analysis.sizing import GROSS_SIZING_NOTE, sizing_basis
+from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.analysis.vol_source import vol_basis_note, vol_origin_words
 from deltadewa.app import format as fmt
+from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import Scorecard, scorecard
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, status_message
@@ -68,6 +71,7 @@ from deltadewa.app.section_nav import SectionSpec
 
 from ..book import BOOK_VERSION_STORE
 from .ladder import ADD_RUNG_TYPE
+from .vega_block import vega_sufficiency_block
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -80,6 +84,7 @@ if TYPE_CHECKING:
     )
     from deltadewa.analysis.hedge_efficiency import HedgeEfficiency
     from deltadewa.analysis.ladder import SizedLadder, UnmeasuredRung
+    from deltadewa.analysis.sizing import SizingBasis
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
@@ -359,12 +364,12 @@ def _badge(passes: bool | None) -> html.Span:
     """
     if passes is None:
         return html.Span(
-            "N/A",
+            NOT_MEASURED,
             className="verdict-badge verdict-badge--unavailable",
             title=f"{NOT_MEASURED.capitalize()}. {UNMEASURED_NOT_BREACHING}",
         )
     return html.Span(
-        "PASS" if passes else "FAIL",
+        say(ComplianceStanding.PASS if passes else ComplianceStanding.FAIL),
         className=(
             "verdict-badge verdict-badge--ok"
             if passes
@@ -376,8 +381,8 @@ def _badge(passes: bool | None) -> html.Span:
 def _efficiency_text(efficiency: HedgeEfficiency) -> str:
     """Write the efficiency ratio and its band reading in words."""
     if efficiency.ratio is None or efficiency.verdict is None:
-        return "n/a (no carry)"
-    return f"{efficiency.ratio:.1f}x ({efficiency.verdict.value.lower()})"
+        return f"{NO_WORD} (no carry)"
+    return f"{efficiency.ratio:.1f}x ({say(efficiency.verdict).lower()})"
 
 
 def _convexity_row(
@@ -473,14 +478,24 @@ def _scorecard_table(
 def _rung_iv_text(quote: VolQuote | None) -> str:
     """Show a rung's IV and how it was decided (9b, D3)."""
     if quote is None:
-        return "n/a"
+        return NO_WORD
     return (
         f"{fmt.percent(quote.vol * 100.0)} ({vol_origin_words(quote.origin)})"
     )
 
 
-def _rung_table(sized: SizedLadder) -> html.Table:
-    """Tabulate the sized rungs: strike, tenor, weight, contracts, cost."""
+def _rung_table(sized: SizedLadder, *, floor: bool = False) -> html.Table:
+    """Tabulate the sized rungs: one contract of each, then the position.
+
+    Args:
+        sized: The sized ladder.
+        floor: Show each rung's intrinsic floor, a labelled conservative
+            lower bound the IPS opts in to
+            (``convexity.crash_floor_reported``). Never the headline: it
+            reads far below the repriced payoff. See
+            ``docs/repricing-methodology.md`` sections 3 and 5.
+
+    """
     weights = sized.ladder.normalized_weights
     total = sized.total_contracts
     rows = [
@@ -490,13 +505,25 @@ def _rung_table(sized: SizedLadder) -> html.Table:
                 html.Td(f"{rung.metrics.strike:,.0f}"),
                 html.Td(f"{rung.spec.maturity_years:.2f}y"),
                 html.Td(_rung_iv_text(rung.metrics.vol_quote), className="num"),
+                *(
+                    html.Td(fmt.currency(value, decimals=2), className="num")
+                    for value in (
+                        rung.metrics.per_contract_payoff,
+                        *(
+                            [rung.metrics.per_contract_intrinsic_floor]
+                            if floor
+                            else []
+                        ),
+                        rung.metrics.per_contract_carry,
+                    )
+                ),
                 html.Td(fmt.percent(weight * 100.0), className="num"),
                 html.Td(f"{rung.contracts:,}", className="num"),
                 # Achieved, not asked: rounding each rung up moves it.
                 html.Td(
                     fmt.percent(rung.contracts / total * 100.0)
                     if total
-                    else "n/a",
+                    else NO_WORD,
                     className="num",
                 ),
                 html.Td(
@@ -517,10 +544,7 @@ def _rung_table(sized: SizedLadder) -> html.Table:
         html.Tr(
             [
                 html.Td("Ladder"),
-                html.Td(""),
-                html.Td(""),
-                html.Td(""),
-                html.Td(""),
+                *(html.Td("") for _ in range(7 if floor else 6)),
                 html.Td(f"{sized.total_contracts:,}", className="num"),
                 html.Td(""),
                 html.Td(
@@ -548,6 +572,18 @@ def _rung_table(sized: SizedLadder) -> html.Table:
                         html.Th("Strike"),
                         html.Th("Tenor"),
                         html.Th("IV (basis)", className="num"),
+                        html.Th("Crash payoff / contract", className="num"),
+                        *(
+                            [
+                                html.Th(
+                                    "Intrinsic floor / contract",
+                                    className="num",
+                                ),
+                            ]
+                            if floor
+                            else []
+                        ),
+                        html.Th("Carry / contract / yr", className="num"),
                         html.Th("Weight asked", className="num"),
                         html.Th("Contracts", className="num"),
                         html.Th("Share held", className="num"),
@@ -706,9 +742,50 @@ def _rung_vol_text(sized: SizedLadder) -> str:
     return note if note is not None else "No rung is priced."
 
 
+def _rationale(basis: SizingBasis) -> str:
+    """Say what every ladder is sized to, and where the figure comes from."""
+    return (
+        f"Book notional {fmt.currency(basis.book_notional)} x beta "
+        f"{basis.portfolio_beta:.2f} = beta-adjusted notional "
+        f"{fmt.currency(basis.beta_adjusted_notional)}. The hedge must "
+        f"recover {fmt.currency(basis.required_crash_offset)} beyond the "
+        "drawdown tolerance at the IPS crash."
+    )
+
+
+def _budget_children(sized: SizedLadder) -> list[Component]:
+    """Show the ladder's carry against the budget, and what it affords."""
+    basis = sized.basis
+    limit = sized.max_affordable_contracts
+    afford = (
+        "no carry, so no limit"
+        if limit is None
+        else f"max affordable {limit:,} contracts at these weights"
+    )
+    return [
+        html.P(
+            f"{sized.total_contracts:,} contracts needed: implied annual "
+            f"carry {fmt.currency(sized.implied_annual_carry)} vs "
+            f"{fmt.currency(basis.carry_budget)} budget "
+            f"({'within' if sized.within_budget else 'over'} budget, "
+            f"headroom {fmt.signed_currency(sized.carry_headroom)}; "
+            f"{afford}).",
+            className="plain-language",
+        ),
+        band_bar(
+            value=sized.implied_annual_carry,
+            low=0.0,
+            high=basis.carry_budget,
+            fmt=fmt.currency,
+        ),
+    ]
+
+
 def _unmeasured_ladder_view(
     ladder: ProposedLadder,
     gaps: Sequence[UnmeasuredRung],
+    *,
+    basis: SizingBasis,
 ) -> Component:
     """Render a ladder with a rung past the chain's last expiry (#521).
 
@@ -733,6 +810,8 @@ def _unmeasured_ladder_view(
     ]
     return html.Div(
         [
+            # The target depends on no volatility, so it is still shown.
+            html.P(_rationale(basis), className="plain-language"),
             html.P(
                 f"This ladder is {NOT_MEASURED}: {len(gaps)} of its "
                 f"{len(ladder.rungs)} rung(s) cannot be priced. No contract "
@@ -770,7 +849,11 @@ def _composer_view(
     """Size the ladder, grade it beside the live book, and lay it out."""
     gaps = unmeasured_rungs(portfolio, ladder)
     if gaps:
-        return _unmeasured_ladder_view(ladder, gaps)
+        return _unmeasured_ladder_view(
+            ladder,
+            gaps,
+            basis=sizing_basis(portfolio, ips_config, purpose="ladder sizing"),
+        )
     sized = size_ladder(portfolio, ips_config, ladder)
     shadow = materialize_ladder(portfolio, sized)
     baseline = scorecard(portfolio, ips_config)
@@ -778,22 +861,25 @@ def _composer_view(
     basis = sized.basis
 
     children: list[Component] = [
+        html.P(_rationale(basis), className="plain-language"),
+        *_budget_children(sized),
         html.P(
-            "Sized as one ladder so its repriced value at the IPS crash "
-            f"covers {fmt.currency(basis.required_crash_offset)} — the "
-            "crash loss beyond the drawdown tolerance, the sizing "
-            f"workbench's own target: {sized.total_contracts:,} contracts, "
-            f"annual carry {fmt.currency(sized.implied_annual_carry)} "
-            f"against a {fmt.currency(basis.carry_budget)} budget. Each "
-            "rung rounds up to whole contracts, so the share held can "
-            "differ a little from the weight asked for. "
+            "Sized as one ladder, so its repriced value at the IPS crash "
+            "covers the required offset. Each rung rounds up to whole "
+            "contracts, so the share held can differ a little from the "
+            "weight asked for. "
             + _rung_vol_text(sized)
-            + " "
-            + GROSS_SIZING_NOTE,
+            # With nothing to cover there is no under-target reading for the
+            # gross-sizing caveat to explain.
+            + (
+                " " + GROSS_SIZING_NOTE
+                if basis.required_crash_offset > 0.0
+                else ""
+            ),
             className="plain-language",
         ),
         html.H4("Rungs"),
-        _rung_table(sized),
+        _rung_table(sized, floor=ips_config.convexity.crash_floor_reported),
         html.H4("Scorecard"),
         _scorecard_table(baseline, proposal, ips_config=ips_config),
         html.P(_CONVEXITY_CAVEAT, className="plain-language"),
@@ -856,7 +942,16 @@ def _render_composer_logic(
             ips_config=ips_config,
         )
 
-    return _safe_render(_build, blocked_hint=_COMPOSER_BLOCKED_HINT)
+    return html.Div(
+        [
+            _safe_render(_build, blocked_hint=_COMPOSER_BLOCKED_HINT),
+            # Guarded apart, and not part of the ladder: it must stand with
+            # no rungs typed and no underlying set (Part X #4).
+            _safe_render(
+                lambda: vega_sufficiency_block(portfolio, ips_config),
+            ),
+        ],
+    )
 
 
 def layout(
@@ -877,7 +972,7 @@ def layout(
                 "Compose a ladder — strikes and weights — and score the "
                 "blend as one unit against the live book. Weights are "
                 "shares of contract count and are relative (35/40/25 is "
-                "7/8/5).",
+                "7/8/5). One rung sizes a single strike bought alone.",
                 className="plain-language",
             ),
             html.Div(

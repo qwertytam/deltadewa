@@ -19,9 +19,8 @@ import pytest
 from deltadewa import constants as const
 from deltadewa.analysis.candidate import evaluate_candidate
 from deltadewa.analysis.crash_repricing import CrashShock, crash_convexity_pct
-from deltadewa.analysis.sizing import HedgeSizingResult, size_hedge
+from deltadewa.analysis.sizing import size_hedge
 from deltadewa.analysis.strike_ladder import build_candidate_grid
-from deltadewa.app.pages.design.planning.sizing import _convexity_verdict
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import (
     IpsBudget,
@@ -273,38 +272,3 @@ class TestGridAgreesWithSizingAndStrip:
             ),
             rel=1e-6,
         )
-
-
-class TestConvexityVerdictNamesTheSide:
-    """The sizing panel says *which side* of the band, not just "over"."""
-
-    def _result(
-        self,
-        *,
-        target_min_pct: float,
-        target_max_pct: float,
-    ) -> tuple[HedgeSizingResult, IpsConvexity]:
-        ips = _ips(
-            target_min_pct=target_min_pct,
-            target_max_pct=target_max_pct,
-        )
-        result = size_hedge(
-            _portfolio(),
-            ips,
-            candidate_pct_otm=20.0,
-            candidate_maturity_years=_MATURITY_YEARS,
-        )
-        return result, ips.convexity
-
-    def test_below_band_is_below_not_over(self) -> None:
-        # Sizing recovers ~|crash| - tolerance (~5%): a 15-25 band is above it.
-        result, _conv = self._result(target_min_pct=15.0, target_max_pct=25.0)
-        assert _convexity_verdict(result) == "below"
-
-    def test_inside_band_is_within(self) -> None:
-        result, _conv = self._result(target_min_pct=0.0, target_max_pct=100.0)
-        assert _convexity_verdict(result) == "within"
-
-    def test_above_band_is_above(self) -> None:
-        result, _conv = self._result(target_min_pct=0.1, target_max_pct=0.2)
-        assert _convexity_verdict(result) == "above"
