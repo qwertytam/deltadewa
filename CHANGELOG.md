@@ -44,8 +44,8 @@ quieter default pages. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to
   same strip sentence under the queue. On old prices all of them say so, and
   a week with no changes is no longer called quiet.
 - **`/design`'s Book, Planning and Exploration zones are closed**, except a
-  zone a queue item points into. Each graded panel opens with its question
-  and answer; a view says nothing in it is graded. A link into a closed
+  zone a queue item points into. Each panel that passes or fails something
+  opens with its question and answer; a view says nothing in it does. A link into a closed
   section opens it. A printout shows every section (checked in Chromium
   only, as are the links).
 - **Breaking: the Sizing workbench is folded into the Ladder composer**
