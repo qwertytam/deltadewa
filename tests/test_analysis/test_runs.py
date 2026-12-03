@@ -1,0 +1,356 @@
+"""How long a condition has stood: runs of consecutive weekly snapshots (9c.4).
+
+Every date, metric and key here is invented to exercise the rule.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+import pytest
+
+from deltadewa.analysis.runs import (
+    MAY_BE_LONGER_NOTE,
+    breach_key,
+    breach_runs,
+    current_week,
+    roll_key,
+    roll_runs,
+)
+
+_DAY = date(2026, 8, 5)
+_CARRY = "Annual carry cost"
+_VEGA = "Vega sufficiency"
+
+
+@dataclass(frozen=True)
+class _Snap:
+    """A snapshot as a run reads it."""
+
+    as_of: date
+    ips_compliance_rows: tuple[tuple[str, bool | None], ...] = ()
+    roll_now_keys: tuple[str, ...] | None = ()
+    worst_roll_verdict: str = "HOLD"
+    unpriced_lots: int = 0
+
+
+def _weeks_before(n: int) -> date:
+    return _DAY - timedelta(days=7 * n)
+
+
+class TestBreachRuns:
+    def test_nothing_failing_has_no_run(self) -> None:
+        assert breach_runs((), [(_CARRY, True)], today=_DAY) == {}
+
+    def test_the_first_week_is_week_one_and_starts_today(self) -> None:
+        runs = breach_runs((), [(_CARRY, False)], today=_DAY)
+
+        run = runs[breach_key(_CARRY)]
+        assert (run.weeks, run.since) == (1, _DAY)
+
+    def test_consecutive_failing_snapshots_count(self) -> None:
+        history = [
+            _Snap(_weeks_before(n), ((_CARRY, False),)) for n in (3, 2, 1)
+        ]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert (run.weeks, run.since) == (4, _weeks_before(3))
+
+    @pytest.mark.parametrize("breaking", [True, None, "absent"])
+    def test_a_pass_an_unmeasured_week_or_a_missing_row_ends_the_run(
+        self,
+        breaking: object,
+    ) -> None:
+        """Only a recorded breach extends a run (#433)."""
+        rows = () if breaking == "absent" else ((_CARRY, breaking),)
+        history = [
+            _Snap(_weeks_before(3), ((_CARRY, False),)),
+            _Snap(_weeks_before(2), rows),  # type: ignore[arg-type]
+            _Snap(_weeks_before(1), ((_CARRY, False),)),
+        ]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert run.weeks == 2
+
+    def test_an_unmeasured_row_starts_no_run(self) -> None:
+        assert breach_runs((), [(_CARRY, None)], today=_DAY) == {}
+
+    def test_each_metric_is_counted_on_its_own(self) -> None:
+        """#492: two breaches of different ages are two runs, never one."""
+        history = [
+            _Snap(_weeks_before(n), ((_VEGA, False), (_CARRY, True)))
+            for n in range(10, 0, -1)
+        ]
+
+        runs = breach_runs(
+            history,
+            [(_VEGA, False), (_CARRY, False)],
+            today=_DAY,
+        )
+
+        assert runs[breach_key(_VEGA)].weeks == 11
+        assert runs[breach_key(_CARRY)].weeks == 1
+
+
+class TestRollRuns:
+    _A = roll_key(None, "lot-a")
+    _B = roll_key(None, "lot-b")
+
+    def test_no_key_has_no_run(self) -> None:
+        assert roll_runs((), [], today=_DAY) == {}
+
+    def test_a_run_counts_the_snapshots_that_held_its_key(self) -> None:
+        history = [
+            _Snap(_weeks_before(2), roll_now_keys=(self._A,)),
+            _Snap(_weeks_before(1), roll_now_keys=(self._A, self._B)),
+        ]
+
+        runs = roll_runs(history, [self._A, self._B], today=_DAY)
+
+        assert runs[self._A].weeks == 3
+        assert runs[self._B].weeks == 2
+
+    def test_two_lots_at_one_strike_keep_separate_runs(self) -> None:
+        """The 9c.1 bug: a label (type and strike) named both expiries."""
+        history = [_Snap(_weeks_before(1), roll_now_keys=(self._A,))]
+
+        runs = roll_runs(history, [self._A, self._B], today=_DAY)
+
+        assert runs[self._A].weeks == 2
+        assert runs[self._B].weeks == 1
+
+    def test_a_structure_is_one_key_whatever_its_legs(self) -> None:
+        assert roll_key("spread-1", "lot-a") == roll_key("spread-1", "lot-b")
+        assert roll_key(None, "lot-a") != roll_key(None, "lot-b")
+
+    def test_a_week_without_the_key_ends_the_run(self) -> None:
+        history = [
+            _Snap(_weeks_before(2), roll_now_keys=(self._A,)),
+            _Snap(_weeks_before(1), roll_now_keys=()),
+        ]
+
+        assert roll_runs(history, [self._A], today=_DAY)[self._A].weeks == 1
+
+    def test_only_snapshots_before_the_reading_count(self) -> None:
+        history = [
+            _Snap(_weeks_before(1), roll_now_keys=(self._A,)),
+            _Snap(_DAY + timedelta(days=7), roll_now_keys=(self._A,)),
+        ]
+
+        assert roll_runs(history, [self._A], today=_DAY)[self._A].weeks == 2
+
+
+class TestAWeekWithNoKeysRecorded:
+    """A snapshot converted from before the keys were kept (``None``)."""
+
+    _KEY = roll_key(None, "lot-a")
+
+    def test_a_roll_verdict_does_not_stretch_a_run_and_says_so(self) -> None:
+        """A week that cannot name a lot is not counted for this one.
+
+        Counting it would date a new item as old; ending the run and saying it
+        may be longer undercounts, and says that it does.
+        """
+        history = [
+            _Snap(
+                _weeks_before(1),
+                roll_now_keys=None,
+                worst_roll_verdict="ROLL",
+            ),
+        ]
+
+        run = roll_runs(history, [self._KEY], today=_DAY)[self._KEY]
+
+        assert (run.weeks, run.may_be_longer) == (1, True)
+
+    def test_another_lots_week_is_not_this_lots_run(self) -> None:
+        """The pre-key weeks must not give a young item an old one's age."""
+        other = roll_key(None, "lot-b")
+        history = [
+            _Snap(
+                _weeks_before(n),
+                roll_now_keys=None,
+                worst_roll_verdict="ROLL",
+            )
+            for n in (3, 2, 1)
+        ]
+
+        runs = roll_runs(history, [self._KEY, other], today=_DAY)
+
+        assert runs[self._KEY].weeks == 1
+        assert runs[other].weeks == 1
+
+    def test_a_review_week_may_hide_a_roll_now(self) -> None:
+        history = [
+            _Snap(
+                _weeks_before(1),
+                roll_now_keys=None,
+                worst_roll_verdict="REVIEW",
+            ),
+        ]
+
+        run = roll_runs(history, [self._KEY], today=_DAY)[self._KEY]
+
+        assert (run.weeks, run.may_be_longer) == (1, True)
+
+    def test_a_quiet_old_week_is_a_real_end(self) -> None:
+        history = [_Snap(_weeks_before(1), roll_now_keys=None)]
+
+        run = roll_runs(history, [self._KEY], today=_DAY)[self._KEY]
+
+        assert (run.weeks, run.may_be_longer) == (1, False)
+
+    def test_a_week_that_recorded_its_keys_is_never_flagged(self) -> None:
+        history = [
+            _Snap(
+                _weeks_before(1),
+                roll_now_keys=(),
+                worst_roll_verdict="REVIEW",
+            ),
+        ]
+
+        assert not roll_runs(history, [self._KEY], today=_DAY)[
+            self._KEY
+        ].may_be_longer
+
+    def test_an_unpriced_week_may_hide_one_too(self) -> None:
+        history = [_Snap(_weeks_before(1), roll_now_keys=(), unpriced_lots=1)]
+
+        assert roll_runs(history, [self._KEY], today=_DAY)[
+            self._KEY
+        ].may_be_longer
+
+    def test_the_note_says_what_it_means(self) -> None:
+        assert "may be longer" in MAY_BE_LONGER_NOTE
+
+
+class TestWhereTheLiveReadingSits:
+    """A page read mid-week says what the Monday digest said, not one more."""
+
+    def test_a_snapshot_under_a_week_old_is_the_readings_own_week(self) -> None:
+        monday = _Snap(_DAY - timedelta(days=2), ((_CARRY, False),))
+        earlier = _Snap(_DAY - timedelta(days=9), ((_CARRY, False),))
+
+        runs = breach_runs(
+            [earlier, monday],
+            [(_CARRY, False)],
+            today=_DAY,
+        )
+
+        assert runs[breach_key(_CARRY)].weeks == 2
+        assert runs[breach_key(_CARRY)].since == earlier.as_of
+
+    def test_a_week_old_snapshot_is_a_week_behind(self) -> None:
+        last = _Snap(_DAY - timedelta(days=7), ((_CARRY, False),))
+
+        runs = breach_runs([last], [(_CARRY, False)], today=_DAY)
+
+        assert runs[breach_key(_CARRY)].weeks == 2
+
+    def test_the_digest_and_a_later_page_count_alike(self) -> None:
+        """The digest on Monday, then a page on Wednesday, one book."""
+        last_week = _Snap(_DAY - timedelta(days=7), ((_CARRY, False),))
+        monday = _DAY
+        digest = breach_runs([last_week], [(_CARRY, False)], today=monday)
+        # The digest wrote Monday's snapshot; the page is read on Wednesday.
+        monday_snapshot = _Snap(monday, ((_CARRY, False),))
+        page = breach_runs(
+            [last_week, monday_snapshot],
+            [(_CARRY, False)],
+            today=monday + timedelta(days=2),
+        )
+
+        assert page == digest
+
+    def test_current_week_leaves_the_earlier_history_alone(self) -> None:
+        a = _Snap(_DAY - timedelta(days=14))
+        b = _Snap(_DAY - timedelta(days=1))
+
+        earlier, counted_at = current_week([b, a], _DAY)
+
+        assert earlier == (a,)
+        assert counted_at == b.as_of
+
+    def test_no_history_counts_at_today(self) -> None:
+        assert current_week((), _DAY) == ((), _DAY)
+
+
+class TestABreachRunThatMayBeLonger:
+    """The run stops where the metric could not be read, and says so."""
+
+    @pytest.mark.parametrize(
+        ("rows", "unpriced", "longer"),
+        [
+            (((_CARRY, True),), 0, False),
+            (((_CARRY, None),), 0, True),
+            ((), 0, True),
+            (((_CARRY, None),), 1, True),
+        ],
+        ids=["a pass is a real end", "unmeasured", "not tracked", "unpriced"],
+    )
+    def test_only_a_pass_is_a_real_end(
+        self,
+        rows: tuple[tuple[str, bool | None], ...],
+        unpriced: int,
+        longer: bool,
+    ) -> None:
+        history = [_Snap(_weeks_before(1), rows, unpriced_lots=unpriced)]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert (run.weeks, run.may_be_longer) == (1, longer)
+
+    def test_a_run_back_to_the_first_snapshot_is_not_flagged(self) -> None:
+        history = [_Snap(_weeks_before(1), ((_CARRY, False),))]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert (run.weeks, run.may_be_longer) == (2, False)
+
+
+class TestTwoSnapshotsInOneWeekAreOneWeek:
+    """A digest run again by hand must not add a week."""
+
+    def test_the_older_of_two_same_week_snapshots_is_not_counted(self) -> None:
+        last_week = _Snap(_DAY - timedelta(days=9), ((_CARRY, False),))
+        first_run = _Snap(_DAY - timedelta(days=3), ((_CARRY, False),))
+        rerun = _Snap(_DAY - timedelta(days=2), ((_CARRY, False),))
+
+        runs = breach_runs(
+            [last_week, first_run, rerun],
+            [(_CARRY, False)],
+            today=_DAY,
+        )
+
+        assert runs[breach_key(_CARRY)].weeks == 2
+
+    def test_the_digest_rerun_and_the_next_days_page_agree(self) -> None:
+        week_before = _Snap(_DAY - timedelta(days=7), ((_CARRY, False),))
+        first_run = _Snap(_DAY, ((_CARRY, False),))
+        # The digest is run again the next day, then a page is read.
+        rerun_day = _DAY + timedelta(days=1)
+        digest = breach_runs(
+            [week_before, first_run],
+            [(_CARRY, False)],
+            today=rerun_day,
+        )
+        rerun = _Snap(rerun_day, ((_CARRY, False),))
+        page = breach_runs(
+            [week_before, first_run, rerun],
+            [(_CARRY, False)],
+            today=rerun_day + timedelta(days=1),
+        )
+
+        assert page == digest
+        assert page[breach_key(_CARRY)].weeks == 2

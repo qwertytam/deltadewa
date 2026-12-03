@@ -78,6 +78,13 @@ The package is layered. Put logic in the lower layers; keep the UI dumb.
   that changes what is held journals to it; **a new one must too**.
   Overrides and the dividend yield move the marks, not the book, and are
   not journaled.
+- Action queue (9c.4) — `analysis/queue_items.py` (types and the headline),
+  `queue_sources.py` (one function per source, and B2's `combine_verdict`),
+  `action_queue.py` (`build_action_queue`: dedup, rank) and `runs.py` (how
+  long each item has stood). `reporting/queue_inputs.py`'s `assemble_queue` is
+  the **one** route to a queue: `/monitor`, `/design` and the digest all call
+  it, so a new surface calls it too and never builds its own. **Nothing else
+  says "do this"**; the digest subject is the queue's headline.
 - `reporting/` — console/text output.
 
 Rule of thumb: if it has a number in it, it belongs in `analysis/` or `portfolio/`
@@ -556,6 +563,29 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
 - 2.x files are converted once by `deltadewa/upgrade_to_3.py` (RUNBOOK §9);
   delete it when the host is converted.
 
+**9c.4 (the action queue) has shipped** (#483, #492, #494; design in
+`docs/quarterly-operator.md`, "As built (9c.4)"). The rules:
+- **A new source is a function in `queue_sources.py` returning `ActionItem`s,
+  and a test per level it can produce.** It reads a grade that was made
+  elsewhere (a compliance row's `passes`, a roll's action); it never compares
+  a number to a band, so there is still one definition of "in policy".
+- **A new book-level reading must handle `unpriced_legs`** (as above): with a
+  lot unpriced the queue holds the feed item and every row reads unmeasured.
+- **B2 lives in the queue, not in `decision_matrix`**, which stays the
+  handbook's Part X.2 table and takes no compliance. A breached row carries a
+  `direction` (`ADD` or `REDUCE`) set where its `passes` is decided; rows
+  pointing opposite ways are one "Decision needed" item. MONETIZE is Worth a
+  look, never Do this. `NO ACTION` is not a word the program says.
+- **A raise in the queue never costs the page or the digest.** `assemble_queue`
+  returns a `QueueUnavailable` (rendered as a named line, never as "nothing
+  needs you"); the digest is still built, sent and its heartbeat pinged.
+- **Runs are per item key** (`roll:<structure tag, else the leg's id>`,
+  `breach:<metric>`), never per label. The weekly snapshot's
+  `roll_now_keys` feeds them; an item's weeks are the longest run, never the
+  shortest.
+- Still to come in 9c.5/9c.6: the legend and the five numbers, a recorded
+  decision per breach (`BreachDecision`), the review form and its keys.
+
 **Read `docs/part-x-coverage.md` before adding or moving a dashboard panel**
 — it is the current handbook-item → surface map (mapping into the public
 [deltadewa-handbook](https://github.com/qwertytam/deltadewa-handbook) repo,
@@ -575,6 +605,15 @@ records what must *not* be re-added.
   its own PR (rename `[Unreleased]`, bump the version, fix the links) followed by an
   annotated tag from `main` *before* any deploy — `docs/RELEASING.md` has the steps and
   `tests/test_changelog.py` fails if the newest heading and `pyproject.toml` disagree.
+- **A change that needs a person to try it on real data carries its field test
+  in the PR description**, under `## Field test`: a checklist, setup first, then
+  one step per check saying what a pass looks like. It never goes in `docs/`: a
+  per-change check is spent when the PR merges, and `docs/` is for what outlives
+  one. (A check the operator repeats on a schedule, such as the recovery drill or
+  the quarterly review, is a document, in `docs/RUNBOOK.md`.) Run it on a scratch
+  copy, never the live files. Results are recorded privately, in words, and never
+  as a figure from the book (`SECURITY.md`), so the PR carries the steps and no
+  results. A PR with nothing to field-test says `no field test: <why>`.
 - Never push to a PR branch after it has merged: a squash-merge does not include late
   commits and the push recreates the branch on the remote (hit twice, #444 and #449).
   Check `gh pr view <n> --json state` immediately before pushing.
@@ -715,7 +754,8 @@ don't fix):
   #n" still closes it), version untouched outside
   `release/*`, tests added versus pinned tests edited. Separate from
   `doc-sync-checker`: that audits whether the *docs* still describe the repo;
-  this audits whether the *branch* followed the rules. Run before opening a PR
+  this audits whether the *branch* followed the rules, a field test in the
+  PR body and not in `docs/` among them. Run before opening a PR
   and before any push to a branch that has had one.
 - **release-checker** — given `X.Y.Z`, walks `docs/RELEASING.md` "Cutting a
   release" and reports DONE / TODO / BLOCKED per step: changelog heading and

@@ -25,6 +25,7 @@ from deltadewa.clock import program_now, program_trading_date
 from deltadewa.constants import OptionType
 from deltadewa.marketdata import default_cache_dir, write_cache_manifest
 from deltadewa.marketdata.chain_history import HeldContract, append_daily_record
+from deltadewa.reporting.program_report import MARKET_TIMING_TITLE
 from deltadewa.reporting.weekly_report import build_and_render
 from tests.clock_helpers import days_from_today
 from tests.feed_fixtures import (
@@ -146,7 +147,7 @@ class TestEverySurfaceSaysIt:
         )
 
         assert f"## 6. IPS Compliance ({mark})" in rendered.markdown
-        assert f"## 7. Decision & entry timing ({mark})" in rendered.markdown
+        assert f"## 7. {MARKET_TIMING_TITLE} ({mark})" in rendered.markdown
         assert f"IPS Compliance ({mark})" in rendered.html
         for body in (rendered.markdown, rendered.html):
             assert _SENTENCE in body

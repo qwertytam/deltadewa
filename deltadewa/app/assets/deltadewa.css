@@ -939,6 +939,68 @@ fieldset.editor-form {
   background: #fdecec;
 }
 
+/* The action queue block (9c.4): the one place either page says "do this".
+ * Do this carries the same red edge as an error notice; Worth a look the
+ * amber one; the headline is the digest's subject, word for word. */
+.action-queue {
+  margin: 12px 0 20px;
+}
+
+.queue-headline {
+  margin: 4px 0 12px;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.queue-group {
+  margin: 10px 0;
+}
+
+.queue-group h3 {
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #555;
+}
+
+.queue-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queue-item {
+  margin: 0 0 8px;
+  padding: 8px 14px;
+  border-left: 3px solid #999;
+  border-radius: 0 6px 6px 0;
+  background: #f7f7f7;
+  break-inside: avoid;
+}
+
+.queue-item--do {
+  border-left-color: #b02a2a;
+  background: #fdecec;
+}
+
+.queue-item--look {
+  border-left-color: #7a5b00;
+  background: #fff8e6;
+}
+
+.queue-item ul {
+  margin: 4px 0 4px 18px;
+  padding: 0;
+  list-style: disc;
+  font-size: 0.88rem;
+  color: #333;
+}
+
+.queue-item__link {
+  font-size: 0.82rem;
+}
+
 .import-confirm-row {
   margin-top: 8px;
   padding: 8px 12px;

@@ -120,15 +120,21 @@ def build_unpriced_layout(
     *,
     title: str,
     page_class: str,
+    queue: Component,
     body: Sequence[Component],
 ) -> html.Div:
     """Build the "nothing is priced" page.
+
+    What to do is the action queue's (9c.4): with nothing priced it is the
+    feed item, the overrides and the dividend, so this page says why nothing
+    is priced and then shows the queue, the one place that says "do this".
 
     Args:
         state: The program state, for why it is not priced.
         title: The page heading.
         page_class: The page's own CSS class.
-        body: What follows the notice: the Market data panel.
+        queue: The action queue block.
+        body: What follows the queue: the Market data panel.
 
     Returns:
         The page.
@@ -145,11 +151,10 @@ def build_unpriced_layout(
         [
             html.H1(title),
             panel_notice(
-                f"{lead} Do this: run the market-data refresh, then restart "
-                "the app (docs/RUNBOOK.md §9). No figure is shown until "
-                "something prices the book.",
+                f"{lead} No figure is shown until something prices the book.",
                 kind=NoticeKind.ERROR,
             ),
+            queue,
             *body,
         ],
         className=f"page {page_class}",

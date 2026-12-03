@@ -10,18 +10,18 @@ the whole report.
 
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.market_environment import describe_lookback
 from deltadewa.analysis.priced_book import lots_not_priced
-from deltadewa.analysis.roll_status import RollVerdict
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from deltadewa.reporting.program_report import ProgramReport
 
 # Noise floors: a move smaller than these is real but not worth a line in
@@ -85,15 +85,13 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             the clock ticks — a phantom change on a book that had not
             moved. The verdict word is the thing that genuinely crosses;
             these two explain it.
-        roll_now_legs: Every leg whose roll plan action is ROLL NOW, by label
-            (``("PUT 5,300",)``); ``()`` when none is; ``None`` when no
-            action was recorded (a digest assembled without the IPS, which
-            decides none, or a snapshot from before 0.10.0, converted from
-            1.x). The worst leg alone cannot say this: it is chosen by
-            verdict first, so a short or non-put leg
-            graded ROLL (which has no action) can outrank a long put at ROLL
-            NOW, and the standing run (#472) would miss the leg the roll
-            table shows.
+        roll_now_keys: The item key (``analysis.runs.roll_key``) of every
+            roll whose plan action is ROLL NOW; ``()`` when none is; ``None``
+            when no action was recorded (a digest assembled without the IPS,
+            which decides none, or a snapshot converted from before the keys
+            were kept, which can say only that *some* leg was at ROLL NOW).
+            A key names a structure or a leg, so two expiries at one strike
+            are two keys; the worst leg alone cannot say this (#472).
         rally_status: The book-level handbook Rule 2 reading
             (``OK``/``MONITOR``/``ACTION``/``UNAVAILABLE``) — diffed as a
             crossing (#297).
@@ -118,7 +116,7 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             for the genuine flow this digest tracks instead).
         unpriced_lots: How many held lots nothing priced that week. No
             roll verdict is given for one, so neither ``worst_roll_verdict``
-            nor ``roll_now_legs`` could see it.
+            nor ``roll_now_keys`` could see it.
         cumulative_carry_cost: Running dollar total of carry (theta) cost
             consumed since ``first_as_of`` — a genuine flow, integrated
             week over week from ``CostSection.total_theta_annual``.
@@ -151,7 +149,7 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
     cumulative_carry_cost: float
     skew_lookback_days: int | None
     worst_roll_action: str | None
-    roll_now_legs: tuple[str, ...] | None
+    roll_now_keys: tuple[str, ...] | None
     unpriced_lots: int
 
     def to_json_dict(self) -> dict[str, Any]:
@@ -188,8 +186,8 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             "cumulative_carry_cost": self.cumulative_carry_cost,
             "skew_lookback_days": self.skew_lookback_days,
             "worst_roll_action": self.worst_roll_action,
-            "roll_now_legs": (
-                None if self.roll_now_legs is None else list(self.roll_now_legs)
+            "roll_now_keys": (
+                None if self.roll_now_keys is None else list(self.roll_now_keys)
             ),
             "unpriced_lots": self.unpriced_lots,
         }
@@ -201,7 +199,7 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
         Every key is required: a file missing one raises ``KeyError``.
         There is no reader for a file 1.x saved.
         """
-        roll_now_legs = data["roll_now_legs"]
+        roll_now_keys = data["roll_now_keys"]
         return cls(
             as_of=date.fromisoformat(data["as_of"]),
             first_as_of=date.fromisoformat(data["first_as_of"]),
@@ -231,11 +229,53 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             cumulative_carry_cost=data["cumulative_carry_cost"],
             skew_lookback_days=data["skew_lookback_days"],
             worst_roll_action=data["worst_roll_action"],
-            roll_now_legs=(
-                None if roll_now_legs is None else tuple(roll_now_legs)
+            roll_now_keys=(
+                None if roll_now_keys is None else tuple(roll_now_keys)
             ),
             unpriced_lots=data["unpriced_lots"],
         )
+
+
+_logger = logging.getLogger(__name__)
+
+_WEEKLY_DIR_NAME: Final[str] = "reports/weekly"
+
+
+def snapshot_dir(export_dir: Path) -> Path:
+    """Return where the weekly digests and snapshots live under *export_dir*."""
+    return export_dir / _WEEKLY_DIR_NAME
+
+
+def load_snapshot_history(
+    export_dir: Path,
+    *,
+    before: date,
+) -> tuple[WeeklySnapshot, ...]:
+    """Return every snapshot strictly before *before*, oldest first.
+
+    Reads every snapshot file's own ``as_of`` field rather than trusting
+    the filename, so a renamed or hand-copied file is still read
+    correctly. ``build_weekly_digest``'s ``history`` parameter takes this
+    return value directly; ``history[-1]`` is the prior snapshot. The pages
+    read the same history, through the same function, to count how long
+    each item has stood (``analysis/runs.py``).
+    """
+    weekly_dir = snapshot_dir(export_dir)
+    if not weekly_dir.exists():
+        return ()
+
+    candidates: list[WeeklySnapshot] = []
+    for path in weekly_dir.glob("snapshot-*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            snapshot = WeeklySnapshot.from_json_dict(data)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+            _logger.warning("Skipping unreadable snapshot %s: %s", path, exc)
+            continue
+        if snapshot.as_of < before:
+            candidates.append(snapshot)
+
+    return tuple(sorted(candidates, key=lambda snap: snap.as_of))
 
 
 def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argument is a distinct snapshot field the caller computes
@@ -251,7 +291,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
     first_as_of: date,
     cumulative_carry_cost: float,
     worst_roll_action: str | None = None,
-    roll_now_legs: tuple[str, ...] | None = None,
+    roll_now_keys: tuple[str, ...] | None = None,
 ) -> WeeklySnapshot:
     """Build a ``WeeklySnapshot`` from a ``ProgramReport`` plus verdicts.
 
@@ -307,7 +347,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
         premium_paid_point_in_time=p.premium_paid,
         cumulative_carry_cost=cumulative_carry_cost,
         worst_roll_action=worst_roll_action,
-        roll_now_legs=roll_now_legs,
+        roll_now_keys=roll_now_keys,
         unpriced_lots=c.unpriced_lots,
     )
 
@@ -577,7 +617,7 @@ def diff_snapshots(
 
     verdict_and_band_candidates = (
         _str_crossing(
-            "Decision verdict",
+            "Market timing verdict",
             prior.decision_verdict,
             current.decision_verdict,
         ),
@@ -686,189 +726,4 @@ def diff_snapshots(
         prior_as_of=prior.as_of,
         crossings=tuple(crossings),
         material_moves=tuple(material_moves),
-    )
-
-
-@dataclass(frozen=True)
-class StandingBreach:
-    """A metric that has failed IPS compliance for N straight snapshots.
-
-    Attributes:
-        metric: The compliance row's ``metric`` string, matching
-            ``WeeklySnapshot.ips_compliance_rows``.
-        weeks: Consecutive *snapshots* failing this metric, including the
-            current one — not calendar weeks, so a skipped cron week
-            undercounts.
-        since: ``as_of`` of the run's first failing snapshot in this
-            streak — what disambiguates a skipped week from a shorter
-            true run.
-
-    """
-
-    metric: str
-    weeks: int
-    since: date
-
-
-def standing_breaches(
-    history: Sequence[WeeklySnapshot],
-    current: WeeklySnapshot,
-) -> tuple[StandingBreach, ...]:
-    """Consecutive-snapshot failing runs for each metric failing now.
-
-    For every metric currently failing in ``current.ips_compliance_rows``,
-    walks ``history`` backwards from its most recent entry, stopping at the
-    first snapshot where that metric passes or is absent (a metric only
-    tracked partway through the history). ``history`` may be given in any
-    order and may include entries at or after ``current.as_of``; only
-    entries strictly older than ``current.as_of`` are considered.
-
-    Returns:
-        One ``StandingBreach`` per currently-failing metric, in
-        ``current.ips_compliance_rows`` order; ``()`` when ``current``
-        passes.
-
-    """
-    # Only a breach has a run length: an unmeasured row is not breaching, so
-    # it neither starts a standing breach nor extends one.
-    failing_metrics = [
-        metric
-        for metric, passed in current.ips_compliance_rows
-        if passed is False
-    ]
-    if not failing_metrics:
-        return ()
-
-    ordered = sorted(
-        (snap for snap in history if snap.as_of < current.as_of),
-        key=lambda snap: snap.as_of,
-        reverse=True,
-    )
-
-    breaches: list[StandingBreach] = []
-    for metric in failing_metrics:
-        weeks = 1
-        since = current.as_of
-        for snap in ordered:
-            rows = dict(snap.ips_compliance_rows)
-            # Absent, passing or unmeasured all end the run; only a recorded
-            # breach extends it.
-            if rows.get(metric) is not False:
-                break
-            weeks += 1
-            since = snap.as_of
-        breaches.append(StandingBreach(metric=metric, weeks=weeks, since=since))
-    return tuple(breaches)
-
-
-@dataclass(frozen=True)
-class StandingRollNow:
-    """How long a leg has stood at ROLL NOW, counted in snapshots (#472).
-
-    The roll counterpart of :class:`StandingBreach`, counted the same way:
-    consecutive *snapshots*, including the current one, not calendar weeks, so
-    a skipped cron week undercounts.
-
-    What is counted depends on what the headline names. With **one** leg at
-    ROLL NOW it is that leg: the run is the snapshots in which that label was
-    at ROLL NOW, so "PUT 4,150 ROLL NOW (4th week)" is never PUT 4,150 taking
-    over a run another leg began. With **several** it is the book: the
-    snapshots with any leg at ROLL NOW, which is what "2 legs at ROLL NOW
-    (4th week)" says. A label is a type and a strike, so two expiries at one
-    strike share one.
-
-    Attributes:
-        legs: The legs at ROLL NOW this week, by label.
-        weeks: Consecutive snapshots in the run, including the current one.
-        since: ``as_of`` of the first snapshot in the run.
-        may_be_longer: ``True`` when the run stopped on a snapshot that
-            could not show every leg at ROLL NOW: one with a lot unpriced,
-            or one written before the plan's action was stored (0.10.0)
-            whose worst leg was at REVIEW, where a REVIEW-driven ROLL NOW (a
-            rally REVIEW whose condition failed, #468) is invisible. The run
-            may be longer than counted. Said in the digest rather than
-            guessed at.
-
-    """
-
-    legs: tuple[str, ...]
-    weeks: int
-    since: date
-    may_be_longer: bool
-
-
-def _was_roll_now(snapshot: WeeklySnapshot, legs: tuple[str, ...]) -> bool:
-    """Whether a past snapshot had a leg at ROLL NOW that this run counts.
-
-    Read off the legs it recorded. One named leg must be among them; with
-    several named, any is enough. A snapshot from before 0.10.0 recorded none
-    (``roll_now_legs`` is ``None``), so it falls back to the verdict: a leg
-    graded ROLL is at ROLL NOW, because every trigger that grades ROLL on a
-    long put resolves to ROLL NOW. That fallback cannot name a leg, so it
-    counts for any run; the converse is the gap
-    :attr:`StandingRollNow.may_be_longer` reports.
-    """
-    recorded = snapshot.roll_now_legs
-    if recorded is None:
-        return snapshot.worst_roll_verdict == RollVerdict.ROLL.value
-    if len(legs) == 1:
-        return legs[0] in recorded
-    return bool(recorded)
-
-
-def _unrecorded_review(snapshot: WeeklySnapshot) -> bool:
-    """Whether a snapshot predates the stored action and could hide a ROLL NOW.
-
-    Only a snapshot with no recorded legs at all can: a 0.10.0 or later file
-    states what it saw, so a REVIEW week in one is a real end to the run.
-    """
-    return (
-        snapshot.roll_now_legs is None
-        and snapshot.worst_roll_verdict == RollVerdict.REVIEW.value
-    )
-
-
-def standing_roll_now(
-    history: Sequence[WeeklySnapshot],
-    current: WeeklySnapshot,
-) -> StandingRollNow | None:
-    """Count the run of snapshots with a leg at ROLL NOW, ending at *current*.
-
-    Triggers on the **action**, not the verdict (#472): ROLL BY is due, not
-    overdue; DELAY is a deliberate deferral; CHECKED is a cleared review. None
-    of them starts a run. The current week reads ``current.roll_now_legs``,
-    which is every leg at ROLL NOW, not the worst leg's action. Like
-    :func:`standing_breaches`, only snapshots strictly older than
-    ``current.as_of`` are walked, newest first, and the first one without a
-    counted leg ends the run.
-
-    Returns:
-        The run, or ``None`` when no leg is at ROLL NOW this week.
-
-    """
-    legs = current.roll_now_legs or ()
-    if not legs:
-        return None
-
-    ordered = sorted(
-        (snap for snap in history if snap.as_of < current.as_of),
-        key=lambda snap: snap.as_of,
-        reverse=True,
-    )
-    weeks = 1
-    since = current.as_of
-    may_be_longer = False
-    for snap in ordered:
-        if not _was_roll_now(snap, legs):
-            may_be_longer = bool(snap.unpriced_lots) or _unrecorded_review(
-                snap,
-            )
-            break
-        weeks += 1
-        since = snap.as_of
-    return StandingRollNow(
-        legs=legs,
-        weeks=weeks,
-        since=since,
-        may_be_longer=may_be_longer,
     )

@@ -103,8 +103,9 @@ Three zones:
 carries the Part VII board/IC report and a `MarketContextSection` holding
 `vix`, `regime_label`, `skew_percentile`, and `hedge_cost_verdict`. **The
 decision matrix + entry-timing verdict is carried as of Batch 3b's #307**
-(`ProgramReport.decision`, rendered as the report's §7 "Decision & entry
-timing"): before that, the digest only threaded a bare `decision_verdict`
+(`ProgramReport.decision`, rendered as the report's §7, titled "Decision &
+entry timing" then and "Market timing (convexity × cost × gains)" since 9c.4):
+before that, the digest only threaded a bare `decision_verdict`
 string past the report (`WeeklySnapshot.decision_verdict`) and never
 called `entry_timing_tree` at all — `git log -S entry_timing_tree --
 deltadewa/reporting/` has zero commits before #307. This line's earlier
@@ -1054,7 +1055,7 @@ is precisely what let the omission stay invisible.
 **A book already below the vega floor goes into a standing breach on the day
 this ships**, and that is the correct reading of the configured band. The digest headline becomes `BREACH: Vega
 sufficiency out of policy (1st week)` — `1st`, not a fabricated run, because
-`standing_breaches` stops walking history at the first snapshot where a
+`standing_breaches` (now `analysis/runs.py`'s `breach_runs`, 9c.4) stops walking history at the first snapshot where a
 metric passes *or is absent*, and no prior snapshot carries this row.
 Operators should note that the shipped `vega:` numbers are defaults
 rather than a handbook band (the handbook gives

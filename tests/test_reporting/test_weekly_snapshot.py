@@ -8,6 +8,10 @@ from datetime import date
 
 import pytest
 
+from deltadewa.analysis.compliance import (
+    IpsComplianceRow,
+    IpsComplianceSection,
+)
 from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
@@ -15,8 +19,6 @@ from deltadewa.analysis.convexity_band import (
 from deltadewa.analysis.pricing_resolution import FeedAlarm
 from deltadewa.reporting.program_report import (
     CostSection,
-    IpsComplianceRow,
-    IpsComplianceSection,
     MarketContextSection,
     MonetizationSection,
     ProgramReport,
@@ -29,7 +31,6 @@ from deltadewa.reporting.weekly_snapshot import (
     WeeklySnapshot,
     diff_snapshots,
     snapshot_from_report,
-    standing_breaches,
 )
 
 _AS_OF = date(2026, 8, 5)
@@ -303,7 +304,7 @@ class TestDiffSnapshotsCrossings:
 
         diff = diff_snapshots(prior, current)
 
-        assert any(c.label == "Decision verdict" for c in diff.crossings)
+        assert any(c.label == "Market timing verdict" for c in diff.crossings)
 
     def test_worst_roll_verdict_change_is_a_crossing(self) -> None:
         prior = _snapshot()
@@ -525,176 +526,10 @@ def _snap_at(
     return replace(_snapshot(compliance_rows=compliance_rows), as_of=as_of)
 
 
-class TestStandingBreaches:
-    """standing_breaches() — consecutive-snapshot runs per failing metric."""
-
-    def test_no_failing_metric_returns_empty(self) -> None:
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=(
-                ("Annual carry cost", True),
-                ("Crash convexity (-25% shock)", True),
-            ),
-        )
-
-        assert standing_breaches((), current) == ()
-
-    def test_first_week_of_a_breach_is_weeks_one(self) -> None:
-        prior = _snap_at(
-            date(2026, 7, 29),
-            compliance_rows=(("Annual carry cost", True),),
-        )
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=(("Annual carry cost", False),),
-        )
-
-        breaches = standing_breaches((prior,), current)
-
-        assert len(breaches) == 1
-        assert breaches[0].metric == "Annual carry cost"
-        assert breaches[0].weeks == 1
-        assert breaches[0].since == current.as_of
-
-    def test_run_extends_across_multiple_prior_failing_weeks(self) -> None:
-        history = tuple(
-            _snap_at(
-                date(2026, 7, day),
-                compliance_rows=(("Annual carry cost", False),),
-            )
-            for day in (1, 8, 15, 22, 29)
-        )
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=(("Annual carry cost", False),),
-        )
-
-        breaches = standing_breaches(history, current)
-
-        assert breaches[0].weeks == 6
-        assert breaches[0].since == date(2026, 7, 1)
-
-    def test_run_stops_at_the_first_passing_snapshot(self) -> None:
-        history = (
-            _snap_at(
-                date(2026, 7, 15),
-                compliance_rows=(("Annual carry cost", False),),
-            ),
-            _snap_at(
-                date(2026, 7, 22),
-                compliance_rows=(("Annual carry cost", True),),
-            ),
-            _snap_at(
-                date(2026, 7, 29),
-                compliance_rows=(("Annual carry cost", False),),
-            ),
-        )
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=(("Annual carry cost", False),),
-        )
-
-        breaches = standing_breaches(history, current)
-
-        assert breaches[0].weeks == 2
-        assert breaches[0].since == date(2026, 7, 29)
-
-    def test_metric_absent_from_history_stops_the_run(self) -> None:
-        history = (
-            _snap_at(
-                date(2026, 7, 29),
-                compliance_rows=(("Crash convexity (-25% shock)", True),),
-            ),
-        )
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=(("Annual carry cost", False),),
-        )
-
-        breaches = standing_breaches(history, current)
-
-        assert breaches[0].weeks == 1
-
-    def test_history_order_does_not_matter(self) -> None:
-        history = tuple(
-            _snap_at(
-                date(2026, 7, day),
-                compliance_rows=(("Annual carry cost", False),),
-            )
-            for day in (22, 8, 15, 1, 29)  # deliberately shuffled
-        )
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=(("Annual carry cost", False),),
-        )
-
-        breaches = standing_breaches(history, current)
-
-        assert breaches[0].weeks == 6
-
-    def test_multiple_failing_metrics_each_get_their_own_breach(self) -> None:
-        history = (
-            _snap_at(
-                date(2026, 7, 29),
-                compliance_rows=(
-                    ("Annual carry cost", False),
-                    ("Crash convexity (-25% shock)", True),
-                ),
-            ),
-        )
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=(
-                ("Annual carry cost", False),
-                ("Crash convexity (-25% shock)", False),
-            ),
-        )
-
-        breaches = standing_breaches(history, current)
-
-        by_metric = {b.metric: b.weeks for b in breaches}
-        assert by_metric == {
-            "Annual carry cost": 2,
-            "Crash convexity (-25% shock)": 1,
-        }
-
-
 class TestAnUnmeasuredMetricIsNotABreach:
     """#433: ``None`` in a compliance row is unmeasured, not failing."""
 
     _CONVEXITY = "Crash convexity (-25% shock)"
-
-    def test_an_unmeasured_row_starts_no_standing_breach(self) -> None:
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=(
-                ("Annual carry cost", True),
-                (self._CONVEXITY, None),
-            ),
-        )
-
-        assert standing_breaches((), current) == ()
-
-    def test_an_unmeasured_week_ends_a_run_of_breaches(self) -> None:
-        """Only a recorded breach extends a run; unmeasured is a gap."""
-        history = (
-            _snap_at(
-                date(2026, 7, 22),
-                compliance_rows=((self._CONVEXITY, False),),
-            ),
-            _snap_at(
-                date(2026, 7, 29),
-                compliance_rows=((self._CONVEXITY, None),),
-            ),
-        )
-        current = _snap_at(
-            date(2026, 8, 5),
-            compliance_rows=((self._CONVEXITY, False),),
-        )
-
-        (breach,) = standing_breaches(history, current)
-
-        assert breach.weeks == 1
 
     def test_pass_to_unmeasured_is_a_crossing_that_says_so(self) -> None:
         prior = _snap_at(
@@ -774,3 +609,47 @@ class TestUnmeasuredRowsSurviveTheJsonFile:
         assert WeeklySnapshot.from_json_dict(on_disk).ips_compliance_rows == (
             ("Annual carry cost", False),
         )
+
+
+class TestTheRollKeysSurviveTheJsonFile:
+    """9c.4: ``roll_now_keys`` replaces the label list, and is required."""
+
+    def test_keys_round_trip_through_real_json(self) -> None:
+        import json
+
+        snap = replace(
+            _snap_at(date(2026, 8, 5), compliance_rows=()),
+            roll_now_keys=("roll:lot-a", "roll:spread-1"),
+        )
+
+        restored = WeeklySnapshot.from_json_dict(
+            json.loads(json.dumps(snap.to_json_dict())),
+        )
+
+        assert restored.roll_now_keys == ("roll:lot-a", "roll:spread-1")
+
+    @pytest.mark.parametrize("keys", [(), None])
+    def test_none_and_not_recorded_stay_distinct(
+        self,
+        keys: tuple[str, ...] | None,
+    ) -> None:
+        import json
+
+        snap = replace(
+            _snap_at(date(2026, 8, 5), compliance_rows=()),
+            roll_now_keys=keys,
+        )
+
+        restored = WeeklySnapshot.from_json_dict(
+            json.loads(json.dumps(snap.to_json_dict())),
+        )
+
+        assert restored.roll_now_keys == keys
+
+    def test_the_old_key_is_not_read(self) -> None:
+        """No reader for a file that still says ``roll_now_legs``."""
+        data = _snap_at(date(2026, 8, 5), compliance_rows=()).to_json_dict()
+        data["roll_now_legs"] = data.pop("roll_now_keys")
+
+        with pytest.raises(KeyError):
+            WeeklySnapshot.from_json_dict(data)

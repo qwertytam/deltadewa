@@ -45,7 +45,12 @@ record moves to schema 2. A mark loses ``spot_as_of`` and each lot's
 **Weekly snapshots** (``reports/weekly/snapshot-*.json``).
 ``data_quality`` and ``data_quality_alarm`` are dropped for
 ``market_readings_quality`` and ``feed_alarm``, both ``null``: the old two
-graded a different thing under a different rule.
+graded a different thing under a different rule. ``roll_now_legs`` (labels,
+which name a type and a strike and so two expiries at one strike alike) is
+replaced by ``roll_now_keys`` (9c.4): ``[]`` stays ``[]``, and a week that
+had any leg at ROLL NOW becomes ``null``, since a label cannot be turned
+into the lot it meant. A run never counts a ``null`` week for a lot, and says
+it may be longer than counted.
 
 ``ips.yaml`` is the operator's own file and is **not** edited: the run
 prints the keys to change.
@@ -299,18 +304,37 @@ def convert_snapshot(data: dict[str, Any]) -> dict[str, Any]:
         KeyError: It is neither a 2.x nor a 3.0.0 snapshot.
 
     """
-    if "feed_alarm" in data:
-        return dict(data)
-    old = ("data_quality", "data_quality_alarm")
-    missing = [key for key in old if key not in data]
-    if missing:
-        raise KeyError(", ".join(missing))
-    converted = {k: v for k, v in data.items() if k not in old}
-    converted["market_readings_quality"] = None
-    converted["feed_alarm"] = None
-    # 2.x priced every lot, on a typed value where the feed had none.
-    converted["unpriced_lots"] = 0
+    converted = dict(data)
+    if "feed_alarm" not in converted:
+        old = ("data_quality", "data_quality_alarm")
+        missing = [key for key in old if key not in converted]
+        if missing:
+            raise KeyError(", ".join(missing))
+        for key in old:
+            del converted[key]
+        converted["market_readings_quality"] = None
+        converted["feed_alarm"] = None
+        # 2.x priced every lot, on a typed value where the feed had none.
+        converted["unpriced_lots"] = 0
+    if "roll_now_keys" not in converted:
+        converted["roll_now_keys"] = _roll_now_keys(
+            converted.pop("roll_now_legs")
+        )
     return converted
+
+
+def _roll_now_keys(legs: list[str] | None) -> list[str] | None:
+    """Convert a snapshot's ROLL NOW legs, named by label, to item keys.
+
+    A label is a type and a strike, which names no one lot, so a week with a
+    leg at ROLL NOW cannot be given keys: it becomes ``None`` ("not
+    recorded"), which a run does not count for any lot and reports as
+    possibly longer. A week with none stays ``[]``: that was recorded, and it
+    ends every run.
+    """
+    if legs is None or legs:
+        return None
+    return []
 
 
 # ── The run ─────────────────────────────────────────────────────────────

@@ -56,13 +56,13 @@ from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import (
-    compliance_sections_at_ips_anchor,
     compliance_strip,
     verdict_stale_mark,
 )
 from deltadewa.app.ips_notice import build_no_ips_layout
 from deltadewa.app.market_data import build_market_data, heading_sentence
 from deltadewa.app.panel_guard import safe_render
+from deltadewa.app.queue_block import queue_block
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
     SectionGroup,
@@ -77,6 +77,9 @@ from deltadewa.app.unpriced import (
     name_with_days,
 )
 from deltadewa.clock import program_now, program_trading_date
+from deltadewa.reporting.compliance_sections import (
+    compliance_sections_at_ips_anchor,
+)
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.visualization.crash_charts_plotly import plot_scenario_curve
 
@@ -1184,6 +1187,7 @@ def render(app: ProgramDashApp) -> html.Div:
             app.program_state,
             title="Monitor",
             page_class="page-monitor",
+            queue=queue_block(app, ips_config),
             body=[_market_data_section(app, ips_config), _page_footer()],
         )
     portfolio = app.program_state.portfolio
@@ -1199,6 +1203,7 @@ def render(app: ProgramDashApp) -> html.Div:
             build_section_nav(
                 [SectionGroup(label=None, anchor_id=None, sections=_SECTIONS)],
             ),
+            queue_block(app, ips_config),
             _build_shape_notice_panel(portfolio),
             section_wrapper(
                 _SECTION_COMPLIANCE,

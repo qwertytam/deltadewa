@@ -100,8 +100,6 @@ from deltadewa.analysis import (
     evaluate_roll_status,
     verdict_reason,
 )
-from deltadewa.analysis.convexity_band import COULD_NOT_BE_MEASURED
-from deltadewa.analysis.decision_matrix import UncoveredStatus
 from deltadewa.analysis.hedge_triggers import (
     HedgeTriggerReason,
     HedgeTriggerThresholds,
@@ -112,14 +110,14 @@ from deltadewa.analysis.hedge_triggers import (
 from deltadewa.analysis.maturity import MaturityBuckets
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import FeedAlarm, feed_alarm
+from deltadewa.analysis.queue_items import ActionQueue
+from deltadewa.analysis.queue_sources import REFRESH_HOW, roll_now_keys
 from deltadewa.analysis.roll_planner import (
-    ROLL_NOW_LABEL,
     leg_action_label,
     leg_action_rank,
     leg_reason,
 )
 from deltadewa.clock import program_now, program_trading_date
-from deltadewa.formatters.values import format_ordinal
 from deltadewa.heartbeat import ping
 from deltadewa.history_cli import MarkOutcome, take_mark
 from deltadewa.marketdata import read_only_provider_for
@@ -131,7 +129,6 @@ from deltadewa.reporting.email_smtp import (
 )
 from deltadewa.reporting.program_report import (
     HTML_STYLE,
-    IpsComplianceSection,
     ProgramReport,
     RealizedCarrySection,
     RealizedStatus,
@@ -140,22 +137,23 @@ from deltadewa.reporting.program_report import (
     render_html_body,
     render_markdown,
 )
+from deltadewa.reporting.queue_inputs import assemble_queue
+from deltadewa.reporting.queue_render import queue_html, queue_markdown
 from deltadewa.reporting.weekly_snapshot import (
     SnapshotChange,
     SnapshotDiff,
-    StandingBreach,
-    StandingRollNow,
     WeeklySnapshot,
     diff_snapshots,
+    load_snapshot_history,
+    snapshot_dir,
     snapshot_from_report,
-    standing_breaches,
-    standing_roll_now,
 )
 from deltadewa.state import ProgramState
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.ips_config import IpsConfig, IpsTriggers
 
@@ -163,7 +161,6 @@ _logger = logging.getLogger(__name__)
 
 _DEFAULT_EXPORT_DIR = Path("exports")
 _DEFAULT_IPS_PATH = Path("config/ips.yaml")
-_WEEKLY_DIR_NAME = "reports/weekly"
 # Stamped on the boundary marks this job takes (#313, #355). Not passed to
 # ProgramState.load: this job never saves the book, and that label is for
 # the process that does.
@@ -400,14 +397,10 @@ class WeeklyDigest:
         roll_legs: Every leg's roll standing, in portfolio order (#374) —
             the state behind ``snapshot.worst_roll_verdict``, which is a
             one-word reduction over all of them.
-        headline: One-line verdict for a subject line or quick triage —
-            ``"BREACH: <metric> out of policy (Nth week)"`` when IPS
-            compliance is failing (outranks everything else, #296), then
-            ``"INCOMPLETE: ..."`` for an unmeasured metric, then
-            ``"ACTION: PUT 5,300 ROLL NOW (Nth week)"`` while a leg stands
-            at ROLL NOW (#472), then ``"ACTION: <first crossing>"``, else
-            ``"NO ACTION"``; prefixed ``"PRICING FEED DOWN (n sessions)
-            — "`` while the feed alarm is up.
+        queue: The action queue (9c.4): every Do-this and Worth-a-look
+            item, ranked, or why there is none. It is the subject line's
+            source and the digest's first section; ``NO ACTION`` is not a
+            word the digest says (#494).
         weekly_carry_cost: This period's carry (theta) cost in dollars.
         elapsed_days: Days this ``weekly_carry_cost`` was integrated over
             (actual gap to the prior snapshot, or a nominal week on the
@@ -422,136 +415,42 @@ class WeeklyDigest:
     report: ProgramReport
     snapshot: WeeklySnapshot
     diff: SnapshotDiff
-    headline: str
+    queue: QueueOutcome
     weekly_carry_cost: float
     elapsed_days: int
     roll_legs: tuple[RollLegRow, ...] = ()
     backup_heartbeat_warning: str | None = None
-    standing_roll: StandingRollNow | None = None
+
+    @property
+    def headline(self) -> str:
+        """The one-line subject: the queue's headline."""
+        return self.queue.headline()
 
 
-def _with_standing_weeks(
-    report: ProgramReport,
-    breaches: tuple[StandingBreach, ...],
-) -> ProgramReport:
-    """Say how long each uncovered failing metric has been failing (#465).
+def _recorded_roll_now_keys(
+    records: Sequence[RollStatusRecord],
+    triggers: IpsTriggers,
+    as_of: date,
+) -> tuple[str, ...] | None:
+    """Return the snapshot's ROLL NOW keys, or ``None`` if they cannot be read.
 
-    The decision section names the metrics its verdict did not grade; the
-    digest alone keeps the history that says for how long, so the run length
-    is attached here, from the same ``standing_breaches`` the headline's
-    "Nth week" reads. Only a failing metric has a run; an unmeasured one
-    keeps ``None`` and is never given a week count it does not have.
+    ``None`` is "not recorded", which a later run counts and says may be
+    longer. It is never a raise: this runs outside the queue's own guard, and
+    a raise here would cost the week its digest, its snapshot and its
+    heartbeat (the same reasoning as :func:`_take_weekly_mark`).
     """
-    decision = report.decision
-    if decision is None or not decision.not_covered:
-        return report
-    weeks = {b.metric: b.weeks for b in breaches}
-    return replace(
-        report,
-        decision=replace(
-            decision,
-            not_covered=tuple(
-                replace(metric, weeks=weeks.get(metric.metric))
-                if metric.status is UncoveredStatus.FAIL
-                else metric
-                for metric in decision.not_covered
-            ),
-        ),
-    )
-
-
-def _roll_now_clause(standing: StandingRollNow) -> str:
-    """Name what stands at ROLL NOW, and for how long (#472).
-
-    The leg when there is one; the count when there are several, because a
-    subject line cannot carry every leg and the roll table below does. The
-    run is counted for what is named (see :class:`StandingRollNow`), so the
-    ordinal is that leg's, or the book's when it says "legs".
-    """
-    legs = standing.legs
-    what = legs[0] if len(legs) == 1 else f"{len(legs)} legs at"
-    return f"{what} {ROLL_NOW_LABEL} ({format_ordinal(standing.weeks)} week)"
-
-
-_STANDING_ROLL_NOTE: Final[str] = (
-    "The ROLL NOW count may be longer than shown: it stops at an earlier week"
-    " that could not show every leg at ROLL NOW, because a lot was not priced"
-    " then, or its worst leg was at REVIEW in a snapshot written before roll"
-    " actions were stored."
-)
-
-
-def _headline(
-    diff: SnapshotDiff,
-    snapshot: WeeklySnapshot,
-    compliance: IpsComplianceSection,
-    breaches: tuple[StandingBreach, ...],
-    standing_roll: StandingRollNow | None = None,
-    *,
-    alarm: FeedAlarm | None,
-) -> str:
-    """Derive the one-line triage verdict for this digest.
-
-    Precedence: an IPS compliance breach outranks an unmeasured metric
-    (INCOMPLETE, #433), which outranks a leg standing at ROLL NOW (#472),
-    which outranks a threshold crossing, which outranks a quiet week. A
-    standing ROLL NOW is a *state*, like a breach, so it sits above the
-    crossings that only report change: a leg that has stood at ROLL NOW for
-    weeks never crosses anything, and the headline used to read ``NO
-    ACTION`` above a table that said ROLL NOW. Only the **action** counts,
-    never the verdict and never ROLL BY, DELAY or CHECKED: ROLL BY is due,
-    not overdue; DELAY is a deliberate deferral; CHECKED is a cleared review.
-    The count is of legs at ROLL NOW, not a ranking of actions (#468).
-
-    Branching on ``snapshot.ips_compliance_all_pass`` (the authoritative
-    flag) rather than on ``breaches`` being non-empty is what makes "NO
-    ACTION requires overall PASS" true by construction (#296). The ``"PRICING
-    FEED DOWN (n sessions) — "`` prefix is applied identically to every
-    branch: it is orthogonal to compliance state and composes with it, never
-    replacing or gating it.
-    """
-    failing = list(compliance.failing_metrics)
-    unmeasured = compliance.unmeasured_metrics
-    if not snapshot.ips_compliance_all_pass and not failing and unmeasured:
-        # Nothing is breached, but a banded metric could not be read: not a
-        # clean week, and not a breach either (#433). Unmeasured is not
-        # breaching, so it never inherits BREACH's "Nth week" counter.
-        if len(unmeasured) == 1:
-            base = f"INCOMPLETE: {unmeasured[0]} {COULD_NOT_BE_MEASURED}"
-        else:
-            base = (
-                f"INCOMPLETE: {len(unmeasured)} IPS metrics "
-                f"{COULD_NOT_BE_MEASURED}"
-            )
-    elif not snapshot.ips_compliance_all_pass:
-        weeks_by_metric = {b.metric: b.weeks for b in breaches}
-        if len(failing) == 1:
-            weeks = weeks_by_metric.get(failing[0], 1)
-            base = (
-                f"BREACH: {failing[0]} out of policy "
-                f"({format_ordinal(weeks)} week)"
-            )
-        else:
-            weeks = min(weeks_by_metric.values(), default=1)
-            base = (
-                f"BREACH: {len(failing)} IPS metrics out of policy "
-                f"({format_ordinal(weeks)} week)"
-            )
-    elif standing_roll is not None:
-        base = f"ACTION: {_roll_now_clause(standing_roll)}"
-    elif diff.crossings:
-        base = f"ACTION: {diff.crossings[0].label}"
-    else:
-        base = "NO ACTION"
-    if alarm is not None:
-        return f"{alarm.headline} — {base}"
-    return base
+    try:
+        return roll_now_keys(records, triggers, as_of)
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("weekly_report: reading the ROLL NOW keys FAILED")
+        return None
 
 
 def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument is a distinct input the caller supplies; the function is pure assembly
     *,
     report: ProgramReport,
     roll_records: Sequence[RollStatusRecord],
+    queue: QueueOutcome,
     history: Sequence[WeeklySnapshot] = (),
     as_of: date,
     rally: HedgeTriggerReason | None = None,
@@ -578,10 +477,14 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
 
     ``history`` is every prior snapshot, oldest first (see
     ``load_snapshot_history``); the prior snapshot is ``history[-1]`` when
-    non-empty. Passing the full history (not just the prior snapshot) is
-    what lets ``standing_breaches`` count how many consecutive weeks a
-    currently-failing metric has been failing, for the headline (#296).
-    Defaults to ``()`` — the first-run case.
+    non-empty. The queue was built from the same history (see
+    :func:`~deltadewa.reporting.queue_inputs.assemble_queue`), which is what
+    lets it say how many consecutive weeks each item has stood. Defaults to
+    ``()`` — the first-run case.
+
+    ``queue`` is the action queue, built by the caller from the same
+    state the report was (``build_and_render``); this function only carries
+    it. Its headline is the digest's subject.
 
     Requires ``report.decision`` to be set — ``build_program_report``
     always populates it, so this is only reachable from a hand-built
@@ -680,12 +583,10 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         # is chosen by verdict first, so a short leg graded ROLL (no action)
         # can outrank a long put at ROLL NOW (#472). ``None`` without the IPS:
         # no action was decided, which is not "no leg at ROLL NOW".
-        roll_now_legs=(
+        roll_now_keys=(
             None
             if ips_triggers is None
-            else tuple(
-                row.leg for row in roll_legs if row.action == ROLL_NOW_LABEL
-            )
+            else _recorded_roll_now_keys(roll_records, ips_triggers, as_of)
         ),
         expired_leg_count=_expired_leg_count(roll_records),
         rally_status=(
@@ -698,27 +599,16 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         cumulative_carry_cost=cumulative_carry_cost,
     )
     diff = diff_snapshots(prior_snapshot, snapshot)
-    breaches = standing_breaches(history, snapshot)
-    enriched_report = _with_standing_weeks(enriched_report, breaches)
-    standing_roll = standing_roll_now(history, snapshot)
 
     return WeeklyDigest(
         report=enriched_report,
         snapshot=snapshot,
         diff=diff,
-        headline=_headline(
-            diff,
-            snapshot,
-            enriched_report.ips_compliance,
-            breaches,
-            standing_roll,
-            alarm=enriched_report.market_context.alarm,
-        ),
+        queue=queue,
         roll_legs=roll_legs,
         weekly_carry_cost=weekly_carry_cost,
         elapsed_days=elapsed_days,
         backup_heartbeat_warning=backup_heartbeat_warning,
-        standing_roll=standing_roll,
     )
 
 
@@ -824,10 +714,7 @@ def _changes_markdown(title: str, changes: tuple[SnapshotChange, ...]) -> str:
     return "\n".join(lines)
 
 
-def _roll_legs_markdown(
-    rows: tuple[RollLegRow, ...],
-    standing: StandingRollNow | None = None,
-) -> list[str]:
+def _roll_legs_markdown(rows: tuple[RollLegRow, ...]) -> list[str]:
     """Render the per-leg roll table (#374), or nothing for an empty book."""
     if not rows:
         return []
@@ -847,8 +734,6 @@ def _roll_legs_markdown(
         for r in rows
     ]
     lines.append("")
-    if standing is not None and standing.may_be_longer:
-        lines += [f"*{_STANDING_ROLL_NOTE}*", ""]
     return lines
 
 
@@ -876,10 +761,7 @@ def _roll_unpriced_html(count: int) -> str:
     )
 
 
-def _roll_legs_html(
-    rows: tuple[RollLegRow, ...],
-    standing: StandingRollNow | None = None,
-) -> str:
+def _roll_legs_html(rows: tuple[RollLegRow, ...]) -> str:
     """HTML counterpart of :func:`_roll_legs_markdown` (#374).
 
     Every cell is escaped: ``reason`` is engine-built prose today, but it
@@ -888,11 +770,6 @@ def _roll_legs_html(
     """
     if not rows:
         return ""
-    note = (
-        f"\n<p><em>{escape(_STANDING_ROLL_NOTE)}</em></p>"
-        if standing is not None and standing.may_be_longer
-        else ""
-    )
     body = "\n".join(
         f"<tr><td>{escape(r.verdict)}</td>"
         f"<td>{escape(r.action or _NO_ACTION)}</td>"
@@ -909,7 +786,6 @@ def _roll_legs_html(
         "<th>Reason</th></tr>\n"
         f"{body}\n"
         "</table>"
-        f"{note}"
     )
 
 
@@ -937,6 +813,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
     if digest.backup_heartbeat_warning:
         lines += [f"> ⚠ **{digest.backup_heartbeat_warning}**", ""]
 
+    lines += queue_markdown(digest.queue)
     lines += ["## What changed", ""]
     if diff.is_first_run:
         lines += [
@@ -971,7 +848,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
                 "",
             ]
 
-    lines += _roll_legs_markdown(digest.roll_legs, digest.standing_roll)
+    lines += _roll_legs_markdown(digest.roll_legs)
     unpriced = digest.report.cost.unpriced_lots
     if unpriced:
         lines += [f"> ⚠ {_roll_unpriced_note(unpriced)}", ""]
@@ -1055,9 +932,10 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
 <p><strong>As of:</strong> {s.as_of}</p>
 {caveat_html}
 {backup_heartbeat_html}
+{queue_html(digest.queue)}
 <h2>What changed</h2>
 {change_html}
-{_roll_legs_html(digest.roll_legs, digest.standing_roll)}
+{_roll_legs_html(digest.roll_legs)}
 {_roll_unpriced_html(digest.report.cost.unpriced_lots)}
 <hr>"""
 
@@ -1092,42 +970,8 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
 # ── Snapshot persistence ────────────────────────────────────────────────
 
 
-def _snapshot_dir(export_dir: Path) -> Path:
-    return export_dir / _WEEKLY_DIR_NAME
-
-
-def load_snapshot_history(
-    export_dir: Path,
-    *,
-    before: date,
-) -> tuple[WeeklySnapshot, ...]:
-    """Return every snapshot strictly before *before*, oldest first.
-
-    Reads every snapshot file's own ``as_of`` field rather than trusting
-    the filename, so a renamed or hand-copied file is still read
-    correctly. ``build_weekly_digest``'s ``history`` parameter takes this
-    return value directly; ``history[-1]`` is the prior snapshot.
-    """
-    weekly_dir = _snapshot_dir(export_dir)
-    if not weekly_dir.exists():
-        return ()
-
-    candidates: list[WeeklySnapshot] = []
-    for path in weekly_dir.glob("snapshot-*.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            snapshot = WeeklySnapshot.from_json_dict(data)
-        except (OSError, ValueError, KeyError) as exc:
-            _logger.warning("Skipping unreadable snapshot %s: %s", path, exc)
-            continue
-        if snapshot.as_of < before:
-            candidates.append(snapshot)
-
-    return tuple(sorted(candidates, key=lambda snap: snap.as_of))
-
-
 def _write_snapshot(export_dir: Path, snapshot: WeeklySnapshot) -> Path:
-    weekly_dir = _snapshot_dir(export_dir)
+    weekly_dir = snapshot_dir(export_dir)
     weekly_dir.mkdir(parents=True, exist_ok=True)
     path = weekly_dir / f"snapshot-{snapshot.as_of.isoformat()}.json"
     path.write_text(json.dumps(snapshot.to_json_dict(), indent=2))
@@ -1324,6 +1168,7 @@ def build_and_render(
         market_data,
         ips_config.market_environment,
     )
+    now = program_now(ips_config.program.timezone)
     # The pages' ledger, built the same way (A3): the digest's freshness
     # line, feed alarm and stale marks cannot differ from their header's.
     provenance_ledger = build_provenance_ledger(
@@ -1332,7 +1177,7 @@ def build_and_render(
         ips_config.review,
         resolution=state.resolution,
         as_of=as_of,
-        now=program_now(ips_config.program.timezone),
+        now=now,
     )
     analyzer = PortfolioAnalyzer(portfolio)
     carry_metrics = analyzer.calculate_carry_metrics(
@@ -1369,9 +1214,21 @@ def build_and_render(
     )
 
     history = load_snapshot_history(export_dir, before=as_of)
+    # The queue the pages show, built by the same function, guarded the same
+    # way: a raise in it becomes a line saying so (ACTION QUEUE UNAVAILABLE),
+    # never an unbuilt digest or a missed heartbeat.
+    queue = assemble_queue(
+        state,
+        ips_config,
+        market_env=lambda: market_env,
+        as_of=as_of,
+        now=now,
+        history=history,
+    )
     digest = build_weekly_digest(
         report=report,
         roll_records=roll_records,
+        queue=queue,
         rally=rally_reading,
         worst_rally_pct=worst_rally[0] if worst_rally is not None else None,
         history=history,
@@ -1404,21 +1261,26 @@ class _UnpricedNotice:
     html: str
 
 
-def build_unpriced_notice(
+def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is one assembly of the queue, the alarm and the facts
     *,
     state: ProgramState,
+    ips_config: IpsConfig,
     as_of: date,
     export_dir: Path,
     mark_outcome: MarkOutcome | None = None,
 ) -> _UnpricedNotice:
-    """Say that nothing is priced and what to do about it (A1).
+    """Say that nothing is priced and what to do about it (A1, 9c.4).
 
-    Reads only what the load already read, so a broken feed cannot also
-    break the message that reports it: the digest is still sent and its
-    heartbeat still pinged.
+    The notice is the action queue alone: with nothing priced it is the feed
+    item, the overrides and the dividend, and its headline is the subject.
+    A broken feed cannot also break the message that reports it: building the
+    queue is guarded, and if it fails the notice says so and still carries
+    the one instruction, so the digest is still sent and its heartbeat still
+    pinged.
 
     Args:
         state: The loaded state, which is not priced.
+        ips_config: The program's policy.
         as_of: The report date.
         export_dir: Shared state/export directory, for the backup caveat.
         mark_outcome: What this run's mark step did.
@@ -1429,18 +1291,38 @@ def build_unpriced_notice(
     """
     # An unpriced book always raises the alarm; the fallback only keeps
     # this function total.
-    alarm = feed_alarm(state.resolution, now=program_now()) or FeedAlarm(
+    now = program_now(ips_config.program.timezone)
+    alarm = feed_alarm(state.resolution, now=now) or FeedAlarm(
         priced=False,
         sessions=None,
         session=None,
     )
+    queue = assemble_queue(
+        state,
+        ips_config,
+        # Inside the queue's guard, provider and all: this notice reads only
+        # what the load already read, so a broken feed cannot also break the
+        # message that reports it.
+        market_env=lambda: assess_market_environment(
+            (
+                state.market_data
+                if state.market_data is not None
+                else read_only_provider_for(ips_config)
+            ),
+            ips_config.market_environment,
+        ),
+        as_of=as_of,
+        now=now,
+        history=load_snapshot_history(export_dir, before=as_of),
+    )
+    headline = queue.headline()
     facts: list[str] = []
     if state.resolution.error is not None:
         facts.append(f"Why: {state.resolution.error}.")
-    facts.append(
-        "Do this: run the market-data refresh, then restart the app "
-        "(docs/RUNBOOK.md section 9).",
-    )
+    if not isinstance(queue, ActionQueue):
+        # The queue is what says what to do; without it the notice still
+        # carries the one instruction an unpriced book always has.
+        facts.append(f"Do this: {REFRESH_HOW}")
     facts.append(
         "No figure is shown, and no weekly snapshot is written, until "
         "something prices the book.",
@@ -1453,12 +1335,13 @@ def build_unpriced_notice(
     footer = _footer_facts(glossary=False)
     markdown = "\n".join(
         [
-            f"# Weekly Digest — {alarm.headline}",
+            f"# Weekly Digest — {headline}",
             "",
             f"**As of:** {as_of}",
             "",
             f"> ⚠ **{alarm.sentence}**",
             "",
+            *queue_markdown(queue),
             *[f"{fact}\n" for fact in facts],
             "---",
             *footer,
@@ -1473,16 +1356,17 @@ def build_unpriced_notice(
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Weekly Digest &mdash; {escape(alarm.headline)}</title>
+<title>Weekly Digest &mdash; {escape(headline)}</title>
 <style>
 {HTML_STYLE}
 </style>
 </head>
 <body>
 
-<h1>Weekly Digest &mdash; {escape(alarm.headline)}</h1>
+<h1>Weekly Digest &mdash; {escape(headline)}</h1>
 <p><strong>As of:</strong> {as_of}</p>
 <div class="caveat">&#9888;&#160;<strong>{escape(alarm.sentence)}</strong></div>
+{queue_html(queue)}
 {body}
 
 <footer>
@@ -1492,7 +1376,7 @@ def build_unpriced_notice(
 </body>
 </html>"""
     return _UnpricedNotice(
-        headline=alarm.headline,
+        headline=headline,
         markdown=markdown,
         html=html_text,
     )
@@ -1740,6 +1624,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             notice = build_unpriced_notice(
                 state=state,
+                ips_config=ips_config,
                 as_of=as_of,
                 export_dir=args.export_dir,
                 mark_outcome=mark_outcome,
@@ -1773,7 +1658,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             _send_build_failure_alert(exc, as_of=alert_as_of)
         return _EXIT_BUILD_FAILED
 
-    weekly_dir = _snapshot_dir(args.export_dir)
+    weekly_dir = snapshot_dir(args.export_dir)
     weekly_dir.mkdir(parents=True, exist_ok=True)
     md_path = weekly_dir / f"digest-{as_of.isoformat()}.md"
     html_path = weekly_dir / f"digest-{as_of.isoformat()}.html"

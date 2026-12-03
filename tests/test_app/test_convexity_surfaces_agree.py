@@ -21,13 +21,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any, Literal
 
 import pytest
 
 from deltadewa.analysis import roll_status as roll_status_module
 from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.compliance import (
+    ComplianceStanding,
+    IpsComplianceRow,
+    IpsComplianceSection,
+)
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     NOT_MEASURED,
@@ -86,9 +90,6 @@ from deltadewa.ips_config import (
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.reporting.program_report import (
-    ComplianceStanding,
-    IpsComplianceRow,
-    IpsComplianceSection,
     _standing_html,
     _standing_md,
     build_ips_compliance,
@@ -296,7 +297,6 @@ def _decision(
         _env(),
         convexity_now_pct=value,  # type: ignore[arg-type]
         ips_convexity=_ips().convexity,
-        not_covered=(),
     )
     if result.hedge_adequacy is None:
         return ConvexityGrade.UNMEASURED
@@ -1061,7 +1061,6 @@ class TestUnmeasuredIsSaidTheSameWayEverywhere:
             _env(),
             convexity_now_pct=None,
             ips_convexity=_ips().convexity,
-            not_covered=(),
         )
 
         assert convexity_row.action is not None
@@ -1181,12 +1180,11 @@ class TestEveryUnmeasuredSurfaceUsesTheSharedWords:
         assert reason.endswith(UNMEASURED_NOT_BREACHING)
 
     def test_the_digest_headline_and_the_snapshot_words(self) -> None:
-        from deltadewa.reporting.program_report import IpsComplianceRow
-        from deltadewa.reporting.weekly_report import _headline
-        from deltadewa.reporting.weekly_snapshot import (
-            SnapshotDiff,
-            _row_word,
+        from deltadewa.analysis.compliance import (
+            IpsComplianceRow,
         )
+        from deltadewa.reporting.weekly_snapshot import _row_word
+        from tests.queue_helpers import queue_of
 
         assert _row_word(None) == NOT_MEASURED
         rows = (
@@ -1197,19 +1195,10 @@ class TestEveryUnmeasuredSurfaceUsesTheSharedWords:
                 passes=None,
             ),
         )
-        compliance = IpsComplianceSection(rows=rows, all_pass=False)
-        snapshot = SimpleNamespace(
-            ips_compliance_all_pass=False,
-            feed_alarm=False,
-        )
-        diff = SnapshotDiff(
-            is_first_run=False,
-            prior_as_of=None,
-            crossings=(),
-            material_moves=(),
-        )
 
-        headline = _headline(diff, snapshot, compliance, (), alarm=None)  # type: ignore[arg-type]
+        # The digest's subject is the queue's headline, and says it in the
+        # shared words: one reading that could not be taken.
+        headline = queue_of(_ips(), rows=rows).headline()
 
         assert headline.endswith(COULD_NOT_BE_MEASURED)
 

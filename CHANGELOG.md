@@ -18,8 +18,76 @@ history for that record instead.
 ## [Unreleased]
 
 Part A of the quarterly-operator design (`docs/quarterly-operator.md`): the
-pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
-"Upgrading 2.x to 3.0.0".
+pricing feed prices the program. Part B's first step, 9c.4: one action queue
+says what needs doing, on both pages and in the digest, and its headline is
+the digest's subject. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to
+3.0.0".
+
+### The action queue (9c.4)
+
+- **A link to a section on another page lands on it.** "Open on /design" from
+  `/monitor` stopped at the top of `/design`, because the panels are not there
+  when the browser looks for the anchor. A short inline script now scrolls to
+  the section once the page content arrives, and stops at the reader's first
+  scroll, key or click.
+- **One queue says "do this", in three levels: Do this, Worth a look, Nothing
+  needs you.** `/monitor` and `/design` open with it, and the digest has it
+  as its first section; all three read the one queue, built by one function
+  from one set of inputs, and a referee test pins that they render the same
+  items in the same order. Its sources are the feed alarm and what is off the
+  feed (a lot nothing prices, a lot on an old quote, a pricing fault), an
+  active override, a due dividend, stale market readings, each breached or
+  unmeasured IPS row, each structure's roll, each expiry still to settle, a
+  short convexity runway, and the delta and gamma triggers. Closes #483.
+- **The digest subject is the queue's headline** (`DO THIS: ...`, `WORTH A
+  LOOK: ...`, `NOTHING NEEDS YOU`, with `PRICING FEED DOWN (n sessions) — `
+  in front when the alarm stands). `NO ACTION` is gone. A digest whose §7
+  reads MONETIZE can no longer carry a subject that says nothing needs doing:
+  MONETIZE is Worth a look, never Do this (#494). Two breaches of different
+  ages are one item that names each with its own week and is dated by the
+  longest, so an old breach beside a new one is never read as new (#492).
+  Threshold crossings are no longer in the subject; they are the "What
+  changed" section under the queue.
+- **A failing banded row can no longer sit beside a bare MAINTAIN** (#483,
+  option 3). The compliance rows and the market-timing verdict are read
+  together: rows that all point one way become one Do-this item (convexity or
+  vega below its floor wants more hedge; above its ceiling, or carry over
+  budget, wants less), and rows that pull opposite ways become one
+  "Decision needed" item at once, with no precedence choosing silently. The
+  verdict supplies the *how* ("trim at the next roll", "sell into strength",
+  "wait for cheaper protection"). An unmeasured row never votes. §7 is now
+  "Market timing (convexity × cost × gains)" and says it is the timing answer
+  only; the "Not covered by this verdict" machinery (#465) is removed.
+- **A queue that cannot be built says so.** A raise while building it becomes
+  "ACTION QUEUE UNAVAILABLE: <cause>" on each page and as the digest subject,
+  never a blank page and never "nothing needs you"; the digest is still built,
+  sent and its heartbeat pinged. With nothing priced, the queue is the feed
+  item, the overrides and the dividend, on the pages and in the digest notice.
+- **Roll runs are counted per lot or structure, not per label.** Two expiries
+  at one strike no longer share a ROLL NOW count. **Breaking:** the weekly
+  snapshot's `roll_now_legs` (labels) is replaced by the required
+  `roll_now_keys`. `python -m deltadewa.upgrade_to_3` converts snapshots: a
+  week with none at ROLL NOW stays none; a week with any becomes "not
+  recorded", which ends a run (a week that cannot name a lot is never counted
+  for another's) and says the run may be longer. A breach's count says so too
+  when it stops at a week the row was unmeasured or not tracked, or a lot was
+  unpriced. Two snapshots under a week apart are one week, so a digest run
+  again by hand does not add one, and a page read mid-week counts the same
+  week as the Monday digest.
+- **The queue follows what the pages follow.** `/design`'s queue is redrawn
+  after an edit, so a settled lot is no longer offered for settlement until
+  the page is reloaded. An expired lot is judged on the program's day, the
+  boundary the Settle form uses, so an app left running past midnight agrees
+  with it. A ROLL BY item is due the session before the window opens when it
+  opens on a day nothing trades. Items resting on a lot's old quote carry the
+  same mark as the compliance strip and §6. The feed alarm no longer hides the
+  stale-readings or unmeasured-row items it does not explain.
+- **Wording that contradicted the queue.** §7's rationales no longer say
+  "maintain program" or "hold" as if program-level, §6's over-hedged action no
+  longer says "consider monetizing or trimming" beside a queue that says
+  which, and the week-over-week "Decision verdict" crossing is "Market timing
+  verdict". A structure's item names each leg's side, takes the earlier of its
+  legs' ROLL BY dates, and names a short leg graded for a roll beside it.
 
 ### Changed
 
@@ -75,9 +143,9 @@ pricing feed prices the program. **Upgrading from 2.x** is RUNBOOK §9,
   prices, the header and digest §3 say so, the compliance strip and digest §6
   and §7 are marked ("1 lot on a quote n sessions old"), and `/health` counts
   it in `pricing.lots_on_old_quotes` with `status` unchanged.
-- **With nothing priced, the program says so.** Both pages show only the
-  Market data panel and what to do, and the digest sends a short notice,
-  pings its heartbeat and writes no snapshot.
+- **With nothing priced, the program says so.** Both pages show the action
+  queue and the Market data panel, and the digest sends a short notice (the
+  queue), pings its heartbeat and writes no snapshot.
 - **A roll's cost is not measured where the chain cannot price the new
   strike.** It was estimated on the held lot's own IV, unlabelled, which on a
   skewed chain misstates it badly. Both roll panels now say why, where the

@@ -26,6 +26,7 @@ from deltadewa.analysis.pricing_resolution import (
 )
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.spot_reading import check_spot
+from deltadewa.app import hash_scroll
 from deltadewa.app.chrome import (
     NAV_ID,
     NavItem,
@@ -449,12 +450,14 @@ def create_app(
                 ),
                 dcc.Location(id="url", refresh=False),
                 html.Div(id="page-content"),
+                hash_scroll.store(),
             ],
         )
 
     app.layout = _serve_layout
     design.register_callbacks(app)
     monitor.register_callbacks(app)
+    hash_scroll.register(app)
 
     @app.callback(
         Output(_CHROME_SLOT, "children"),

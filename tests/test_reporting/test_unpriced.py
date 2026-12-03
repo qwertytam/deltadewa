@@ -13,13 +13,16 @@ from unittest.mock import patch
 import pytest
 
 from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.compliance import (
+    ComplianceStanding,
+)
 from deltadewa.analysis.crash_repricing import CrashShock, crash_convexity_pct
 from deltadewa.analysis.monitor_scenario import build_scenario
 from deltadewa.app.compliance import compliance_sections_at_ips_anchor
 from deltadewa.clock import program_trading_date
+from deltadewa.reporting import queue_inputs as queue_inputs_module
 from deltadewa.reporting import weekly_report as weekly_report_module
 from deltadewa.reporting.program_report import (
-    ComplianceStanding,
     build_ips_compliance,
 )
 from deltadewa.reporting.weekly_report import build_and_render, main
@@ -113,7 +116,7 @@ class TestOneUnpricedLot:
         assert result.carry.within_budget is None
         assert result.efficiency.verdict is None
 
-    def test_the_digest_reads_incomplete_and_says_what_is_left_out(
+    def test_the_digest_names_the_unpriced_lot_and_says_what_is_left_out(
         self,
         partly_priced: ProgramState,
         tmp_path: Path,
@@ -129,7 +132,14 @@ class TestOneUnpricedLot:
             export_dir=tmp_path,
         )
 
-        assert rendered.digest.headline.startswith("INCOMPLETE")
+        # The unmeasured rows are the lot's doing, so the queue says the
+        # lot, once, and not "INCOMPLETE" beside it (9c.4, dedup rule 2).
+        assert rendered.digest.headline.startswith(
+            "WORTH A LOOK: Price 1 lot the feed cannot price",
+        )
+        assert "measure:compliance" not in [
+            item.key for item in rendered.digest.queue.items
+        ]
         assert "no figure for the whole book is shown" in rendered.markdown
         assert "✓ PASS" not in rendered.markdown
 
@@ -208,3 +218,72 @@ class TestADigestWithNothingPriced:
         assert sent[0] == 0
         assert [name.split("-")[0] for name in names] == ["digest", "digest"]
         assert {name.rsplit(".", 1)[1] for name in names} == {"html", "md"}
+
+
+class TestAnUnpricedDigestWhoseQueueRaises:
+    """The notice still carries the one instruction, and still arrives."""
+
+    @pytest.fixture
+    def sent(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> tuple[int, object, object]:
+        write_book(tmp_path)
+        for name, value in (
+            ("SMTP_HOST", "smtp.example.com"),
+            ("SMTP_PORT", "587"),
+            ("SMTP_USERNAME", "hedge-program@example.com"),
+            ("SMTP_PASSWORD", "fake-smtp-password"),
+            ("REPORT_EMAIL_TO", "ic@example.com"),
+            ("REPORT_EMAIL_FROM", "hedge-program@example.com"),
+            ("DIGEST_HEARTBEAT_URL", "https://hc-ping.com/x"),
+        ):
+            monkeypatch.setenv(name, value)
+        monkeypatch.setattr(
+            weekly_report_module,
+            "read_only_provider_for",
+            lambda _ips: FedProvider(chains={}, rates={}),
+        )
+
+        def boom(*_args: object, **_kwargs: object) -> object:
+            msg = "synthetic queue failure"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(queue_inputs_module, "build_action_queue", boom)
+        with (
+            patch.object(weekly_report_module, "send_email") as send,
+            patch.object(weekly_report_module, "ping") as ping,
+        ):
+            exit_code = main(
+                [
+                    "--export-dir",
+                    str(tmp_path),
+                    "--ips-path",
+                    str(feed_ips(tmp_path)),
+                    "--send-email",
+                ],
+            )
+        return exit_code, send, ping
+
+    def test_it_is_still_sent_and_pings(
+        self,
+        sent: tuple[int, object, object],
+    ) -> None:
+        exit_code, send, ping = sent
+
+        assert exit_code == 0
+        send.assert_called_once()  # type: ignore[attr-defined]
+        ping.assert_called_once()  # type: ignore[attr-defined]
+
+    def test_it_says_the_feed_is_down_and_the_queue_is_not_built(
+        self,
+        sent: tuple[int, object, object],
+    ) -> None:
+        message = sent[1].call_args.args[0]  # type: ignore[attr-defined]
+
+        assert "PRICING FEED DOWN" in message.subject
+        assert "ACTION QUEUE UNAVAILABLE" in message.subject
+        assert "NOTHING NEEDS YOU" not in message.subject
+        # The queue is what says what to do, so without it the notice does.
+        assert "Run the market-data refresh" in message.html_body

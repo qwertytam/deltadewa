@@ -109,8 +109,10 @@ class TestOneRaiseDegradesOnlyWhatItFeeds:
 
         layout = design.render(app)
 
-        assert len(_error_notices(layout)) == len(_MARKET_PANELS)
-        for panel_id in _MARKET_PANELS:
+        # The two panels, and the queue block: it reads the same assessment,
+        # and says so in a named line, not by going blank (9c.4).
+        assert len(_error_notices(layout)) == len(_MARKET_PANELS) + 1
+        for panel_id in (*_MARKET_PANELS, "action-queue"):
             assert len(_error_notices(_by_id(layout, panel_id))) == 1
         assert healthy_ids - _ids(layout) <= inside_fed_panels
 

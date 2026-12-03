@@ -37,6 +37,7 @@ from deltadewa.reporting.weekly_report import (
     render_weekly_digest_markdown,
 )
 from tests.clock_helpers import days_from_today
+from tests.queue_helpers import NO_QUEUE
 
 from ..test_analysis.test_roll_by import (
     _book,
@@ -122,6 +123,7 @@ class TestFiveSurfacesOneStatement:
 
         # The digest's per-leg row and the snapshot's worst leg.
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=[status],
             history=(_prior_snapshot(),),
@@ -150,6 +152,7 @@ class TestFiveSurfacesOneStatement:
             roll_status._roll_record_row(status, ips.triggers),
         )
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=[status],
             as_of=_AS_OF,
@@ -238,6 +241,7 @@ class TestTheReasonBesideAnActionIsTheTriggerThatDecidedIt:
         assert time_reason not in monitor_row
 
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=[status],
             as_of=_AS_OF,
@@ -353,6 +357,7 @@ class TestARallyReviewAcrossTheConvexityGrid:
         monitor_row = _all_text(monitor._decision_row(status, ips.triggers))
         # The digest's row and the snapshot's worst leg.
         digest = build_weekly_digest(
+            queue=NO_QUEUE,
             report=_make_report(),
             roll_records=[status],
             as_of=_AS_OF,

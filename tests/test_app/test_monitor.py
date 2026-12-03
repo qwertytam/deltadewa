@@ -37,14 +37,16 @@ from deltadewa.analysis.crash_repricing import (
 from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
 from deltadewa.analysis.monitor_scenario import ScenarioResult, build_scenario
 from deltadewa.analysis.pricing_resolution import OverrideKind
-from deltadewa.app import compliance as compliance_module
-from deltadewa.app.compliance import compliance_sections_at_ips_anchor
 from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import monitor
 from deltadewa.clock import days_between
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsConvexity
 from deltadewa.marketdata import StaticProvider
+from deltadewa.reporting import compliance_sections as compliance_module
+from deltadewa.reporting.compliance_sections import (
+    compliance_sections_at_ips_anchor,
+)
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
@@ -897,7 +899,7 @@ class TestPanelIsolation:
         """The #362 shape: the crash-convexity call itself raises.
 
         ``compute_crash_convexity`` (via
-        ``compliance.compliance_sections_at_ips_anchor``) is called
+        ``compliance_sections.compliance_sections_at_ips_anchor``) is called
         independently by both the compliance strip and the scenario
         explorer's cost panel — each inside its own ``safe_render``
         closure — so *both* degrade here, and correctly so: neither
