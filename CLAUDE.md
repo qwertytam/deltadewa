@@ -174,7 +174,8 @@ without it and are tested for it (`formatters/dataframes.py`'s
 The foundation is done and the handbook's Part X panels are built: a
 `marketdata/` provider interface (CBOE/FRED and MarketData.app backends), an `ips.yaml` program
 config, and a Roll Status panel. The **sizing workbench, strike-candidate
-browser, and monetization planner are also done, tested, and wired** — each is its own
+browser, and monetization planner are also done, tested, and wired** (the workbench is now
+one rung of the Ladder composer, 9c.5) — each is its own
 `analysis/`-layer module (`sizing.py`, `strike_ladder.py`, `monetization.py`)
 driving a panel in the Dash `/design` page's PLANNING zone since M2.5.
 `roll_planner.py` was the exception until #258 wired it: `/design` now has a
@@ -583,8 +584,24 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
   `breach:<metric>`), never per label. The weekly snapshot's
   `roll_now_keys` feeds them; an item's weeks are the longest run, never the
   shortest.
-- Still to come in 9c.5/9c.6: the legend and the five numbers, a recorded
-  decision per breach (`BreachDecision`), the review form and its keys.
+- Still to come in 9c.6: a recorded decision per breach (`BreachDecision`),
+  the review form and its keys.
+
+**9c.5 (verdict first) has shipped** (#440, #473, #493, #495, #505, #515;
+design in `docs/quarterly-operator.md`, "As built (9c.5)"). The rules:
+- **A status word comes from `analysis/vocabulary.py`.** Print it with
+  `say(member)`, never `.value`; give a new member a word, a level (or none,
+  for a detail) and a gloss. A new `StrEnum` is classified there or listed in
+  `NOT_STATUS`. "—" is nothing to show; "not measured" is could not.
+- **A panel's first line is its question, then the answer**
+  (`app/panel_head.py`), read from what the panel goes on to detail, never
+  worked out again. An answer never reads quieter than its data: a lot
+  unpriced or a queue unbuilt is never "No", and old prices are said.
+- **`/monitor` and `/design` start closed** below the queue and "Where the
+  program stands". A browser test opens a section before reading it
+  (`tests/test_app/conftest.py`'s `open_sections`).
+- **The five headline numbers** are `reporting/headline_numbers.py`'s alone.
+- The **Sizing workbench is gone**: one rung of the Ladder composer.
 
 **Read `docs/part-x-coverage.md` before adding or moving a dashboard panel**
 — it is the current handbook-item → surface map (mapping into the public

@@ -1247,6 +1247,54 @@ disclosure opener: 9c.5's open zones are still decided server-side.
 the crash convexity, roll status and trigger readings a second time per load.
 If a page feels slow, cache the assembled inputs per request.
 
+# As built (9c.5)
+
+Where B3 to B5 were built differently from the text above. Nothing here
+reopens a decision.
+
+**Where the words live.** The registry is `analysis/vocabulary.py`, not
+`app/legend.py`: the digest prints the same words and `reporting/` never
+imports `app/`. `app/legend.py` only draws the legend and the word key. A
+word with no level is a detail reading (the term shape, the hedge-cost and
+efficiency verdicts, a spread's width). Enum *values* are unchanged, so no
+saved file changes; only what is printed does.
+
+**Beyond the B3 table.** A word key ("What each word means", closed) sits
+above both pages' footers, so every word a table prints is explained. The
+digest carries the legend only. `StrEnum`s that print nothing are listed in
+`NOT_STATUS`, and a test fails on one that is neither.
+
+**Standing and numbers (B5).** The five numbers are
+`reporting/headline_numbers.py`, read by `/monitor` and the digest. Realized
+cost is gross, with net beside it when monetization proceeds exist, and says
+when it does not reconcile. "Next roll date" counts to the queue's own
+deadline (the session before a window that opens on a closed day); "due now"
+for a leg at ROLL NOW or expired; "none due" only with no long put. All five
+carry the stale mark the strip carries.
+
+**#440.** The composer also took the workbench's rationale, per-contract
+figures, intrinsic floor and budget headroom, which B5 did not list: the
+floor's IPS key would otherwise have had no reader. The vol override was
+dropped, as B5 says.
+
+**Closed sections and links.** B5 says no client-side disclosure opener.
+Closed zones made one necessary: a contents link would otherwise land on
+nothing in a browser that does not open a disclosure for a fragment. The
+inline `hash_scroll` callback opens the enclosing section, and does no more.
+Zones are still opened for the queue server-side.
+
+**Printing.** A print rule shows closed sections. Checked in Chromium only.
+
+**Verdict first (B4).** Graded panels and closed sections answer; a view says
+nothing in it is graded; the entry forms have neither. The rows #505.5,
+#515.1, #515.2 and #515.4 were already gone in 9c.3.
+
+**Acceptance not yet met.** B10's cold-reader pass was run on an invented book
+in its three states and did not reach every step ANSWERED. What it could not
+answer needs 9c.6 (the review form, a breach's *by* date and its recorded
+decision) or is wording this PR did not reach; it is re-run after 9c.6, as
+B10 already says.
+
 # Unfiled candidate issues from 9c.1
 
 | Candidate | New? | Disposition |

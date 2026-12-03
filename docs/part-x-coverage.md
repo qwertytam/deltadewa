@@ -129,7 +129,7 @@ default is chipped:
 
 | Chip | Panels | What it means |
 | --- | --- | --- |
-| `basis: crash-skew (IPS anchor)` | Sizing, strike candidates, ladder composer, roll plan, roll status by tranche, monetization | Reprices the book at the IPS crash. Agrees with `/monitor` to the cent. |
+| `basis: crash-skew (IPS anchor)` | Strike candidates, ladder composer, roll plan, roll status by tranche, monetization | Reprices the book at the IPS crash. Agrees with `/monitor` to the cent. |
 | `basis: live market data` | Market environment | Reprices nothing — reads the feed. |
 | `basis: book Greeks at today's market` | Hedge rebalance triggers, position aging (PLANNING); vega term exposure (EXPLORATION) | Reads the book's Greeks unshocked. |
 | `basis: spot -5%, flat vol (not the IPS crash)` | Delta drift | Reprices at the handbook's own fixed §13 shock, distinct from the IPS crash anchor every other PLANNING panel prices. |
@@ -154,27 +154,39 @@ default is chipped:
 | 1 | Crash Convexity Chart | 1 | `/monitor` — *Crash scenario*, `payoff-curve` | `analysis/monitor_scenario.build_scenario_curve`, `visualization/crash_charts_plotly.plot_scenario_curve` | **PRESENT** |
 | 2 | Crash Scenario Table & Payoff Ratio | 1 | `/monitor` — *Crash scenario*, `_scenario_numbers` (offset ratio) | `analysis/monitor_scenario.build_scenario` | **PRESENT** (form changed — see [Conscious retirements](#conscious-retirements)) |
 | 3 | Theta Carry (Insurance Cost) | 1 | `/monitor` — *Crash scenario*, `_cost_panel`; also digest `CostSection` | `analysis/carry.carry_vs_budget` via `monitor_scenario` | **PRESENT** |
-| 4 | Vega Sufficiency Gauge | 1 | `/design` PLANNING — *Sizing workbench*, `_vega_sufficiency_block`; **also `/monitor`'s compliance strip and the digest's §6 since Batch 8a.2 (#409)** | `analysis/health.HealthMixin.calculate_vega_sufficiency_pct`; band from `IpsVega`, graded once by `reporting/program_report.build_vega_section` | **PRESENT** (M2.7; graded for compliance since 8a.2) |
-| 5 | Carry vs. Convexity Chart | 1 | `/monitor` — `_cost_panel`, `_efficiency_sentence`. Both axes separately: cost panel and *Decisions* band bars | `analysis/hedge_efficiency.hedge_efficiency`, on `ScenarioResult.efficiency` | **PRESENT** (M2.7) |
+| 4 | Vega Sufficiency Gauge | 1 | `/design` PLANNING — under the *Ladder composer*, `planning/vega_block.vega_sufficiency_block` (in the Sizing workbench until 9c.5); **also `/monitor`'s compliance strip and the digest's §6 since Batch 8a.2 (#409)** | `analysis/health.HealthMixin.calculate_vega_sufficiency_pct`; band from `IpsVega`, graded once by `reporting/program_report.build_vega_section` | **PRESENT** (M2.7; graded for compliance since 8a.2) |
+| 5 | Carry vs. Convexity Chart | 1 | `/monitor` — `_cost_panel`, `_efficiency_sentence`. Both axes separately: cost panel and *Roll status* band bars | `analysis/hedge_efficiency.hedge_efficiency`, on `ScenarioResult.efficiency` | **PRESENT** (M2.7) |
 | 6 | Volatility Regime Indicator | 2 | `/design` PLANNING — *Market environment*; also the digest | `analysis/market_environment.classify_vix_regime` | **PRESENT** (M2.7). The figure beside the label is a band position, not a percentile — renamed `regime_band_position_pct` in 8c (N5) |
 | 7 | Skew Percentile Gauge | 2 | `/design` PLANNING — *Market environment*; also the digest | `analysis/market_environment` (`skew_percentile`), `marketdata` `get_skew_percentile` | **PRESENT** (M2.7); window is IPS policy and stated on every surface since 8c (#317) |
 | 8 | Forward Variance Level | 2 | `/design` PLANNING — *Market environment* | `analysis/market_environment.forward_vol` → `MarketEnvironment.forward_vol_front_3m` | **PRESENT** (M2.7) as a level, **unbanded** — the handbook gives no cut; the row says the term shape stands in (8c, #417) |
 | 9 | Skew Exposure / Beta | 3 | `/design` PLANNING — **Skew exposure (skew beta)** | `analysis/skew_beta.calculate_skew_beta` | **PRESENT** (8c, N9) — ungraded: the handbook gives no band |
 | 10 | Net Delta Exposure | 3 | `/design` BOOK — `_net_delta_readout`; grid form via the `net_delta` heatmap metric | `portfolio/greeks.net_delta` via `summary_stats()` | **PRESENT** (M2.7) |
-| 11 | Hedge Rebalance Triggers | 3 | `/monitor` — *Decisions*; `/design` PLANNING — *Roll plan*, *Roll status by tranche*, **Hedge rebalance triggers**, *Monetization* | `analysis/roll_status.evaluate_roll_status`, `analysis/roll_planner.build_roll_plan`, `analysis/hedge_triggers.evaluate_hedge_trigger_set`, `analysis/monetization` | **PRESENT** — both trigger sets now live (see note); `roll_planner` gained its consumer in #258 |
+| 11 | Hedge Rebalance Triggers | 3 | `/monitor` — *Roll status*; `/design` PLANNING — *Roll plan*, *Roll status by tranche*, **Hedge rebalance triggers**, *Monetization* | `analysis/roll_status.evaluate_roll_status`, `analysis/roll_planner.build_roll_plan`, `analysis/hedge_triggers.evaluate_hedge_trigger_set`, `analysis/monetization` | **PRESENT** — both trigger sets now live (see note); `roll_planner` gained its consumer in #258 |
 | 12 | Liquidity Risk | 4 | `/design` PLANNING — **Market data** (read-only on `/monitor`) | `analysis/liquidity` (`quoted_liquidity`, `grade_spread`, `grade_open_interest`) over the priced chain's quotes | **PARTIAL** (8c, N10; 9b; 9c.3) — the close quote of each held lot; depth and stress-time widening are not measurable on the free feed |
 | 13 | Delta Drift | 4 | `/design` PLANNING — **Delta drift** | `analysis/scenarios.ScenariosMixin.calculate_delta_drift` | **PRESENT** (M2.8) |
 | 14 | Vega Term Exposure | 4 | `/design` EXPLORATION — **Vega term exposure** | `analysis/maturity.MaturityMixin.calculate_vega_by_maturity` | **PRESENT** (M2.8) |
 | 15 | Hedge Efficiency Ratio | 4 | `/monitor` `_cost_panel`; digest `ProtectionSection.payoff_vs_premium` | Same function as #5 — see below | **PRESENT** (M2.7) |
 | — | Part VII Board/IC report | — | Weekly digest email | `reporting/program_report.py` | **RETIRED** from the dashboard — see [Conscious retirements](#conscious-retirements) |
 | — | Time to Convexity Cliff | — | `/design` PLANNING — **Convexity cliff** | `analysis/health.HealthMixin.calculate_convexity_cliff_days`; lines from `IpsConvexity.cliff_*` | **PRESENT** (notebook-retirement audit) |
-| — | Sizing workbench | — | `/design` PLANNING | `analysis/sizing.size_hedge` | **PRESENT** |
+| — | Sizing workbench | — | `/design` PLANNING — one rung of the **Ladder composer** | `analysis/sizing.size_hedge` (a one-rung ladder equals it) | **MOVED** (9c.5, #440). See *Verdict first (9c.5)* below |
 | — | Strike candidates (single-strike browser; was "Strike ladder") | — | `/design` PLANNING — **Strike candidates** | `analysis/strike_ladder.build_candidate_grid` | **PRESENT** as a *candidate browser*. It is **not** the handbook's ladder (a weighted blend of rungs scored as one unit, [Strike Selection](https://qwertytam.github.io/deltadewa-handbook/part-7/strike-selection/)): every row is sized to the whole IPS offset alone (#410) |
 | — | **Ladder composer** (a weighted strike ladder, sized and scored as one unit) | Part VII, [Strike Selection](https://qwertytam.github.io/deltadewa-handbook/part-7/strike-selection/), [Typical Tail Hedge Structure](https://qwertytam.github.io/deltadewa-handbook/part-7/typical-hedge-program-targets/#typical-tail-hedge-structure) | `/design` PLANNING — **Ladder composer** | `analysis/ladder` (`size_ladder`, `materialize_ladder`, `ladder_depth_profile`), `app/compliance.scorecard`; optional IPS `strike_ladder:` | **PRESENT** (8d, #410). See *The ladder, as an object (8d)* below |
 | — | Roll plan (action, target strike, roll-up cost) | — | `/design` PLANNING — **Roll plan** | `analysis/roll_planner.build_roll_plan` | **PRESENT** (#258) |
 | — | Roll status by tranche (per-trigger grades) | — | `/design` PLANNING — **Roll status by tranche** | `analysis/roll_status.evaluate_roll_status` | **PRESENT** |
-| — | Monetization planner | — | `/design` PLANNING + `/monitor` *Decisions* | `analysis/monetization.build_monetization_plan` | **PRESENT** |
+| — | Monetization planner | — | `/design` PLANNING + `/monitor` *Roll status* | `analysis/monetization.build_monetization_plan` | **PRESENT** |
 | — | Position aging & expiration calendar | — | `/design` PLANNING — **Position aging** | `analysis/position_aging.evaluate_position_aging`; every bucket boundary from `IpsTriggers` | **PRESENT** (#259) |
+
+**Verdict first (9c.5).** Nothing on this table left the product. Two things
+moved, and the default views changed.
+
+- The **Sizing workbench** is one rung of the Ladder composer (#440). Its
+  rationale, per-contract payoff, carry and intrinsic floor, and budget
+  headroom are the composer's. Its strike seed (a code default) went with it.
+- `/monitor`'s **Compliance** panel is the strip inside *Where the program
+  stands*; **Decisions** is *Roll status*.
+- `/monitor`'s other panels and `/design`'s three zones are closed by default.
+  A closed panel is still on its surface: the status column above is unchanged
+  by it.
 
 **Note on #5 and #15.** These are **one number**, not two. The handbook
 states the ratio in dollars at [HER

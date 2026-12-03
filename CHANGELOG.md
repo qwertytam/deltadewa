@@ -20,8 +20,57 @@ history for that record instead.
 Part A of the quarterly-operator design (`docs/quarterly-operator.md`): the
 pricing feed prices the program. Part B's first step, 9c.4: one action queue
 says what needs doing, on both pages and in the digest, and its headline is
-the digest's subject. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to
+the digest's subject. Its second, 9c.5: verdict first, one set of words, and
+quieter default pages. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to
 3.0.0".
+
+### Verdict first, one set of words, quieter pages (9c.5)
+
+- **Every status word has one level and one meaning.** Words roll up to Do
+  this, Worth a look or Nothing needs you; one legend says what each level
+  asks, under the queue and in the digest footer, and "What each word means"
+  at the foot of both pages lists every word. Collisions are gone: aging
+  buckets print plain phrases, the convexity cliff prints its runway and
+  level, trigger actions drop their URGENT, SOON and REVIEW tags, an unread
+  figure says "not measured" and an empty one "—", HOLD is not printed as an
+  action, `/monitor`'s "Decisions" is **Roll status**, and the digest's
+  "Data quality" row is **Prices**.
+- **`/monitor` opens on the queue and "Where the program stands"**: the
+  compliance strip, which replaces the Compliance panel, and five numbers
+  (hedge gain and offset ratio in the IPS crash, annual carry, realized cost
+  since inception, days to the next roll date). Crash scenario, Roll status,
+  Position detail and Market data are closed, each with its question and
+  answer on the line that opens it. The digest prints the same five and the
+  same strip sentence under the queue. On old prices all of them say so, and
+  a week with no changes is no longer called quiet.
+- **`/design`'s Book, Planning and Exploration zones are closed**, except a
+  zone a queue item points into. Each graded panel opens with its question
+  and answer; a view says nothing in it is graded. A link into a closed
+  section opens it. A printout shows every section (checked in Chromium
+  only, as are the links).
+- **Breaking: the Sizing workbench is folded into the Ladder composer**
+  (#440). One rung sizes a single strike. The composer carries what the
+  workbench showed (the beta-adjusted target, each rung's crash payoff, carry
+  and intrinsic floor per contract, budget headroom and affordable count),
+  with vega sufficiency under it.
+- **Readings no longer round onto the edge they failed** (#493): carry, the
+  rally bands and the DELAY rationale. The book-level rally reading names the
+  handbook band it is in, vega names its denominator, and a missing convexity
+  policy is no longer called a data-quality withholding.
+- **A leg graded ROLL or REVIEW that the roll plan does not price says so**
+  on `/monitor`, `/design`'s status table and the digest (#495), in the
+  plan's own words.
+- **Roll wording** (#473): the plan no longer says the two tables never
+  disagree, a rally review that lost names the deciding trigger, the
+  convexity bar says it is the book's, bar labels no longer collide, and a
+  negative amount leads with its sign with no negative zero.
+- **`/design` small items** (#505, #515): the trade forms' Reason hint has
+  its own line, Book changes times are in the program's zone, Positions shows
+  the structure tag, the Monte Carlo percentile's ordinal is right, and the
+  Ladder composer says how an IV was decided in words.
+- **Roll answers and dates agree.** Days to the next roll date count to the
+  queue's own "Due by", which says why it is the session before the window
+  opens when the window opens on a closed day.
 
 ### The action queue (9c.4)
 

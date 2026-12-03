@@ -138,11 +138,16 @@ See `README.md`'s Dashboard Organization section for the full panel list.
 Read-mostly view of the current book, for routine checks and IC/board
 reporting.
 
-1. **Crash scenario**: spot/vol/quantity dials, payoff curve, scenario numbers
-2. **Cost**: carry against the IPS budget, plus the hedge-efficiency reading
-3. **Decisions**: per-position roll verdicts with reasons, monetization schedule
-4. **Position detail**: the collapsed per-leg ledger
-5. **Market data**: what each lot is priced on, collapsed
+The page opens on the action queue and **Where the program stands**; the rest
+is closed until you open it.
+
+1. **Where the program stands**: the IPS compliance strip and five numbers
+2. **Crash scenario**: spot/vol/quantity dials, payoff curve, scenario numbers,
+   carry against the IPS budget and the hedge-efficiency reading
+3. **Roll status**: per-position roll verdicts with reasons, monetization
+   schedule
+4. **Position detail**: the per-leg ledger
+5. **Market data**: what each lot is priced on
 
 #### Design & Roll — <http://127.0.0.1:8050/design>
 
