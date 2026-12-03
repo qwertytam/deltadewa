@@ -730,6 +730,12 @@ class TestGrossSizingIsDisclosedBesideEveryCoversTheOffset:
             _ips(),
             drawdown=replace(_ips().drawdown, max_tolerance_pct=90.0),
         )
+        sized = size_hedge(
+            _book(),
+            generous,
+            candidate_pct_otm=10.0,
+            candidate_maturity_years=1.0,
+        )
         text = _all_text(
             ladder_composer._render_composer_logic(
                 portfolio=_book(),
@@ -738,6 +744,7 @@ class TestGrossSizingIsDisclosedBesideEveryCoversTheOffset:
             ),
         )
 
+        assert sized.contracts_needed == 0
         assert "No contracts are needed" in text
         assert "below target" not in text
         assert GROSS_SIZING_NOTE not in text

@@ -951,6 +951,7 @@ class TestOneRungSizesACandidate:
 
         assert "No rungs yet." in text
         assert "contracts needed" not in text
+        assert "$0" not in text
 
     def test_no_underlying_position_shows_engine_message_not_traceback(
         self,
