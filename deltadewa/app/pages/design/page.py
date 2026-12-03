@@ -41,6 +41,7 @@ from deltadewa import __version__
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.queue_items import Level, QueueUnavailable
 from deltadewa.app.basis_chip import basis_chip
+from deltadewa.app.compliance import verdict_stale_mark
 from deltadewa.app.ips_notice import build_no_ips_layout
 from deltadewa.app.legend import word_key_block
 from deltadewa.app.panel_guard import safe_value
@@ -59,6 +60,7 @@ from deltadewa.app.section_nav import (
 )
 from deltadewa.app.shape_notice import shape_notice_text
 from deltadewa.app.unpriced import build_unpriced_layout
+from deltadewa.clock import program_now
 
 from . import book, trades
 from .exploration import (
@@ -319,6 +321,16 @@ def render(app: ProgramDashApp) -> html.Div:
     def queue() -> QueueOutcome:
         return build_queue(app, ips_config, market_env=market_env)
 
+    # What old prices put beside an answer read on them.
+    stale_mark, _unread = safe_value(
+        lambda: verdict_stale_mark(
+            app.program_state.resolution,
+            now=program_now(ips_config.program.timezone),
+        ),
+        None,
+        failed="The age of the prices could not be read.",
+    )
+
     book_open, book_answer = _zone_state(queue, _BOOK_ANCHORS)
     planning_open, planning_answer = _zone_state(queue, _PLANNING_ANCHORS)
 
@@ -358,6 +370,7 @@ def render(app: ProgramDashApp) -> html.Div:
                 portfolio=portfolio,
                 ips_config=ips_config,
                 market_env=market_env,
+                stale_mark=stale_mark,
             ),
             ladder.layout(
                 portfolio=portfolio,
@@ -402,6 +415,7 @@ def render(app: ProgramDashApp) -> html.Div:
                 ips_config=ips_config,
                 market_env=market_env,
                 basis_crash_skew=_BASIS_CRASH_SKEW,
+                stale_mark=stale_mark,
             ),
             back_to_top_link(),
         ],

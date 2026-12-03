@@ -6,11 +6,18 @@ its action is ROLL BY a date and nothing is ROLL NOW.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
-from deltadewa.analysis.queue_items import ActionQueue, ItemSource
+from deltadewa.analysis.queue_items import (
+    ActionItem,
+    ActionQueue,
+    ItemSource,
+    Level,
+)
+from deltadewa.analysis.roll_planner import RollAction
+from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.app import queue_block
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages.design.planning import roll_plan
@@ -85,3 +92,71 @@ def test_the_countdown_is_to_the_queues_due_date(app: ProgramDashApp) -> None:
     assert next_roll.value.split()[0] == f"{(due - today).days:,}"
     assert next_roll.note is not None
     assert next_roll.note.startswith(f"roll by {due}")
+
+
+class _Row(NamedTuple):
+    """The two fields the plan's answer reads."""
+
+    verdict: RollVerdict
+    action: RollAction | None
+
+
+def _queue(*levels: Level) -> ActionQueue:
+    return ActionQueue(
+        items=tuple(
+            ActionItem(
+                key=f"roll:{index}",
+                level=level,
+                what=f"Roll leg {index}",
+                why="w",
+                by=None,
+                since=None,
+                weeks=None,
+                how="h",
+                source=ItemSource.ROLL,
+                where="section-roll-plan",
+            )
+            for index, level in enumerate(levels)
+        ),
+        feed_alarm=None,
+    )
+
+
+class TestNeitherAnswerSaysLessThanItKnows:
+    """An unread lot or an undecided leg is never a "No"."""
+
+    @pytest.mark.parametrize("verdict", [RollVerdict.REVIEW, RollVerdict.ROLL])
+    @pytest.mark.parametrize("action", [RollAction.HOLD, None])
+    def test_a_graded_leg_with_no_roll_decided_is_not_a_no(
+        self,
+        verdict: RollVerdict,
+        action: RollAction | None,
+    ) -> None:
+        answer = roll_plan._plan_answer(
+            [_Row(verdict, action)],  # type: ignore[list-item]
+            unpriced=0,
+        )
+
+        assert answer.startswith("Not yet, but watch")
+
+    def test_a_checked_leg_is_a_no(self) -> None:
+        rows = [_Row(RollVerdict.REVIEW, RollAction.CHECKED)]
+
+        assert roll_plan._plan_answer(rows, unpriced=0) == "No."  # type: ignore[arg-type]
+
+    def test_an_unpriced_lot_is_named_behind_a_not_yet(self) -> None:
+        rows = [_Row(RollVerdict.REVIEW, RollAction.DELAY)]
+
+        plan = roll_plan._plan_answer(rows, unpriced=1)  # type: ignore[arg-type]
+        queue = queue_block.roll_answer(_queue(Level.LOOK), unpriced_lots=1)
+
+        for answer in (plan, queue):
+            assert answer.startswith("Not yet, but watch")
+            assert "1 lot is not priced: not checked." in answer
+
+    def test_nothing_graded_and_a_lot_unread_is_not_measured(self) -> None:
+        for answer in (
+            roll_plan._plan_answer([], unpriced=1),
+            queue_block.roll_answer(_queue(), unpriced_lots=1),
+        ):
+            assert answer.startswith("Not measured:")

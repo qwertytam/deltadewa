@@ -175,7 +175,7 @@ class TestTheFreshnessLine:
         assert ledger.alarm.stale_mark == "with no chain close"
         assert ledger.freshness_sentence == (
             "PRICING FEED DOWN: no option chain is cached or recorded; spot "
-            "is your override. Verdicts on it are marked stale."
+            "is your override. Verdicts on it say how old it is."
         )
 
     def test_past_the_limit_it_is_the_alarm(self) -> None:

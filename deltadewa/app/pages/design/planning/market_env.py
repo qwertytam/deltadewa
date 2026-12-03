@@ -35,9 +35,11 @@ from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.analysis.vocabulary import say
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
+from deltadewa.app.compliance import verdict_stale_mark
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.clock import program_now
 from deltadewa.reporting.program_report import MARKET_TIMING_SCOPE
 
 from ..book import BOOK_VERSION_STORE
@@ -325,6 +327,8 @@ def _market_env_panel_view(
     decision: DecisionResult,
     timing: EntryTimingResult,
     policy: IpsMarketEnvironment,
+    *,
+    stale_mark: str | None = None,
 ) -> Component:
     """Render the market environment panel: matrix inputs, then its verdict.
 
@@ -343,7 +347,8 @@ def _market_env_panel_view(
         [
             question_line(
                 "Is now a good time to buy protection?",
-                f"Market timing: {say(decision.verdict)}.",
+                f"Market timing: {say(decision.verdict)}."
+                + ("" if stale_mark is None else f" Read {stale_mark}."),
             ),
             html.P(
                 "The three readings the decision matrix takes, and the "
@@ -389,6 +394,7 @@ def _render_market_env_panel_logic(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     market_env: MarketEnvironment,
+    stale_mark: str | None = None,
 ) -> Component:
     """Render the market environment panel for the current book and feed."""
 
@@ -424,6 +430,7 @@ def _render_market_env_panel_logic(
                 skew_low=ips_config.market_environment.skew_low_pctile / 100.0,
             ),
             ips_config.market_environment,
+            stale_mark=stale_mark,
         )
 
     return _safe_render(_build)
@@ -434,6 +441,7 @@ def layout(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     market_env: Callable[[], MarketEnvironment],
+    stale_mark: str | None = None,
 ) -> html.Div:
     """Build the Market Environment panel."""
     return html.Div(
@@ -451,6 +459,7 @@ def layout(
                         portfolio=portfolio,
                         ips_config=ips_config,
                         market_env=market_env(),
+                        stale_mark=stale_mark,
                     ),
                 ),
                 id="plan-market-env-panel",
@@ -479,6 +488,10 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
                 market_env=assess_market_environment(
                     app.market_data,
                     ips_config.market_environment,
+                ),
+                stale_mark=verdict_stale_mark(
+                    app.program_state.resolution,
+                    now=program_now(ips_config.program.timezone),
                 ),
             ),
         )

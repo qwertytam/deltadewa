@@ -164,14 +164,15 @@ class TestTheWordKey:
     """A word a table prints is explained somewhere a reader can open."""
 
     def test_every_printed_word_has_a_row(self) -> None:
-        listed = {word for word, _levels, _meaning in word_key()}
+        # One row per word, however a table capitalises it.
+        listed = {word.casefold() for word, _levels, _meaning in word_key()}
 
         for enum, words in VOCABULARY.items():
             if enum is Level:
                 continue
             for word in words.values():
                 if word.text not in {"", NO_WORD}:
-                    assert word.text in listed, word.text
+                    assert word.text.casefold() in listed, word.text
 
     def test_both_pages_carry_it_closed(self, tmp_path: Path) -> None:
         write_book(tmp_path)

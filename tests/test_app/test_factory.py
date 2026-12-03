@@ -308,7 +308,7 @@ class TestCrossPageNav:
         layout = app.layout()
 
         # The degraded chrome still mounted (#381's own contract)...
-        assert "PROVENANCE UNAVAILABLE" in _collect_text(layout)
+        assert "PROVENANCE NOT READ" in _collect_text(layout)
         # ...and nav, which has no data dependency at all, is untouched.
         hrefs = _hrefs(layout)
         assert "/monitor" in hrefs

@@ -144,7 +144,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         RollAction.ROLL_BY: Word(
             "ROLL BY",
             _LOOK,
-            "replace the leg before the date shown",
+            "replace the leg by the date shown, before its window opens",
         ),
         RollAction.DELAY: Word(
             "DELAY",
@@ -167,13 +167,15 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             f"nothing breached, but something {COULD_NOT_BE_MEASURED}",
         ),
     },
+    # Detail readings: the compliance row built on a grade carries the
+    # level, and a candidate graded "below" asks nothing.
     ConvexityGrade: {
-        ConvexityGrade.WITHIN: Word("within", _QUIET, "inside the band"),
-        ConvexityGrade.BELOW: Word("below", _DO, "under the band"),
-        ConvexityGrade.ABOVE: Word("above", _DO, "over the band"),
+        ConvexityGrade.WITHIN: Word("within", None, "inside the band"),
+        ConvexityGrade.BELOW: Word("below", None, "under the band"),
+        ConvexityGrade.ABOVE: Word("above", None, "over the band"),
         ConvexityGrade.UNMEASURED: Word(
             NOT_MEASURED,
-            _LOOK,
+            None,
             COULD_NOT_BE_MEASURED,
         ),
     },
@@ -301,7 +303,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
     },
     SpreadGrade: {
         SpreadGrade.OK: Word("OK", None, "spread inside the IPS line"),
-        SpreadGrade.WIDE: Word("Wide", None, "spread over the IPS line"),
+        SpreadGrade.WIDE: Word("Over limit", None, "spread over the IPS line"),
         SpreadGrade.UNGRADED: Word("", None, "no spread to grade"),
     },
     OpenInterestGrade: {
@@ -368,6 +370,7 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
         ``(word, levels, meaning)`` rows in alphabetical order.
 
     """
+    spelt: dict[str, str] = {}
     levels: dict[str, dict[Level | None, None]] = {}
     glosses: dict[str, dict[str, None]] = {}
     for enum, words in VOCABULARY.items():
@@ -376,11 +379,13 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
         for word in words.values():
             if word.text in {"", NO_WORD}:
                 continue
-            levels.setdefault(word.text, {})[word.level] = None
-            glosses.setdefault(word.text, {})[word.gloss] = None
+            key = word.text.casefold()
+            spelt.setdefault(key, word.text)
+            levels.setdefault(key, {})[word.level] = None
+            glosses.setdefault(key, {})[word.gloss] = None
     return tuple(
-        (text, tuple(levels[text]), "; or ".join(glosses[text]))
-        for text in sorted(levels, key=str.lower)
+        (spelt[key], tuple(levels[key]), "; or ".join(glosses[key]))
+        for key in sorted(spelt)
     )
 
 

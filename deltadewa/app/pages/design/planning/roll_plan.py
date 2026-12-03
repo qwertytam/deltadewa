@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
 from deltadewa.analysis.roll_status import RollVerdict
@@ -199,18 +200,25 @@ def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
         )
         if count
     ]
+    unread = f" {lots_not_priced(unpriced)}: not checked." if unpriced else ""
     if asks:
-        return f"Yes: {', '.join(asks)}."
+        return f"Yes: {', '.join(asks)}.{unread}"
     if deferred:
         noun = "leg" if deferred == 1 else "legs"
-        return f"Not yet, but watch: {deferred} {noun} deferred."
-    if unpriced:
-        return f"Not checked: {lots_not_priced(unpriced)}."
+        return f"Not yet, but watch: {deferred} {noun} deferred.{unread}"
+    # A leg graded REVIEW or ROLL with no action, or one still HOLD because
+    # its condition could not be checked, is not a "no".
     if any(
-        r.action is None and r.verdict in {RollVerdict.REVIEW, RollVerdict.ROLL}
+        r.action in {None, RollAction.HOLD}
+        and r.verdict in {RollVerdict.REVIEW, RollVerdict.ROLL}
         for r in records
     ):
-        return "Not yet, but watch: a graded leg has no plan of its own, below."
+        return (
+            "Not yet, but watch: a graded leg has no roll decided, "
+            f"below.{unread}"
+        )
+    if unpriced:
+        return f"{NOT_MEASURED.capitalize()}: {lots_not_priced(unpriced)}."
     return "No."
 
 

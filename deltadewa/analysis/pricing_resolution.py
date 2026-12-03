@@ -558,7 +558,7 @@ class FeedAlarm:
                 f"the rate, observed {self.rate_session}, is {age}; spot and "
                 f"quotes are from the {self.session} close"
             )
-        return f"PRICING FEED DOWN: {cause}. Verdicts on it are marked stale."
+        return f"PRICING FEED DOWN: {cause}. Verdicts on it say how old it is."
 
 
 def feed_alarm(

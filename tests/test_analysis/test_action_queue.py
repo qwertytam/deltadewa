@@ -881,7 +881,7 @@ class TestAQueueThatCouldNotBeBuilt:
     def test_it_says_so_and_never_reads_as_quiet(self) -> None:
         outcome = QueueUnavailable(reason="RuntimeError")
 
-        assert outcome.headline() == "ACTION QUEUE UNAVAILABLE: RuntimeError"
+        assert outcome.headline() == "ACTION QUEUE NOT BUILT: RuntimeError"
         assert "NOTHING NEEDS YOU" not in outcome.headline()
         assert outcome.items == ()
 

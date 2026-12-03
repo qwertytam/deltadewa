@@ -29,7 +29,11 @@ from deltadewa.analysis.monitor_scenario import (
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.queue_sources import roll_by_day
 from deltadewa.analysis.realized_carry import since_inception
-from deltadewa.analysis.roll_planner import RollAction, leg_action
+from deltadewa.analysis.roll_planner import (
+    RollAction,
+    leg_action,
+    unplanned_note,
+)
 from deltadewa.analysis.roll_status import (
     RollVerdict,
     evaluate_roll_status,
@@ -163,8 +167,8 @@ def _realized_cost(state: ProgramState) -> tuple[str, str | None]:
         return _NOT_YET, (
             "one weekly mark so far; it takes two"
             if history.marks
-            else "the position history has not started; it takes two weekly "
-            "marks once it has"
+            else "the position history has not started; this needs two "
+            "weekly marks"
         )
     if carry.leaves_out_lots:
         return _unmeasured("a lot was unpriced at one of the marks")
@@ -205,6 +209,9 @@ def _next_roll(
     if count:
         return _unmeasured(lots_not_priced(count))
     if not opens:
+        records = evaluate_roll_status(state.portfolio, ips_config)
+        if any(unplanned_note(record, records) for record in records):
+            return "none due", "but a graded leg has no plan: see Roll status"
         return "none due", "no long put has a roll date"
     first = min(opens)
     # The queue's own deadline: the session before a window that opens on a

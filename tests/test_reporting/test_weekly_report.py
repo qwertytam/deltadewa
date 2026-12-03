@@ -1792,7 +1792,7 @@ class TestMainWithAQueueThatRaises:
         _, send, _ = self._run(seeded_export_dir, monkeypatch)
 
         message = send.call_args.args[0]  # type: ignore[attr-defined]
-        assert "ACTION QUEUE UNAVAILABLE: RuntimeError" in message.subject
+        assert "ACTION QUEUE NOT BUILT: RuntimeError" in message.subject
         assert "NOTHING NEEDS YOU" not in message.subject
         assert "NOTHING NEEDS YOU" not in message.html_body
         assert "could not be built" in message.html_body

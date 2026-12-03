@@ -108,7 +108,7 @@ quieter default pages. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to
   "Market timing (convexity × cost × gains)" and says it is the timing answer
   only; the "Not covered by this verdict" machinery (#465) is removed.
 - **A queue that cannot be built says so.** A raise while building it becomes
-  "ACTION QUEUE UNAVAILABLE: <cause>" on each page and as the digest subject,
+  "ACTION QUEUE NOT BUILT: <cause>" on each page and as the digest subject,
   never a blank page and never "nothing needs you"; the digest is still built,
   sent and its heartbeat pinged. With nothing priced, the queue is the feed
   item, the overrides and the dividend, on the pages and in the digest notice.

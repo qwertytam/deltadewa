@@ -1310,7 +1310,7 @@ def build_and_render(
 
     history = load_snapshot_history(export_dir, before=as_of)
     # The queue the pages show, built by the same function, guarded the same
-    # way: a raise in it becomes a line saying so (ACTION QUEUE UNAVAILABLE),
+    # way: a raise in it becomes a line saying so (ACTION QUEUE NOT BUILT),
     # never an unbuilt digest or a missed heartbeat.
     queue = assemble_queue(
         state,

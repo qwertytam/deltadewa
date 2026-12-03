@@ -1536,7 +1536,8 @@ def realized_framing_rows(
         )
         notes.append(
             f"No position history before {section.history_start}. The book "
-            f"held then is carried in at its {section.basis} {carried_in}.",
+            f"held then is carried in at its {str(section.basis).lower()} "
+            f"{carried_in}.",
         )
         if section.status is RealizedStatus.ONE_MARK:
             rows.append(
