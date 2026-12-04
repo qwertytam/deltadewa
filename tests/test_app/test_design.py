@@ -1866,6 +1866,9 @@ class TestRollPlanPanel:
 
         assert "test-spread" in text
         assert "2 legs" in text
+        # 9c.7: the target and cost are shown whether or not a roll is asked,
+        # so the header says they are what a roll today would be.
+        assert "which roll together (if rolled today:" in text
         # The per-leg "(structure_id)" suffix is redundant once the group
         # header already names it — it would otherwise be said twice.
         assert "(test-spread)" not in text

@@ -2663,6 +2663,72 @@ pricing inputs", and RUNBOOK §4.1.
 
 ---
 
+## Batch 9c — the quarterly operator (3.0.0)
+
+**Status: built; 3.0.0 not yet released; partner test not yet run.** The
+release follows `docs/RELEASING.md` and RUNBOOK §9. The design is `docs/quarterly-operator.md`, whose "As built" notes record where
+the build differs.
+
+| Step | What | PR |
+|---|---|---|
+| 9c.1, 9c.2 | Orient report (not tracked) and design note | note in #544 |
+| 9c.3 | The pricing feed alone prices the program | #544 |
+| 9c.4 | One action queue and its headline | #550 |
+| 9c.5 | Verdict first, one vocabulary, quieter pages | #551 |
+| 9c.6 | The breach ladder, the quarterly review, policy without code defaults | #553 |
+| 9c.7 | The checklist (`docs/quarterly-review.md`), cold read, partner test | this one |
+
+### Cold read (9c.7, 2026-12-04)
+
+An invented book, read as page text only, feed healthy, feed down and with an
+override active. The first eight questions are the ones the 9c.1 baseline
+asked; this table is the tracked record of both runs:
+
+| Question | 9c.1 baseline | 9c.7 |
+|---|---|---|
+| Does anything need me? | guessed | answered |
+| By when? | guessed | guessed |
+| Inside policy; if not, which rule and for how long? | guessed; stuck on how long | guessed |
+| Is any number stale or typed? | guessed | guessed |
+| The next roll, and when? | guessed | guessed |
+| What did it cost? | guessed | guessed |
+| What must I confirm? | guessed | stuck |
+| What if the feed is down? | stuck in part | stuck |
+
+The two runs are not like for like: the baseline had one weekly snapshot, no
+review form, and no real outage.
+
+On the checklist's own eight steps in the three states (24 readings): 8
+answered, 10 guessed, 6 stuck. **The bar in the design's B10 (every step
+answered) is not met.**
+
+- Fixed as wording, after the read and **not re-read**: items with no date,
+  what the week count means, a feed fault the reader cannot mend, an override
+  in the header, cost "not yet measurable", the Roll plan's heading over a
+  spread nothing asks to roll, what to type for a breach, a dividend yield
+  that cannot be checked, and what stays in the queue after the confirm.
+- Filed: #554 (old prices not said on most `/design` sections), #555 (the
+  theta total's date), #556 (figures needed to act on a trim or a roll), #557
+  (smaller wording).
+- Not exercised: the invented book never started its position history, so no
+  realized-cost figure was read.
+
+### Partner test
+
+**Not yet run.** The method and pass criteria are the design's B10. Record
+here, in words and never as a figure from the book:
+
+- Date:
+- All eight steps within 30 minutes (time taken):
+- Review confirm recorded:
+- Four questions answered correctly (what needs doing; by when; inside
+  policy, and since when; what it has cost):
+- No step where two surfaces were said to disagree:
+- Where they hesitated, by step:
+- Result (pass or fail):
+
+---
+
 ## Deferred — backlog, not in this plan
 
 Only the first is genuinely blocked. The 2026-08-06 re-audit reclassified

@@ -173,8 +173,9 @@ def _plan_group_header_row(
     )
     return html.Tr(
         html.Td(
-            f"{structure_id} — {len(legs)} legs, rolled as one structure "
-            f"({strike_text}; the structure, netted: {cost_text})",
+            f"{structure_id} — {len(legs)} legs, which roll together "
+            f"(if rolled today: {strike_text}; the structure, netted: "
+            f"{cost_text})",
             colSpan=6,
             className="plan-group-header",
         ),
