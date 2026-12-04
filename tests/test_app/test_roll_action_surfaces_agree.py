@@ -368,8 +368,12 @@ class TestARallyReviewAcrossTheConvexityGrid:
 
         assert row.action == label
         assert digest.snapshot.worst_roll_action == label
-        # A trigger that could not be read is said beside the verdict (9c.6).
-        assert row.verdict.removesuffix(", not all measured") == verdict
+        # A trigger that could not be read is said beside the verdict (9c.6),
+        # in the digest, the status table and /monitor alike.
+        unread = ", not all measured" if convexity is None else ""
+        assert row.verdict == f"{verdict}{unread}"
+        assert row.verdict in table
+        assert row.verdict in monitor_row
         if label is None:
             # A verdict with no action, and every surface says why.
             assert f"| {row.verdict} | \u2014 |" in markdown
