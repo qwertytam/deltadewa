@@ -60,6 +60,9 @@ from deltadewa.marketdata.releases import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from datetime import date
+
     from deltadewa.analysis.convexity_band import ConvexityGrading
     from deltadewa.analysis.crash_payoff import CrashConvexityResult
     from deltadewa.analysis.market_environment import MarketEnvironment
@@ -601,6 +604,9 @@ class ProgramReport:
     monetization: MonetizationSection
     ips_compliance: IpsComplianceSection
     decision: DecisionSection | None = None
+    #: ``(metric, accepted on)`` for each breach accepted today, from the
+    #: action queue. Said beside that row's FAIL, never instead of it.
+    accepted_breaches: tuple[tuple[str, date], ...] = ()
 
 
 # ── Builder ───────────────────────────────────────────────────────────────
@@ -1109,6 +1115,13 @@ def build_ips_compliance(
             direction=(
                 HedgeDirection.REDUCE if cost.within_budget is False else None
             ),
+            reading=(
+                None
+                if cost.within_budget is None
+                else float(cost.carry_pct_of_notional)
+            ),
+            ceiling=float(cost.budget_annual_pct),
+            band_key="budget.annual_carry_pct",
         ),
     ]
 
@@ -1155,6 +1168,18 @@ def build_ips_compliance(
                 passes=passes,
                 action=action,
                 direction=direction,
+                reading=(
+                    None
+                    if passes is None or grading.value_pct is None
+                    else float(grading.value_pct)
+                ),
+                floor=float(grading.min_pct),
+                ceiling=float(grading.max_pct),
+                band_key=(
+                    "convexity.target_max_pct"
+                    if direction is HedgeDirection.REDUCE
+                    else "convexity.target_min_pct"
+                ),
             ),
         )
     else:
@@ -1251,6 +1276,18 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
         passes=passes,
         action=action,
         direction=direction,
+        reading=(
+            None
+            if passes is None or vega.sufficiency_pct is None
+            else float(vega.sufficiency_pct)
+        ),
+        floor=float(vega.floor_pct),
+        ceiling=float(vega.ceiling_pct),
+        band_key=(
+            "vega.sufficiency_max_pct"
+            if direction is HedgeDirection.REDUCE
+            else "vega.sufficiency_min_pct"
+        ),
     )
 
 
@@ -1651,6 +1688,33 @@ def _pass_fail_md(value: bool | None) -> str:
     if value is None:
         return "—"
     return "✓ PASS" if value else "✗ FAIL"
+
+
+def _accepted_words(metric: str, accepted: Mapping[str, date]) -> str:
+    """Say beside a row that its breach is accepted, or nothing."""
+    day = accepted.get(metric)
+    return "" if day is None else f" (accepted {day.isoformat()})"
+
+
+def _action_lead(metric: str, accepted: Mapping[str, date]) -> str:
+    """Head a failing row's note: an accepted one recommends no action."""
+    if metric in accepted:
+        return f"Accepted — {metric}"
+    return f"Recommended action — {metric}"
+
+
+def _action_text(
+    row: IpsComplianceRow,
+    accepted: Mapping[str, date],
+) -> str:
+    """Return a row's note: what to do, or that it was accepted."""
+    day = accepted.get(row.metric)
+    if day is None:
+        return row.action or ""
+    return (
+        f"You accepted this on {day.isoformat()}. It is still outside its "
+        "band and is looked at again at the quarterly review."
+    )
 
 
 def _standing_md(ic: IpsComplianceSection) -> str:
@@ -2071,10 +2135,12 @@ def render_markdown(report: ProgramReport) -> str:
         "| Metric | Target | Actual | Status |",
         "|--------|--------|--------|--------|",
     ]
+    accepted = dict(report.accepted_breaches)
     for row in ic.rows:
         lines.append(
             f"| {row.metric} | {row.target}"
-            f" | {row.actual} | {_pass_fail_md(row.passes)} |",
+            f" | {row.actual} | {_pass_fail_md(row.passes)}"
+            f"{_accepted_words(row.metric, accepted)} |",
         )
     lines += [
         "",
@@ -2084,7 +2150,8 @@ def render_markdown(report: ProgramReport) -> str:
     action_rows = [row for row in ic.rows if row.action is not None]
     if action_rows:
         lines += [
-            f"**Recommended action — {row.metric}:** {row.action}"
+            f"**{_action_lead(row.metric, accepted)}:** "
+            f"{_action_text(row, accepted)}"
             for row in action_rows
         ]
         lines.append("")
@@ -2239,18 +2306,22 @@ def render_html_body(report: ProgramReport) -> str:
         if p.convexity is not None
         else "&mdash;"
     )
+    accepted = dict(report.accepted_breaches)
     compliance_rows_html = "\n".join(
         f"<tr>"
         f"<td>{escape(r.metric)}</td>"
         f"<td>{escape(r.target)}</td>"
         f"<td>{escape(r.actual)}</td>"
-        f"<td>{_pass_fail_html(r.passes)}</td>"
+        f"<td>{_pass_fail_html(r.passes)}"
+        f"{escape(_accepted_words(r.metric, accepted))}</td>"
         f"</tr>"
         for r in ic.rows
     )
     action_html = "".join(
-        f"<p><strong>Recommended action &mdash; {escape(r.metric)}:</strong>"
-        f" {escape(r.action)}</p>"
+        f"<p><strong>"
+        f"{escape(_action_lead(r.metric, accepted)).replace('—', '&mdash;')}"
+        f":</strong>"
+        f" {escape(_action_text(r, accepted))}</p>"
         for r in ic.rows
         if r.action is not None
     )

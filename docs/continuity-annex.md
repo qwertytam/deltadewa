@@ -106,9 +106,9 @@ than taken on faith.
 - **Each week, read the header at the top of either page** (the digest says
   the same). "Prices from the <date> close." is the normal state. PRICING FEED
   DOWN means the refresh has stopped delivering: RUNBOOK §4.1 and §11.
-- **Each quarter, the dividend yield.** No feed can supply it. On `/design`,
-  **Market data**: check it against the published yield, then **Confirm
-  dividend yield**, or enter the new value and review it.
+- **Each quarter, the quarterly review** ([`quarterly-review.md`](quarterly-review.md)).
+  It confirms the dividend yield, which no feed can supply, keeps or clears
+  any override, and records what to do about each standing breach.
 - **The emergency override is not a routine.** It exists for a feed figure
   that is known to be wrong. It stays until someone clears it, which is why
   every surface lists it.

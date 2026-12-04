@@ -13,6 +13,7 @@ never reads as quiet because the queue failed.
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from typing import TYPE_CHECKING, Any, Final
 
@@ -26,11 +27,15 @@ from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.queue_inputs import assemble_queue
-from deltadewa.reporting.queue_render import item_facts
+from deltadewa.reporting.queue_render import (
+    QUIET_HEADING,
+    item_facts,
+    quiet_line,
+)
 from deltadewa.reporting.weekly_snapshot import load_snapshot_history
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from dash.development.base_component import Component
 
@@ -42,11 +47,14 @@ if TYPE_CHECKING:
 __all__ = [
     "QUEUE_ANCHOR_ID",
     "QUEUE_BODY_ID",
+    "accepted_marks",
     "build_queue",
     "queue_block",
     "queue_body",
     "roll_answer",
 ]
+
+_logger = logging.getLogger(__name__)
 
 #: The block's anchor, on both pages.
 QUEUE_ANCHOR_ID: Final = "action-queue"
@@ -102,6 +110,21 @@ def build_queue(
     )
 
 
+def accepted_marks(
+    queue: Callable[[], QueueOutcome],
+) -> Mapping[str, date]:
+    """Return the accepted breaches for a panel that marks them. Never raises.
+
+    The compliance strip says "accepted" beside a FAIL; a queue that cannot
+    be built must cost it that note only, never the strip.
+    """
+    try:
+        return queue().accepted_on()
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("reading the accepted breaches FAILED")
+        return {}
+
+
 def _data_key(item: ActionItem) -> dict[str, Any]:
     """Return the attribute naming an item's key in the page, for a test.
 
@@ -151,6 +174,25 @@ def render_queue(outcome: QueueOutcome) -> Component:
                     className=f"queue-group queue-group--{level.name.lower()}",
                 ),
             )
+    quiet = outcome.quiet()
+    if quiet:
+        groups.append(
+            html.Div(
+                [
+                    html.H3(QUIET_HEADING),
+                    html.Ul(
+                        [
+                            html.Li(
+                                quiet_line(item, mark),
+                                **_data_key(item),
+                            )
+                            for item in quiet
+                        ],
+                    ),
+                ],
+                className="queue-group queue-group--nothing",
+            ),
+        )
     return html.Div(
         [html.P(outcome.headline(), className="queue-headline"), *groups],
     )

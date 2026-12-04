@@ -53,9 +53,27 @@ _SECTIONS_WITHOUT_CODE_DEFAULTS: Final[frozenset[str]] = frozenset(
         "sizing",
         "vega",
         "review",
+        "breach_escalation",
         "maturity_buckets",
         "maturity_selection",
     },
+)
+
+# Keys with no code default inside a section that still has some defaulted
+# keys (#474). With the sections above, they are what --check names when a
+# file does not load for want of them.
+_KEYS_WITHOUT_CODE_DEFAULTS: Final[frozenset[str]] = frozenset(
+    {
+        "convexity.cliff_threshold_days",
+        "convexity.cliff_review_days",
+        "convexity.cliff_urgent_days",
+        "triggers.roll_review_buffer",
+    },
+)
+
+# The two of those sections a program may leave out altogether.
+_OPTIONAL_SECTIONS: Final[frozenset[str]] = frozenset(
+    {"liquidity", "strike_ladder"},
 )
 
 # CLI-only default (see main() below) — matches the cwd-relative default
@@ -113,32 +131,6 @@ _DEFAULT_THETA_COST_EXCELLENT_PCT: Final[float] = 1.0
 # A tail hedge is deliberately gamma-light: the canonical SPX book reads ~1.3%.
 _DEFAULT_GAMMA_DRIFT_MODERATE_PCT: Final[float] = 2.0
 _DEFAULT_GAMMA_DRIFT_HIGH_PCT: Final[float] = 5.0
-
-# Convexity-cliff thresholds, in days (see ``IpsConvexity``). Seeded verbatim
-# from what ``config/dashboard.yaml`` carried for the Jupyter-only gauge before
-# #241 removed it — ``parameters.convexity_cliff_days: 180`` became the region
-# boundary, and the ``convexity_cliff`` gauge's ``mid_val: 90`` / ``min_val:
-# 30`` became the REVIEW and URGENT lines — so promoting the metric to a policy
-# surface did not silently change what a reading means. Unlike the vega band
-# above, those three genuinely were grading lines, so the carry-over was sound;
-# "when does decaying convexity force a decision" is a mandate question, not a
-# display choice.
-# Stays 180, not 150 (docs/canon-tail, #338 loose end). Both shipped
-# templates decoupled their example ``cliff_threshold_days`` to 150
-# specifically to break the numeric coincidence with
-# ``triggers.roll_at_months_remaining * 30`` (6.0 * 30 == 180) — a
-# pedagogical EXAMPLE VALUE, not a claim that 150 is a better module
-# default. This constant is the sourced number (the migrated dashboard
-# gauge boundary, above); 150 is not sourced to anything and would trade
-# a real citation for an unsourced one just to kill a coincidence that
-# only exists in the example file. A config omitting
-# ``convexity.cliff_threshold_days`` gets this value, independent of
-# whatever ``triggers.roll_at_months_remaining`` it carries — the two
-# keys are read by different code paths and neither derives from the
-# other.
-_DEFAULT_CLIFF_THRESHOLD_DAYS: Final[int] = 180
-_DEFAULT_CLIFF_REVIEW_DAYS: Final[int] = 90
-_DEFAULT_CLIFF_URGENT_DAYS: Final[int] = 30
 
 # A percentile needs a distribution: fewer than two observations ranks the
 # current reading only against itself (always the 100th percentile).
@@ -212,6 +204,9 @@ class IpsMarketEnvironment:
         index level, the spot the book is priced on, before ``/health``'s
         cross-check flags it (9c.3, A2). A check only; the index close
         never feeds a calculation.
+        ``vix_label_low_pct``/``vix_label_high_pct`` cut the VIX's position
+        inside ``vol_regime_low``..``vol_regime_high`` (0-100) into the LOW,
+        NORMAL and HIGH labels (#474).
     """
 
     vol_regime_low: float
@@ -225,6 +220,8 @@ class IpsMarketEnvironment:
     vix_low: float
     index_spot_divergence_warn_pct: float
     skew_lookback_days: int
+    vix_label_low_pct: float
+    vix_label_high_pct: float
 
 
 @dataclass(frozen=True)
@@ -287,15 +284,15 @@ class IpsConvexity:
     crash_scenario_pct: float
     target_min_pct: float
     target_max_pct: float
+    cliff_threshold_days: int
+    cliff_review_days: int
+    cliff_urgent_days: int
     crash_vol_shock: float = _DEFAULT_CRASH_VOL_SHOCK
     skew_steepening: float = _DEFAULT_SKEW_STEEPENING
     skew_reference_delta: float = _DEFAULT_SKEW_REFERENCE_DELTA
     crash_floor_reported: bool = _DEFAULT_CRASH_FLOOR_REPORTED
     efficiency_min_ratio: float = _DEFAULT_EFFICIENCY_MIN_RATIO
     efficiency_max_ratio: float = _DEFAULT_EFFICIENCY_MAX_RATIO
-    cliff_threshold_days: int = _DEFAULT_CLIFF_THRESHOLD_DAYS
-    cliff_review_days: int = _DEFAULT_CLIFF_REVIEW_DAYS
-    cliff_urgent_days: int = _DEFAULT_CLIFF_URGENT_DAYS
 
 
 @dataclass(frozen=True)
@@ -418,16 +415,40 @@ class IpsVega:
 
 @dataclass(frozen=True)
 class IpsReview:
-    """How often the operator confirms what no feed can supply.
+    """When the operator is asked to confirm what no feed can supply.
 
-    The dividend yield is the one pricing input a human types
-    (9b.0: put-call parity cannot isolate it), so it is the one value
-    with a confirmation age. ``dividend_yield_max_age_days`` is the
-    longest it may go unconfirmed, compared in whole program days
+    The quarterly review (9c.6) falls due ``interval_days`` after the last
+    one: Worth a look for ``grace_days``, Do this after that. The same two
+    keys date the day a recorded breach decision lapses unless a review
+    renews it.
+
+    The dividend yield is the one pricing input a human types (9b.0:
+    put-call parity cannot isolate it). It is Worth a look once it is
+    ``interval_days`` old and Do this past ``dividend_yield_max_age_days``.
+    An override is an emergency tool: Do this once it is older than
+    ``override_max_age_days``. Every age is in whole program days
     (``deltadewa.clock``).
     """
 
+    interval_days: int
+    grace_days: int
+    override_max_age_days: int
     dividend_yield_max_age_days: int
+
+
+@dataclass(frozen=True)
+class IpsBreachEscalation:
+    """When a standing breach asks for a recorded decision (9c.6, B6).
+
+    A breached compliance row reads as a breach until it has stood
+    ``decision_needed_after_weeks`` weekly snapshots, then asks for a
+    decision. A decision to accept or act re-arms when the reading moves
+    further outside the band than it was at the decision by more than
+    ``rearm_worsening_pct_of_edge`` percent of that band edge.
+    """
+
+    decision_needed_after_weeks: int
+    rearm_worsening_pct_of_edge: float
 
 
 #: What the program grades fetched market data on when **no** ips.yaml loads:
@@ -446,6 +467,8 @@ NO_POLICY_MARKET_ENVIRONMENT: Final = IpsMarketEnvironment(
     vix_low=15.0,
     index_spot_divergence_warn_pct=2.0,
     skew_lookback_days=1260,
+    vix_label_low_pct=25.0,
+    vix_label_high_pct=75.0,
 )
 
 
@@ -628,8 +651,8 @@ class IpsTriggers:
     rally_review_pct: float
     rally_action_pct: float
     rally_urgent_pct: float
+    roll_review_buffer: float
     target_delta_ratio_pct: float = _DEFAULT_TARGET_DELTA_RATIO_PCT
-    roll_review_buffer: float = 1.5
     expiry_urgent_days: int = _DEFAULT_EXPIRY_URGENT_DAYS
     expiry_soon_days: int = _DEFAULT_EXPIRY_SOON_DAYS
     theta_cost_excellent_pct: float = _DEFAULT_THETA_COST_EXCELLENT_PCT
@@ -668,6 +691,7 @@ class IpsConfig:
     vega: IpsVega
     maturity_buckets: IpsMaturityBuckets
     review: IpsReview
+    breach_escalation: IpsBreachEscalation
     maturity_selection: IpsMaturitySelection
     pricing_feed: IpsPricingFeed
     # 8c / N10: None when ips.yaml has no `liquidity:` section — recorded
@@ -827,15 +851,17 @@ def _parse_convexity(config: dict[str, Any]) -> IpsConvexity:
             f"got {efficiency_min_ratio} > {efficiency_max_ratio}",
         )
 
-    cliff_threshold_days = int(
-        section.get("cliff_threshold_days", _DEFAULT_CLIFF_THRESHOLD_DAYS),
-    )
-    cliff_review_days = int(
-        section.get("cliff_review_days", _DEFAULT_CLIFF_REVIEW_DAYS),
-    )
-    cliff_urgent_days = int(
-        section.get("cliff_urgent_days", _DEFAULT_CLIFF_URGENT_DAYS),
-    )
+    cliff = {
+        key: _require_field(section, "convexity", key)
+        for key in (
+            "cliff_threshold_days",
+            "cliff_review_days",
+            "cliff_urgent_days",
+        )
+    }
+    cliff_threshold_days = int(cliff["cliff_threshold_days"])
+    cliff_review_days = int(cliff["cliff_review_days"])
+    cliff_urgent_days = int(cliff["cliff_urgent_days"])
     _require_non_negative(
         cliff_threshold_days, "convexity.cliff_threshold_days"
     )
@@ -908,7 +934,11 @@ def _parse_triggers(config: dict[str, Any]) -> IpsTriggers:
         )
     _validate_rally_bands(fields)
 
-    roll_review_buffer = section.get("roll_review_buffer", 1.5)
+    roll_review_buffer = _require_field(
+        section,
+        "triggers",
+        "roll_review_buffer",
+    )
     if roll_review_buffer <= 1.0:
         raise IpsConfigError(
             "triggers.roll_review_buffer must be > 1.0, got "
@@ -1005,6 +1035,8 @@ def _parse_market_environment(config: dict[str, Any]) -> IpsMarketEnvironment:
     vix_low = section["vix_low"]
     divergence_warn_pct = section["index_spot_divergence_warn_pct"]
     skew_lookback_days = section["skew_lookback_days"]
+    label_low = section["vix_label_low_pct"]
+    label_high = section["vix_label_high_pct"]
 
     if vol_low >= vol_high:
         raise IpsConfigError(
@@ -1048,6 +1080,13 @@ def _parse_market_environment(config: dict[str, Any]) -> IpsMarketEnvironment:
             f"{skew_lookback_days!r}",
         )
 
+    if not 0 <= label_low < label_high <= 100:
+        raise IpsConfigError(
+            "market_environment VIX label cuts must satisfy 0 <= "
+            "vix_label_low_pct < vix_label_high_pct <= 100, got "
+            f"{label_low}, {label_high}",
+        )
+
     return IpsMarketEnvironment(
         vol_regime_low=vol_low,
         vol_regime_high=vol_high,
@@ -1060,6 +1099,8 @@ def _parse_market_environment(config: dict[str, Any]) -> IpsMarketEnvironment:
         vix_low=vix_low,
         index_spot_divergence_warn_pct=divergence_warn_pct,
         skew_lookback_days=skew_lookback_days,
+        vix_label_low_pct=label_low,
+        vix_label_high_pct=label_high,
     )
 
 
@@ -1197,19 +1238,47 @@ def _parse_vega(config: dict[str, Any]) -> IpsVega:
 
 
 def _parse_review(config: dict[str, Any]) -> IpsReview:
-    """Parse the required ``review`` section (9c.3)."""
+    """Parse the required ``review`` section (9c.3, 9c.6)."""
+    keys = tuple(f.name for f in dataclasses.fields(IpsReview))
+    section = _required_policy_section(config, "review", keys)
+    # A grace of no days is a policy; an interval or a limit of none is not.
+    for key in keys:
+        floor = 0 if key == "grace_days" else 1
+        value = section[key]
+        if not _is_int(value) or value < floor:
+            raise IpsConfigError(
+                f"review.{key} must be an integer >= {floor}, got {value!r}",
+            )
+    return IpsReview(**{key: section[key] for key in keys})
+
+
+def _parse_breach_escalation(config: dict[str, Any]) -> IpsBreachEscalation:
+    """Parse the required ``breach_escalation`` section (9c.6)."""
     section = _required_policy_section(
         config,
-        "review",
-        ("dividend_yield_max_age_days",),
+        "breach_escalation",
+        tuple(f.name for f in dataclasses.fields(IpsBreachEscalation)),
     )
-    max_age = section["dividend_yield_max_age_days"]
-    if not _is_int(max_age) or max_age <= 0:
+    weeks = section["decision_needed_after_weeks"]
+    if not _is_int(weeks) or weeks < 1:
         raise IpsConfigError(
-            "review.dividend_yield_max_age_days must be an integer > 0, "
-            f"got {max_age!r}",
+            "breach_escalation.decision_needed_after_weeks must be an "
+            f"integer >= 1, got {weeks!r}",
         )
-    return IpsReview(dividend_yield_max_age_days=max_age)
+    worse = section["rearm_worsening_pct_of_edge"]
+    if (
+        isinstance(worse, bool)
+        or not isinstance(worse, int | float)
+        or not worse > 0
+    ):
+        raise IpsConfigError(
+            "breach_escalation.rearm_worsening_pct_of_edge must be a number "
+            f"> 0, got {worse!r}",
+        )
+    return IpsBreachEscalation(
+        decision_needed_after_weeks=weeks,
+        rearm_worsening_pct_of_edge=float(worse),
+    )
 
 
 def _is_int(value: object) -> bool:
@@ -1572,6 +1641,7 @@ def load_ips_config(path: str | Path) -> IpsConfig:
         vega=_parse_vega(config),
         maturity_buckets=_parse_maturity_buckets(config),
         review=_parse_review(config),
+        breach_escalation=_parse_breach_escalation(config),
         maturity_selection=maturity_selection,
         liquidity=_parse_liquidity(config),
         strike_ladder=_parse_strike_ladder(
@@ -1657,6 +1727,34 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _report_missing_without_defaults(path: Path) -> None:
+    """Name, at once, every key with no code default that *path* lacks.
+
+    The load stops at the first one, so a file that needs several would
+    otherwise be fixed one run at a time.
+    """
+    if not _EXAMPLE_IPS_PATH.exists() or not path.exists():
+        return
+    file_keys = _flatten_keys(_load_raw_mapping(path))
+    missing = sorted(
+        key
+        for key in _flatten_keys(_load_raw_mapping(_EXAMPLE_IPS_PATH))
+        - file_keys
+        if key in _KEYS_WITHOUT_CODE_DEFAULTS
+        or (
+            "." in key
+            and key.split(".")[0] in _SECTIONS_WITHOUT_CODE_DEFAULTS
+            and key.split(".")[0] not in _OPTIONAL_SECTIONS
+        )
+    )
+    if missing:
+        print(
+            "ips_config --check: keys with NO code defaults that this file "
+            f"lacks: {', '.join(missing)}",
+            file=sys.stderr,
+        )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point: validate an ips.yaml file (#301, ``--check``).
 
@@ -1691,6 +1789,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             f"ips_config --check: {path} did not load: {exc}", file=sys.stderr
         )
+        _report_missing_without_defaults(path)
         return 1
 
     print(f"ips_config --check: {path} loaded successfully")

@@ -23,7 +23,8 @@ module only gathers, merges and ranks.
 6. Lots expiring the same day are one item, by construction.
 7. Monetization steps that fire are the MONETIZE item's *how*.
 
-**Ranking**: level, then source precedence (the feed first, because
+**Ranking**: level, then anything already decided last (9c.6), then source
+precedence (the feed first, because
 everything else rests on it, then breaches with a decision-needed first,
 unmeasured readings, rolls and expiries, overrides, the dividend, then the
 rest), then the soonest deadline (none last), then the longest run, then the
@@ -36,7 +37,9 @@ from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.breach_escalation import breach_standings
 from deltadewa.analysis.pricing_resolution import stale_verdict_mark
+from deltadewa.analysis.quarterly_review import review_status
 from deltadewa.analysis.queue_items import (
     ActionItem,
     ActionQueue,
@@ -52,11 +55,13 @@ from deltadewa.analysis.queue_sources import (
     feed_items,
     market_items,
     override_items,
+    review_items,
     roll_items,
     roll_now_keys,
     trigger_items,
 )
 from deltadewa.analysis.runs import Run, breach_runs, roll_runs
+from deltadewa.portfolio.decisions import ReviewLog
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -79,6 +84,7 @@ _SOURCE_ORDER: Final = {
             ItemSource.EXPIRY,
             ItemSource.OVERRIDE,
             ItemSource.DIVIDEND,
+            ItemSource.REVIEW,
             ItemSource.TIMING,
             ItemSource.CLIFF,
             ItemSource.TRIGGER,
@@ -90,11 +96,13 @@ _SOURCE_ORDER: Final = {
 
 def _rank_key(
     item: ActionItem,
-) -> tuple[int, int, int, bool, date, int, str]:
-    """Order items: level, source, decision-needed, deadline, run, key."""
+) -> tuple[int, bool, int, int, int, bool, date, int, str]:
+    """Order items: level, decided last, source, decision, deadline, run."""
     return (
         -item.level.rank,
+        item.deferred,
         _SOURCE_ORDER[item.source],
+        0 if item.needs_decision else 1,
         0 if item.key == CONFLICT_KEY else 1,
         item.by is None,
         item.by or date.max,
@@ -198,11 +206,25 @@ def build_action_queue(
     rolling = roll_now_keys(inputs.roll_records, policy.triggers, as_of)
     rolls = roll_runs(inputs.history, rolling, today=as_of)
     runs: Mapping[str, Run] = {**breaches, **rolls}
+    # With no record to read, nothing is decided and no review is claimed.
+    log = inputs.review_log
+    standings = breach_standings(
+        rows,
+        runs=breaches,
+        log=ReviewLog() if log is None else log,
+        history=inputs.history,
+        policy=policy.breach_escalation,
+        as_of=as_of,
+    )
+    status = (
+        None if log is None else review_status(log, policy.review, as_of=as_of)
+    )
 
     gathered: list[ActionItem] = [
         *feed_items(ledger),
         *override_items(ledger),
         *dividend_items(ledger),
+        *review_items(status, inputs.review_log_error),
         *market_items(ledger),
         *combine_verdict(
             rows,
@@ -210,6 +232,7 @@ def build_action_queue(
             plan=inputs.monetization,
             runs=runs,
             stale=stale,
+            standings=standings,
         ),
         *roll_items(
             inputs.roll_records,
@@ -229,4 +252,7 @@ def build_action_queue(
         items=tuple(sorted(merged.values(), key=_rank_key)),
         feed_alarm=ledger.alarm,
         stale_mark=mark,
+        breaches=tuple(standings.values()),
+        review=status,
+        compliance_rows=tuple(rows),
     )

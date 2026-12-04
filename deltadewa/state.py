@@ -140,6 +140,7 @@ from deltadewa.analysis.pricing_resolution import (
     read_feed,
     resolve_safely,
 )
+from deltadewa.analysis.quarterly_review import review_by
 from deltadewa.analysis.vol_source import ChainVolSource
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.history_store import HISTORY_DIRNAME, HistoryStore
@@ -152,6 +153,11 @@ from deltadewa.portfolio.book_record import (
     LegRecord,
     Override,
     new_position_id,
+)
+from deltadewa.portfolio.decisions import (
+    BreachDecision,
+    ReviewRecord,
+    new_record_id,
 )
 from deltadewa.portfolio.history import (
     BookEdit,
@@ -171,6 +177,11 @@ if TYPE_CHECKING:
     from deltadewa.ips_config import IpsConfig
     from deltadewa.marketdata import MarketDataProvider
     from deltadewa.portfolio.core import OptionPortfolio
+    from deltadewa.portfolio.decisions import (
+        DecisionDraft,
+        ReviewLog,
+        ReviewSubmission,
+    )
     from deltadewa.portfolio.history import OpenOrder, RollLeg
 
 STATE_FILENAME: Final = "program_state.json"
@@ -1151,27 +1162,160 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             )
             self._mutate_and_save()
 
-    def confirm_dividend_yield(self, *, confirm: bool = False) -> None:
-        """Record that the dividend yield was checked and still holds.
+    def record_review(
+        self,
+        submission: ReviewSubmission,
+        *,
+        confirm: bool = False,
+    ) -> ReviewRecord:
+        """Record a quarterly review: one confirm for everything in it (B7).
 
-        Confirm-gated like the destructive mutators, for the opposite
-        reason: it erases a "due for review" signal, so it must be a
-        deliberate act.
+        Stamps the dividend yield as confirmed (changing it if the
+        submission does), stamps each kept override as reviewed, removes the
+        cleared ones, and journals one :class:`ReviewRecord` with one
+        :class:`BreachDecision` per decision. Mutate, journal, save: a
+        failed journal write puts the book back, as a trade's does.
+
+        Args:
+            submission: What the operator confirmed.
+            confirm: Must be ``True``.
+
+        Returns:
+            The review as recorded.
 
         Raises:
             ConfirmationRequiredError: If not ``confirm``.
+            ValueError: If this program keeps no history or has no policy,
+                the overrides named are not exactly those active, or a
+                decision is incomplete or dated in the past.
+            HistoryCorruptError: If the existing record cannot be read.
 
         """
         if not confirm:
             raise ConfirmationRequiredError(
-                "confirming the dividend yield says it was checked; pass "
+                "a review changes what is confirmed and decided; pass "
                 "confirm=True",
             )
         with self._lock:
-            self.set_dividend_yield(
-                self._record.dividend_yield.value,
-                confirm=True,
+            history = self._history
+            policy = self._ips_config
+            if history is None or policy is None:
+                raise ValueError(
+                    "a review needs a policy and a history to record it in",
+                )
+            log = history.load_reviews()
+            self._check_overrides_named(submission)
+            now = program_now(self._timezone())
+            today = self._program_date(now)
+            decisions = tuple(
+                self._decision(draft, log, policy=policy, now=now)
+                for draft in submission.decisions
             )
+            for decision in decisions:
+                if decision.act_by is not None and decision.act_by < today:
+                    raise ValueError(
+                        f"{decision.metric}: the act-by date is in the past",
+                    )
+            previous = self._record
+            record = ReviewRecord(
+                review_id=new_record_id(),
+                reviewed_at=now,
+                written_by=self._serializer.writer_label,
+                dividend_before=previous.dividend_yield.value,
+                dividend_after=submission.dividend_yield,
+                overrides_kept=tuple(sorted(submission.keep_overrides)),
+                overrides_cleared=tuple(sorted(submission.clear_overrides)),
+                decision_ids=tuple(d.decision_id for d in decisions),
+            )
+            self._record = self._reviewed(previous, submission, now)
+            try:
+                history.append_review(record, decisions)
+            except Exception:
+                self._revert_unjournaled_change(previous)
+                raise
+            self._mutate_and_save()
+            return record
+
+    def _check_overrides_named(self, submission: ReviewSubmission) -> None:
+        """Refuse a review that does not name exactly the active overrides."""
+        active = set()
+        if self._record.spot_override is not None:
+            active.add("book.spot")
+        active |= {
+            f"leg.{leg.position_id}.iv"
+            for leg in self._record.legs
+            if leg.volatility_override is not None
+        }
+        named = submission.keep_overrides | submission.clear_overrides
+        if (
+            named != active
+            or submission.keep_overrides & submission.clear_overrides
+        ):
+            raise ValueError(
+                "the overrides have changed since this review was drawn; "
+                "reload the page and review them again",
+            )
+
+    def _decision(
+        self,
+        draft: DecisionDraft,
+        log: ReviewLog,
+        *,
+        policy: IpsConfig,
+        now: datetime,
+    ) -> BreachDecision:
+        """Turn one choice on the form into the record of it."""
+        standing = log.standing_decision(draft.metric)
+        return BreachDecision(
+            decision_id=new_record_id(),
+            metric=draft.metric,
+            direction=draft.direction,
+            choice=draft.choice,
+            decided_at=now,
+            written_by=self._serializer.writer_label,
+            reason=draft.reason.strip(),
+            revisit_if=draft.revisit_if.strip(),
+            review_by=review_by(self._program_date(now), policy.review),
+            act_by=draft.act_by,
+            band_at_decision=draft.band,
+            reading_at_decision=draft.reading,
+            supersedes=None if standing is None else standing.decision_id,
+        )
+
+    @staticmethod
+    def _reviewed(
+        record: BookRecord,
+        submission: ReviewSubmission,
+        now: datetime,
+    ) -> BookRecord:
+        """Return *record* as the review leaves it."""
+
+        def _kept(key: str, pin: Override | None) -> Override | None:
+            if pin is None or key in submission.clear_overrides:
+                return None
+            return replace(pin, reviewed_at=now)
+
+        record = replace(
+            record,
+            dividend_yield=DividendYield(
+                submission.dividend_yield,
+                confirmed_at=now,
+            ),
+            spot_override=_kept("book.spot", record.spot_override),
+        )
+        for leg in record.legs:
+            if leg.volatility_override is None:
+                continue
+            record = record.replace_leg(
+                replace(
+                    leg,
+                    volatility_override=_kept(
+                        f"leg.{leg.position_id}.iv",
+                        leg.volatility_override,
+                    ),
+                ),
+            )
+        return record
 
     def set_input_override(
         self,

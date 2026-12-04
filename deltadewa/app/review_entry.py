@@ -1,0 +1,399 @@
+"""The quarterly review as one form: what it shows and what it records (B7).
+
+The logic behind `/design`'s Quarterly review, with no Dash import, so it is
+tested with plain values, like :mod:`deltadewa.app.trade_entry`. Three steps:
+
+1. :func:`build_review_view` reads what there is to confirm: the dividend
+   yield, each active override, and each breach that asks for a decision or
+   already follows one.
+2. :func:`parse_review` turns the form's raw values into one
+   :class:`~deltadewa.portfolio.decisions.ReviewSubmission` and says, in
+   words, what confirming would record. Nothing is written.
+3. The page replays the same raw values through :func:`parse_review` and
+   hands the result to :meth:`~deltadewa.state.ProgramState.record_review`.
+
+Which breaches are listed, and where each stands, come from the action queue
+(:attr:`~deltadewa.analysis.queue_items.ActionQueue.breaches`): the form
+never works out for itself whether a row is in policy or how long it has
+been out.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import date
+from typing import TYPE_CHECKING, Any, Final
+
+from deltadewa.analysis.breach_escalation import BreachState
+from deltadewa.analysis.queue_items import ActionQueue
+from deltadewa.analysis.queue_sources import LAPSED_WORDS
+from deltadewa.analysis.vocabulary import say
+from deltadewa.portfolio.decisions import (
+    BreachChoice,
+    DecisionDraft,
+    ReviewSubmission,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from deltadewa.analysis.breach_escalation import BreachStanding
+    from deltadewa.analysis.compliance import IpsComplianceRow
+    from deltadewa.analysis.queue_items import QueueOutcome
+    from deltadewa.portfolio.book_record import BookRecord
+    from deltadewa.portfolio.decisions import BreachDecision
+
+__all__ = [
+    "KEEP",
+    "LATER",
+    "BreachRow",
+    "OverrideRow",
+    "ReviewEntryError",
+    "ReviewView",
+    "build_review_view",
+    "parse_review",
+]
+
+#: A breach choice that renews the decision already recorded.
+KEEP: Final = "keep"
+#: Record nothing for this breach; the queue goes on asking.
+LATER: Final = "later"
+#: Yields at or above this are not a dividend yield (as the new-yield form).
+_MAX_DIVIDEND_PCT: Final = 20.0
+
+
+class ReviewEntryError(ValueError):
+    """What was entered cannot be recorded; the message says why."""
+
+
+@dataclass(frozen=True)
+class OverrideRow:
+    """One active override: kept or cleared at the review."""
+
+    key: str
+    sentence: str
+
+
+@dataclass(frozen=True)
+class BreachRow:
+    """One breached row the review asks about.
+
+    Attributes:
+        metric: The compliance row's name.
+        reading: The row's figure and band, as the compliance strip says it.
+        standing: Where it is on the ladder.
+        row: The compliance row itself.
+
+    """
+
+    metric: str
+    reading: str
+    standing: BreachStanding
+    row: IpsComplianceRow
+
+    @property
+    def held(self) -> BreachDecision | None:
+        """The decision it follows today, which may be kept, or ``None``."""
+        return self.standing.decision if self.standing.held else None
+
+    @property
+    def lapsed(self) -> str | None:
+        """Say what became of a decision that no longer holds, or ``None``."""
+        decision = self.standing.decision
+        if decision is None or self.standing.held:
+            return None
+        said = (
+            f"Decided {decision.decided_at.date().isoformat()}: "
+            f"'{say(decision.choice)}' ({decision.reason})."
+        )
+        if self.standing.lapse is not None:
+            return (
+                f"{said} It no longer holds: "
+                f"{LAPSED_WORDS[self.standing.lapse]}."
+            )
+        return f"{said} The act-by date, {decision.act_by}, has passed."
+
+
+@dataclass(frozen=True)
+class ReviewView:
+    """What the review form shows.
+
+    Attributes:
+        title: The disclosure's title, with when the review is due.
+        dividend_pct: The yield now, in percent, as the input shows it.
+        dividend_words: The yield and when it was last confirmed.
+        overrides: Every active override.
+        breaches: Every breach asking for a decision or following one.
+
+    """
+
+    title: str
+    dividend_pct: str
+    dividend_words: str
+    overrides: tuple[OverrideRow, ...]
+    breaches: tuple[BreachRow, ...]
+
+
+def _title(queue: ActionQueue) -> str:
+    status = queue.review
+    if status is None:
+        return "Quarterly review (the record cannot be read)"
+    if status.due is None:
+        return "Quarterly review (none recorded: due now)"
+    return f"Quarterly review (due {status.due.isoformat()})"
+
+
+def _overrides(
+    record: BookRecord,
+    queue: ActionQueue,
+) -> tuple[OverrideRow, ...]:
+    """List every active override, in the words the queue says of it."""
+    said = {
+        item.key.removeprefix("override:"): item.why
+        for item in queue.items
+        if item.key.startswith("override:")
+    }
+    rows: list[OverrideRow] = []
+    if record.spot_override is not None:
+        rows.append(OverrideRow("book.spot", said.get("book.spot", "Spot")))
+    for leg in record.legs:
+        if leg.volatility_override is None:
+            continue
+        key = f"leg.{leg.position_id}.iv"
+        rows.append(OverrideRow(key, said.get(key, f"{leg.label()} IV")))
+    return tuple(rows)
+
+
+def _breaches(queue: ActionQueue) -> tuple[BreachRow, ...]:
+    """List the breaches that ask for a decision or follow one."""
+    rows = {row.metric: row for row in queue.compliance_rows}
+    return tuple(
+        BreachRow(
+            metric=standing.metric,
+            reading=(
+                f"{rows[standing.metric].actual} against "
+                f"{rows[standing.metric].target}"
+            ),
+            standing=standing,
+            row=rows[standing.metric],
+        )
+        for standing in queue.breaches
+        if standing.needs_decision or standing.held
+    )
+
+
+def build_review_view(
+    record: BookRecord,
+    queue: QueueOutcome,
+) -> ReviewView:
+    """Read what there is to confirm.
+
+    Args:
+        record: The saved book: the dividend yield and the overrides.
+        queue: The action queue built for the same book.
+
+    Returns:
+        What the form shows.
+
+    Raises:
+        ReviewEntryError: If the queue could not be built. A review drawn
+            without it would not show the breaches, and confirming it would
+            read as having considered them.
+
+    """
+    if not isinstance(queue, ActionQueue):
+        raise ReviewEntryError(
+            "The action queue could not be built, so the review cannot show "
+            "what there is to decide. Nothing can be recorded until it can.",
+        )
+    dividend = record.dividend_yield
+    pct = f"{dividend.value * 100:.4f}".rstrip("0").rstrip(".")
+    confirmed = (
+        "never confirmed"
+        if dividend.confirmed_at is None
+        else f"confirmed {dividend.confirmed_at.date().isoformat()}"
+    )
+    return ReviewView(
+        title=_title(queue),
+        dividend_pct=pct,
+        dividend_words=f"Your dividend yield is {pct}%, {confirmed}.",
+        overrides=_overrides(record, queue),
+        breaches=_breaches(queue),
+    )
+
+
+def _text(raw: Mapping[str, Any], key: str) -> str:
+    value = raw.get(key)
+    return "" if value is None else str(value).strip()
+
+
+def _dividend(raw: object, view: ReviewView, current: float) -> float:
+    """Read the yield: the current one exactly when the input is untouched."""
+    typed = "" if raw is None else str(raw).replace("%", "").strip()
+    if not typed:
+        raise ReviewEntryError("Enter the dividend yield.")
+    if typed == view.dividend_pct:
+        return current
+    try:
+        pct = float(typed)
+    except ValueError as exc:
+        raise ReviewEntryError("The dividend yield is not a number.") from exc
+    if not math.isfinite(pct) or not 0 <= pct < _MAX_DIVIDEND_PCT:
+        raise ReviewEntryError(
+            f"The dividend yield must be from 0 to under "
+            f"{_MAX_DIVIDEND_PCT:g} percent.",
+        )
+    return pct / 100.0
+
+
+def _act_by(metric: str, typed: str, today: date) -> date:
+    if not typed:
+        raise ReviewEntryError(f"{metric}: enter the date you will act by.")
+    try:
+        act_by = date.fromisoformat(typed)
+    except ValueError as exc:
+        raise ReviewEntryError(
+            f"{metric}: write the act-by date as YYYY-MM-DD.",
+        ) from exc
+    if act_by < today:
+        raise ReviewEntryError(f"{metric}: the act-by date is in the past.")
+    return act_by
+
+
+def _draft(
+    breach: BreachRow,
+    entry: Mapping[str, Any],
+    today: date,
+) -> tuple[DecisionDraft, str] | None:
+    """Turn one breach's entry into a choice and the line saying it."""
+    chosen = _text(entry, "choice")
+    held = breach.held
+    if chosen in {"", LATER}:
+        if chosen == "" and held is None:
+            raise ReviewEntryError(
+                f"{breach.metric}: choose what to do, or choose to decide "
+                "later.",
+            )
+        return None
+    if chosen == KEEP:
+        if held is None:
+            raise ReviewEntryError(
+                f"{breach.metric}: there is no decision to keep; choose again.",
+            )
+        choice = held.choice
+    else:
+        choice = BreachChoice(chosen)
+    reason = _text(entry, "reason")
+    revisit = _text(entry, "revisit")
+    if not reason:
+        raise ReviewEntryError(f"{breach.metric}: give your reason.")
+    if not revisit:
+        raise ReviewEntryError(
+            f"{breach.metric}: say what would make you look again.",
+        )
+    act_by = (
+        _act_by(breach.metric, _text(entry, "act_by"), today)
+        if choice is BreachChoice.ACT
+        else None
+    )
+    row = breach.row
+    if row.side is None or row.reading is None:  # pragma: no cover
+        raise ReviewEntryError(f"{breach.metric}: it has no reading to keep.")
+    draft = DecisionDraft(
+        metric=breach.metric,
+        direction=row.side,
+        choice=choice,
+        reason=reason,
+        revisit_if=revisit,
+        act_by=act_by,
+        band=(row.floor, row.ceiling),
+        reading=row.reading,
+    )
+    by = "" if act_by is None else f" by {act_by.isoformat()}"
+    verb = "Keep" if chosen == KEEP else "Record"
+    return draft, (
+        f"{breach.metric}: {verb.lower()} '{say(choice)}'{by}. "
+        f"Reason: {reason}. Revisit if: {revisit}."
+    )
+
+
+def parse_review(
+    raw: Mapping[str, Any],
+    view: ReviewView,
+    *,
+    current_yield: float,
+    today: date,
+) -> tuple[ReviewSubmission, tuple[str, ...]]:
+    """Turn the form's raw values into one submission and what it says.
+
+    Args:
+        raw: ``{"dividend": str, "overrides": {key: "keep"|"clear"},
+            "breaches": {metric: {"choice", "reason", "revisit",
+            "act_by"}}}``.
+        view: The form as built now.
+        current_yield: The saved yield, as a fraction.
+        today: The program's day.
+
+    Returns:
+        The submission, and one line per thing it will record.
+
+    Raises:
+        ReviewEntryError: If an entry is missing or unreadable, or the form
+            was drawn against breaches or overrides that have since changed.
+
+    """
+    dividend = _dividend(raw.get("dividend"), view, current_yield)
+    lines = [
+        f"Dividend yield: confirm {view.dividend_pct}%."
+        if dividend == current_yield
+        else (
+            f"Dividend yield: change {view.dividend_pct}% to "
+            f"{dividend * 100:g}%, and reprice the book."
+        ),
+    ]
+    choices: Mapping[str, Any] = raw.get("overrides") or {}
+    entries: Mapping[str, Any] = raw.get("breaches") or {}
+    if set(choices) != {o.key for o in view.overrides} or set(entries) != {
+        b.metric for b in view.breaches
+    }:
+        raise ReviewEntryError(
+            "The overrides or breaches have changed since this form was "
+            "drawn; reload the page and review them again.",
+        )
+    keep: set[str] = set()
+    clear: set[str] = set()
+    for override in view.overrides:
+        choice = choices[override.key]
+        if choice == KEEP:
+            keep.add(override.key)
+            lines.append(f"Keep: {override.sentence}")
+        elif choice == "clear":
+            clear.add(override.key)
+            lines.append(f"Clear, and use the feed: {override.sentence}")
+        else:
+            raise ReviewEntryError(
+                f"Choose keep or clear for: {override.sentence}",
+            )
+    drafts: list[DecisionDraft] = []
+    for breach in view.breaches:
+        parsed = _draft(breach, entries[breach.metric], today)
+        if parsed is None:
+            lines.append(
+                f"{breach.metric}: nothing recorded; the queue goes on "
+                f"saying '{say(BreachState.DECISION_NEEDED)}'."
+                if breach.held is None
+                else f"{breach.metric}: the earlier decision is left as it is.",
+            )
+            continue
+        drafts.append(parsed[0])
+        lines.append(parsed[1])
+    return (
+        ReviewSubmission(
+            dividend_yield=dividend,
+            keep_overrides=frozenset(keep),
+            clear_overrides=frozenset(clear),
+            decisions=tuple(drafts),
+        ),
+        tuple(lines),
+    )

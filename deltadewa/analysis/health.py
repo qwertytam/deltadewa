@@ -327,7 +327,7 @@ class HealthMixin:
 
     def calculate_convexity_cliff_days(
         self,
-        cliff_threshold_days: int = 180,
+        cliff_threshold_days: int,
     ) -> int:
         """Calculate days until long puts enter high-gamma region.
 
@@ -336,8 +336,10 @@ class HealthMixin:
         needs no price, so a long put nothing prices counts too.
 
         Args:
-            cliff_threshold_days: Days threshold for high-gamma region
-            (default: 180)
+            cliff_threshold_days: The IPS
+                ``convexity.cliff_threshold_days``: the remaining maturity at
+                which a long put is in the high-gamma region. No default
+                (#474).
 
         Returns:
             Days until nearest long put enters high-gamma region.

@@ -16,7 +16,9 @@ from deltadewa.analysis.roll_status import (
     compute_moneyness_drift,
     estimate_roll_up_cost,
     evaluate_roll_status,
+    verdict_reason,
 )
+from deltadewa.analysis.vocabulary import roll_word
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import (
     IpsBudget,
@@ -53,6 +55,9 @@ def _make_ips_config(
             crash_scenario_pct=crash_scenario_pct,
             target_min_pct=target_min_pct,
             target_max_pct=target_max_pct,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(
@@ -200,6 +205,9 @@ def _grading(
             crash_scenario_pct=-25.0,
             target_min_pct=target_min_pct,
             target_max_pct=target_max_pct,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         at_shock_pct=-25.0,
     )
@@ -263,6 +271,19 @@ class TestTriggerHelpers:
         assert trigger.verdict == RollVerdict.MONITOR
         assert "40.0%" in trigger.reason
         assert "15-25%" in trigger.reason
+
+    def test_over_the_band_says_it_asks_no_roll(self) -> None:
+        """MONITOR above the band must not read as the breach's answer."""
+        above = roll_status._convexity_trigger_verdict(
+            _grading(40.0, 15.0, 25.0),
+        )
+        within = roll_status._convexity_trigger_verdict(
+            _grading(20.0, 15.0, 25.0),
+        )
+
+        note = "No roll is asked for this: being over the band is a compliance"
+        assert note in above.reason
+        assert note not in within.reason
 
     def test_convexity_trigger_hold_within_band(self) -> None:
         """Test HOLD when crash convexity is within the target band."""
@@ -866,3 +887,31 @@ class TestRallyTrigger:
         record = evaluate_roll_status(portfolio, _make_ips_config())[0]
 
         assert record.rally_trigger.verdict is RollVerdict.EXPIRED
+
+
+class TestAVerdictSaysWhenPartOfItWasNotRead:
+    """An unread trigger does not fire, which is not clear (9c.6)."""
+
+    @pytest.mark.parametrize(
+        ("entry_spot", "word"),
+        [(5000.0, "HOLD"), (None, "HOLD, not all measured")],
+        ids=["every trigger read", "no entry spot"],
+    )
+    def test_the_printed_word(
+        self,
+        entry_spot: float | None,
+        word: str,
+    ) -> None:
+        ips = _make_ips_config(target_min_pct=0.0, target_max_pct=1_000.0)
+        position = _make_position(
+            option_type=OptionType.PUT,
+            spot_price=5000.0,
+            strike_price=4000.0,
+            days_to_maturity=400,
+            entry_spot=entry_spot,
+        )
+
+        (record,) = evaluate_roll_status(_hedged_portfolio(position), ips)
+
+        assert record.verdict is RollVerdict.HOLD, verdict_reason(record)
+        assert roll_word(record) == word

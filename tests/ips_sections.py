@@ -2,8 +2,8 @@
 
 Since 2.0.0 (#527) ``market_environment``, ``sizing``, ``vega``,
 ``maturity_buckets`` and ``maturity_selection`` have no code defaults, and
-3.0.0 adds ``review`` and ``pricing_feed``: an ``IpsConfig`` needs them
-all. These are the values the sections
+3.0.0 adds ``review``, ``breach_escalation`` and ``pricing_feed``: an
+``IpsConfig`` needs them all. These are the values the sections
 defaulted to before, so a test written against those numbers keeps them. Vary
 one with ``dataclasses.replace``. A test that reads a file uses
 ``config/ips.example.yaml``, whose values are the same except for its
@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from deltadewa.ips_config import (
+    IpsBreachEscalation,
     IpsMarketEnvironment,
     IpsMaturityBuckets,
     IpsMaturitySelection,
@@ -36,10 +37,21 @@ MARKET_ENVIRONMENT = IpsMarketEnvironment(
     vix_low=15.0,
     index_spot_divergence_warn_pct=2.0,
     skew_lookback_days=1260,
+    vix_label_low_pct=25.0,
+    vix_label_high_pct=75.0,
 )
 SIZING = IpsSizing(portfolio_beta=1.0)
 VEGA = IpsVega(sufficiency_min_pct=1.5, sufficiency_max_pct=4.0)
-REVIEW = IpsReview(dividend_yield_max_age_days=105)
+REVIEW = IpsReview(
+    interval_days=91,
+    grace_days=14,
+    override_max_age_days=7,
+    dividend_yield_max_age_days=105,
+)
+BREACH_ESCALATION = IpsBreachEscalation(
+    decision_needed_after_weeks=3,
+    rearm_worsening_pct_of_edge=25.0,
+)
 PRICING_FEED = IpsPricingFeed(
     rate_series="DGS1",
     feed_down_after_sessions=3,
@@ -67,10 +79,21 @@ SECTIONS_YAML: dict[str, dict[str, Any]] = {
         "vix_low": 15.0,
         "index_spot_divergence_warn_pct": 2.0,
         "skew_lookback_days": 1260,
+        "vix_label_low_pct": 25.0,
+        "vix_label_high_pct": 75.0,
     },
     "sizing": {"portfolio_beta": 1.0},
     "vega": {"sufficiency_min_pct": 1.5, "sufficiency_max_pct": 4.0},
-    "review": {"dividend_yield_max_age_days": 105},
+    "review": {
+        "interval_days": 91,
+        "grace_days": 14,
+        "override_max_age_days": 7,
+        "dividend_yield_max_age_days": 105,
+    },
+    "breach_escalation": {
+        "decision_needed_after_weeks": 3,
+        "rearm_worsening_pct_of_edge": 25.0,
+    },
     "pricing_feed": {
         "rate_series": "DGS1",
         "feed_down_after_sessions": 3,
@@ -87,7 +110,7 @@ SECTIONS_YAML: dict[str, dict[str, Any]] = {
 
 
 def policy_sections(**overrides: object) -> dict[str, Any]:
-    """Return the six sections as ``IpsConfig`` keyword arguments.
+    """Return the required sections as ``IpsConfig`` keyword arguments.
 
     Args:
         **overrides: A section to use in place of its default here, by its
@@ -99,6 +122,7 @@ def policy_sections(**overrides: object) -> dict[str, Any]:
         "sizing": SIZING,
         "vega": VEGA,
         "review": REVIEW,
+        "breach_escalation": BREACH_ESCALATION,
         "pricing_feed": PRICING_FEED,
         "maturity_buckets": MATURITY_BUCKETS,
         "maturity_selection": MATURITY_SELECTION,

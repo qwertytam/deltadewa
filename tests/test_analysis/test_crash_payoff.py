@@ -162,6 +162,9 @@ class TestComputeCrashConvexity:
             crash_scenario_pct=-25.0,
             target_min_pct=0.0,
             target_max_pct=100.0,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
         result = compute_crash_convexity(
             portfolio,
@@ -183,6 +186,9 @@ class TestComputeCrashConvexity:
             crash_scenario_pct=-25.0,
             target_min_pct=0.0,
             target_max_pct=100.0,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
         result = compute_crash_convexity(
             portfolio,
@@ -232,6 +238,9 @@ class TestComputeCrashConvexity:
             crash_scenario_pct=-25.0,
             target_min_pct=0.0,
             target_max_pct=100.0,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
         result = compute_crash_convexity(
             portfolio,
@@ -651,6 +660,9 @@ class TestCrashScenarioTable:
             crash_scenario_pct=-25.0,
             target_min_pct=0.0,
             target_max_pct=100.0,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         rows = crash_scenario_table(
@@ -671,6 +683,9 @@ class TestCrashScenarioTable:
             crash_scenario_pct=-40.0,
             target_min_pct=0.0,
             target_max_pct=100.0,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         rows = crash_scenario_table(
@@ -721,6 +736,9 @@ class TestCrashScenarioTable:
             target_min_pct=convexity_25,
             target_max_pct=convexity_25,
             crash_vol_shock=vol_shock,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         rows = crash_scenario_table(
@@ -756,6 +774,9 @@ class TestOnlyTheIpsDepthIsGraded:
             crash_scenario_pct=-25.0,
             target_min_pct=target_min_pct,
             target_max_pct=target_max_pct,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
         rows = crash_scenario_table(
             portfolio,

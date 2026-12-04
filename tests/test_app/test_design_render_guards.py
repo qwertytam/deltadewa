@@ -110,7 +110,11 @@ class TestOneRaiseDegradesOnlyWhatItFeeds:
         layout = design.render(app)
 
         # The two panels, and the queue block: it reads the same assessment,
-        # and says so in a named line, not by going blank (9c.4).
+        # and says so in a named line, not by going blank (9c.4). The
+        # quarterly review is read off that queue, so it offers no form it
+        # could not draw whole (9c.6).
+        inside_fed_panels |= _ids(_by_id(healthy, "review-body"))
+        assert "could not be drawn" in str(_by_id(layout, "review-body"))
         assert len(_error_notices(layout)) == len(_MARKET_PANELS) + 1
         for panel_id in (*_MARKET_PANELS, "action-queue"):
             assert len(_error_notices(_by_id(layout, panel_id))) == 1

@@ -270,8 +270,8 @@ def build_chrome(
     if ledger.dividend is not None and ledger.dividend.due:
         children.append(
             _warning(
-                f"Dividend yield {ledger.dividend.detail}: confirm it under "
-                "Market data on /design.",
+                f"Dividend yield {ledger.dividend.detail}: confirm it in "
+                "the Quarterly review on /design.",
                 "dividend",
             ),
         )

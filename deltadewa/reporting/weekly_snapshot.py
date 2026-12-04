@@ -25,12 +25,19 @@ from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.vocabulary import say
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from enum import StrEnum
 
+    from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.reporting.program_report import ProgramReport
 
 # Noise floors: a move smaller than these is real but not worth a line in
 # a digest an operator is meant to actually read every week.
+#
+# Presentation constants, deliberately not IPS keys (#474): they decide only
+# which changes get a line in the digest's "What changed" section. None of
+# them makes a queue item, a compliance row or a verdict, so none of them is
+# policy about the book.
 _CONVEXITY_MATERIAL_MOVE_PP: Final[float] = 0.5
 _VIX_MATERIAL_MOVE_PTS: Final[float] = 3.0
 _CARRY_MATERIAL_MOVE_REL: Final[float] = 0.05
@@ -114,6 +121,9 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
         ips_compliance_rows: ``(metric, passes)`` per compliance row, where
             ``passes`` is ``None`` for an unmeasured reading (#433), in
             report order.
+        breach_readings: ``(metric, side, reading)`` per breached row with
+            a side to name: ``"BELOW"`` or ``"ABOVE"`` its band. What a
+            recorded breach decision is re-checked against each week (9c.6).
         premium_paid_point_in_time: ``ProtectionSection.premium_paid`` —
             the *current* book's cost basis, a stock, not a flow. Shown for
             context only; never summed across snapshots (a roll would show
@@ -156,6 +166,7 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
     worst_roll_action: str | None
     roll_now_keys: tuple[str, ...] | None
     unpriced_lots: int
+    breach_readings: tuple[tuple[str, str, float], ...] = ()
 
     def to_json_dict(self) -> dict[str, Any]:
         """Serialize to a JSON-safe dict (dates as ISO strings).
@@ -195,6 +206,7 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
                 None if self.roll_now_keys is None else list(self.roll_now_keys)
             ),
             "unpriced_lots": self.unpriced_lots,
+            "breach_readings": [list(row) for row in self.breach_readings],
         }
 
     @classmethod
@@ -238,6 +250,10 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
                 None if roll_now_keys is None else tuple(roll_now_keys)
             ),
             unpriced_lots=data["unpriced_lots"],
+            breach_readings=tuple(
+                (row[0], row[1], float(row[2]))
+                for row in data["breach_readings"]
+            ),
         )
 
 
@@ -281,6 +297,19 @@ def load_snapshot_history(
             candidates.append(snapshot)
 
     return tuple(sorted(candidates, key=lambda snap: snap.as_of))
+
+
+def breach_readings(
+    rows: Sequence[IpsComplianceRow],
+) -> tuple[tuple[str, str, float], ...]:
+    """Return each breached row's side and reading, as a snapshot keeps it."""
+    return tuple(
+        (row.metric, row.side.value, row.reading)
+        for row in rows
+        if row.passes is False
+        and row.side is not None
+        and row.reading is not None
+    )
 
 
 def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argument is a distinct snapshot field the caller computes
@@ -354,6 +383,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
         worst_roll_action=worst_roll_action,
         roll_now_keys=roll_now_keys,
         unpriced_lots=c.unpriced_lots,
+        breach_readings=breach_readings(ic.rows),
     )
 
 

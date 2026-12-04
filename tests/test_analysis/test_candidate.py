@@ -456,6 +456,9 @@ class TestCrashRepricingBasis:
             crash_vol_shock=_APX_VOL_SHOCK,
             skew_steepening=_SKEW_STEEPENING,
             skew_reference_delta=_SKEW_REFERENCE_DELTA,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
         rows = crash_scenario_table(
             portfolio,

@@ -83,6 +83,9 @@ def _make_ips(
             target_min_pct=15.0,
             target_max_pct=25.0,
             crash_vol_shock=crash_vol_shock,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(
@@ -94,6 +97,7 @@ def _make_ips(
             rally_review_pct=10.0,
             rally_action_pct=15.0,
             rally_urgent_pct=20.0,
+            roll_review_buffer=1.5,
         ),
         monetization=IpsMonetization(schedule=()),
         **policy_sections(),

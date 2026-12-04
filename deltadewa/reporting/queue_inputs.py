@@ -20,6 +20,7 @@ the guard, so it still stands when the queue does not.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.action_queue import build_action_queue
@@ -32,7 +33,9 @@ from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.analysis.pricing_resolution import feed_alarm
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.queue_items import QueueInputs, QueueUnavailable
+from deltadewa.analysis.queue_sources import roll_now_keys
 from deltadewa.analysis.roll_status import evaluate_roll_status
+from deltadewa.history_store import HistoryCorruptError
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
 )
@@ -40,6 +43,7 @@ from deltadewa.reporting.program_report import (
     build_ips_compliance,
     decision_result,
 )
+from deltadewa.reporting.weekly_snapshot import breach_readings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -50,11 +54,28 @@ if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.runs import SnapshotRecord
     from deltadewa.ips_config import IpsConfig
+    from deltadewa.portfolio.decisions import ReviewLog
     from deltadewa.state import ProgramState
 
 __all__ = ["assemble_queue"]
 
 _logger = logging.getLogger(__name__)
+
+
+def _reviews(state: ProgramState) -> tuple[ReviewLog | None, str | None]:
+    """Read the recorded reviews and decisions, or why they cannot be read.
+
+    ``(None, None)`` when this program keeps no history at all. A record that
+    cannot be read is not an empty one: nothing is then shown as decided,
+    and the queue says why.
+    """
+    if state.history is None:
+        return None, None
+    try:
+        return state.history.load_reviews(), None
+    except HistoryCorruptError as exc:
+        _logger.exception("action queue: reading the reviews FAILED")
+        return None, f"{exc}."
 
 
 def _inputs(
@@ -75,8 +96,14 @@ def _inputs(
         as_of=as_of,
         now=now,
     )
+    log, log_error = _reviews(state)
     if not state.priced:
-        return QueueInputs(ledger=ledger, history=history)
+        return QueueInputs(
+            ledger=ledger,
+            history=history,
+            review_log=log,
+            review_log_error=log_error,
+        )
     portfolio = state.portfolio
     cost, protection, vega = compliance_sections_at_ips_anchor(
         portfolio,
@@ -106,7 +133,51 @@ def _inputs(
             ips_config.convexity.cliff_threshold_days,
         ),
         history=history,
+        review_log=log,
+        review_log_error=log_error,
     )
+
+
+@dataclass(frozen=True)
+class _ThisWeek:
+    """The week's reading, as the snapshot about to be written records it."""
+
+    as_of: date
+    ips_compliance_rows: tuple[tuple[str, bool | None], ...]
+    breach_readings: tuple[tuple[str, str, float], ...]
+    roll_now_keys: tuple[str, ...]
+    worst_roll_verdict: str
+    unpriced_lots: int
+
+
+def _with_this_week(
+    inputs: QueueInputs,
+    ips_config: IpsConfig,
+    as_of: date,
+) -> QueueInputs:
+    """Put this week's reading in the history, as a page will find it.
+
+    The digest builds its queue before it writes its snapshot. Counting
+    weeks and re-arming decisions over the history *with* that snapshot is
+    what a page does once it is written, so the two cannot differ.
+    """
+    if inputs.compliance is None:
+        return inputs
+    rows = inputs.compliance.rows
+    reading = _ThisWeek(
+        as_of=as_of,
+        ips_compliance_rows=tuple((r.metric, r.passes) for r in rows),
+        breach_readings=breach_readings(rows),
+        roll_now_keys=roll_now_keys(
+            inputs.roll_records,
+            ips_config.triggers,
+            as_of,
+        ),
+        # Read only for a snapshot that recorded no roll keys; this one does.
+        worst_roll_verdict="",
+        unpriced_lots=len(inputs.ledger.unmeasured),
+    )
+    return replace(inputs, history=(*inputs.history, reading))
 
 
 def _alarm(state: ProgramState, now: datetime) -> FeedAlarm | None:
@@ -130,6 +201,7 @@ def assemble_queue(
     as_of: date,
     now: datetime,
     history: Sequence[SnapshotRecord],
+    this_week: bool = False,
 ) -> QueueOutcome:
     """Return the action queue for *state*, or why there is none.
 
@@ -146,6 +218,8 @@ def assemble_queue(
         as_of: The program's day.
         now: The instant the feed's age is graded at.
         history: Every weekly snapshot written so far.
+        this_week: ``True`` for the digest, whose live reading is the one
+            this week's snapshot is about to record.
 
     Returns:
         The ranked queue, or a
@@ -155,15 +229,18 @@ def assemble_queue(
     """
     alarm = _alarm(state, now)
     try:
+        inputs = _inputs(
+            state,
+            ips_config,
+            market_env=market_env(),
+            as_of=as_of,
+            now=now,
+            history=history,
+        )
+        if this_week:
+            inputs = _with_this_week(inputs, ips_config, as_of)
         return build_action_queue(
-            _inputs(
-                state,
-                ips_config,
-                market_env=market_env(),
-                as_of=as_of,
-                now=now,
-                history=history,
-            ),
+            inputs,
             policy=ips_config,
             as_of=as_of,
         )

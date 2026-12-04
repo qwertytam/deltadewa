@@ -987,6 +987,34 @@ fieldset.editor-form {
   background: #fdecec;
 }
 
+/* The quarterly review, under the queue (9c.6). */
+.review-form {
+  margin: 0 0 16px;
+  padding: 8px 14px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+}
+
+.review-form > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.review-breach {
+  margin: 0 0 12px;
+  break-inside: avoid;
+}
+
+.review-breach h5 {
+  margin: 8px 0 4px;
+}
+
+/* Accepted breaches: said quietly, one line each. */
+.queue-group--nothing li {
+  margin: 0 0 4px;
+  color: #555;
+}
+
 .queue-item--look {
   border-left-color: #7a5b00;
   background: #fff8e6;

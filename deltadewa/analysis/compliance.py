@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from deltadewa.portfolio.decisions import BreachDirection
+
 __all__ = [
     "ComplianceStanding",
     "HedgeDirection",
@@ -67,6 +69,15 @@ class IpsComplianceRow:
             policy or unmeasured, and for a breach with no side to name (no
             convexity policy loaded). Set with ``passes``, from the same
             grade (9c.4).
+        band_key: The ``ips.yaml`` key of the edge a breached row is beyond,
+            which amending the band would change.
+        reading: The row's number, in its band's units; ``None`` when it
+            could not be taken or there is no band.
+        floor: The band's lower edge, or ``None`` when it has none.
+        ceiling: The band's upper edge, or ``None`` when it has none.
+            The three are what a recorded decision keeps (9c.6): to tell
+            later that the band moved or the reading got worse. Nothing
+            grades a row from them.
 
     """
 
@@ -76,6 +87,24 @@ class IpsComplianceRow:
     passes: bool | None
     action: str | None = None
     direction: HedgeDirection | None = None
+    reading: float | None = None
+    floor: float | None = None
+    ceiling: float | None = None
+    band_key: str | None = None
+
+    @property
+    def side(self) -> BreachDirection | None:
+        """Which edge a breached row is beyond, or ``None``.
+
+        Read off :attr:`direction`, so it is the same grade: a hedge to
+        reduce is a reading above its ceiling, one to add to is below its
+        floor.
+        """
+        if self.direction is None:
+            return None
+        if self.direction is HedgeDirection.REDUCE:
+            return BreachDirection.ABOVE
+        return BreachDirection.BELOW
 
 
 @dataclass(frozen=True)

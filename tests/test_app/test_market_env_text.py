@@ -147,6 +147,8 @@ class TestVolRegimeBandPosition:
             vix,
             low=0.15,
             high=0.35,
+            label_low_pct=25.0,
+            label_high_pct=75.0,
         )
         row = _vol_regime_row(
             _env(

@@ -122,7 +122,10 @@ from deltadewa.analysis.roll_planner import (
     leg_reason,
     unplanned_note,
 )
-from deltadewa.analysis.vocabulary import legend_lines, say
+from deltadewa.analysis.vocabulary import (
+    legend_lines,
+    roll_word,
+)
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.heartbeat import ping
 from deltadewa.history_cli import MarkOutcome, take_mark
@@ -281,7 +284,7 @@ def _roll_leg_rows(
     """
     return tuple(
         RollLegRow(
-            verdict=say(record.verdict),
+            verdict=roll_word(record),
             leg=_leg_label(record),
             reason=_with_note(
                 _leg_reason(record, ips_triggers),
@@ -827,6 +830,7 @@ def _standing_sentence(digest: WeeklyDigest) -> str:
     sentence, _kind = compliance_sentence(
         digest.report.ips_compliance,
         stale_mark=_stale_mark(digest),
+        accepted=dict(digest.report.accepted_breaches),
     )
     return sentence
 
@@ -1319,6 +1323,11 @@ def build_and_render(
         as_of=as_of,
         now=now,
         history=history,
+        this_week=True,
+    )
+    report = replace(
+        report,
+        accepted_breaches=tuple(queue.accepted_on().items()),
     )
     digest = build_weekly_digest(
         report=report,

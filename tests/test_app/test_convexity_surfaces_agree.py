@@ -127,6 +127,9 @@ def _ips() -> IpsConfig:
             crash_scenario_pct=_DEPTH,
             target_min_pct=_BAND_MIN,
             target_max_pct=_BAND_MAX,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(

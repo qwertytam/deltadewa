@@ -477,6 +477,11 @@ class TestTheRollKeysReplaceTheLabels:
     def test_not_recorded_stays_not_recorded(self) -> None:
         assert convert_snapshot(self._old(None))["roll_now_keys"] is None
 
+    def test_no_earlier_week_gets_a_breach_reading(self) -> None:
+        converted = convert_snapshot(self._old([]))
+
+        assert converted["breach_readings"] == []
+
     def test_a_converted_snapshot_is_left_alone(self) -> None:
         once = convert_snapshot(self._old(["PUT 4150"]))
 

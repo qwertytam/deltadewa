@@ -1444,6 +1444,9 @@ class TestHedgeEfficiencySentence:
                     crash_scenario_pct=-25.0,
                     target_min_pct=convexity_target_min_pct,
                     target_max_pct=1_000.0,
+                    cliff_threshold_days=180,
+                    cliff_review_days=90,
+                    cliff_urgent_days=30,
                 ),
                 at_shock_pct=-25.0,
             )

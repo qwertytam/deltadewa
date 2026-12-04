@@ -78,6 +78,9 @@ _IPS_CONVEXITY = IpsConvexity(
     crash_scenario_pct=-25.0,
     target_min_pct=10.0,
     target_max_pct=30.0,
+    cliff_threshold_days=180,
+    cliff_review_days=90,
+    cliff_urgent_days=30,
 )
 
 
@@ -104,6 +107,7 @@ def _make_ips_config(
             rally_review_pct=10.0,
             rally_action_pct=15.0,
             rally_urgent_pct=20.0,
+            roll_review_buffer=1.5,
         ),
         monetization=IpsMonetization(schedule=steps),
         **policy_sections(),
@@ -1340,6 +1344,9 @@ class TestABandEdgeWithMoreThanOneDecimalIsNotRoundedAway:
         crash_scenario_pct=-25.0,
         target_min_pct=10.04,
         target_max_pct=30.0,
+        cliff_threshold_days=180,
+        cliff_review_days=90,
+        cliff_urgent_days=30,
     )
 
     def _report(self) -> ProgramReport:

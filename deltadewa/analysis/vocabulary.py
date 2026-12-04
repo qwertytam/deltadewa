@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
@@ -44,18 +45,23 @@ from deltadewa.analysis.queue_items import Level
 from deltadewa.analysis.roll_planner import RollAction
 from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.marketdata import Source
+from deltadewa.portfolio.decisions import BreachChoice
 
 if TYPE_CHECKING:
     from enum import StrEnum
+
+    from deltadewa.analysis.roll_status import RollStatusRecord
 
 __all__ = [
     "LEGEND",
     "NOT_STATUS",
     "NO_WORD",
+    "PARTLY_UNMEASURED",
     "VOCABULARY",
     "Word",
     "legend_lines",
     "level_of",
+    "roll_word",
     "say",
     "word_key",
 ]
@@ -63,6 +69,9 @@ __all__ = [
 #: What a surface prints when there is nothing to show. "Not measured" is
 #: different: it means the program tried and could not.
 NO_WORD: Final = "—"
+
+#: What a roll verdict carries when one of its triggers could not be read.
+PARTLY_UNMEASURED: Final = "not all measured"
 
 
 @dataclass(frozen=True)
@@ -86,7 +95,10 @@ class Word:
 LEGEND: Final[tuple[tuple[Level, str], ...]] = (
     (
         Level.DO,
-        "something needs a decision or an action, by the date shown.",
+        (
+            "something needs a decision or an action, by its date where one "
+            "is shown."
+        ),
     ),
     (
         Level.LOOK,
@@ -94,7 +106,10 @@ LEGEND: Final[tuple[tuple[Level, str], ...]] = (
     ),
     (
         Level.NOTHING,
-        "everything is inside policy and priced on current data.",
+        (
+            "nothing is asked of you. A breach you accepted is still listed, "
+            "and is still outside policy."
+        ),
     ),
 )
 
@@ -113,6 +128,61 @@ _MARKET_QUALITY: Final[dict[str, Word]] = {
 VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
     Level: {
         member: Word(member.value, member, gloss) for member, gloss in LEGEND
+    },
+    # Where a breached compliance row stands (9c.6). The row itself still
+    # reads FAIL in every one of these.
+    BreachState: {
+        BreachState.BREACH: Word(
+            "out of policy",
+            _DO,
+            "a compliance row is outside its band",
+        ),
+        BreachState.DECISION_NEEDED: Word(
+            "Decision needed",
+            _DO,
+            "a breach has stood long enough, or pulls against another: act, "
+            "amend the band or accept it",
+        ),
+        BreachState.ACCEPTED: Word(
+            "accepted",
+            _QUIET,
+            "outside its band, and you recorded that you accept it until the "
+            "next quarterly review",
+        ),
+        BreachState.ACTING: Word(
+            "as you decided",
+            _DO,
+            "outside its band, with the action and date you recorded",
+        ),
+        BreachState.ACT_OVERDUE: Word(
+            "past your act-by date",
+            _DO,
+            "still outside its band after the date you set to act",
+        ),
+        BreachState.AMENDING: Word(
+            "as you decided",
+            _DO,
+            "outside its band until the change you recorded is made in "
+            "ips.yaml",
+        ),
+    },
+    # A choice a reader makes, not a reading: no level of its own.
+    BreachChoice: {
+        BreachChoice.ACCEPT: Word(
+            "Accept",
+            None,
+            "live with the breach until the next quarterly review",
+        ),
+        BreachChoice.ACT: Word(
+            "Act",
+            None,
+            "change the hedge by a date you set",
+        ),
+        BreachChoice.AMEND: Word(
+            "Amend",
+            None,
+            "change the band in ips.yaml, with a written rationale",
+        ),
     },
     RollVerdict: {
         RollVerdict.HOLD: Word(
@@ -320,6 +390,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
 #: ``StrEnum`` classes that are not status words, and why. A new enum is
 #: either here or in :data:`VOCABULARY`.
 NOT_STATUS: Final[dict[str, str]] = {
+    "BreachDirection": "internal: the row prints its reading and its band",
     "CloseReason": "recorded by the operator on a trade",
     "EditKind": "what a book edit was",
     "EntryKind": "which form an entry came from",
@@ -329,6 +400,7 @@ NOT_STATUS: Final[dict[str, str]] = {
     "HedgeDirection": "internal: the queue says Add or Reduce",
     "FillKind": "what a trade was",
     "ItemSource": "internal: where a queue item came from",
+    "Lapse": "internal: the queue says why in a sentence",
     "LadderSource": "internal: where a ladder's rungs came from",
     "MarkBasis": "how a mark was priced",
     "MatchFlag": "internal: printed as prose by describe_flags",
@@ -351,6 +423,18 @@ def say(member: StrEnum) -> str:
 
     """
     return VOCABULARY[type(member)][member].text
+
+
+def roll_word(record: RollStatusRecord) -> str:
+    """Return a leg's verdict word, saying when it rests on less than all.
+
+    A trigger that cannot be read does not fire, so a leg can read ``HOLD``
+    with one of its three never checked; the word says so.
+    """
+    word = say(record.verdict)
+    if record.partly_unmeasured:
+        return f"{word}, {PARTLY_UNMEASURED}"
+    return word
 
 
 def level_of(member: StrEnum) -> Level | None:
@@ -387,6 +471,13 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
             spelt.setdefault(key, word.text)
             levels.setdefault(key, {})[word.level] = None
             glosses.setdefault(key, {})[word.gloss] = None
+    # Said after a roll verdict rather than instead of one.
+    spelt[PARTLY_UNMEASURED] = PARTLY_UNMEASURED
+    levels[PARTLY_UNMEASURED] = {None: None}
+    glosses[PARTLY_UNMEASURED] = {
+        "one of the leg's triggers could not be read, so the verdict beside "
+        "it rests on the others": None,
+    }
     return tuple(
         (spelt[key], tuple(levels[key]), "; or ".join(glosses[key]))
         for key in sorted(spelt)

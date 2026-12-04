@@ -60,6 +60,9 @@ def _make_ips_config(
             crash_scenario_pct=crash_scenario_pct,
             target_min_pct=target_min_pct,
             target_max_pct=target_max_pct,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(
@@ -147,6 +150,7 @@ class TestGammaThetaDelay:
             rally_review_pct=10.0,
             rally_action_pct=15.0,
             rally_urgent_pct=20.0,
+            roll_review_buffer=1.5,
         )
 
     def _convexity(
@@ -158,6 +162,9 @@ class TestGammaThetaDelay:
             crash_scenario_pct=-25.0,
             target_min_pct=target_min_pct,
             target_max_pct=target_max_pct,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
     def _delay(

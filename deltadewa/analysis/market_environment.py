@@ -207,8 +207,6 @@ class MarketEnvironment:
     skew_lookback_days: int | None = None
 
 
-_VIX_LABEL_LOW_PCT: Final[float] = 25.0
-_VIX_LABEL_HIGH_PCT: Final[float] = 75.0
 _VIX_TENOR_YEARS: Final[float] = 1 / 12
 _VIX3M_TENOR_YEARS: Final[float] = 3 / 12
 # A calendar convention (the count every 252-session "year" in this codebase
@@ -298,6 +296,9 @@ def classify_vix_regime(
     vix: float,
     low: float,
     high: float,
+    *,
+    label_low_pct: float,
+    label_high_pct: float,
 ) -> tuple[float, RegimeLabel]:
     """Classify a VIX level by its position inside the IPS band, plus a label.
 
@@ -308,26 +309,21 @@ def classify_vix_regime(
     *vix* is in vol points (e.g. 18.0 for 18%) and is converted to
     decimal before comparing against the decimal *low*/*high* band.
 
-    The label cuts the band position at 25/75 -- the breakpoints the retired
-    ``config/dashboard.yaml`` ``vol_regime`` gauge used (``min_val: 25``
-    green/cheap, ``max_val: 75`` red/expensive), carried forward so the
-    label keeps the meaning that gauge established (#279).
+    The label cuts the band position at the IPS's two label percentiles.
 
     Args:
         vix: Current VIX level, in vol points.
         low: The IPS ``market_environment.vol_regime_low``, decimal.
         high: The IPS ``market_environment.vol_regime_high``, decimal.
+        label_low_pct: The IPS ``market_environment.vix_label_low_pct``.
+        label_high_pct: The IPS ``market_environment.vix_label_high_pct``.
 
     Returns:
         Tuple of (regime_band_position_pct, regime_label).
 
     """
     band_position = _interpolate_band_position(vix / 100, low, high)
-    label = _classify_band(
-        band_position,
-        _VIX_LABEL_LOW_PCT,
-        _VIX_LABEL_HIGH_PCT,
-    )
+    label = _classify_band(band_position, label_low_pct, label_high_pct)
     return band_position, label
 
 
@@ -501,7 +497,10 @@ def assess_market_environment(
     skew_percentile = skew_pctile_obs.value
 
     regime_band_position_pct, regime_label = classify_vix_regime(
-        vix, *regime_bands
+        vix,
+        *regime_bands,
+        label_low_pct=policy.vix_label_low_pct,
+        label_high_pct=policy.vix_label_high_pct,
     )
     skew_label = _classify_band(skew_percentile, *skew_bands)
     term_shape = term_structure_shape(term, term_tolerance)

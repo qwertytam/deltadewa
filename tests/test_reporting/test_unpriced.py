@@ -18,6 +18,7 @@ from deltadewa.analysis.compliance import (
 )
 from deltadewa.analysis.crash_repricing import CrashShock, crash_convexity_pct
 from deltadewa.analysis.monitor_scenario import build_scenario
+from deltadewa.analysis.queue_items import Level
 from deltadewa.app.compliance import compliance_sections_at_ips_anchor
 from deltadewa.clock import program_trading_date
 from deltadewa.reporting import queue_inputs as queue_inputs_module
@@ -134,9 +135,9 @@ class TestOneUnpricedLot:
 
         # The unmeasured rows are the lot's doing, so the queue says the
         # lot, once, and not "INCOMPLETE" beside it (9c.4, dedup rule 2).
-        assert rendered.digest.headline.startswith(
-            "WORTH A LOOK: Price 1 lot the feed cannot price",
-        )
+        # (No review has ever been recorded here, so that leads the queue.)
+        looks = rendered.digest.queue.top(Level.LOOK)
+        assert looks[0].what == "Price 1 lot the feed cannot price"
         assert "measure:compliance" not in [
             item.key for item in rendered.digest.queue.items
         ]

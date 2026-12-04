@@ -44,7 +44,8 @@ from deltadewa.reporting.program_report import (
 )
 
 if TYPE_CHECKING:
-    from datetime import datetime
+    from collections.abc import Mapping
+    from datetime import date, datetime
 
     from deltadewa.analysis.compliance import (
         IpsComplianceSection,
@@ -127,6 +128,7 @@ def compliance_strip(
     *,
     stale_mark: str | None,
     excluded_expired: tuple[str, ...] = (),
+    accepted: Mapping[str, date] | None = None,
 ) -> html.Div:
     """Build the one-line IPS compliance strip (#298).
 
@@ -152,6 +154,8 @@ def compliance_strip(
             (#375) — long-put leg labels dropped from the convexity
             figures for being already expired. Empty ``()`` (the
             default) renders no caveat.
+        accepted: The day each accepted breach was accepted, by metric,
+            from the queue: said beside the FAIL, never instead of it.
 
     Returns:
         ``id="compliance-strip"`` — a FAIL book cannot render a page
@@ -160,7 +164,11 @@ def compliance_strip(
         exactly that, rather than pinning a string).
 
     """
-    text, modifier = compliance_sentence(compliance, stale_mark=stale_mark)
+    text, modifier = compliance_sentence(
+        compliance,
+        stale_mark=stale_mark,
+        accepted=accepted,
+    )
 
     children: list[Component] = [
         html.P(

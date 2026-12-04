@@ -1295,6 +1295,62 @@ answer needs 9c.6 (the review form, a breach's *by* date and its recorded
 decision) or is wording this PR did not reach; it is re-run after 9c.6, as
 B10 already says.
 
+# As built (9c.6)
+
+Where B6 to B9 were built differently from, or beyond, the text above. Nothing
+here reopens a decision.
+
+**Modules.** The ladder is `analysis/breach_escalation.py`, the review's due
+date `analysis/quarterly_review.py`, the records `portfolio/decisions.py` (not
+`history.py`), and the form `app/review_entry.py` (no Dash) with
+`app/pages/design/review_form.py`.
+
+**One file, one write.** A review and its decisions are lines of
+`exports/history/decisions.jsonl`, appended together under the history lock
+(`HistoryStore.append_review`), so they land or fail as one. There is no
+`append_decision`.
+
+**Grouped rows.** 9c.4 made one item per direction, so the ladder is per row
+and the item is per group. An accepted row leaves the group and is its own
+quiet line; a row being acted on or amended leaves it and is its own item,
+ranked after every other Do this; the rest vote as before, and the group asks
+for a decision once any of them has reached that step. Rows pulling opposite
+ways ask from the first week.
+
+**ACT before its date** is Do this with the date as its *by*, with no
+"Decision needed". It is still the subject when it is the only item: the
+subject never says nothing needs you over a Do this.
+
+**Dates.** A review is Worth a look from `interval_days` after the last one
+and Do this past `grace_days` more. A decision's `review_by` is that same last
+day. With no review ever recorded the review item is Do this. The dividend is
+Worth a look from `interval_days` old.
+
+**The other side, mid-week.** A row that breaks the other edge today, with no
+snapshot saying so, is an ordinary breach: never called accepted, and not
+re-armed until a snapshot records it. The digest builds its queue before it
+writes its snapshot, so it adds this week's reading to the history first
+(`assemble_queue(this_week=True)`): the week count and the re-arm rules then
+see what a page sees afterwards. This also closes a 9c.4 gap where a snapshot
+taken off the weekly rhythm let the two count differently. Rules 3 and 4 read
+snapshots after the decision's day; a snapshot gained
+`breach_readings` (metric, side, reading), added empty by `upgrade_to_3`.
+
+**The review form** lists every breach that asks for a decision or follows
+one; a standing decision is preset to Keep, which renews its date and records
+the current reading. "Decide later" records nothing for a breach. It sits
+under the queue block, not inside the part a redraw replaces.
+`ReviewSubmission` names kept and cleared overrides, and together they must be
+every active one, so an override pinned after the form was drawn is never
+cleared unseen. B3's legend line for Nothing needs you said "everything is
+inside policy"; an accepted breach made that untrue, so it now says nothing
+is asked of you and that an accepted breach is still outside policy. `confirm_dividend_yield` and its button are gone.
+
+**Also here.** Two wording faults left from 9c.5: a verdict with an unread
+trigger says "not all measured", and convexity over its band says it asks no
+roll. No verdict changed. `ips_config --check` names every missing key with no
+default when a file does not load.
+
 # Unfiled candidate issues from 9c.1
 
 | Candidate | New? | Disposition |

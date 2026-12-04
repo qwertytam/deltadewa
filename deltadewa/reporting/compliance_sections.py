@@ -28,6 +28,9 @@ from deltadewa.reporting.program_report import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from datetime import date
+
     from deltadewa.analysis.compliance import IpsComplianceSection
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
@@ -100,6 +103,7 @@ def compliance_sentence(
     compliance: IpsComplianceSection,
     *,
     stale_mark: str | None,
+    accepted: Mapping[str, date] | None = None,
 ) -> tuple[str, str]:
     """Say the compliance strip in one line, and which of the three it is.
 
@@ -109,6 +113,10 @@ def compliance_sentence(
     Args:
         compliance: The graded rows.
         stale_mark: What old prices put beside the verdict, or ``None``.
+        accepted: The day each accepted breach was accepted, by metric
+            (:meth:`~deltadewa.analysis.queue_items.ActionQueue.accepted_on`).
+            An accepted breach still reads as a breach: the date is said
+            beside it and nothing else changes.
 
     Returns:
         The sentence, and ``"pass"``, ``"fail"`` or ``"incomplete"``.
@@ -146,8 +154,14 @@ def compliance_sentence(
             ),
             "incomplete",
         )
+    accepted = {} if accepted is None else accepted
     clauses = [
         f"{row.metric} {row.actual} vs. target {row.target}"
+        + (
+            f" (accepted {accepted[row.metric].isoformat()})"
+            if row.metric in accepted
+            else ""
+        )
         for row in compliance.rows
         if row.passes is False
     ]

@@ -53,6 +53,9 @@ _IPS = IpsConvexity(
     crash_scenario_pct=-20.0,
     target_min_pct=10.0,
     target_max_pct=30.0,
+    cliff_threshold_days=180,
+    cliff_review_days=90,
+    cliff_urgent_days=30,
 )
 
 

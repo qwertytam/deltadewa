@@ -75,6 +75,7 @@ class _Snap:
     roll_now_keys: tuple[str, ...] | None = ()
     worst_roll_verdict: str = "HOLD"
     unpriced_lots: int = 0
+    breach_readings: tuple[tuple[str, str, float], ...] = ()
 
 
 def _decision(verdict: DecisionVerdict) -> DecisionResult:
@@ -166,6 +167,8 @@ class TestEachSource:
             fetched=5100.0,
             set_at=datetime(2026, 7, 20, 15, tzinfo=UTC),
             age_days=16,
+            unreviewed_days=3,
+            max_age_days=7,
         )
 
         queue = _q(ledger_=ledger(overrides=(note,)))
@@ -184,6 +187,7 @@ class TestEachSource:
             confirmed_at=datetime(2026, 3, 1, tzinfo=UTC),
             age_days=157,
             max_age_days=105,
+            interval_days=91,
         )
         current = replace(due, age_days=10)
 
@@ -665,6 +669,7 @@ class TestRanking:
             confirmed_at=None,
             age_days=None,
             max_age_days=105,
+            interval_days=91,
         )
         expired = _roll_record(
             RollVerdict.EXPIRED,

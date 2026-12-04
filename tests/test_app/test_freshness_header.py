@@ -159,8 +159,8 @@ class TestWhatMustNotHide:
         assert (
             "chrome-notice chrome-notice--dividend",
             (
-                "Dividend yield never confirmed: confirm it under Market "
-                "data on /design."
+                "Dividend yield never confirmed: confirm it in the Quarterly "
+                "review on /design."
             ),
         ) in _lines(chrome)
 

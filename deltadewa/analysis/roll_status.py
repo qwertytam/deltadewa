@@ -140,6 +140,9 @@ class TriggerReason:
 
     verdict: RollVerdict
     reason: str
+    #: Whether the trigger could not be read at all. Its verdict is then
+    #: ``HOLD`` because it cannot fire, which is not the same as clear.
+    unmeasured: bool = False
 
 
 @dataclass(frozen=True)
@@ -205,6 +208,18 @@ class RollStatusRecord:
     def convexity_target_met(self) -> bool | None:
         """Whether the book's convexity is in band; ``None`` if unmeasured."""
         return self.convexity.meets
+
+    @property
+    def partly_unmeasured(self) -> bool:
+        """Whether a trigger could not be read on a leg that was graded."""
+        return self.verdict is not RollVerdict.EXPIRED and any(
+            trigger.unmeasured
+            for trigger in (
+                self.time_trigger,
+                self.convexity_trigger,
+                self.rally_trigger,
+            )
+        )
 
 
 def _otm_pct(option_type: OptionType, spot: float, strike: float) -> float:
@@ -409,6 +424,7 @@ def _convexity_trigger_verdict(convexity: ConvexityGrading) -> TriggerReason:
             reason=(
                 f"crash convexity {NOT_MEASURED}. {UNMEASURED_NOT_BREACHING}"
             ),
+            unmeasured=True,
         )
     reason = (
         f"{convexity.display()} convexity vs "
@@ -417,7 +433,13 @@ def _convexity_trigger_verdict(convexity: ConvexityGrading) -> TriggerReason:
     if convexity.grade is ConvexityGrade.BELOW:
         return TriggerReason(RollVerdict.ROLL, reason=reason)
     if convexity.grade is ConvexityGrade.ABOVE:
-        return TriggerReason(RollVerdict.MONITOR, reason=reason)
+        return TriggerReason(
+            RollVerdict.MONITOR,
+            reason=(
+                f"{reason}. No roll is asked for this: being over the band "
+                "is a compliance breach, which the action queue asks about"
+            ),
+        )
     return TriggerReason(RollVerdict.HOLD, reason=reason)
 
 
@@ -557,6 +579,7 @@ def _rally_trigger_verdict(
                 "rally since entry unavailable — no entry spot recorded"
                 " for this leg"
             ),
+            unmeasured=True,
         )
 
     edges = (
