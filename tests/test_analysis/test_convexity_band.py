@@ -38,6 +38,9 @@ def _ips(
         crash_scenario_pct=crash_scenario_pct,
         target_min_pct=target_min_pct,
         target_max_pct=target_max_pct,
+        cliff_threshold_days=180,
+        cliff_review_days=90,
+        cliff_urgent_days=30,
     )
 
 

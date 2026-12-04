@@ -27,6 +27,7 @@ from deltadewa.marketdata.chain_history import (
     append_daily_record,
 )
 from deltadewa.portfolio.book_record import DividendYield
+from deltadewa.portfolio.decisions import ReviewSubmission
 from deltadewa.portfolio.history import OpenOrder
 from deltadewa.portfolio.vol_quote import (
     NoSurfaceError,
@@ -590,7 +591,7 @@ class TestTheDividendYield:
         with pytest.raises(ConfirmationRequiredError):
             state.set_dividend_yield(0.02)
         with pytest.raises(ConfirmationRequiredError):
-            state.confirm_dividend_yield()
+            state.record_review(ReviewSubmission(dividend_yield=DIVIDEND))
 
         assert state.record.dividend_yield.value == pytest.approx(DIVIDEND)
 
@@ -616,7 +617,10 @@ class TestTheDividendYield:
         )
         state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
 
-        state.confirm_dividend_yield(confirm=True)
+        state.record_review(
+            ReviewSubmission(dividend_yield=DIVIDEND),
+            confirm=True,
+        )
 
         confirmed = state.record.dividend_yield
         assert confirmed.value == pytest.approx(DIVIDEND)

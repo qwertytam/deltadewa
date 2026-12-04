@@ -62,7 +62,7 @@ from deltadewa.app.shape_notice import shape_notice_text
 from deltadewa.app.unpriced import build_unpriced_layout
 from deltadewa.clock import program_now
 
-from . import book, trades
+from . import book, review_form, trades
 from .exploration import (
     monte_carlo,
     spot_vol,
@@ -184,6 +184,10 @@ def _unpriced_layout(app: ProgramDashApp, ips_config: IpsConfig) -> html.Div:
         page_class="page-design",
         queue=queue_block(app, ips_config),
         body=[
+            review_form.layout(
+                app=app,
+                queue=lambda: build_queue(app, ips_config),
+            ),
             market_data.layout(app=app, ips_config=ips_config),
             html.Div(id=book.MUTATION_STATUS),
             dcc.Store(id=book.BOOK_VERSION_STORE, data=0),
@@ -365,6 +369,7 @@ def render(app: ProgramDashApp) -> html.Div:
                 portfolio=portfolio,
                 ips_config=ips_config,
                 resolution=app.program_state.resolution,
+                queue=queue,
             ),
             market_env_panel.layout(
                 portfolio=portfolio,
@@ -514,6 +519,7 @@ def render(app: ProgramDashApp) -> html.Div:
             html.H1("Design", id=TOP_ANCHOR_ID),
             section_nav,
             queue_block(app, ips_config, outcome=queue),
+            review_form.layout(app=app, queue=queue),
             html.Div(
                 _shape_notice_children(portfolio),
                 id="shape-notice",
@@ -571,6 +577,7 @@ def register_callbacks(  # pylint: disable=too-many-locals
     ips_config = app.ips_config
 
     book.register(app)
+    review_form.register(app, ips_config=ips_config)
     trades.register(app)
 
     @app.callback(

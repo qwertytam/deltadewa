@@ -23,11 +23,19 @@ EXAMPLE_IPS_YAML = Path(__file__).parent.parent / "config" / "ips.example.yaml"
 # policy), so the tracked config/ips.example.yaml — a documented placeholder
 # template, not real values — is what these "shipped file" tests exercise.
 
+# The convexity keys with no code default (#474).
+_CLIFF: dict[str, int] = {
+    "cliff_threshold_days": 150,
+    "cliff_review_days": 90,
+    "cliff_urgent_days": 30,
+}
+
 _VALID_CONFIG: dict[str, Any] = {
     "program": {"name": "SPX tail hedge", "instrument": "SPX"},
     "pricing": {"exercise_style": "EUROPEAN"},
     "budget": {"annual_carry_pct": 2.0},
     "convexity": {
+        **_CLIFF,
         "crash_scenario_pct": -25.0,
         "target_min_pct": 10.0,
         "target_max_pct": 20.0,
@@ -42,6 +50,7 @@ _VALID_CONFIG: dict[str, Any] = {
         "rally_review_pct": 10.0,
         "rally_action_pct": 15.0,
         "rally_urgent_pct": 20.0,
+        "roll_review_buffer": 1.5,
     },
     "monetization": {
         "schedule": [
@@ -217,6 +226,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 30.0,
                 "target_max_pct": 25.0,
@@ -232,6 +242,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": 25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -261,6 +272,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -286,6 +298,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -302,6 +315,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -323,6 +337,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -355,6 +370,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -374,6 +390,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -391,6 +408,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -402,25 +420,27 @@ class TestLoadIpsConfig:
         with pytest.raises(IpsConfigError, match="efficiency_min_ratio"):
             load_ips_config(path)
 
-    def test_cliff_thresholds_default_to_the_retired_gauge_values(
+    @pytest.mark.parametrize(
+        ("section", "key"),
+        [
+            ("convexity", "cliff_threshold_days"),
+            ("convexity", "cliff_review_days"),
+            ("convexity", "cliff_urgent_days"),
+            ("triggers", "roll_review_buffer"),
+        ],
+    )
+    def test_a_policy_key_with_no_default_is_required(
         self,
         tmp_path: Path,
+        section: str,
+        key: str,
     ) -> None:
-        """Omitted cliff keys reproduce dashboard.yaml's old gauge exactly.
+        """#474: no code default stands in for a value the file omits."""
+        config = deepcopy(_VALID_CONFIG)
+        del config[section][key]
 
-        The promotion out of presentation config must not change what a
-        reading means, so the defaults are the gauge's own 180 / 90 / 30.
-        #241 has since removed that gauge's copy of them, making these the
-        only definition; the numbers must not move with it.
-        """
-        # _VALID_CONFIG's convexity section carries no cliff keys.
-        path = _write_yaml(tmp_path, _VALID_CONFIG)
-
-        ips = load_ips_config(path)
-
-        assert ips.convexity.cliff_threshold_days == 180
-        assert ips.convexity.cliff_review_days == 90
-        assert ips.convexity.cliff_urgent_days == 30
+        with pytest.raises(IpsConfigError, match=f"'{key}'"):
+            load_ips_config(_write_yaml(tmp_path, config))
 
     def test_cliff_thresholds_round_trip_when_set(
         self,
@@ -430,6 +450,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -455,6 +476,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -472,6 +494,7 @@ class TestLoadIpsConfig:
         config = {
             **_VALID_CONFIG,
             "convexity": {
+                **_CLIFF,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -1175,7 +1198,10 @@ class TestReview:
     def test_round_trips_a_custom_value(self, tmp_path: Path) -> None:
         config = {
             **_VALID_CONFIG,
-            "review": {"dividend_yield_max_age_days": 180},
+            "review": {
+                **SECTIONS_YAML["review"],
+                "dividend_yield_max_age_days": 180,
+            },
         }
 
         review = load_ips_config(_write_yaml(tmp_path, config)).review
@@ -1190,11 +1216,76 @@ class TestReview:
     ) -> None:
         config = {
             **_VALID_CONFIG,
-            "review": {"dividend_yield_max_age_days": value},
+            "review": {
+                **SECTIONS_YAML["review"],
+                "dividend_yield_max_age_days": value,
+            },
         }
 
         with pytest.raises(IpsConfigError, match="dividend_yield_max_age"):
             load_ips_config(_write_yaml(tmp_path, config))
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("interval_days", 0),
+            ("grace_days", -1),
+            ("override_max_age_days", 0),
+        ],
+    )
+    def test_an_unreadable_review_window_is_refused(
+        self,
+        tmp_path: Path,
+        key: str,
+        value: int,
+    ) -> None:
+        config = deepcopy(_VALID_CONFIG)
+        config["review"][key] = value
+
+        with pytest.raises(IpsConfigError, match=f"review.{key}"):
+            load_ips_config(_write_yaml(tmp_path, config))
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("decision_needed_after_weeks", 0),
+            ("decision_needed_after_weeks", True),
+            ("rearm_worsening_pct_of_edge", 0),
+            ("rearm_worsening_pct_of_edge", "25"),
+        ],
+    )
+    def test_an_unreadable_escalation_policy_is_refused(
+        self,
+        tmp_path: Path,
+        key: str,
+        value: object,
+    ) -> None:
+        config = deepcopy(_VALID_CONFIG)
+        config["breach_escalation"][key] = value
+
+        with pytest.raises(IpsConfigError, match=f"breach_escalation.{key}"):
+            load_ips_config(_write_yaml(tmp_path, config))
+
+    def test_check_names_every_key_with_no_default_at_once(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        config = deepcopy(_VALID_CONFIG)
+        del config["breach_escalation"]
+        del config["triggers"]["roll_review_buffer"]
+        del config["review"]["grace_days"]
+
+        assert main(["--check", str(_write_yaml(tmp_path, config))]) == 1
+
+        said = capsys.readouterr().err
+        assert "NO code defaults that this file lacks" in said
+        for key in (
+            "breach_escalation.decision_needed_after_weeks",
+            "review.grace_days",
+            "triggers.roll_review_buffer",
+        ):
+            assert key in said
 
 
 #: One value per removed key, as a 2.x file would carry it.
@@ -1241,6 +1332,7 @@ _REQUIRED = (
     "sizing",
     "vega",
     "review",
+    "breach_escalation",
     "pricing_feed",
     "maturity_buckets",
     "maturity_selection",

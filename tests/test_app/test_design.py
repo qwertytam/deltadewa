@@ -80,6 +80,7 @@ from deltadewa.app.pages.design.planning import ladder_composer
 from deltadewa.app.pages.design.planning.market_env import (
     _forward_variance_row,
 )
+from deltadewa.app.queue_block import build_queue
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
 from deltadewa.persistence import PortfolioSerializer
@@ -2541,6 +2542,7 @@ class TestCompliancePanel:
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
             resolution=app.program_state.resolution,
+            queue=lambda: build_queue(app, ips_config),
         )
 
         text = _collect_text(layout)

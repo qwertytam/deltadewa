@@ -62,7 +62,12 @@ from deltadewa.analysis.roll_planner import (
     unplanned_note,
 )
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
-from deltadewa.analysis.vocabulary import NO_WORD, VOCABULARY, say
+from deltadewa.analysis.vocabulary import (
+    NO_WORD,
+    VOCABULARY,
+    roll_word,
+    say,
+)
 from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
@@ -79,7 +84,12 @@ from deltadewa.app.market_data import (
 )
 from deltadewa.app.panel_guard import safe_render, safe_value
 from deltadewa.app.panel_head import collapsed_section, question_line
-from deltadewa.app.queue_block import build_queue, queue_block, roll_answer
+from deltadewa.app.queue_block import (
+    accepted_marks,
+    build_queue,
+    queue_block,
+    roll_answer,
+)
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
     SectionGroup,
@@ -561,7 +571,7 @@ def _verdict_badge(record: RollStatusRecord) -> html.Span:
     """Build a colored verdict badge for one roll status record."""
     modifier = record.verdict.value.lower()
     return html.Span(
-        say(record.verdict),
+        roll_word(record),
         className=f"verdict-badge verdict-badge--{modifier}",
     )
 
@@ -901,6 +911,7 @@ def _build_compliance_panel(
     app: ProgramDashApp,
     ips_config: IpsConfig,
     portfolio: OptionPortfolio,
+    queue: Callable[[], QueueOutcome],
 ) -> Component:
     """Build the IPS compliance strip; degrades independently (#298, #363).
 
@@ -928,6 +939,7 @@ def _build_compliance_panel(
                 now=program_now(ips_config.program.timezone),
             ),
             excluded_expired=protection_section.excluded_expired_legs,
+            accepted=accepted_marks(queue),
         )
 
     return safe_render(_build)
@@ -1260,6 +1272,7 @@ def _standing_section(
     ips_config: IpsConfig,
     portfolio: OptionPortfolio,
     numbers: Callable[[], dict[str, HeadlineNumber]],
+    queue: Callable[[], QueueOutcome],
 ) -> Component:
     """Build "Where the program stands": the strip, then the five numbers.
 
@@ -1274,7 +1287,7 @@ def _standing_section(
                 question_line(
                     "Is the book inside policy, and at what cost?", ""
                 ),
-                _build_compliance_panel(app, ips_config, portfolio),
+                _build_compliance_panel(app, ips_config, portfolio, queue),
                 safe_render(
                     lambda: five_numbers(
                         list(numbers().values()),
@@ -1337,7 +1350,7 @@ def render(app: ProgramDashApp) -> html.Div:
             ),
             queue_block(app, ips_config, outcome=queue),
             _build_shape_notice_panel(portfolio),
-            _standing_section(app, ips_config, portfolio, numbers),
+            _standing_section(app, ips_config, portfolio, numbers, queue),
             section_wrapper(
                 _SECTION_CRASH_SCENARIO,
                 collapsed_section(

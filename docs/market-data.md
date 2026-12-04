@@ -292,7 +292,7 @@ until the next refresh.
 
 | Input | Where it is set | Reviewed how |
 | --- | --- | --- |
-| Dividend yield | `/design` Market data (confirm, or a new value) | Due `review.dividend_yield_max_age_days` after its last confirmation; said in the header and the digest |
+| Dividend yield | `/design` Quarterly review (confirm); Market data (a new value between reviews) | Due `review.dividend_yield_max_age_days` after its last confirmation; said in the header and the digest |
 | Emergency override (spot, one lot's IV) | `/design` Market data, closed disclosure | Listed everywhere until cleared |
 
 Neither sets `/health` to `degraded`: they are review items, not data

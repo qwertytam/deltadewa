@@ -30,6 +30,7 @@ from deltadewa.app.compliance import (
 )
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
+from deltadewa.app.queue_block import accepted_marks, build_queue
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now
 from deltadewa.reporting.compliance_sections import (
@@ -40,9 +41,12 @@ from deltadewa.reporting.program_report import build_ips_compliance
 from ..book import BOOK_VERSION_STORE
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from dash.development.base_component import Component
 
     from deltadewa.analysis.pricing_resolution import ResolvedInputs
+    from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
@@ -64,6 +68,7 @@ def _render_compliance_panel_logic(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     resolution: ResolvedInputs,
+    queue: Callable[[], QueueOutcome] | None = None,
 ) -> Component:
     """Render the compliance strip for the current book."""
 
@@ -83,6 +88,7 @@ def _render_compliance_panel_logic(
                 now=program_now(ips_config.program.timezone),
             ),
             excluded_expired=protection_section.excluded_expired_legs,
+            accepted=None if queue is None else accepted_marks(queue),
         )
         # The strip is the answer.
         return html.Div(
@@ -97,6 +103,7 @@ def layout(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     resolution: ResolvedInputs,
+    queue: Callable[[], QueueOutcome],
 ) -> html.Div:
     """Build the Compliance panel.
 
@@ -115,6 +122,7 @@ def layout(
                     portfolio=portfolio,
                     ips_config=ips_config,
                     resolution=resolution,
+                    queue=queue,
                 ),
                 id="plan-compliance-panel",
             ),
@@ -138,5 +146,6 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
                 portfolio=app.program_state.portfolio,
                 ips_config=ips_config,
                 resolution=app.program_state.resolution,
+                queue=lambda: build_queue(app, ips_config),
             ),
         )

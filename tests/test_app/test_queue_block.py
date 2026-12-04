@@ -120,7 +120,16 @@ class TestEveryPageOpensWithTheQueue:
         monkeypatch: pytest.MonkeyPatch,
         page: Any,
     ) -> None:
-        healthy = _ids(page.render(app)) - {"action-queue"}
+        rendered = page.render(app)
+        # The quarterly review's fields are read off the queue, so with none
+        # it offers no form (9c.6).
+        drawn_from_queue = {
+            i
+            for node in _walk(rendered)
+            if getattr(node, "id", None) == "review-body"
+            for i in _ids(node) - {"review-body"}
+        }
+        healthy = _ids(rendered) - {"action-queue"} - drawn_from_queue
         monkeypatch.setattr(queue_block, "assemble_queue", _boom)
 
         layout = page.render(app)

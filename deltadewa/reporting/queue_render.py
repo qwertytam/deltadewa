@@ -19,7 +19,14 @@ from deltadewa.formatters.values import format_ordinal
 if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import ActionItem, QueueOutcome
 
-__all__ = ["item_facts", "queue_html", "queue_markdown"]
+__all__ = [
+    "QUIET_HEADING",
+    "QUIET_SENTENCE",
+    "item_facts",
+    "queue_html",
+    "queue_markdown",
+    "quiet_line",
+]
 
 _logger = logging.getLogger(__name__)
 
@@ -29,6 +36,14 @@ _ASKING = (Level.DO, Level.LOOK)
 _NOTHING_SENTENCE = (
     "Nothing needs you: every IPS band the program checks is met, and nothing "
     "else is due."
+)
+#: Over the quiet lines, and in place of the sentence above when the only
+#: items are quiet ones: a breach is then standing, so "every band is met"
+#: would be untrue.
+QUIET_HEADING = "Accepted: nothing to do before the review"
+QUIET_SENTENCE = (
+    "Nothing needs you. What you have accepted is listed below; each is still "
+    "outside policy."
 )
 _UNAVAILABLE_SENTENCE = (
     "The action queue could not be built ({reason}), so this report cannot "
@@ -57,6 +72,13 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     if item.stale and stale_mark is not None:
         facts.append(f"Read {stale_mark}.")
     return facts
+
+
+def quiet_line(item: ActionItem, stale_mark: str | None) -> str:
+    """Return an accepted breach's one line, marked when its prices are old."""
+    if item.stale and stale_mark is not None:
+        return f"{item.what} (read {stale_mark})"
+    return item.what
 
 
 def _stale_mark(outcome: QueueOutcome) -> str | None:
@@ -90,6 +112,8 @@ def _markdown_items(outcome: QueueOutcome) -> list[str]:
         return _unavailable_markdown(outcome.reason)
     if not outcome.items:
         return [*lines, _NOTHING_SENTENCE, ""]
+    if not outcome.asking():
+        lines += [QUIET_SENTENCE, ""]
     mark = _stale_mark(outcome)
     for level in _ASKING:
         items = outcome.top(level)
@@ -99,6 +123,11 @@ def _markdown_items(outcome: QueueOutcome) -> list[str]:
         for item in items:
             lines.append(f"- **{item.what}**")
             lines += [f"  - {fact}" for fact in item_facts(item, mark)]
+        lines.append("")
+    quiet = outcome.quiet()
+    if quiet:
+        lines += [f"**{QUIET_HEADING}**", ""]
+        lines += [f"- {quiet_line(item, mark)}" for item in quiet]
         lines.append("")
     return lines
 
@@ -112,6 +141,8 @@ def _html_items(outcome: QueueOutcome) -> str:
         return f"{head}\n<p>{escape(_NOTHING_SENTENCE)}</p>"
     mark = _stale_mark(outcome)
     parts = [head]
+    if not outcome.asking():
+        parts.append(f"<p>{escape(QUIET_SENTENCE)}</p>")
     for level in _ASKING:
         items = outcome.top(level)
         if not items:
@@ -125,6 +156,11 @@ def _html_items(outcome: QueueOutcome) -> str:
             rows.append(
                 f"<li><strong>{escape(item.what)}</strong><ul>{facts}</ul></li>",
             )
+        parts.append("<ul>\n" + "\n".join(rows) + "\n</ul>")
+    quiet = outcome.quiet()
+    if quiet:
+        parts.append(f"<p><strong>{escape(QUIET_HEADING)}</strong></p>")
+        rows = [f"<li>{escape(quiet_line(item, mark))}</li>" for item in quiet]
         parts.append("<ul>\n" + "\n".join(rows) + "\n</ul>")
     return "\n".join(parts)
 

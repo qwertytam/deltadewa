@@ -584,8 +584,23 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
   `breach:<metric>`), never per label. The weekly snapshot's
   `roll_now_keys` feeds them; an item's weeks are the longest run, never the
   shortest.
-- Still to come in 9c.6: a recorded decision per breach (`BreachDecision`),
-  the review form and its keys.
+
+**9c.6 (the ladder and the review) has shipped** (#474; design in
+`docs/quarterly-operator.md`, "As built (9c.6)"; the operator's steps in
+`docs/quarterly-review.md`). The rules:
+- **A decision never changes a grade.** An accepted breach still reads FAIL;
+  surfaces say "accepted <date>" beside it, from the queue's
+  `accepted_on()`, never from their own reading of the record.
+- **Where a breach stands is `analysis/breach_escalation.py`'s alone**, on
+  the week count of `analysis/runs.py`. Re-arm rules 3 and 4 read weekly
+  snapshots; the digest alone passes `this_week=True`, which adds the
+  snapshot it is about to write, so it counts as a page will.
+- **Reviews and decisions are written only by
+  `ProgramState.record_review`** (confirm, mutate, journal, save), to
+  `exports/history/decisions.jsonl`. A record that cannot be read accepts
+  nothing and is said.
+- **An `ips.yaml` key has no code default** unless it is a documented
+  presentation constant.
 
 **9c.5 (verdict first) has shipped** (#440, #473, #493, #495, #505, #515;
 design in `docs/quarterly-operator.md`, "As built (9c.5)"). The rules:

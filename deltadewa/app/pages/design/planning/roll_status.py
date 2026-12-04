@@ -22,7 +22,11 @@ from deltadewa.analysis.roll_planner import (
     unplanned_note,
 )
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
-from deltadewa.analysis.vocabulary import NO_WORD, say
+from deltadewa.analysis.vocabulary import (
+    NO_WORD,
+    roll_word,
+    say,
+)
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -130,7 +134,7 @@ def _roll_record_row(
             html.Td(
                 [
                     html.Span(
-                        say(record.verdict),
+                        roll_word(record),
                         className=(
                             "verdict-badge verdict-badge--"
                             f"{record.verdict.value.lower()}"

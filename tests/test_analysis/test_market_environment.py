@@ -23,7 +23,7 @@ from deltadewa.analysis.market_environment import (
 from deltadewa.ips_config import (
     NO_POLICY_MARKET_ENVIRONMENT,
 )
-from deltadewa.marketdata import Observation, Source
+from deltadewa.marketdata import Observation, Source, StaticProvider
 from deltadewa.marketdata._errors import MarketDataError
 from tests.ips_sections import MARKET_ENVIRONMENT
 
@@ -144,6 +144,8 @@ class TestClassifyVixRegime:
             12.0,
             low=0.15,
             high=0.35,
+            label_low_pct=25.0,
+            label_high_pct=75.0,
         )
         assert percentile == pytest.approx(0.0)
         assert label == RegimeLabel.LOW
@@ -154,6 +156,8 @@ class TestClassifyVixRegime:
             40.0,
             low=0.15,
             high=0.35,
+            label_low_pct=25.0,
+            label_high_pct=75.0,
         )
         assert percentile == pytest.approx(100.0)
         assert label == RegimeLabel.HIGH
@@ -164,6 +168,8 @@ class TestClassifyVixRegime:
             25.0,
             low=0.15,
             high=0.35,
+            label_low_pct=25.0,
+            label_high_pct=75.0,
         )
         assert percentile == pytest.approx(50.0)
         assert label == RegimeLabel.NORMAL
@@ -174,6 +180,8 @@ class TestClassifyVixRegime:
             18.0,
             low=0.15,
             high=0.35,
+            label_low_pct=25.0,
+            label_high_pct=75.0,
         )
         assert percentile == pytest.approx(15.0)
         assert label == RegimeLabel.LOW
@@ -564,3 +572,37 @@ class TestSeriesProvenance:
         assert env.series == ()
         assert env.fetched_at is None
         assert env.oldest_series is None
+
+
+class TestTheVixLabelCutsComeFromThePolicy:
+    """#474: the two label percentiles are the file's, not a code value."""
+
+    @pytest.mark.parametrize(
+        ("low_pct", "high_pct", "label"),
+        [
+            (25.0, 75.0, RegimeLabel.NORMAL),
+            (60.0, 75.0, RegimeLabel.LOW),
+            (25.0, 40.0, RegimeLabel.HIGH),
+        ],
+    )
+    def test_moving_a_cut_moves_the_label(
+        self,
+        low_pct: float,
+        high_pct: float,
+        label: RegimeLabel,
+    ) -> None:
+        # VIX 25 sits half way along the invented 15 to 35 band.
+        policy = replace(
+            MARKET_ENVIRONMENT,
+            vol_regime_low=0.15,
+            vol_regime_high=0.35,
+            vix_label_low_pct=low_pct,
+            vix_label_high_pct=high_pct,
+        )
+
+        reading = assess_market_environment(
+            StaticProvider(spot_prices={"SPX": 5000.0}, vix=25.0),
+            policy,
+        )
+
+        assert reading.regime_label is label

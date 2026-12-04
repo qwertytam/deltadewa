@@ -50,7 +50,8 @@ which name a type and a strike and so two expiries at one strike alike) is
 replaced by ``roll_now_keys`` (9c.4): ``[]`` stays ``[]``, and a week that
 had any leg at ROLL NOW becomes ``null``, since a label cannot be turned
 into the lot it meant. A run never counts a ``null`` week for a lot, and says
-it may be longer than counted.
+it may be longer than counted. ``breach_readings`` (9c.6) is added empty: no
+earlier week recorded how far outside its band a row was.
 
 ``ips.yaml`` is the operator's own file and is **not** edited: the run
 prints the keys to change.
@@ -115,7 +116,18 @@ _DROPPED_LOT_KEYS: Final = (
 
 #: The keys ips.yaml must now carry, printed beside the removed ones.
 _NEW_IPS_KEYS: Final = (
+    "review.interval_days",
+    "review.grace_days",
+    "review.override_max_age_days",
     "review.dividend_yield_max_age_days",
+    "breach_escalation.decision_needed_after_weeks",
+    "breach_escalation.rearm_worsening_pct_of_edge",
+    "convexity.cliff_threshold_days",
+    "convexity.cliff_review_days",
+    "convexity.cliff_urgent_days",
+    "triggers.roll_review_buffer",
+    "market_environment.vix_label_low_pct",
+    "market_environment.vix_label_high_pct",
     "pricing_feed.rate_series",
     "pricing_feed.feed_down_after_sessions",
     "pricing_feed.max_spread_pct",
@@ -320,6 +332,8 @@ def convert_snapshot(data: dict[str, Any]) -> dict[str, Any]:
         converted["roll_now_keys"] = _roll_now_keys(
             converted.pop("roll_now_legs")
         )
+    # No earlier week recorded how far outside its band a row was (9c.6).
+    converted.setdefault("breach_readings", [])
     return converted
 
 

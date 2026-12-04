@@ -310,7 +310,7 @@ prices after the app restarts." The restart takes a few seconds.
 
 1. `config/ips.yaml` needs the `pricing_feed:` section (`rate_series`,
    `feed_down_after_sessions`, `max_spread_pct`, `override_warn_vol_points`),
-   `review.dividend_yield_max_age_days` and
+   the `review:` and `breach_escalation:` sections and
    `market_environment.index_spot_divergence_warn_pct`. All are required, with
    no code defaults: paste them from `config/ips.example.yaml` and set your own
    values. Rebuild and check the **baked** file before cutover (§4):
@@ -400,11 +400,17 @@ active one is listed in the header on both pages and in the weekly digest,
 with its age and the feed's figure. Overriding spot does not re-solve the
 lots' IVs. The rate cannot be overridden.
 
-**The dividend yield.** Same panel, **Dividend yield**. Check it against the
-published yield each quarter: **Confirm dividend yield** records that you
-did, or type a new value, **Review yield** and **Confirm**. A new value
-re-solves every IV. It is due for review
-`review.dividend_yield_max_age_days` after its last confirmation.
+**The dividend yield.** Check it against the published yield each quarter,
+in `/design`'s **Quarterly review** (under the queue;
+[`quarterly-review.md`](quarterly-review.md)), which records that you did. To
+change it between reviews: Market data, **Dividend yield**, type the new
+value, **Review yield** and **Confirm**. A new value re-solves every IV. The
+queue says Worth a look once it is `review.interval_days` old and Do this
+past `review.dividend_yield_max_age_days`.
+
+**An override's age.** An active override is Worth a look, and Do this once it
+has stood `review.override_max_age_days` since it was set or a review last
+kept it.
 
 **Realized carry.** A lot whose IV changed source between two weekly marks
 (from its fill to the feed, an override set or cleared, or the first week
@@ -1128,11 +1134,18 @@ one problem per run; work through it rather than guessing:
   writers cannot both append (#496). A write that waits 30 seconds for it
   fails with `filelock`'s `Timeout` and writes nothing; run it again once
   the other writer has finished.
-  It is **the one file in `exports/` that cannot be rebuilt**, since a
-  past fill or mark cannot be recovered after the fact. It rides the
+  With `decisions.jsonl` below, it is what in `exports/` **cannot be
+  rebuilt**, since a past fill, mark or decision cannot be recovered after the
+  fact. It rides the
   nightly encrypted backup with everything else. Never edit a line in
   place; a mistyped fill is corrected by a new record (see
   `deltadewa/history_store.py`).
+- **`exports/history/decisions.jsonl`** — quarterly reviews and the breach
+  decisions recorded with them (9c.6): one line per decision and per review,
+  appended only, written by the Quarterly review on `/design` and never
+  edited. It rides the nightly backup with the rest of `exports/`. If a line
+  cannot be read, the queue says so and treats no breach as decided: restore
+  the file from the offsite backup (§7).
 - **`exports/config-backup/`** — a nightly copy of `config/ips.yaml` and
   a small manifest (`ips.yaml`, `MANIFEST.json`: `sha256`, `app_version`,
   `git_commit`, `policy_changed_at`), staged by `ops/backup-exports.sh` on every run
@@ -1325,11 +1338,22 @@ git checkout <tag>
 #    Rename: pricing_feed.max_quote_age_sessions to feed_down_after_sessions,
 #      and market_environment.spot_divergence_warn_pct to
 #      index_spot_divergence_warn_pct.
-#    Add: review.dividend_yield_max_age_days.
+#    Add the whole breach_escalation section, and under review: interval_days,
+#      grace_days, override_max_age_days and dividend_yield_max_age_days.
+#    Add, where not already set (they had code defaults until now):
+#      convexity.cliff_threshold_days, cliff_review_days and
+#      cliff_urgent_days, triggers.roll_review_buffer, and
+#      market_environment.vix_label_low_pct and vix_label_high_pct.
+#      Before 3.0.0 an unset cliff_threshold_days meant 180, an unset
+#      cliff_review_days 90, cliff_urgent_days 30, roll_review_buffer 1.5,
+#      and the two VIX labels were fixed at 25 and 75: write those to keep
+#      every reading as it was. The example file's values are not all the same.
 #    pricing_feed is now required, with rate_series,
 #      feed_down_after_sessions, max_spread_pct and
 #      override_warn_vol_points. If you had no such section, copy it.
-#    config/ips.example.yaml shows each.
+#    config/ips.example.yaml shows each key. Its numbers are examples: choose
+#      your own. The two renamed keys also changed what they measure, so
+#      choose those again rather than carrying the numbers over.
 
 # 3. Build both, and check the baked policy before cutover. If the check
 #    fails it names the key: fix config/ips.yaml, build again, check again.
@@ -1369,20 +1393,24 @@ docker compose up -d
    true`, `pricing.priced_session` the latest close, `pricing.legs_by_origin`
    all `FETCHED` (anything else: the Market data panel names why),
    `boot_wiring.ips_loaded.ok: true`.
-2. `/design` → **Market data**: every lot has an IV and a quote. Confirm the
-   dividend yield there if it is due.
+2. `/design` → **Market data**: every lot has an IV and a quote. The queue
+   asks for a quarterly review, none being recorded yet: do the first one
+   ([`quarterly-review.md`](quarterly-review.md)) when you are ready.
 3. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
    status`: the same start date and the same counts of marks, fills and book
    edits as before.
 4. **Restore both crontabs.** The refresh line is the 15:00 UTC one above,
    with the restart.
 
+**Expect the figures to move:** spot, the rate and every IV now come from the
+feed, not from what you typed.
+
 **Expect in the first digest:** §4 names each lot whose IV went from a typed
 value to the feed as re-priced, not carry, and the week-over-week comparison
 has no feed status to compare with.
 
 **Going back** is safe only before the first change under 3.0.0 (a trade, an
-override, a dividend edit or a weekly mark). With the crontabs still paused:
+override, a dividend edit, a quarterly review or a weekly mark). With the crontabs still paused:
 
 ```bash
 cd ~/deltadewa
@@ -1881,6 +1909,10 @@ shows real pushes/no-ops landing, the backup itself is fine — only
 (or equivalent) check, DNS).
 
 ## 14. Quarterly review — keeping recovery possible
+
+This is the operator's check that a lost server could be rebuilt. The
+program's own quarterly review, of the hedge itself, is
+[`quarterly-review.md`](quarterly-review.md).
 
 The heartbeats (§13) tell you the backup *ran*. None of them tell you
 whether what it carries would actually get the program back on its feet

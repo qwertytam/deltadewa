@@ -27,20 +27,20 @@ from deltadewa.analysis.provenance import (
     build_provenance_ledger,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.ips_config import IpsReview
 from deltadewa.portfolio.book_record import (
     BookRecord,
     DividendYield,
     LegRecord,
     Override,
 )
+from tests.ips_sections import REVIEW
 
 _NEW_YORK = ZoneInfo("America/New_York")
 _NOW = datetime(2026, 11, 17, 12, tzinfo=_NEW_YORK)
 _A_WEEK_ON = datetime(2026, 11, 24, 12, tzinfo=_NEW_YORK)
 _SESSION = date(2026, 11, 16)
 _AS_OF = date(2026, 11, 17)
-_REVIEW = IpsReview(dividend_yield_max_age_days=105)
+_REVIEW = REVIEW
 
 
 def _stamp(day: date) -> datetime:

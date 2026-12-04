@@ -1,6 +1,6 @@
 """Append-only storage for the position history (#313).
 
-Two JSON-lines files under ``exports/history/``:
+Three JSON-lines files under ``exports/history/``:
 
 ``events.jsonl``
     Fills and book edits (:class:`~deltadewa.portfolio.history.Fill`,
@@ -10,6 +10,11 @@ Two JSON-lines files under ``exports/history/``:
 ``marks.jsonl``
     Boundary marks (:class:`~deltadewa.portfolio.history.BookMark`),
     written by the weekly job and by ``python -m deltadewa.history init``.
+``decisions.jsonl``
+    Quarterly reviews and the breach decisions recorded with them
+    (:mod:`deltadewa.portfolio.decisions`, 9c.6), written by
+    ``ProgramState.record_review``: one write per review, so a review and
+    its decisions land together or not at all.
 
 Why ``exports/``
     It is the bind-mounted directory, and ``ops/backup-exports.sh``
@@ -55,10 +60,17 @@ from __future__ import annotations
 import json
 import os
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, TypeVar
 
 from filelock import FileLock
 
+from deltadewa.portfolio.decisions import (
+    BreachDecision,
+    DecisionSchemaError,
+    ReviewLog,
+    ReviewRecord,
+    decision_record_from_json,
+)
 from deltadewa.portfolio.history import (
     BookEdit,
     BookMark,
@@ -69,7 +81,7 @@ from deltadewa.portfolio.history import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from datetime import date
     from pathlib import Path
 
@@ -77,8 +89,11 @@ if TYPE_CHECKING:
 
 EVENTS_FILENAME: Final = "events.jsonl"
 MARKS_FILENAME: Final = "marks.jsonl"
+DECISIONS_FILENAME: Final = "decisions.jsonl"
 #: Empty. Only the lock held on it matters; it is not a record.
 LOCK_FILENAME: Final = ".lock"
+_Record = TypeVar("_Record")
+
 #: How long a writer waits for another's append before giving up. An append
 #: is a read of two small files and one write.
 LOCK_TIMEOUT_SECONDS: Final = 30.0
@@ -113,6 +128,11 @@ class HistoryStore:
     def marks_path(self) -> Path:
         """``marks.jsonl``: boundary marks."""
         return self.root / MARKS_FILENAME
+
+    @property
+    def decisions_path(self) -> Path:
+        """``decisions.jsonl``: reviews and breach decisions."""
+        return self.root / DECISIONS_FILENAME
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
@@ -228,6 +248,36 @@ class HistoryStore:
             )
             _append_lines(self.events_path, records)
 
+    def load_reviews(self) -> ReviewLog:
+        """Read every review and decision back, in the order written.
+
+        Raises:
+            HistoryCorruptError: If any line is unreadable.
+
+        """
+        records = _read_lines(self.decisions_path, decision_record_from_json)
+        return ReviewLog(
+            reviews=tuple(r for r in records if isinstance(r, ReviewRecord)),
+            decisions=tuple(
+                r for r in records if isinstance(r, BreachDecision)
+            ),
+        )
+
+    def append_review(
+        self,
+        review: ReviewRecord,
+        decisions: Sequence[BreachDecision] = (),
+    ) -> None:
+        """Append one review and its decisions as one change, all or none.
+
+        Raises:
+            HistoryCorruptError: If the existing record is unreadable.
+
+        """
+        with self._exclusive():
+            self.load_reviews()
+            _append_lines(self.decisions_path, [*decisions, review])
+
     def append_mark(self, mark: BookMark) -> bool:
         """Append a mark unless its date is already marked.
 
@@ -266,7 +316,10 @@ class HistoryStore:
             return True
 
 
-def _append_lines(path: Path, records: Sequence[HistoryRecord]) -> None:
+def _append_lines(
+    path: Path,
+    records: Sequence[HistoryRecord | ReviewRecord | BreachDecision],
+) -> None:
     """Append *records*, one line each, in one write, then ``fsync`` it."""
     if not records:
         return
@@ -282,6 +335,14 @@ def _append_lines(path: Path, records: Sequence[HistoryRecord]) -> None:
 
 
 def _read_records(path: Path) -> list[HistoryRecord]:
+    """Decode every line of a fills or marks file."""
+    return _read_lines(path, record_from_json)
+
+
+def _read_lines(
+    path: Path,
+    decode: Callable[[object], _Record],
+) -> list[_Record]:
     """Decode every line of *path*; a missing file is an empty history."""
     if not path.exists():
         return []
@@ -302,14 +363,18 @@ def _read_records(path: Path) -> list[HistoryRecord]:
     lines = text.split("\n")
     # A complete file ends with "\n", leaving one empty trailing element.
     torn_tail = lines[-1] != ""
-    records: list[HistoryRecord] = []
+    records: list[_Record] = []
     for number, line in enumerate(lines, start=1):
         if not line.strip():
             continue
         is_last = number == len(lines)
         try:
-            records.append(record_from_json(json.loads(line)))
-        except (json.JSONDecodeError, HistorySchemaError) as exc:
+            records.append(decode(json.loads(line)))
+        except (
+            json.JSONDecodeError,
+            HistorySchemaError,
+            DecisionSchemaError,
+        ) as exc:
             if is_last and torn_tail:
                 raise HistoryCorruptError(
                     f"{path}:{number}: the final line is incomplete — a "

@@ -53,6 +53,9 @@ def _make_ips_config(
             crash_scenario_pct=crash_scenario_pct,
             target_min_pct=target_min_pct,
             target_max_pct=target_max_pct,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(
@@ -200,6 +203,9 @@ def _grading(
             crash_scenario_pct=-25.0,
             target_min_pct=target_min_pct,
             target_max_pct=target_max_pct,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         at_shock_pct=-25.0,
     )

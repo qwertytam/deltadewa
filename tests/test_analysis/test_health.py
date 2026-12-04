@@ -438,11 +438,13 @@ class TestCalculateConvexityCliffDays:
 
         analyzer = PortfolioAnalyzer(portfolio)
 
-        # With default 180: 100 - 180 = -80 → 0
-        result_default = analyzer.calculate_convexity_cliff_days()
-        assert result_default == 0
+        # At 180: 100 - 180 = -80 → 0
+        result_wide = analyzer.calculate_convexity_cliff_days(
+            cliff_threshold_days=180,
+        )
+        assert result_wide == 0
 
-        # With custom 90: 100 - 90 = 10
+        # At 90: 100 - 90 = 10
         result_custom = analyzer.calculate_convexity_cliff_days(
             cliff_threshold_days=90
         )
@@ -456,7 +458,9 @@ class TestCalculateConvexityCliffDays:
         portfolio.valuation_date = datetime(2026, 1, 1, tzinfo=UTC)
 
         analyzer = PortfolioAnalyzer(portfolio)
-        result = analyzer.calculate_convexity_cliff_days()
+        result = analyzer.calculate_convexity_cliff_days(
+            cliff_threshold_days=180,
+        )
 
         assert result == 999
 
@@ -487,7 +491,9 @@ class TestCalculateConvexityCliffDays:
         portfolio.valuation_date = valuation
 
         analyzer = PortfolioAnalyzer(portfolio)
-        result = analyzer.calculate_convexity_cliff_days()
+        result = analyzer.calculate_convexity_cliff_days(
+            cliff_threshold_days=180,
+        )
 
         assert result == 999
 

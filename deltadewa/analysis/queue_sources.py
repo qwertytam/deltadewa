@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.breach_escalation import BreachState, Lapse
 from deltadewa.analysis.compliance import HedgeDirection
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
@@ -54,11 +55,13 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import date
 
+    from deltadewa.analysis.breach_escalation import BreachStanding
     from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.analysis.decision_matrix import DecisionResult
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.provenance import ProvenanceLedger
+    from deltadewa.analysis.quarterly_review import ReviewStatus
     from deltadewa.analysis.roll_planner import LegAction
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.analysis.runs import Run
@@ -68,6 +71,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CONFLICT_KEY",
     "FEED_DOWN_KEY",
+    "LAPSED_WORDS",
     "REFRESH_HOW",
     "cliff_items",
     "combine_verdict",
@@ -76,6 +80,7 @@ __all__ = [
     "feed_items",
     "market_items",
     "override_items",
+    "review_items",
     "roll_by_day",
     "roll_items",
     "roll_now_keys",
@@ -89,7 +94,7 @@ FEED_DOWN_KEY: Final = "feed:down"
 
 REFRESH_HOW: Final = (
     "Run the market-data refresh, then restart the app (docs/RUNBOOK.md "
-    "section 9)."
+    "sections 11 and 12)."
 )
 
 
@@ -217,60 +222,132 @@ def feed_items(ledger: ProvenanceLedger) -> list[ActionItem]:
 
 
 def override_items(ledger: ProvenanceLedger) -> list[ActionItem]:
-    """Return one Worth-a-look item per active override.
+    """Return one item per active override.
 
     An override is an emergency tool: while one is active, the program prices
     on a number a person typed, and the feed's own number is shown beside it.
+    Worth a look from the first day; Do this once it has stood
+    ``review.override_max_age_days`` with no review keeping it.
     """
     return [
         ActionItem(
             key=f"override:{note.key}",
-            level=Level.LOOK,
-            what=f"Check the override on {note.label}",
-            why=note.sentence(),
+            level=Level.DO if note.due else Level.LOOK,
+            what=(
+                f"Review the override on {note.label}"
+                if note.due
+                else f"Check the override on {note.label}"
+            ),
+            why=(
+                f"{note.sentence()} More than {note.max_age_days} days "
+                "have passed since it was set or a review kept it."
+                if note.due
+                else note.sentence()
+            ),
             by=None,
             since=note.set_at.date(),
             weeks=None,
             how=(
-                "Clear it once the feed's own number is right; the Market "
-                "data panel's override section holds the forms."
+                "Clear it once the feed's own number is right, on the Market "
+                "data panel's override section, or keep it in the Quarterly "
+                "review."
             ),
             source=ItemSource.OVERRIDE,
-            where=Where.MARKET_DATA,
+            where=Where.REVIEW if note.due else Where.MARKET_DATA,
         )
         for note in ledger.overrides
     ]
 
 
 def dividend_items(ledger: ProvenanceLedger) -> list[ActionItem]:
-    """Return the dividend item when its yield is due for confirmation.
+    """Return the dividend item when its yield wants confirming.
 
-    The dividend yield is the one pricing input a person types, and the one
-    that has an age. Past ``review.dividend_yield_max_age_days`` it is Do
-    this.
+    The dividend yield is the one pricing input a person types, and one that
+    has an age. Worth a look once it is ``review.interval_days`` old; Do
+    this past ``review.dividend_yield_max_age_days``.
     """
     dividend = ledger.dividend
-    if dividend is None or not dividend.due:
+    if dividend is None or not (dividend.due or dividend.coming_due):
         return []
+    confirmed = (
+        None if dividend.confirmed_at is None else dividend.confirmed_at.date()
+    )
+    by = (
+        None
+        if dividend.due or confirmed is None
+        else confirmed + timedelta(days=dividend.max_age_days)
+    )
     return [
         ActionItem(
             key="dividend:yield",
-            level=Level.DO,
+            level=Level.DO if dividend.due else Level.LOOK,
             what="Confirm the dividend yield",
             why=f"The yield is {dividend.detail}.",
-            by=None,
-            since=(
-                None
-                if dividend.confirmed_at is None
-                else dividend.confirmed_at.date()
-            ),
+            by=by,
+            since=confirmed,
             weeks=None,
             how=(
-                "Check it against the published figure, then confirm it on "
-                "the Market data panel's dividend row."
+                "Check it against the published figure, then confirm it in "
+                "the Quarterly review."
             ),
             source=ItemSource.DIVIDEND,
-            where=Where.MARKET_DATA,
+            where=Where.REVIEW,
+        ),
+    ]
+
+
+def review_items(
+    status: ReviewStatus | None,
+    error: str | None,
+) -> list[ActionItem]:
+    """Return the quarterly review's item, or the record that cannot be read.
+
+    A record that cannot be read is said, and nothing in it is believed: no
+    breach is called accepted on the strength of a file nothing could read.
+    """
+    if error is not None:
+        return [
+            ActionItem(
+                key="review:record",
+                level=Level.LOOK,
+                what="Read the review record: it cannot be read",
+                why=(f"{error} Until it can, no breach is shown as decided."),
+                by=None,
+                since=None,
+                weeks=None,
+                how=(
+                    "Check exports/history/decisions.jsonl, or restore it "
+                    "from the offsite backup (docs/RUNBOOK.md section 7)."
+                ),
+                source=ItemSource.REVIEW,
+                where=Where.REVIEW,
+            ),
+        ]
+    if status is None or status.level is Level.NOTHING:
+        return []
+    why = (
+        "No quarterly review has been recorded."
+        if status.last is None
+        else (
+            f"The last one was {status.last.isoformat()}; the next fell "
+            f"due {status.due:%Y-%m-%d}."
+        )
+    )
+    return [
+        ActionItem(
+            key="review:quarterly",
+            level=status.level,
+            what="Do the quarterly review",
+            why=why,
+            by=status.overdue_after if status.level is Level.LOOK else None,
+            since=status.due,
+            weeks=None,
+            how=(
+                "Open the Quarterly review on /design, check each part and "
+                "confirm once (docs/quarterly-review.md)."
+            ),
+            source=ItemSource.REVIEW,
+            where=Where.REVIEW,
         ),
     ]
 
@@ -405,6 +482,65 @@ def _joined_verdict(
     return ()
 
 
+#: Why a recorded decision stopped holding, in a reader's words.
+LAPSED_WORDS: Final = {
+    Lapse.REVIEW_MISSED: "its review date passed and no review renewed it",
+    Lapse.BAND_CHANGED: "the band in ips.yaml has changed since",
+    Lapse.OTHER_SIDE: "the row has since broken the other edge of its band",
+    Lapse.WORSE: "the reading has since moved materially further outside",
+}
+
+
+def _ladder_notes(
+    rows: Sequence[IpsComplianceRow],
+    standings: Mapping[str, BreachStanding],
+) -> tuple[str, ...]:
+    """Say what an earlier decision on these rows came to."""
+    notes: list[str] = []
+    for row in rows:
+        standing = standings.get(row.metric)
+        if standing is None or standing.decision is None:
+            continue
+        decided = standing.decision.decided_at.date().isoformat()
+        if standing.state is BreachState.ACT_OVERDUE:
+            notes.append(
+                f"You decided on {decided} to act on {row.metric} by "
+                f"{standing.decision.act_by:%Y-%m-%d}, and it is still "
+                "outside its band",
+            )
+        elif standing.lapse is not None:
+            notes.append(
+                f"The decision of {decided} on {row.metric} no longer holds: "
+                f"{LAPSED_WORDS[standing.lapse]}",
+            )
+    return tuple(notes)
+
+
+def _needs_decision(
+    rows: Sequence[IpsComplianceRow],
+    standings: Mapping[str, BreachStanding],
+) -> bool:
+    """Whether any of these rows has reached the ladder's decision step."""
+    return any(
+        row.metric in standings and standings[row.metric].needs_decision
+        for row in rows
+    )
+
+
+def _options(
+    rows: Sequence[IpsComplianceRow],
+    act: str,
+) -> str:
+    """Spell out the three choices a decision-needed item offers."""
+    keys = ", ".join(row.band_key for row in rows if row.band_key is not None)
+    band = keys or "the band"
+    return (
+        f"Act: {act} Amend: change {band} in ips.yaml with a written "
+        "rationale. Accept: record that you accept it until the next "
+        "quarterly review. Record the choice in the Quarterly review."
+    )
+
+
 def _group_item(
     direction: HedgeDirection,
     rows: Sequence[IpsComplianceRow],
@@ -413,17 +549,24 @@ def _group_item(
     plan: MonetizationPlan | None,
     runs: Mapping[str, Run],
     stale: bool,
+    standings: Mapping[str, BreachStanding],
+    beside: Sequence[str],
 ) -> ActionItem:
     """Return the one item for breached rows that all point one way (B2).
 
     Each row is named with its own week, and the item's weeks are the
     longest, so a standing breach beside a new one never reads as new (#492).
+    Once any of them has reached the ladder's decision step, the item asks
+    for a decision and spells out the choices (9c.6).
     """
     rows = _oldest_first(rows, runs)
     keys = [breach_key(row.metric) for row in rows]
     weeks, since = _longest(keys, runs)
+    needed = _needs_decision(rows, standings)
     verb = (
-        "Add to the hedge"
+        "Decision needed"
+        if needed
+        else "Add to the hedge"
         if direction is HedgeDirection.ADD
         else "Reduce the hedge"
     )
@@ -431,6 +574,7 @@ def _group_item(
         f"{row.metric} out of policy{_weeks(runs.get(key))}"
         for row, key in zip(rows, keys, strict=True)
     )
+    act = _how(direction, decision, plan)
     return ActionItem(
         key=(
             keys[0]
@@ -439,14 +583,21 @@ def _group_item(
         ),
         level=Level.DO,
         what=f"{verb}: {phrases}",
-        why=_breach_why(rows, runs, *_joined_verdict(direction, decision)),
+        why=_breach_why(
+            rows,
+            runs,
+            *_joined_verdict(direction, decision),
+            *_ladder_notes(rows, standings),
+            *beside,
+        ),
         by=None,
         since=since,
         weeks=weeks,
-        how=_how(direction, decision, plan),
+        how=_options(rows, act) if needed else act,
         source=ItemSource.BREACH,
-        where=Where.COMPLIANCE,
+        where=Where.REVIEW if needed else Where.COMPLIANCE,
         stale=stale,
+        needs_decision=needed,
     )
 
 
@@ -455,11 +606,14 @@ def _conflict_item(
     *,
     runs: Mapping[str, Run],
     stale: bool,
+    standings: Mapping[str, BreachStanding],
+    beside: Sequence[str],
 ) -> ActionItem:
     """Return the one decision-needed item for rows pulling opposite ways.
 
     No precedence chooses silently: this structure cannot satisfy both bands,
-    and which to give up is the operator's decision (B2, step 5).
+    and which to give up is the operator's decision (B2, step 5). It asks
+    from the first week.
     """
     rows = _oldest_first(rows, runs)
     keys = [breach_key(row.metric) for row in rows]
@@ -478,17 +632,96 @@ def _conflict_item(
             rows,
             runs,
             "This structure cannot satisfy both bands",
+            *_ladder_notes(rows, standings),
+            *beside,
         ),
         by=None,
         since=since,
         weeks=weeks,
         how=(
-            "Act on one band, restructure, or amend a band in ips.yaml "
-            "with a written rationale."
+            "Act on one band, restructure, or amend a band in ips.yaml with "
+            "a written rationale; or accept one until the next quarterly "
+            "review. Record the choice in the Quarterly review."
         ),
         source=ItemSource.BREACH,
-        where=Where.COMPLIANCE,
+        where=Where.REVIEW,
         stale=stale,
+        needs_decision=True,
+    )
+
+
+def _held_item(
+    row: IpsComplianceRow,
+    standing: BreachStanding,
+    *,
+    decision: DecisionResult | None,
+    plan: MonetizationPlan | None,
+    runs: Mapping[str, Run],
+    stale: bool,
+) -> ActionItem:
+    """Return the item for a row that follows a recorded decision.
+
+    Accepted: one quiet line, which asks nothing and still says the row is
+    outside its band. Acting or amending: still Do this, ranked below what
+    has not been decided.
+    """
+    recorded = standing.decision
+    if recorded is None or row.direction is None:  # pragma: no cover
+        msg = f"{row.metric}: a held row has no decision"
+        raise ValueError(msg)
+    key = breach_key(row.metric)
+    run = runs.get(key)
+    decided = recorded.decided_at.date().isoformat()
+    said = f"Decided {decided}: {recorded.reason}"
+    why = _breach_why(
+        [row],
+        runs,
+        said,
+        f"Revisit if: {recorded.revisit_if}",
+    )
+    by = None
+    deferred = standing.state is not BreachState.ACCEPTED
+    if standing.state is BreachState.ACCEPTED:
+        level = Level.NOTHING
+        what = (
+            f"{row.metric} outside its band, accepted {decided}; review "
+            "quarterly"
+        )
+        how = (
+            "Nothing to do before the review on "
+            f"{recorded.review_by.isoformat()}. Each Monday's digest checks "
+            "whether it has got worse."
+        )
+    elif standing.state is BreachState.ACTING:
+        level, by = Level.DO, recorded.act_by
+        what = (
+            f"Act on {row.metric}, still outside its band, as you "
+            f"decided{_weeks(run)}"
+        )
+        how = _how(row.direction, decision, plan)
+    else:
+        level = Level.DO
+        what = (
+            f"Amend the band for {row.metric}, still outside it, as you "
+            f"decided{_weeks(run)}"
+        )
+        how = (
+            f"Change {row.band_key} in ips.yaml with a written rationale, "
+            "then rebuild and restart (docs/RUNBOOK.md section 4)."
+        )
+    return ActionItem(
+        key=key,
+        level=level,
+        what=what,
+        why=why,
+        by=by,
+        since=None if run is None else run.since,
+        weeks=None if run is None else run.weeks,
+        how=how,
+        source=ItemSource.BREACH,
+        where=Where.REVIEW,
+        stale=stale,
+        deferred=deferred,
     )
 
 
@@ -594,6 +827,7 @@ def combine_verdict(
     plan: MonetizationPlan | None = None,
     runs: Mapping[str, Run],
     stale: bool = False,
+    standings: Mapping[str, BreachStanding] | None = None,
 ) -> tuple[ActionItem, ...]:
     """Read every compliance row and the market verdict as one answer (B2).
 
@@ -616,28 +850,65 @@ def combine_verdict(
     A MONETIZE verdict joins a REDUCE item, whose *how* it supplies; beside
     an ADD item or a conflict it would contradict, so it stays its own item.
 
+    **The ladder (9c.6)** changes how a failing row is asked about, never
+    whether it fails. A row that follows a recorded decision leaves the
+    votes and is an item of its own: a quiet line when accepted, Do this
+    when it is being acted on or its band amended. The other rows vote as
+    above, and ask for a decision once any of them has reached that step.
+
     Args:
         rows: The IPS compliance rows.
         decision: The market-timing verdict, or ``None`` when there is none.
         plan: The monetization plan, for what selling would look like.
         runs: Each breached row's run, by ``breach:<metric>``.
         stale: Whether the prices are past the feed limit.
+        standings: Each breached row's place on the ladder, by metric.
 
     Returns:
         The items, in no particular order.
 
     """
+    standings = {} if standings is None else standings
     failing = [row for row in rows if row.passes is False]
-    voting = [row for row in failing if row.direction is not None]
     items = [
         _no_direction_item(row, runs=runs, stale=stale)
         for row in failing
         if row.direction is None
     ]
+    sided = [row for row in failing if row.direction is not None]
+    held = [
+        row
+        for row in sided
+        if row.metric in standings and standings[row.metric].held
+    ]
+    items += [
+        _held_item(
+            row,
+            standings[row.metric],
+            decision=decision,
+            plan=plan,
+            runs=runs,
+            stale=stale,
+        )
+        for row in held
+    ]
+    voting = [row for row in sided if row not in held]
+    beside = tuple(
+        f"{row.metric} is also outside its band, with a decision recorded"
+        for row in held
+    )
     directions = {row.direction for row in voting if row.direction is not None}
     reduced = False
     if len(directions) > 1:
-        items.append(_conflict_item(voting, runs=runs, stale=stale))
+        items.append(
+            _conflict_item(
+                voting,
+                runs=runs,
+                stale=stale,
+                standings=standings,
+                beside=beside,
+            ),
+        )
     elif directions:
         direction = next(iter(directions))
         reduced = direction is HedgeDirection.REDUCE
@@ -649,6 +920,8 @@ def combine_verdict(
                 plan=plan,
                 runs=runs,
                 stale=stale,
+                standings=standings,
+                beside=beside,
             ),
         )
     unmeasured = [row for row in rows if row.passes is None]

@@ -97,6 +97,10 @@ class SnapshotRecord(Protocol):
     def unpriced_lots(self) -> int:
         """How many held lots nothing priced that week."""
 
+    @property
+    def breach_readings(self) -> tuple[tuple[str, str, float], ...]:
+        """``(metric, side, reading)`` per row breached with a side."""
+
 
 @dataclass(frozen=True)
 class Run:

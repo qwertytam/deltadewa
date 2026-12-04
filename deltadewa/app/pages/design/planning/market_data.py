@@ -6,8 +6,9 @@ number came from (:mod:`deltadewa.app.market_data`).
 
 It is also where you take control of a number:
 
-- the **dividend yield**, the one typed input: confirm it still holds, or
-  change it;
+- the **dividend yield**, the one typed input: change it here. Confirming
+  that it still holds is part of the quarterly review
+  (``../review_form.py``);
 - the **emergency override**, closed by default: pin your own spot or one
   option's IV above the feed when the feed's number is wrong, or clear one.
 
@@ -63,7 +64,6 @@ _VALUE = "market-data-value"
 _REVIEW_BUTTON = "market-data-review"
 _DIVIDEND_VALUE = "market-data-dividend-value"
 _DIVIDEND_REVIEW = "market-data-dividend-review"
-_DIVIDEND_CONFIRM = "market-data-dividend-confirm"
 _REVIEW_TEXT = "market-data-review-text"
 _CONFIRM_ROW = "market-data-confirm-row"
 _CONFIRM_BUTTON = "market-data-apply"
@@ -216,43 +216,15 @@ def confirm_override(
     return version + 1, _status(message, error=False), True, no_update
 
 
-def confirm_dividend(
-    version: int,
-    state: ProgramState,
-) -> tuple[Any, Component]:
-    """Record the dividend yield as checked; the browser already confirmed."""
-    error = _guarded_mutation(
-        lambda: state.confirm_dividend_yield(confirm=True),
-    )
-    if error is not None:
-        return no_update, _status(error, error=True)
-    return version + 1, _status(
-        "Dividend yield recorded as confirmed today.",
-        error=False,
-    )
-
-
 def _dividend_controls() -> html.Div:
     return html.Div(
         [
             html.H4("Dividend yield"),
             html.Div(
                 [
-                    dcc.ConfirmDialogProvider(
-                        id=_DIVIDEND_CONFIRM,
-                        message=(
-                            "Record the dividend yield as checked today? It "
-                            "does not change the value. Check it against the "
-                            "published yield first."
-                        ),
-                        children=html.Button(
-                            "Confirm dividend yield",
-                            className="btn btn-secondary",
-                        ),
-                    ),
                     html.Div(
                         [
-                            html.Label("Or a new yield (%)"),
+                            html.Label("A new yield (%)"),
                             dcc.Input(
                                 id=_DIVIDEND_VALUE,
                                 type="text",
@@ -452,21 +424,6 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         if not recorded:
             return (new_version, status, *(no_update,) * 4)
         return new_version, status, None, True, [], reload_to
-
-    @app.callback(
-        Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),
-        Output(MUTATION_STATUS, "children", allow_duplicate=True),
-        Input(_DIVIDEND_CONFIRM, "submit_n_clicks"),
-        State(BOOK_VERSION_STORE, "data"),
-        prevent_initial_call=True,
-    )
-    def _confirm_dividend(
-        submit_n_clicks: int | None,
-        version: int,
-    ) -> tuple[Any, Any]:
-        if not submit_n_clicks:
-            return no_update, no_update
-        return confirm_dividend(version, app.program_state)
 
     @app.callback(
         Output(_PENDING, "data", allow_duplicate=True),

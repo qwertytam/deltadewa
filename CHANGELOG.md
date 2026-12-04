@@ -21,8 +21,43 @@ Part A of the quarterly-operator design (`docs/quarterly-operator.md`): the
 pricing feed prices the program. Part B's first step, 9c.4: one action queue
 says what needs doing, on both pages and in the digest, and its headline is
 the digest's subject. Its second, 9c.5: verdict first, one set of words, and
-quieter default pages. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to
-3.0.0".
+quieter default pages. Its last, 9c.6: a standing breach asks for a recorded
+decision, a quarterly review records it, and the last policy values move into
+`ips.yaml`. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to 3.0.0".
+
+### Breach decisions, the quarterly review, policy without code defaults (9c.6)
+
+- **A standing breach asks for a decision.** After
+  `breach_escalation.decision_needed_after_weeks` weekly digests (at once for
+  two breaches pulling opposite ways) the queue says "Decision needed" and
+  offers three choices: act by a date, amend the band, or accept it. An
+  accepted breach is one quiet line and still reads **FAIL**, with the date it
+  was accepted beside it. It asks again when the review date passes, the band
+  changes, it breaks the other edge, or it gets materially worse.
+- **The quarterly review is one form with one confirm**, on `/design` under
+  the queue: the dividend yield, every active override, and the breaches.
+  Reviews and decisions are appended to `exports/history/decisions.jsonl`.
+  The steps are `docs/quarterly-review.md`. The Market data panel's "Confirm
+  dividend yield" button is gone; typing a new yield there stays.
+- **New queue items:** the quarterly review (Do this until the first one is
+  recorded), an override past its age (Do this), and a dividend yield coming
+  due (Worth a look).
+- **A roll verdict says when part of it could not be measured** ("HOLD, not
+  all measured"), and a leg's note says that convexity over its band asks no
+  roll: the compliance breach is what the queue asks about.
+- **Breaking: new required keys in `ips.yaml`**, with no code defaults:
+  `review.interval_days`, `review.grace_days`,
+  `review.override_max_age_days`, and the `breach_escalation` section
+  (`decision_needed_after_weeks`, `rearm_worsening_pct_of_edge`).
+- **Breaking: keys that had code defaults are now required** (#474):
+  `convexity.cliff_threshold_days` (was 180 when unset),
+  `convexity.cliff_review_days` (90), `convexity.cliff_urgent_days` (30),
+  `triggers.roll_review_buffer` (1.5), and the new
+  `market_environment.vix_label_low_pct` / `vix_label_high_pct` (fixed at 25
+  and 75). `ips_config --check` names every missing one at once. The digest's
+  "material move" thresholds stay in code, documented as presentation.
+- Weekly snapshots record how far each breached row stood outside its band.
+  The 3.0.0 converter adds the field, empty, to earlier ones.
 
 ### Verdict first, one set of words, quieter pages (9c.5)
 

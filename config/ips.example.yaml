@@ -14,7 +14,10 @@
 #   - unmarked, in market_environment, sizing, vega, maturity_buckets or
 #     maturity_selection — required, with no code fallback either (2.0.0,
 #     #527): every key in these five sections must be written. The value
-#     shown is a reasoned starting point, not your policy.
+#     shown is a reasoned starting point, not your policy. So are
+#     convexity.cliff_threshold_days, cliff_review_days, cliff_urgent_days,
+#     triggers.roll_review_buffer and the whole review and breach_escalation
+#     sections (3.0.0, #474).
 #   - unmarked elsewhere — identical to the built-in default
 #     deltadewa/ips_config.py falls back to if the field is omitted. Shown
 #     explicitly so the template is a complete, working file. Still yours to
@@ -144,6 +147,10 @@ market_environment:
   vix_caution: 25    # VIX above this -> avoid new purchases except rolls
   vix_low: 15        # VIX at/below this -> increased urgency to accumulate
                       # These back entry_timing_tree's three stops (M2.8).
+  # Where the VIX's position inside vol_regime_low..vol_regime_high
+  # (0-100) is called LOW or HIGH rather than NORMAL.
+  vix_label_low_pct: 25.0   # EXAMPLE VALUE
+  vix_label_high_pct: 75.0  # EXAMPLE VALUE
   index_spot_divergence_warn_pct: 2.0  # EXAMPLE VALUE — percent the CBOE
                                   # index close may diverge from the chain's
                                   # own index level (the spot the book is
@@ -151,11 +158,25 @@ market_environment:
                                   # A check only; never feeds a calculation.
 
 review:
-  # What the operator confirms because no feed supplies it. The dividend
-  # yield is the one pricing input a person types (put-call parity cannot
-  # isolate it, docs/market-data.md); this is the longest it may go
-  # unconfirmed, in days.
-  dividend_yield_max_age_days: 105  # EXAMPLE VALUE — confirmed quarterly
+  # What the operator confirms because no feed supplies it, and the
+  # quarterly review that does the confirming (docs/quarterly-review.md).
+  # Ages are in days.
+  interval_days: 91          # EXAMPLE VALUE — the review falls due
+  grace_days: 14             # EXAMPLE VALUE — Worth a look this long, then
+                             # Do this
+  override_max_age_days: 7   # EXAMPLE VALUE — an override is an emergency
+                             # tool: Do this past it
+  # The dividend yield is the one pricing input a person types (put-call
+  # parity cannot isolate it, docs/market-data.md).
+  dividend_yield_max_age_days: 105  # EXAMPLE VALUE — Do this past it
+
+breach_escalation:
+  # A breached carry, convexity or vega row, standing this many weekly
+  # digests, asks for a recorded decision: accept it, act, or amend the band.
+  decision_needed_after_weeks: 3  # EXAMPLE VALUE
+  # An accepted breach asks again once the reading is this percent of the
+  # band edge further outside than it was when accepted.
+  rearm_worsening_pct_of_edge: 25.0  # EXAMPLE VALUE
 
 triggers:
   target_delta_ratio_pct: 90.0    # intended net-delta-to-equity ratio;

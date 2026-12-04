@@ -99,6 +99,9 @@ def _make_ips_config() -> IpsConfig:
             crash_vol_shock=_VOL_SHOCK,
             skew_steepening=_SKEW,
             skew_reference_delta=_SKEW_ANCHOR,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(
@@ -110,6 +113,7 @@ def _make_ips_config() -> IpsConfig:
             rally_review_pct=10.0,
             rally_action_pct=15.0,
             rally_urgent_pct=20.0,
+            roll_review_buffer=1.5,
         ),
         monetization=IpsMonetization(schedule=()),
         **policy_sections(),

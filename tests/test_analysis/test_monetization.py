@@ -51,6 +51,9 @@ _THREE_STEP_IPS = IpsConfig(
         crash_scenario_pct=-25.0,
         target_min_pct=5.0,
         target_max_pct=30.0,
+        cliff_threshold_days=180,
+        cliff_review_days=90,
+        cliff_urgent_days=30,
     ),
     drawdown=IpsDrawdown(max_tolerance_pct=20.0),
     triggers=IpsTriggers(
@@ -62,6 +65,7 @@ _THREE_STEP_IPS = IpsConfig(
         rally_review_pct=10.0,
         rally_action_pct=15.0,
         rally_urgent_pct=20.0,
+        roll_review_buffer=1.5,
     ),
     monetization=IpsMonetization(
         schedule=(

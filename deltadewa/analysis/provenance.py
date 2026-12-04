@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.pricing_resolution import ResolvedInputs
     from deltadewa.ips_config import IpsReview
-    from deltadewa.portfolio.book_record import BookRecord
+    from deltadewa.portfolio.book_record import BookRecord, Override
 
 __all__ = [
     "STALE_OR_WORSE",
@@ -85,6 +85,9 @@ class OverrideNote:
         fetched: What the feed says, when it says anything.
         set_at: When you pinned it.
         age_days: Whole days since then.
+        unreviewed_days: Whole days since it was pinned or a review last
+            kept it, whichever is later.
+        max_age_days: How long it may go without either.
 
     """
 
@@ -94,6 +97,13 @@ class OverrideNote:
     fetched: float | None
     set_at: datetime
     age_days: int
+    unreviewed_days: int
+    max_age_days: int
+
+    @property
+    def due(self) -> bool:
+        """Whether it has stood too long without a review keeping it."""
+        return self.unreviewed_days > self.max_age_days
 
     def show(self, value: float | None) -> str:
         """Format one of this override's figures: an index level or an IV."""
@@ -102,6 +112,12 @@ class OverrideNote:
         if self.key == "book.spot":
             return f"{value:,.2f}"
         return f"{value:.2%}"
+
+    @property
+    def _kept_words(self) -> str:
+        if self.unreviewed_days >= self.age_days:
+            return ""
+        return f", kept at a review {self.unreviewed_days}d ago"
 
     @property
     def _feed_words(self) -> str:
@@ -113,8 +129,8 @@ class OverrideNote:
         """Say what is pinned, how old it is, and what the feed says."""
         return (
             f"Override active: {self.label} is your "
-            f"{self.show(self.value)}, set {self.age_days}d ago; "
-            f"{self._feed_words}."
+            f"{self.show(self.value)}, set {self.age_days}d ago"
+            f"{self._kept_words}; {self._feed_words}."
         )
 
     def row_words(self) -> str:
@@ -138,11 +154,21 @@ class DividendReview:
     confirmed_at: datetime | None
     age_days: int | None
     max_age_days: int
+    interval_days: int
 
     @property
     def due(self) -> bool:
         """Whether it was never confirmed or is older than the policy."""
         return self.age_days is None or self.age_days > self.max_age_days
+
+    @property
+    def coming_due(self) -> bool:
+        """Whether it is a review interval old but not yet overdue."""
+        return (
+            not self.due
+            and self.age_days is not None
+            and self.age_days >= self.interval_days
+        )
 
     @property
     def detail(self) -> str:
@@ -233,10 +259,18 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
         return note + "; they do not price the book."
 
 
+def _unreviewed_days(as_of: date, pin: Override) -> int:
+    """Whole days since a pin was set or last kept by a review."""
+    stamps = [pin.set_at, pin.reviewed_at]
+    return _age_days(as_of, max(s for s in stamps if s is not None))
+
+
 def _override_notes(
     resolution: ResolvedInputs,
     record: BookRecord,
     as_of: date,
+    *,
+    max_age_days: int,
 ) -> tuple[OverrideNote, ...]:
     """List every pin above the feed, with the feed's own figure beside it.
 
@@ -255,6 +289,8 @@ def _override_notes(
                 fetched=None if spot is None else spot.fetched,
                 set_at=pin.set_at,
                 age_days=_age_days(as_of, pin.set_at),
+                unreviewed_days=_unreviewed_days(as_of, pin),
+                max_age_days=max_age_days,
             ),
         )
     for leg in record.legs:
@@ -270,6 +306,8 @@ def _override_notes(
                 fetched=None if resolved is None else resolved.fetched,
                 set_at=pin.set_at,
                 age_days=_age_days(as_of, pin.set_at),
+                unreviewed_days=_unreviewed_days(as_of, pin),
+                max_age_days=max_age_days,
             ),
         )
     return tuple(notes)
@@ -346,7 +384,12 @@ def build_provenance_ledger(
         alarm=feed_alarm(resolution, now=now),
         lagging_rate=lagging_rate(resolution, now=now),
         old_quotes=old_quotes(resolution, now=now),
-        overrides=_override_notes(resolution, record, as_of),
+        overrides=_override_notes(
+            resolution,
+            record,
+            as_of,
+            max_age_days=review.override_max_age_days,
+        ),
         dividend=DividendReview(
             value=dividend.value,
             confirmed_at=dividend.confirmed_at,
@@ -356,6 +399,7 @@ def build_provenance_ledger(
                 else _age_days(as_of, dividend.confirmed_at)
             ),
             max_age_days=review.dividend_yield_max_age_days,
+            interval_days=review.interval_days,
         ),
         unmeasured=_lot_notes(resolution, record, (InputOrigin.UNMEASURED,)),
         faults=_faults(resolution),

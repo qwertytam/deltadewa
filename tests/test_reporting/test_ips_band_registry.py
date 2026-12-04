@@ -57,6 +57,7 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrading,
 )
 from deltadewa.ips_config import (
+    IpsBreachEscalation,
     IpsBudget,
     IpsConfig,
     IpsConvexity,
@@ -141,6 +142,15 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     # The dividend yield's review cadence, the one typed input. It grades
     # an input's age, never the book's policy standing.
     "review.dividend_yield_max_age_days": BandKind.TRIGGER,
+    # The quarterly review's cadence and an override's age (9c.6): each
+    # grades how old a confirmation is, never the book.
+    "review.interval_days": BandKind.TRIGGER,
+    "review.grace_days": BandKind.TRIGGER,
+    "review.override_max_age_days": BandKind.TRIGGER,
+    # When a standing breach asks for a decision, and when a recorded one
+    # asks again (9c.6, B6). They change what is asked, never a row's pass.
+    "breach_escalation.decision_needed_after_weeks": BandKind.TRIGGER,
+    "breach_escalation.rearm_worsening_pct_of_edge": BandKind.TRIGGER,
     # ── Labels, not verdicts ──────────────────────────────────────────
     # Derived from carry and convexity, both graded above — a compliance
     # row here would double-count them (#304's "cheap but too small" is
@@ -155,6 +165,8 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     "market_environment.vix_very_high": BandKind.INTERPRETATION,
     "market_environment.vix_caution": BandKind.INTERPRETATION,
     "market_environment.vix_low": BandKind.INTERPRETATION,
+    "market_environment.vix_label_low_pct": BandKind.INTERPRETATION,
+    "market_environment.vix_label_high_pct": BandKind.INTERPRETATION,
     "market_environment.index_spot_divergence_warn_pct": (
         BandKind.INTERPRETATION
     ),
@@ -235,6 +247,7 @@ def _ips_section_types() -> dict[str, type]:
         "vega": IpsVega,
         "maturity_buckets": IpsMaturityBuckets,
         "review": IpsReview,
+        "breach_escalation": IpsBreachEscalation,
         "maturity_selection": IpsMaturitySelection,
         "liquidity": IpsLiquidity,
         "strike_ladder": IpsStrikeLadder,

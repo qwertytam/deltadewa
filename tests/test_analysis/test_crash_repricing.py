@@ -306,6 +306,9 @@ def _make_appendix_ips(
             crash_vol_shock=_APPENDIX_VOL_SHOCK,
             skew_steepening=_APPENDIX_SKEW,
             skew_reference_delta=skew_reference_delta,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(
@@ -317,6 +320,7 @@ def _make_appendix_ips(
             rally_review_pct=10.0,
             rally_action_pct=15.0,
             rally_urgent_pct=20.0,
+            roll_review_buffer=1.5,
         ),
         monetization=IpsMonetization(schedule=()),
         **policy_sections(),
@@ -398,6 +402,9 @@ class TestAppendixGoldenValues:
             target_max_pct=_ANCHOR_BAND_MAX,
             crash_vol_shock=_APPENDIX_VOL_SHOCK,
             skew_steepening=_APPENDIX_SKEW,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         result = compute_crash_convexity(
@@ -502,6 +509,9 @@ class TestSkewSteepeningNoOp:
             target_min_pct=_ANCHOR_BAND_MIN,
             target_max_pct=_ANCHOR_BAND_MAX,
             crash_vol_shock=_APPENDIX_VOL_SHOCK,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         result = compute_crash_convexity(
@@ -867,6 +877,9 @@ class TestBand:
             target_max_pct=_ANCHOR_BAND_MAX,
             crash_vol_shock=_APPENDIX_VOL_SHOCK,
             skew_steepening=_APPENDIX_SKEW,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         result = compute_crash_convexity(
@@ -914,6 +927,9 @@ class TestCanonicalBandReading:
             target_max_pct=20.0,
             crash_vol_shock=_APPENDIX_VOL_SHOCK,
             skew_steepening=_APPENDIX_SKEW,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         result = compute_crash_convexity(
@@ -1246,6 +1262,9 @@ class TestConsistencyAcrossSurfaces:
             target_max_pct=_ANCHOR_BAND_MAX,
             crash_vol_shock=_APPENDIX_VOL_SHOCK,
             skew_steepening=_APPENDIX_SKEW,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         result = compute_crash_convexity(
@@ -1350,6 +1369,9 @@ class TestCrashShockValueObject:
             crash_vol_shock=0.17,
             skew_steepening=0.08,
             skew_reference_delta=0.07,
+            cliff_threshold_days=180,
+            cliff_review_days=90,
+            cliff_urgent_days=30,
         )
 
         shock = CrashShock.from_ips(convexity)
@@ -1961,6 +1983,9 @@ class TestCrashValueCurve:
                 crash_vol_shock=_APPENDIX_VOL_SHOCK,
                 skew_steepening=_APPENDIX_SKEW,
                 skew_reference_delta=_APPENDIX_SKEW_ANCHOR,
+                cliff_threshold_days=180,
+                cliff_review_days=90,
+                cliff_urgent_days=30,
             ),
         )
         puts_only_row = next(

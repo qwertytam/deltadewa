@@ -228,12 +228,34 @@ provenance banner rather than silently substituted. See
 [market-data.md](market-data.md#how-freshness-is-graded) for the grades
 and what each one means.
 
-### The dividend yield's review (`review`)
+### The quarterly review (`review`)
 
-The dividend yield is the one pricing input a person types.
-`review.dividend_yield_max_age_days` (required) is the longest it may go
-unconfirmed. Past it, the header and the digest say it is due. It does not
-degrade `/health`.
+Required, every key, with **no code defaults**. The steps of the review are in
+[quarterly-review.md](quarterly-review.md).
+
+| Key | Meaning |
+| --- | --- |
+| `interval_days` | The review falls due this many days after the last one (integer > 0) |
+| `grace_days` | Worth a look for this long after that, then Do this. A breach decision lapses on the same day (integer >= 0) |
+| `override_max_age_days` | Do this once an override has stood this long since it was set or last kept (integer > 0) |
+| `dividend_yield_max_age_days` | The longest the typed dividend yield may go unconfirmed (integer > 0). Past it, the header and the digest say it is due. It does not degrade `/health` |
+
+### Breach escalation (`breach_escalation`)
+
+Required, both keys, with **no code defaults**. They apply to the three
+compliance rows: carry budget, crash convexity and vega sufficiency.
+
+| Key | Meaning |
+| --- | --- |
+| `decision_needed_after_weeks` | A breach standing this many weekly digests asks for a decision: act, amend or accept (integer >= 1) |
+| `rearm_worsening_pct_of_edge` | An accepted breach asks again once the reading is further outside than when accepted by more than this percent of the band edge (> 0) |
+
+### Keys that once had code defaults (#474)
+
+`convexity.cliff_threshold_days`, `cliff_review_days`, `cliff_urgent_days`,
+`triggers.roll_review_buffer` and `market_environment.vix_label_low_pct` /
+`vix_label_high_pct` are required. `python -m deltadewa.ips_config --check`
+names every missing one at once.
 
 ### The pricing feed (`pricing_feed`)
 

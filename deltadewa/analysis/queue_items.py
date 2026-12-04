@@ -17,18 +17,26 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.breach_escalation import BreachState
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import date
 
-    from deltadewa.analysis.compliance import IpsComplianceSection
+    from deltadewa.analysis.breach_escalation import BreachStanding
+    from deltadewa.analysis.compliance import (
+        IpsComplianceRow,
+        IpsComplianceSection,
+    )
     from deltadewa.analysis.decision_matrix import DecisionResult
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.pricing_resolution import FeedAlarm
     from deltadewa.analysis.provenance import ProvenanceLedger
+    from deltadewa.analysis.quarterly_review import ReviewStatus
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.analysis.runs import SnapshotRecord
+    from deltadewa.portfolio.decisions import ReviewLog
 
 __all__ = [
     "ActionItem",
@@ -68,6 +76,7 @@ class ItemSource(StrEnum):
     EXPIRY = "expiry"
     OVERRIDE = "override"
     DIVIDEND = "dividend"
+    REVIEW = "review"
     TIMING = "timing"
     CLIFF = "cliff"
     TRIGGER = "trigger"
@@ -90,6 +99,7 @@ class Where:
     CONVEXITY_CLIFF: Final = "section-convexity-cliff"
     MONETIZATION: Final = "section-monetization"
     TRADES: Final = "section-trades"
+    REVIEW: Final = "section-quarterly-review"
 
     ALL: Final = (
         COMPLIANCE,
@@ -101,6 +111,7 @@ class Where:
         CONVEXITY_CLIFF,
         MONETIZATION,
         TRADES,
+        REVIEW,
     )
 
 
@@ -124,6 +135,10 @@ class ActionItem:
         where: The ``/design`` anchor id it links to (see :class:`Where`).
         stale: ``True`` when it rests on prices past the feed limit, so the
             surface can say so beside it.
+        needs_decision: ``True`` when it asks for a recorded choice (act,
+            amend or accept), which ranks it above other breaches.
+        deferred: ``True`` when the operator has already decided what to do
+            and by when, which ranks it below every other item of its level.
 
     """
 
@@ -138,6 +153,8 @@ class ActionItem:
     source: ItemSource
     where: str
     stale: bool = False
+    needs_decision: bool = False
+    deferred: bool = False
 
 
 @dataclass(frozen=True)
@@ -161,6 +178,9 @@ class QueueInputs:
         cliff_days: Days until the nearest long put enters its high-gamma
             window, or ``None`` when the book holds no long put.
         history: Every weekly snapshot written so far.
+        review_log: The recorded reviews and breach decisions, or ``None``
+            when this program keeps none or they cannot be read.
+        review_log_error: Why they cannot be read, or ``None``.
 
     """
 
@@ -172,6 +192,8 @@ class QueueInputs:
     monetization: MonetizationPlan | None = None
     cliff_days: int | None = None
     history: Sequence[SnapshotRecord] = ()
+    review_log: ReviewLog | None = None
+    review_log_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -186,12 +208,44 @@ class ActionQueue:
             ("on prices 4 sessions old"; "1 lot on a quote 6 sessions old"),
             from the one function the compliance strip and digest §6 read, so
             the queue marks what they mark; ``None`` when nothing is old.
+        breaches: Each breached row's place on the ladder, by metric: what
+            the compliance strip and the review form read, so that neither
+            works it out again.
+        review: Where the quarterly review stands, or ``None`` when no
+            review can be recorded here.
+        compliance_rows: The rows the breaches were read from, so that the
+            review form shows the figures the queue judged.
 
     """
 
     items: tuple[ActionItem, ...]
     feed_alarm: FeedAlarm | None
     stale_mark: str | None = None
+    breaches: tuple[BreachStanding, ...] = ()
+    review: ReviewStatus | None = None
+    compliance_rows: tuple[IpsComplianceRow, ...] = ()
+
+    def asking(self) -> tuple[ActionItem, ...]:
+        """Return the items that ask something: not the quiet lines."""
+        return tuple(i for i in self.items if i.level is not Level.NOTHING)
+
+    def quiet(self) -> tuple[ActionItem, ...]:
+        """Return the quiet lines: what is known and asks nothing."""
+        return self.top(Level.NOTHING)
+
+    def accepted_on(self) -> dict[str, date]:
+        """Return the day each accepted breach was accepted, by metric.
+
+        Only breaches still accepted today. A surface that grades a row
+        reads this to say so beside the FAIL, never instead of it.
+        """
+        return {
+            standing.metric: standing.decision.decided_at.date()
+            for standing in self.breaches
+            if standing.decision is not None
+            and standing.lapse is None
+            and standing.state is BreachState.ACCEPTED
+        }
 
     @property
     def level(self) -> Level:
@@ -219,7 +273,7 @@ class ActionQueue:
         if top is None or top.level is Level.NOTHING:
             return f"{prefix}{Level.NOTHING.value.upper()}"
         by = "" if top.by is None else f" by {top.by.isoformat()}"
-        more = len(self.items) - 1
+        more = len(self.asking()) - 1
         rest = f" (+{more} more)" if more else ""
         # One line, always: this is an email subject, and a line break in it
         # would raise when the message header is built.
@@ -246,6 +300,10 @@ class QueueUnavailable:
     feed_alarm: FeedAlarm | None = None
 
     items: tuple[ActionItem, ...] = ()
+
+    def accepted_on(self) -> dict[str, date]:
+        """Nothing is called accepted when the queue was not built."""
+        return {}
 
     @property
     def level(self) -> Level:
