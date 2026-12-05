@@ -265,6 +265,43 @@ def _note(raw: Mapping[str, Any]) -> str | None:
     return text.strip() or None if isinstance(text, str) else None
 
 
+def required_number(
+    raw: Mapping[str, Any],
+    key: str,
+    label: str,
+    *,
+    minimum: float = 0.0,
+    hint: str = "",
+) -> float:
+    """Return a required, finite number at or above *minimum*.
+
+    Raises:
+        TradeEntryError: Blank, not a number, or below *minimum*.
+
+    """
+    return _number(raw, key, label, minimum=minimum, hint=hint)
+
+
+def required_date(value: object, label: str) -> date:
+    """Return a required date.
+
+    Raises:
+        TradeEntryError: Blank or not a date.
+
+    """
+    return _date(value, label)
+
+
+def close_reason(value: object) -> CloseReason:
+    """Return the close reason a form names.
+
+    Raises:
+        TradeEntryError: Blank or unknown.
+
+    """
+    return _reason({"reason": value})
+
+
 def parse_close(raw: Mapping[str, Any], *, today: date) -> CloseEntry:
     """Validate a close form.
 

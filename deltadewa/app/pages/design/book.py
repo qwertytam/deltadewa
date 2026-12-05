@@ -872,10 +872,11 @@ def layout(
                 "Adding a position records the trade: the premium and the "
                 "fees are both required (enter 0 for no fees), and it is "
                 "written to the history as an opening fill. A lot you "
-                "already hold comes in through an import, not here. There "
-                "is no in-place edit: to fix a typo, Remove the lot and add "
-                "it again. To record a close, a settlement or a roll, use "
-                "Record a trade below, not Remove.",
+                "already hold comes in through an import, not here. To fix "
+                "a mistyped trade, use Correct a recorded trade under Book "
+                "changes, not Remove and Add. To record a close, a "
+                "settlement or a roll, use Record a trade below, not "
+                "Remove.",
                 className="plain-language",
             ),
             html.Fieldset(

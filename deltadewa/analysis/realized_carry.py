@@ -40,7 +40,7 @@ UI-free: renderers decide how to show a break, this module only names it.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Final
 
@@ -175,41 +175,89 @@ def _late_fill_breaks(
     start: BookMark,
     end: BookMark,
 ) -> list[str]:
-    """Name fills recorded too late for a mark this period depends on.
+    """Name fills whose cash and whose lot fall on different sides of a mark.
 
-    Two cases distort this period, and only these two:
+    A mark includes a lot's change when the trade was recorded by the time
+    the mark was taken; it counts the trade's cash by the trade's date
+    (:func:`~deltadewa.portfolio.history.is_after_mark`). The period is
+    broken when, from one end to the other, those two change differently:
 
-    * the fill's cash is in this period but it was recorded after the end
+    * the cash is in this period but the trade was recorded after the end
       mark, so V1 lacks the lot;
-    * the fill's cash is in an earlier period but it was recorded between
-      the two marks, so the lot is in V1 and not in V0, with no cash here
-      to explain it.
-
-    A fill dated on a mark's own date and recorded after it is neither: it
-    belongs to the period that follows that mark.
+    * the cash is in an earlier period but the trade was recorded between
+      the two marks, so the lot is in V1 and not in V0;
+    * a correction re-dated the fill across a mark, so the lot moved in one
+      period and its cash in another. Both are broken.
 
     A fill recorded after *both* marks with its cash in an earlier period
-    is that period's break, not this one's.
+    changes neither between them: it is that earlier period's break.
     """
     breaks: list[str] = []
-    in_period = {f.event_id for f in history.fills_between(start, end)}
     for fill in history.fills:
         booked = history.booked_at(fill)
-        cash_here_lot_missing = (
-            fill.event_id in in_period and booked > end.marked_at
+        lot_in = [booked <= m.marked_at for m in (start, end)]
+        cash_in = [
+            not is_after_mark(fill.trade_date, booked, m) for m in (start, end)
+        ]
+        if lot_in[1] - lot_in[0] == cash_in[1] - cash_in[0]:
+            continue
+        wrong, lot_there = next(
+            (m, lot)
+            for m, lot, cash in zip((start, end), lot_in, cash_in, strict=True)
+            if lot != cash
         )
-        lot_here_cash_earlier = (
-            not is_after_mark(fill.trade_date, booked, start)
-            and start.marked_at < booked <= end.marked_at
+        named = (
+            f"{fill.kind.value} {fill.terms.describe()} dated {fill.trade_date}"
         )
-        if cash_here_lot_missing or lot_here_cash_earlier:
-            missed = end if cash_here_lot_missing else start
-            breaks.append(
-                f"{fill.kind.value} {fill.terms.describe()} dated "
-                f"{fill.trade_date} was recorded after the "
-                f"{missed.mark_date} mark was taken, so that mark does "
-                "not include it",
-            )
+        breaks.append(
+            f"{named} is dated after the {wrong.mark_date} mark, which "
+            "already includes it"
+            if lot_there
+            else f"{named} was recorded after the {wrong.mark_date} mark was "
+            "taken, so that mark does not include it",
+        )
+    return breaks
+
+
+def _stale_fill_price_breaks(
+    history: PositionHistory,
+    marks: Iterable[BookMark],
+) -> list[str]:
+    """Name marks that priced a lot from an opening price since corrected.
+
+    A lot the chain has not quoted is marked at the IV its opening fill
+    implies. A mark is never recomputed, so one taken before the price or
+    date was corrected still holds the value read from the wrong one.
+    """
+    corrected = {
+        f.position_id: f
+        for f in history.fills
+        if f.kind is FillKind.OPEN and f.supersedes is not None
+    }
+    breaks: list[str] = []
+    for mark in marks:
+        for leg in mark.legs:
+            now = corrected.get(leg.position_id)
+            if now is None or leg.volatility_origin != "FILL":
+                continue
+            # The version in force when the mark was taken.
+            versions = [
+                record
+                for record in history.recorded_fills
+                if record.position_id == leg.position_id
+                and record.kind is FillKind.OPEN
+                and record.recorded_at <= mark.marked_at
+            ]
+            then = versions[-1] if versions else history.original_of(now)
+            if (then.price_per_share, then.trade_date) != (
+                now.price_per_share,
+                now.trade_date,
+            ):
+                breaks.append(
+                    f"{leg.terms.describe()}: the {mark.mark_date} mark priced "
+                    "it from an opening price or date since corrected, so "
+                    "that mark's value is wrong",
+                )
     return breaks
 
 
@@ -353,6 +401,7 @@ def realized_carry(
     )
     breaks.extend(_expired_breaks((start, end)))
     breaks.extend(_late_fill_breaks(history, start, end))
+    breaks.extend(_stale_fill_price_breaks(history, (start, end)))
     breaks.extend(_origin_breaks(start, end))
     unpriced = _unpriced_breaks((start, end))
     breaks.extend(unpriced)
@@ -537,10 +586,16 @@ def _events_after(
     after: datetime,
     until: datetime | None,
 ) -> list[Fill | BookEdit]:
-    # The originals, not the corrections: a correction cannot change a
-    # quantity (see _resolve_supersession), and it was not a book change.
+    # Each trade once, when it was first recorded: a correction was not a
+    # book change. It takes the corrected quantity, which can differ only
+    # while no mark lay between the two (see _resolve_supersession).
+    quantity = {
+        history.original_of(f).event_id: f.quantity for f in history.fills
+    }
     originals: list[Fill | BookEdit] = [
-        f for f in history.recorded_fills if f.supersedes is None
+        replace(f, quantity=quantity[f.event_id])
+        for f in history.recorded_fills
+        if f.supersedes is None
     ]
     events = [
         e

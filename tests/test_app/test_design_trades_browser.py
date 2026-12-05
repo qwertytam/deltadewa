@@ -29,7 +29,7 @@ from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today, program_date
 from tests.state_helpers import FlatFeedState
 
-from .conftest import EXAMPLE_IPS
+from .conftest import EXAMPLE_IPS, open_sections
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -632,6 +632,46 @@ class TestGroupingLotsFromThePositionsTable:
             ".includes('at least two')",
         )
         assert page.locator("#group-confirm-row[hidden]").count() == 1
+
+
+class TestCorrectingARecordedTrade:
+    def test_a_mistyped_price_is_corrected_and_shown_superseded(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+        _choose(page, "close-lot", "PUT 4500")
+        _fill_close(page, contracts="4", price="550", fees="1")
+        page.click("#close-review")
+        page.wait_for_selector("#close-confirm-row:not([hidden])")
+        page.click("#close-confirm")
+        page.wait_for_function(
+            "document.getElementById('close-status').innerText"
+            ".includes('Recorded:')",
+        )
+        open_sections(page)
+
+        _choose(page, "correct-fill", "CLOSE")
+        price = page.locator('input[id*=\'"name":"price"\']')
+        assert price.input_value() == "550"
+        price.fill("55")
+        page.click("#correct-review")
+        page.wait_for_selector("#correct-confirm-row:not([hidden])")
+        assert "550.00 \u2192 55.00" in page.inner_text("#correct-review-text")
+        assert len(_fills(trade_app)) == 1
+
+        page.click("#correct-confirm")
+        page.wait_for_function(
+            "document.getElementById('correct-status').innerText"
+            ".includes('Recorded:')",
+        )
+
+        assert trade_app.state.history is not None
+        history = trade_app.state.history.load()
+        assert [f.price_per_share for f in history.fills] == [55.0]
+        assert len(history.recorded_fills) == 2
+        page.wait_for_selector("td:has-text('CLOSE (superseded)')")
 
 
 class TestRemoveStillCorrectsATypo:
