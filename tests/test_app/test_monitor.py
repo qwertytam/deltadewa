@@ -1031,12 +1031,11 @@ class TestExpiredLegDoesNotBreakMonitor:
         tmp_path: Path,
     ) -> None:
         app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=5000.0)
-        # Mirrors the reported incident's shape: a strike/expiry pair that
-        # reads as a stale scratch value, 27 days past its own expiry.
+        # An invented lot far from the money and already past its expiry.
         app.program_state.add_position(
-            strike_price=234.0,
-            maturity_date=days_from_today(-27),
-            quantity=3,
+            strike_price=150.0,
+            maturity_date=days_from_today(-10),
+            quantity=1,
             option_type=OptionType.PUT,
         )
 

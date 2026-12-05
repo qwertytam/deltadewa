@@ -296,11 +296,11 @@ def partition_expired_legs(
 def describe_expired_legs(
     positions: Sequence[OptionPosition],
 ) -> tuple[str, ...]:
-    """One human-readable label per leg, e.g. ``"234 PUT, expired 2026-07-28"``.
+    """One human-readable label per leg, e.g. ``"150 PUT, expired 2026-07-06"``.
 
     Built from ``position.option`` alone — ``OptionPosition`` carries no
     per-leg symbol (the book's symbol lives on the portfolio), so a caller
-    that wants one prefixed (e.g. ``"SPX 234 PUT, expired 2026-07-28"``)
+    that wants one prefixed (e.g. ``"SPX 150 PUT, expired 2026-07-06"``)
     does so itself. Does not check expiry itself; pass it the ``expired``
     half of a :func:`partition_expired_legs` call.
 
@@ -327,7 +327,7 @@ def describe_expired(
     option_type: OptionType,
     expiry: date,
 ) -> str:
-    """Return one expired lot's label: ``234 PUT, expired 2026-07-28``."""
+    """Return one expired lot's label: ``150 PUT, expired 2026-07-06``."""
     return f"{strike:,.0f} {option_type.value}, expired {expiry}"
 
 
