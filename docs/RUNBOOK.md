@@ -211,6 +211,10 @@ docker compose build app jobs   # COPY config ./config bakes the restored
 docker compose up -d
 ```
 
+**Moving a 2.x host to 3.0.0 is not this procedure.** Follow §9, "Upgrading
+2.x to 3.0.0", instead: the saved files have to be converted with the app
+stopped, and 3.0.0 will not start on a 2.x book.
+
 ```bash
 # Deploy an update — pull a TAG, not main, so what's running is
 # always a known, reviewed point, not whatever HEAD happens to be.
@@ -467,8 +471,9 @@ docker compose restart app
 **A book carries no market input.** The file has a `book:` section (the
 underlying holding, the contract size, the dividend yield and its
 confirmation) and a `positions:` list. A file that names a spot, a rate or a
-volatility is refused by name. A 2.x book is converted first (§9,
-"Upgrading 2.x to 3.0.0"). An imported lot has no recorded opening fill, so
+volatility is refused by name. A 2.x JSON book is converted first (§9,
+"Upgrading 2.x to 3.0.0"); a 2.x YAML book is not converted and will not
+import. An imported lot has no recorded opening fill, so
 it is priced only if the chain or the chain history quotes its contract
 (§4.1).
 
@@ -1357,6 +1362,8 @@ git checkout <tag>
 
 # 3. Build both, and check the baked policy before cutover. If the check
 #    fails it names the key: fix config/ips.yaml, build again, check again.
+#    Read any "warnings:" it prints too: a key it does not recognise is
+#    ignored, though the file loads.
 docker compose build app jobs
 docker compose run --rm app python -m deltadewa.ips_config \
     --check config/ips.yaml
@@ -1383,14 +1390,20 @@ docker compose up -d
   `PROBLEM:` line and `1` when it does. A `PROBLEM:` line names a file it
   cannot convert, and step 6 then writes nothing. A file saved by 1.x is
   converted with tag `v2.0.1` first (§7).
+- Step 6's list of converted files must name `program_state.json`. If it
+  does not, the saved book was not read: **do not start the app**, and go
+  back, below.
 - Step 6 exits `0`. If it exits `1` with "Converted, but some files do not
   load", **do not start the app**: keep the printed names and go back, below.
+- Step 7 exits `0`, or `1` when only some series refreshed. On `2` or `3`
+  (§11), fix that and rerun it before step 8.
 - Step 8 starts the app, which reads the cache step 7 wrote.
 
 **Verify:**
 
-1. `curl http://<tailscale-ip>:8050/health`: `status: "ok"`, `pricing.priced:
-   true`, `pricing.priced_session` the latest close, `pricing.legs_by_origin`
+1. `curl http://<tailscale-ip>:8050/health`: `status: "ok"`,
+   `state_loaded: true` (`false` means the app started an empty book,
+   which `status` does not show), `pricing.priced: true`, `pricing.priced_session` the latest close, `pricing.legs_by_origin`
    all `FETCHED` (anything else: the Market data panel names why),
    `boot_wiring.ips_loaded.ok: true`.
 2. `/design` → **Market data**: every lot has an IV and a quote. The queue
@@ -1424,7 +1437,9 @@ docker compose build app jobs
 docker compose up -d
 ```
 
-Then check `/health` as above and restore both crontabs. Once you are
+Then check `/health` reads `status: "ok"`, `state_loaded: true` and
+`boot_wiring.ips_loaded.ok: true` (2.x has no `pricing` block), and restore
+both crontabs. Once you are
 satisfied with 3.0.0, delete `exports/upgrade-backup-3.0.0/` (with `sudo`)
 and `~/ips-2.x.yaml`.
 
