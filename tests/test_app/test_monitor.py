@@ -633,6 +633,7 @@ class TestSectionNav:
         toc = _find_by_class(layout, "section-nav")
         assert toc is not None
         assert _hrefs(toc) == [
+            "#action-queue",
             "#section-compliance",
             "#section-crash-scenario",
             "#section-roll-status",

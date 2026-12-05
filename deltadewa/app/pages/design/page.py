@@ -48,6 +48,7 @@ from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.queue_block import (
     QUEUE_BODY_ID,
+    QUEUE_SECTION,
     build_queue,
     queue_block,
     queue_body,
@@ -545,6 +546,11 @@ def render(app: ProgramDashApp) -> html.Div:
     # test_design_sections.py, not by a reader noticing it's unreachable.
     section_nav = build_section_nav(
         [
+            SectionGroup(
+                label=None,
+                anchor_id=None,
+                sections=(QUEUE_SECTION, review_form.SECTION),
+            ),
             SectionGroup(
                 label="Book",
                 anchor_id=book.ZONE_ANCHOR,

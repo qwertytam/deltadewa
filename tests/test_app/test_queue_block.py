@@ -104,14 +104,14 @@ class TestEveryPageOpensWithTheQueue:
         panel = "section-compliance" if page is monitor else "shape-notice"
         assert ids.index("action-queue") < ids.index(panel)
 
-    def test_it_is_not_a_panel_and_has_no_toc_entry(
+    def test_it_is_not_a_panel_and_the_toc_links_to_it(
         self,
         app: ProgramDashApp,
         page: Any,
     ) -> None:
         text = _text(page.render(app))
 
-        assert "#action-queue" not in str(page.render(app).children[1])
+        assert "#action-queue" in str(page.render(app).children[1])
         assert text.count("Does anything need doing?") == 1
 
     def test_a_raise_in_the_block_leaves_the_rest_of_the_page(

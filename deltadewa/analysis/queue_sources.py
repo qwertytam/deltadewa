@@ -251,9 +251,9 @@ def override_items(ledger: ProvenanceLedger) -> list[ActionItem]:
             since=note.set_at.date(),
             weeks=None,
             how=(
-                "Clear it once the feed's own number is right, on the Market "
-                "data panel's override section, or keep it in the Quarterly "
-                "review."
+                "Clear it once the reason given no longer holds (the feed's "
+                "figure is beside yours), on the Market data panel's override "
+                "section; or keep it in the Quarterly review."
             ),
             source=ItemSource.OVERRIDE,
             where=Where.REVIEW if note.due else Where.MARKET_DATA,

@@ -32,6 +32,7 @@ from deltadewa.analysis.market_environment import (
     describe_skew_percentile,
 )
 from deltadewa.analysis.monetization import build_monetization_plan
+from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import say
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
@@ -304,7 +305,8 @@ def _entry_timing_rows(
     """Render the entry-timing tree's path, step by step."""
     rows: list[Component] = [
         html.P(
-            f"Entry timing: {_verdict_word(timing.recommendation)}",
+            "Entry timing (how to buy, from the market alone): "
+            f"{_verdict_word(timing.recommendation)}",
             className="env-verdict",
         ),
     ]
@@ -347,8 +349,11 @@ def _market_env_panel_view(
         [
             question_line(
                 "Is now a good time to buy protection?",
-                f"Entry timing: {_verdict_word(timing.recommendation)}. "
-                f"Market timing: {say(decision.verdict)}."
+                timing_answer(
+                    decision.verdict,
+                    timing.recommendation,
+                    should_enter=timing.should_enter,
+                )
                 + ("" if stale_mark is None else f" Read {stale_mark}."),
             ),
             html.P(

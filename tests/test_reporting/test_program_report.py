@@ -575,10 +575,10 @@ class TestBuildProgramReport:
         assert rf.premium_paid_point_in_time is None
 
     def test_monetization_label_is_placeholder(self) -> None:
-        """realized_label is always the placeholder string, citing #70."""
+        """realized_label is always the placeholder string, in plain words."""
         report = _build()
         assert "not tracked" in report.monetization.realized_label
-        assert "#70" in report.monetization.realized_label
+        assert "realized-gains history" in report.monetization.realized_label
 
     def test_monetization_schedule_steps(self) -> None:
         """schedule_steps reflects the IPS monetization schedule length."""
@@ -833,7 +833,7 @@ class TestRenderMarkdown:
         """The monetization placeholder string appears in the output."""
         md = render_markdown(_make_full_report())
         assert "not tracked" in md
-        assert "#70" in md
+        assert "realized-gains history" in md
 
     def test_key_figures_in_output(self) -> None:
         """Cost % and budget % appear numerically in the output."""
@@ -861,7 +861,7 @@ class TestRenderMarkdown:
         assert f"## 7. {MARKET_TIMING_TITLE}" in md
         assert MARKET_TIMING_SCOPE in md
         assert "**Verdict:**" in md
-        assert "**Entry-timing recommendation:**" in md
+        assert "**Whether and how to buy:**" in md
 
     def test_decision_section_absent_when_none(self) -> None:
         """§7 is skipped entirely for a report with no decision (#307)."""
@@ -962,7 +962,7 @@ class TestRenderHtml:
         """Monetization placeholder string is in the HTML."""
         html = render_html(_make_full_report())
         assert "not tracked" in html
-        assert "#70" in html
+        assert "realized-gains history" in html
 
     @pytest.mark.parametrize(
         "quality",
@@ -1122,7 +1122,7 @@ class TestMonetizationSectionWithPlan:
         report = _build(monetization_plan=_make_plan())
         html = render_html(report)
         assert "not tracked" in html
-        assert "#70" in html
+        assert "realized-gains history" in html
 
 
 # ── MonetizationSection without plan ─────────────────────────────────────
@@ -1143,13 +1143,13 @@ class TestMonetizationSectionWithoutPlan:
         """Placeholder text still appears in markdown output."""
         md = render_markdown(_build())
         assert "not tracked" in md
-        assert "#70" in md
+        assert "realized-gains history" in md
 
     def test_placeholder_renders_html(self) -> None:
         """Placeholder text still appears in HTML output."""
         html = render_html(_build())
         assert "not tracked" in html
-        assert "#70" in html
+        assert "realized-gains history" in html
 
     def test_no_advisory_table_in_markdown(self) -> None:
         """Without a plan, the advisory table header is absent."""

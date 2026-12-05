@@ -56,6 +56,7 @@ from deltadewa.analysis.realized_carry import (
     latest_period,
     since_inception,
 )
+from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.marketdata.chain import is_trading_day
 from deltadewa.marketdata.releases import (
@@ -113,12 +114,9 @@ MARKET_TIMING_SCOPE: Final[str] = (
     "needs is the action queue's, above."
 )
 
-# Cites #70 ("Track hedge historical P&L"), the issue realized-gains
-# tracking is actually gated on — not the stale "(C4)" label this used to
-# carry, which (per docs/implementation-plan.md's current finding index)
-# names an unrelated crash-spot-repricing finding.
+# Realized-gains tracking is #70 ("Track hedge historical P&L").
 _MONETIZATION_PLACEHOLDER: str = (
-    "not tracked — realized-gains history isn't built (#70)"
+    "not tracked — realized-gains history isn't built"
 )
 _PENDING_NOTE: str = (
     "PENDING: start/end book values are not yet tracked; "
@@ -807,9 +805,13 @@ def _build_decision(
     )
 
 
-def _spaced(token: str) -> str:
-    """Print an entry-timing token as words: ``INSUFFICIENT DATA``."""
-    return token.replace("_", " ")
+def _timing_text(decision: DecisionSection) -> str:
+    """Give §7's one answer: whether to buy, and then how (N14)."""
+    return timing_answer(
+        DecisionVerdict(decision.verdict),
+        decision.entry_recommendation,
+        should_enter=decision.should_enter,
+    )
 
 
 def build_cost_section(
@@ -2118,7 +2120,7 @@ def render_markdown(report: ProgramReport) -> str:
         ),
         f"| IPS crash scenario | {crash_label} |",
         (
-            "| Payoff ratio at crash | "
+            "| Payoff ratio at crash (long puts only) | "
             f"{_whole_book(ratio_str, c.unpriced_lots)} |"
         ),
         f"| {CONVEXITY_ROW_LABEL} | {_convexity_text(p)} |",
@@ -2174,7 +2176,7 @@ def render_markdown(report: ProgramReport) -> str:
             "",
             "| Metric | Value |",
             "|--------|-------|",
-            f"| Current hedge gain | {gain_str} |",
+            f"| Current hedge gain (long puts only) | {gain_str} |",
             (
                 "| Recommended cumulative sell"
                 f" | {_fmt_pct(m.recommended_cumulative_sell_pct, 1)} |"
@@ -2233,11 +2235,7 @@ def render_markdown(report: ProgramReport) -> str:
             f"> {MARKET_TIMING_SCOPE}",
             "",
         ]
-        lines += [
-            "**Entry-timing recommendation:** "
-            + _spaced(d.entry_recommendation),
-            "",
-        ]
+        lines += [f"**Whether and how to buy:** {_timing_text(d)}", ""]
         if d.data_quality_note is not None:
             lines += [
                 f"> withheld: market readings — {d.data_quality_note}",
@@ -2405,8 +2403,7 @@ def render_html_body(report: ProgramReport) -> str:
 <p><strong>Verdict:</strong> {escape(say(DecisionVerdict(d.verdict)))}</p>
 <p><strong>Rationale:</strong> {escape(d.rationale)}</p>
 <p class="note">{escape(MARKET_TIMING_SCOPE)}</p>
-<p><strong>Entry-timing recommendation:</strong> \
-{escape(_spaced(d.entry_recommendation))}</p>
+<p><strong>Whether and how to buy:</strong> {escape(_timing_text(d))}</p>
 {note_html}"""
 
     return_framing_html = _return_framing_html(report.return_framing)
@@ -2434,7 +2431,7 @@ def render_html_body(report: ProgramReport) -> str:
             "<p>Recommended advisory (not realized):</p>\n"
             "<table>\n"
             "<tr><th>Metric</th><th>Value</th></tr>\n"
-            f"<tr><td>Current hedge gain</td>"
+            f"<tr><td>Current hedge gain (long puts only)</td>"
             f"<td>{gain_str_h}</td></tr>\n"
             f"<tr><td>Recommended cumulative sell</td>"
             f"<td>{sell_pct_h}</td></tr>\n"
@@ -2472,7 +2469,7 @@ def render_html_body(report: ProgramReport) -> str:
 <tr><td>{_PREMIUM_LABEL}</td>\
 <td>{escape(_whole_book(_premium_text(p), c.unpriced_lots))}</td></tr>
 <tr><td>IPS crash scenario</td><td>{escape(crash_label_html)}</td></tr>
-<tr><td>Payoff ratio at crash</td>\
+<tr><td>Payoff ratio at crash (long puts only)</td>\
 <td>{_whole_book(ratio_str, c.unpriced_lots)}</td></tr>
 <tr><td>{escape(CONVEXITY_ROW_LABEL)}</td>\
 <td>{escape(_convexity_text(p))}</td></tr>

@@ -25,6 +25,7 @@ from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.queue_items import ActionQueue, ItemSource, Level
 from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
+from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.queue_inputs import assemble_queue
 from deltadewa.reporting.queue_render import (
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
 __all__ = [
     "QUEUE_ANCHOR_ID",
     "QUEUE_BODY_ID",
+    "QUEUE_SECTION",
     "accepted_marks",
     "build_queue",
     "queue_block",
@@ -58,6 +60,11 @@ _logger = logging.getLogger(__name__)
 
 #: The block's anchor, on both pages.
 QUEUE_ANCHOR_ID: Final = "action-queue"
+#: The queue's entry in each page's "Jump to" list.
+QUEUE_SECTION: Final = SectionSpec(
+    anchor_id=QUEUE_ANCHOR_ID,
+    title="Action queue",
+)
 #: What a callback redraws inside it.
 QUEUE_BODY_ID: Final = "action-queue-body"
 

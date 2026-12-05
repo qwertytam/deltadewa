@@ -150,7 +150,10 @@ class TestTheFreshnessLine:
         ledger = _ledger(now=datetime(2026, 11, 18, 12, tzinfo=_NEW_YORK))
 
         assert ledger.alarm is None
-        assert "(1 session behind)" in ledger.freshness_sentence
+        assert (
+            "(1 session behind the newest released close)"
+            in ledger.freshness_sentence
+        )
 
     def test_a_lagging_rate_is_named_not_blamed_on_the_close(self) -> None:
         resolution = replace(_resolution(), rate_session=date(2026, 11, 12))
@@ -162,7 +165,9 @@ class TestTheFreshnessLine:
             f"Prices from the {_SESSION} close; the rate, observed "
             "2026-11-12, is ",
         )
-        assert ledger.freshness_sentence.endswith(" behind.")
+        assert ledger.freshness_sentence.endswith(
+            " behind the newest published rate."
+        )
 
     def test_priced_with_no_chain_close_is_the_alarm(self) -> None:
         """An override spot and a cached rate price a book with no chain."""

@@ -2445,7 +2445,7 @@ class TestMarketEnvironmentPanel:
         text = _collect_text(self._panel(tmp_path, _make_market_env()))
 
         assert "Market timing:" in text
-        assert "Entry timing:" in text
+        assert "Entry timing (how to buy, from the market alone):" in text
         assert "Hedge cost: CHEAP" in text
 
     def test_static_data_says_so_rather_than_fabricating_a_verdict(

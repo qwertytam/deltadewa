@@ -97,13 +97,15 @@ Choose **Decide later** if you cannot yet: the item stays.
 On the Design page, open **Quarterly review**, under the queue
 (`/design#section-quarterly-review`). It has three parts.
 
-1. **Dividend yield.** Compare the figure shown with S&P Dow Jones Indices'
-   published S&P 500 dividend yield. Leave it, or type the new one. The
+1. **Dividend yield.** Compare the figure shown with the S&P 500 dividend
+   yield that S&P Dow Jones Indices publishes (spglobal.com/spdji: the
+   S&P 500 index page and its factsheet). Leave it, or type the new one. The
    program cannot show you the published figure. If you cannot find it, ask
    the operator before you confirm: confirming records yours as confirmed.
 2. **Active overrides.** An override is a price someone typed in place of the
-   market's, for when the market feed's figure was known to be wrong. Keep it
-   only if you know it is still wrong; if you do not know, clear it. Clearing
+   market's, for when the market feed's figure was known to be wrong. It says
+   why it was set. Keep it only if that reason still holds; if you do not
+   know, clear it. Clearing
    it prices the book on the feed again. A kept one is raised again after
    `review.override_max_age_days`.
 3. **Breaches.** The form lists those that ask for a decision or follow one; a

@@ -479,8 +479,8 @@ class TestTheAlarmNamesWhatIsOld:
         assert lagging_rate(resolved, now=_NEXT_DAY) == observed
         assert alarm.sentence.startswith(
             f"PRICING FEED DOWN: the rate, observed {observed}, is "
-            f"{alarm.sessions} sessions old; spot and quotes are from the "
-            f"{SESSION} close.",
+            f"{alarm.sessions} sessions old (counted to the newest published "
+            f"rate); spot and quotes are from the {SESSION} close.",
         )
         assert alarm.stale_mark == f"on a rate {alarm.sessions} sessions old"
 

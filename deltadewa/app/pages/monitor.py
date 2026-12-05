@@ -26,7 +26,7 @@ what a single expired leg's crash-skew wing solve did before (#362).
 from __future__ import annotations
 
 import math
-from functools import cache
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any, Final
 
 from dash import Input, Output, Patch, dcc, html, no_update
@@ -88,6 +88,7 @@ from deltadewa.app.market_data import (
 from deltadewa.app.panel_guard import safe_render, safe_value
 from deltadewa.app.panel_head import collapsed_section, question_line
 from deltadewa.app.queue_block import (
+    QUEUE_SECTION,
     accepted_marks,
     build_queue,
     queue_block,
@@ -192,6 +193,7 @@ _SECTION_MARKET_DATA: Final = SectionSpec(
     title="Market data",
 )
 _SECTIONS: Final = (
+    QUEUE_SECTION,
     _SECTION_COMPLIANCE,
     _SECTION_CRASH_SCENARIO,
     _SECTION_DECISIONS,
@@ -521,13 +523,12 @@ def _cost_panel(
                     display_carry(
                         result.carry.carry_pct_of_notional,
                         budget_pct,
-                        places=1,
                     ),
                     className="big-number",
                 ),
                 html.Span(
                     f" of notional vs "
-                    f"{format_band_edge(budget_pct, min_places=1)}% budget "
+                    f"{format_band_edge(budget_pct, min_places=2)}% budget "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
@@ -535,7 +536,12 @@ def _cost_panel(
                     value=result.carry.carry_pct_of_notional,
                     low=0.0,
                     high=budget_pct,
-                    fmt=fmt.percent,
+                    # The strip's own two decimals, and its text (#545).
+                    fmt=partial(fmt.percent, decimals=2),
+                    value_text=display_carry(
+                        result.carry.carry_pct_of_notional,
+                        budget_pct,
+                    ),
                 ),
             ],
         ),
@@ -727,7 +733,8 @@ def _decisions_section(
         )
         monetization_children = [
             html.P(
-                f"Current hedge gain: {gain_text} — recommended cumulative "
+                f"Current hedge gain (long puts only): {gain_text} — "
+                "recommended cumulative "
                 f"sell: {fmt.percent(plan.recommended_cumulative_sell_pct)} "
                 f"({fmt.compact_currency(plan.value_to_harvest)} to "
                 "harvest — the dollar amount recommended to sell at this "

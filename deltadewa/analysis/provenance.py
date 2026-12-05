@@ -249,9 +249,12 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
             unit = "session" if self.sessions_behind == 1 else "sessions"
             age = f"{self.sessions_behind} {unit} behind"
             sentence += (
-                f" ({age})"
+                f" ({age} the newest released close)"
                 if self.lagging_rate is None
-                else f"; the rate, observed {self.lagging_rate}, is {age}"
+                else (
+                    f"; the rate, observed {self.lagging_rate}, is {age} the "
+                    "newest published rate"
+                )
             )
         return sentence + "."
 

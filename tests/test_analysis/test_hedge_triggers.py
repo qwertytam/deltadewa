@@ -474,7 +474,7 @@ class TestEvaluateDeltaDriftTrigger:
         assert result.delta_ratio_deviation_pct == pytest.approx(15.0, rel=1e-4)
         text = _action_text(result.actions)
         assert "🔴 URGENT" in {label for label, _ in result.actions}
-        assert "Rebalance delta (adjust 15 shares)" in text
+        assert "Rebalance delta (sell 15 shares)" in text
         assert "target ratio" in text
         assert "Section 7" not in text
 

@@ -1105,11 +1105,12 @@ def _build_action_list(
         and abs(delta_ratio_deviation_pct) > t.delta_ratio_deviation_action_pct
     ):
         shares = _shares_to_target(stats, t)
+        side = "buy" if shares > 0 else "sell"
         actions.append(
             (
                 "🔴 URGENT",
                 (
-                    f"Rebalance delta (adjust {abs(shares):.0f} shares) to "
+                    f"Rebalance delta ({side} {abs(shares):.0f} shares) to "
                     f"restore the {t.target_delta_ratio_pct:.0f}% target ratio"
                 ),
             ),
