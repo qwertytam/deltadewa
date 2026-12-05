@@ -14,9 +14,9 @@
   - Time trigger: 28d to maturity — inside the 180d roll window. Convexity trigger also at ROLL. Rally trigger also at ROLL.
   - Standing since 2026-08-05 (1st week).
   - How: Open the Roll plan for the target strike and the cost of rolling, then place the roll on /design.
-- **Settle 1 lot that expired 2026-07-28**
-  - Still in the book past expiry: long PUT 234 2026-07-28.
-  - Since 2026-07-28.
+- **Settle 1 lot that expired 2026-07-06**
+  - Still in the book past expiry: long PUT 150 2026-07-06.
+  - Since 2026-07-06.
   - How: Record each settlement on /design's Settle form; the expired lot is priced at its intrinsic value until then.
 
 ## Where the program stands
@@ -53,7 +53,7 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 | Verdict | Action | Leg | Reason |
 | --- | --- | --- | --- |
 | ROLL | ROLL NOW | PUT 4,150 | 28d to maturity — inside the 180d roll window |
-| EXPIRED | — | PUT 234 | expired 2026-07-28 (30d ago) — no roll recommendation |
+| EXPIRED | — | PUT 150 | expired 2026-07-06 (30d ago) — no roll recommendation |
 
 ---
 

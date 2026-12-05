@@ -347,7 +347,7 @@ class TestWorstRollRecordExcludesExpired:
 
     def test_expired_never_outranks_a_real_roll(self) -> None:
         records = [
-            _roll_record(RollVerdict.EXPIRED, strike=234.0),
+            _roll_record(RollVerdict.EXPIRED, strike=150.0),
             _roll_record(RollVerdict.ROLL, strike=4150.0),
         ]
 
@@ -601,7 +601,7 @@ class TestTheDigestCarriesTheRollPlansAction:
     def test_a_hold_leg_and_an_expired_leg_carry_no_action(self) -> None:
         records = [
             _roll_record(RollVerdict.HOLD, strike=4150.0),
-            _roll_record(RollVerdict.EXPIRED, strike=234.0),
+            _roll_record(RollVerdict.EXPIRED, strike=150.0),
         ]
 
         digest = build_weekly_digest(
@@ -719,7 +719,7 @@ class TestDigestNamesTheLegAndReason:
         report = _make_report()
         records = [
             _roll_record(RollVerdict.HOLD, strike=4150.0),
-            _roll_record(RollVerdict.EXPIRED, strike=234.0),
+            _roll_record(RollVerdict.EXPIRED, strike=150.0),
         ]
 
         digest = build_weekly_digest(
@@ -733,10 +733,10 @@ class TestDigestNamesTheLegAndReason:
 
         assert "Roll status by leg" in markdown
         assert "PUT 4,150" in markdown
-        assert "PUT 234" in markdown
+        assert "PUT 150" in markdown
         assert "EXPIRED" in markdown
         assert "Roll status by leg" in html
-        assert "PUT 234" in html
+        assert "PUT 150" in html
 
     def test_empty_book_renders_no_roll_table(self) -> None:
         """Degenerate case: nothing to tabulate, so no empty table."""
@@ -1072,9 +1072,9 @@ class TestGoldenMarkdown:
             ),
             _roll_record(
                 RollVerdict.EXPIRED,
-                strike=234.0,
+                strike=150.0,
                 days_to_maturity=-30,
-                maturity=datetime(2026, 7, 28, tzinfo=UTC),
+                maturity=datetime(2026, 7, 6, tzinfo=UTC),
             ),
         )
         # A real queue over the same records and a breached carry row, so
