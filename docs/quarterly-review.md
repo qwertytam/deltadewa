@@ -11,7 +11,8 @@ nothing in this checklist changes anything.
 
 - **Do this**: something needs a decision or an action, by its date where one
   is shown.
-- **Worth a look**: something changed or is coming due. No action required yet.
+- **Worth a look**: something changed or is coming due. No action required
+  yet.
 - **Nothing needs you**: nothing is asking. A breach you have accepted can
   still be listed here, quietly: it is still outside its limit.
 
@@ -19,41 +20,61 @@ nothing in this checklist changes anything.
 
 ### 1. Read last Monday's email subject (2 min)
 
-It says **DO THIS**, **WORTH A LOOK** or **NOTHING NEEDS YOU**. If
-**PRICING FEED DOWN** comes first, the prices behind it are old.
+It says **DO THIS**, **WORTH A LOOK** or **NOTHING NEEDS YOU**. If **PRICING
+FEED DOWN** comes first, the prices behind it are old.
 
 ### 2. Open the Monitor page and check the prices (2 min)
 
-Open `/monitor#action-queue` (the dashboard address, then this). The line at the top of the page says
-which day's closing prices everything is worked out on.
+Open `/monitor#action-queue` (the dashboard address, then this). The line at
+the top of the page says which day's closing prices everything is worked out
+on.
 
-If it says **PRICING FEED DOWN**, stop and fix that first, or ask the
-operator to: RUNBOOK [§12](RUNBOOK.md#12-verifying-the-last-run-succeeded)
-says why the last refresh failed, and
-[§11](RUNBOOK.md#11-running-each-job-manually) runs it again, after which the
-app is restarted. If you cannot, finish the review and write down that the
-figures were old.
+- If a line there begins **Override active:**, a typed figure is standing in
+  for the market's. Step 7 asks about it.
+- If it says **PRICING FEED DOWN**, tell the operator: mending it is their
+  job. If it cannot be mended now, carry on and write down that the figures
+  were old. (The operator: RUNBOOK
+  [§12](RUNBOOK.md#12-verifying-the-last-run-succeeded) shows how to check
+  whether the last refresh ran, [§11](RUNBOOK.md#11-running-each-job-manually)
+  runs it again, then `docker compose restart app`.)
 
 ### 3. Read "Does anything need doing?" (4 min)
 
-On `/monitor#action-queue`. Note each **Do this** item and its
-date. Each says why, and what doing it looks like.
+On `/monitor#action-queue`. Note each **Do this** item, and its date where one
+is shown. A **Do this** item with no date, such as a decision or the review
+itself, is for today. Each says why, and what doing it looks like. **(3rd
+week)** beside an item means it has now been there three weeks running.
+
+Then read **Worth a look**: a roll with a date can be there. If an item says
+the review record cannot be read, tell the operator: until it is mended, no
+earlier decision counts.
 
 ### 4. Read "Where the program stands" (3 min)
 
-On `/monitor#section-compliance`. The sentence says whether the
-book is inside its written limits: **PASS**, **FAIL** or **INCOMPLETE** (a
-figure could not be worked out). Under it are five numbers, including what the
-program has cost so far.
+On `/monitor#section-compliance`. The sentence says whether the book is inside
+its written limits: **PASS**, **FAIL** or **INCOMPLETE** (a figure could not
+be worked out). Under it are five numbers, including what the program has cost
+so far. **Not yet measurable** (the cost) and **not measured** (any figure)
+are answers too: write down what the line under it says. A breach you accepted
+earlier still reads **FAIL**, with the date you accepted it beside it.
 
 For anything outside a limit, note since when: its queue item says so.
 
 ### 5. For each roll item, read the roll plan (7 min)
 
-A **roll** replaces an option before it loses its value as protection. Each
-roll item links to **Roll plan** on the Design page
-(`/design#section-roll-plan`), which gives the replacement strike and what rolling costs. Decide, or note the
-date by which you will.
+A **roll** replaces an option before it loses its value as protection. On a
+roll item, **Open on /design** goes to the **Roll plan**
+(`/design#section-roll-plan`), which gives the replacement strike and what
+rolling costs. In its Action column, **ROLL NOW** and **ROLL BY** ask for a
+roll. **DELAY** means one is warranted but not worth making yet, and a roll
+item that reads **Review** followed by an option is a check the program could
+not make: note either. The plan shows a strike and cost for a spread even when
+no row asks.
+
+Decide, or note the date by which you will. The review does not record a roll:
+after the trade, the operator records it ([RUNBOOK
+§6.1](RUNBOOK.md#61-how-to-record-a-roll-a-close-and-an-expiry-446)), and
+until then the item stays.
 
 ### 6. For each "Decision needed" item, read the three choices (4 min)
 
@@ -62,7 +83,9 @@ do about it:
 
 - **Act**: change the hedge. The item says which way.
 - **Amend**: change the limit itself in the policy file (`ips.yaml`), with a
-  written reason. This needs the operator, or someone who can deploy.
+  written reason. This needs the operator, or someone who can deploy. It stays
+  under **Do this** until the new limit is live, and asks again if the figure
+  is outside that too.
 - **Accept**: record that you live with it until the next review.
 
 Choose **Decide later** if you cannot yet: the item stays.
@@ -73,32 +96,48 @@ On the Design page, open **Quarterly review**, under the queue
 (`/design#section-quarterly-review`). It has three parts.
 
 1. **Dividend yield.** Compare the figure shown with S&P Dow Jones Indices'
-   published S&P 500 dividend yield. Leave it, or type the new one.
+   published S&P 500 dividend yield. Leave it, or type the new one. The
+   program cannot show you the published figure. If you cannot find it, ask
+   the operator before you confirm: confirming records yours as confirmed.
 2. **Active overrides.** An override is a price someone typed in place of the
    market's, for when the market feed's figure was known to be wrong. Keep it
-   only if you know it is still wrong; if you do not know, clear it.
-3. **Breaches.** For each, choose, and write your reason and what would make
-   you look again. For **Act**, give the date you will act by, as YYYY-MM-DD.
-   A decision recorded before is offered as **Keep**; keeping it renews it.
+   only if you know it is still wrong; if you do not know, clear it. Clearing
+   it prices the book on the feed again. A kept one is raised again after
+   `review.override_max_age_days`.
+3. **Breaches.** The form lists those that ask for a decision or follow one; a
+   breach only just begun is not there yet. For each, choose, then write your
+   **reason** and, under **Revisit if**, what would make you look again. Both
+   are written down for the next reader; the program does not watch for them.
+   For **Act**, give the date by which you will have made the change, as
+   YYYY-MM-DD: if you mean to do it at a roll, the date on the roll's item. A
+   decision that still holds is offered as **Keep**, which renews it; **Leave
+   it, not renewed** does not cancel it. One that has lapsed is chosen afresh,
+   reason and all.
 
-Press **Review** and read what will be recorded. The **Confirm review**
-button appears only then.
+Press **Review** and read what will be recorded. The **Confirm review** button
+appears only then.
 
 ### 8. Confirm once (2 min)
 
-Press **Confirm review**. The queue on the same page should now show only what
-you chose to keep or put off.
+Press **Confirm review**. In the queue on the same page, an accepted breach
+becomes a quiet line, one you will **Act** on or **Amend** is its own item,
+and one you put off still asks. Anything the review does not cover, such as a
+roll or a hedge trigger, stays as it was. Confirming records a review even if
+you put every breach off: the next one is counted from today, and the yield is
+recorded as confirmed.
 
 ## What happens after
 
-- An **accepted** breach is listed quietly until the next review. It asks
-  again sooner if the review date passes, the limit is changed, the figure
-  breaks the other edge, or it gets materially worse. The program checks the
-  last two once a week, with the Monday email.
-- An **act** decision stays under **Do this** with your date. Past the date it
-  asks again.
+- An **accepted** breach is listed quietly. The form shows the date it holds
+  until: the last day the next review can be done on time. It asks again if
+  that day passes with no review, and sooner if the limit is changed, the
+  figure breaks the other edge, or it gets materially worse. The program
+  checks the last two once a week, with the Monday email.
+- An **act** decision stays under **Do this** with your date. It asks again
+  once that date passes, or sooner if its hold date passes with no review.
 - The next review falls due after `review.interval_days`, and turns **Do
   this** after `review.grace_days` more.
 
 This review is about the hedge. The operator's separate quarterly check that a
-lost server could be rebuilt is [RUNBOOK §14](RUNBOOK.md#14-quarterly-review--keeping-recovery-possible).
+lost server could be rebuilt is [RUNBOOK
+§14](RUNBOOK.md#14-quarterly-review--keeping-recovery-possible).

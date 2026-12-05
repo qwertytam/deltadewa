@@ -1,9 +1,10 @@
 # Feed-only pricing and the quarterly operator (Batch 9c design note)
 
 **Status: approved design (9c.2, 2026-11-30).** Part A is built (9c.3), and
-Part B's B1 and B2, the action queue, are built (9c.4);
+Part B is built (B1 and B2 in 9c.4, B3 to B9 in 9c.5 and 9c.6);
 [As built (9c.3)](#as-built-9c3) and [As built (9c.4)](#as-built-9c4) record
-where the build differs. B3 to B9 are not built yet. It sets how 9c.3 to 9c.6 change the program. Line numbers are at
+where the build differs, as do those for 9c.5, 9c.6 and 9c.7. It sets how
+9c.3 to 9c.6 change the program. Line numbers are at
 `69947bd`.
 
 **Inputs.** The 9c.1 orient report (typed-input inventory, seams, vocabulary,
@@ -1158,7 +1159,7 @@ digest job.
 - `build_action_queue(inputs, *, policy, as_of)` has no `now`: the ledger in
   `QueueInputs` was already graded at the caller's instant.
 - `QueueInputs` is `ledger`, `compliance`, `decision`, `roll_records`,
-  `triggers`, `monetization`, `cliff_days` and `history`. The ledger carries
+  `triggers`, `monetization`, `cliff_days` and `history`. (9c.6 added `review_log` and `review_log_error`.) The ledger carries
   the alarm, old quotes, unmeasured lots, overrides and the dividend, so there
   is no `ReviewState`; there is no `unsettled` (an expired lot is an `EXPIRED`
   roll record, read off the same expiry boundary the Settle form uses) and no
@@ -1350,6 +1351,16 @@ is asked of you and that an accepted breach is still outside policy. `confirm_di
 trigger says "not all measured", and convexity over its band says it asks no
 roll. No verdict changed. `ips_config --check` names every missing key with no
 default when a file does not load.
+
+# As built (9c.7)
+
+**B9, step 8.** "The queue should then show only what you chose to keep" is
+not what happens: the review does not cover a roll or a hedge trigger, so
+those stay. The checklist says so.
+
+**B10, the cold-reader bar is not met.** The counts are in
+`docs/implementation-plan.md`, "Batch 9c". The wording it found was fixed;
+what needed more than wording is filed. #558 holds the plan to meet the bar.
 
 # Unfiled candidate issues from 9c.1
 

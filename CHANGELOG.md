@@ -21,9 +21,19 @@ Part A of the quarterly-operator design (`docs/quarterly-operator.md`): the
 pricing feed prices the program. Part B's first step, 9c.4: one action queue
 says what needs doing, on both pages and in the digest, and its headline is
 the digest's subject. Its second, 9c.5: verdict first, one set of words, and
-quieter default pages. Its last, 9c.6: a standing breach asks for a recorded
+quieter default pages. Its third, 9c.6: a standing breach asks for a recorded
 decision, a quarterly review records it, and the last policy values move into
-`ips.yaml`. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to 3.0.0".
+`ips.yaml`. 9c.7 corrects the review's checklist. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to 3.0.0".
+
+### The quarterly checklist after a cold read (9c.7)
+
+- `docs/quarterly-review.md` now says what to do with an item that has no
+  date, what "(3rd week)" means, what to type for a breach, what to do when
+  the published dividend yield cannot be found or realized cost is not yet
+  measurable, and what stays in the queue after the confirm.
+- The Roll plan's heading over a spread no longer reads as a roll being asked
+  for: it says the legs roll together and gives the target and net cost "if
+  rolled today". No figure or verdict changed.
 
 ### Breach decisions, the quarterly review, policy without code defaults (9c.6)
 

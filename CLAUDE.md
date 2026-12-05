@@ -641,8 +641,9 @@ records what must *not* be re-added.
   in the PR description**, under `## Field test`: a checklist, setup first, then
   one step per check saying what a pass looks like. It never goes in `docs/`: a
   per-change check is spent when the PR merges, and `docs/` is for what outlives
-  one. (A check the operator repeats on a schedule, such as the recovery drill or
-  the quarterly review, is a document, in `docs/RUNBOOK.md`.) Run it on a scratch
+  one. (A check repeated on a schedule is a document in `docs/`: the recovery
+  check in `docs/RUNBOOK.md` §14, the hedge review in
+  `docs/quarterly-review.md`.) Run it on a scratch
   copy, never the live files. Results are recorded privately, in words, and never
   as a figure from the book (`SECURITY.md`), so the PR carries the steps and no
   results. A PR with nothing to field-test says `no field test: <why>`.
