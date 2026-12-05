@@ -401,13 +401,14 @@ outage (`2`) pings nothing, and the refresh heartbeat alarms (§13).
 **The emergency override.** For a feed number you know is wrong, never as a
 routine. On `/design`, **Market data**, open **Emergency override**: pick the
 input (spot, or one lot's IV), type your value (spot as an index level, an IV
-in percent), **Review**, then **Confirm**. The review says what confirming
+in percent) and **why** (required, up to 200 characters), **Review**, then
+**Confirm**. The review says what confirming
 does and warns when your number is further from the feed's than
 `market_environment.index_spot_divergence_warn_pct` (spot) or
 `pricing_feed.override_warn_vol_points` (an IV). An override lasts **until
 you clear it** (pick it again, **Clear my override**, Review, Confirm). Every
 active one is listed in the header on both pages and in the weekly digest,
-with its age and the feed's figure. Overriding spot does not re-solve the
+with its age, the feed's figure and the reason. Overriding spot does not re-solve the
 lots' IVs. The rate cannot be overridden.
 
 **The dividend yield.** Check it against the published yield each quarter,

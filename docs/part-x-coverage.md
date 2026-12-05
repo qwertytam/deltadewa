@@ -1418,9 +1418,14 @@ sides; a mark that priced a lot from a since-corrected price is named too.
 
 **What the Roll plan's figures assume (#556, #491).** Its roll-up cost is a
 re-strike at the held expiry with the contracts held, and the panel says so; a
-later expiry's cost is not worked out (the carry-trim half of #556 is still
-open). The Roll form shows the plan's target strike as a placeholder and leaves
-the field empty: it is not a listed strike.
+later expiry's cost is not worked out. The Roll form shows the plan's target
+strike as a placeholder and leaves the field empty: it is not a listed strike.
+
+**How big a trim (#556).** A breached carry row says the theta a year above
+budget and the equal cut to every option lot that clears it
+(`analysis/carry.carry_trim`), wherever it says to act. What the cut does to
+convexity, vega and net loss is not worked out. A net theta that is a gain is
+not sized.
 
 ## The queue and the feed say what is true (#564, #567, #541, #542)
 
@@ -1429,6 +1434,23 @@ asks about reads **ON BREACH** wherever its action is shown ("As built (queue
 and feed honesty)" in `docs/quarterly-operator.md`). The refresh job fails, and
 does not ping, when no usable pricing feed arrived (exit `4`) or the chain
 lists none of the held contracts (exit `5`); RUNBOOK §11.
+
+## The drawdown row, override reasons and one timing answer (CU-5)
+
+**A fourth compliance row (#547).** The book's net loss in the IPS crash against
+`drawdown.max_tolerance_pct`, graded only by `analysis/drawdown.py`: the
+underlying's loss times the portfolio beta, less the hedge's gain, as a share
+of the book. At beta 1 it is `/monitor`'s net P&L at the anchor and equals the
+crash depth less convexity, so it passes and fails with the convexity floor.
+Sizing covers the offset on gross payoff (#436), so a ladder sized exactly to
+it reads a little over tolerance.
+
+**An override says why**, and every list of overrides says it; `/health` does
+not.
+
+**One timing answer** (`analysis/timing_answer.py`, N14): market timing says
+whether to buy, entry timing only how. `/design`'s market environment panel
+and the digest's section 7 print it.
 
 ## Book changes (#262)
 
