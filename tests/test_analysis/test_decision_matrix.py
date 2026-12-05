@@ -457,6 +457,10 @@ class TestEntryTimingTreeFullPath:
         assert len(result.steps) == 3
         assert all(s.proceed for s in result.steps)
         assert "contango" in result.recommendation.lower()
+        # #557: a market reading moves no roll the program has dated.
+        assert "(this changes no dated roll)" in (
+            result.steps[2].recommendation
+        )
 
     def test_normal_vix_normal_skew_flat_enters(self) -> None:
         """Moderate VIX, mid-range skew, flat term → enters."""
@@ -489,6 +493,9 @@ class TestEntryTimingTreeFullPath:
         result = _entry_timing(env)
         assert result.should_enter is True
         assert "backwardation" in result.recommendation.lower()
+        assert "(this changes no dated roll)" in (
+            result.steps[2].recommendation
+        )
 
     def test_cheap_skew_noted_in_step2(self) -> None:
         """Skew < skew_low → step 2 recommends aggressive accumulation."""

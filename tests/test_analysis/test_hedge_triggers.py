@@ -409,7 +409,22 @@ class TestThetaUnavailableWithoutUnderlying:
         assert result.theta_cost_pct is None
         assert "Theta cost: unavailable" in _reporter_text(reporter)
         # No theta REVIEW action is emitted on an unavailable cost.
-        assert "Hedge cost is high" not in _action_text(result.actions)
+        assert "Theta cost is high" not in _action_text(result.actions)
+
+
+class TestThetaAboveAcceptable:
+    """The action names the reading by the trigger row's own name."""
+
+    def test_it_says_theta_cost_is_high(self) -> None:
+        portfolio = _mock_portfolio(
+            net_delta=90.0,
+            underlying_qty=100.0,
+            total_theta=-10_000.0,
+        )
+
+        result = evaluate_hedge_triggers(portfolio, Mock())
+
+        assert "Theta cost is high" in _action_text(result.actions)
 
 
 class TestEvaluateDeltaDriftTrigger:
