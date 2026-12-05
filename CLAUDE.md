@@ -841,6 +841,16 @@ don't fix):
   that reads source and can say why two words collide; this cannot, and
   reports only where a reader gets lost. It has no memory, on purpose. Run
   before shipping a wording or layout change and before a field test.
+- **history-auditor** — given a **copy** of `exports/` (never the live one),
+  replays V0 + P − R − V1 per period from the raw records and runs
+  `reconcile_book` per lot: periods are RECONCILABLE / NOT / BASIS-CHANGE /
+  GAP / DUPLICATE, lots MATCHED / ORPHAN FILL / UNSETTLED EXPIRY /
+  SUPERSEDED. Nearest sibling is `agreement-auditor`: that reads code for two
+  routes to one quantity; this reads records, and is one such referee on one
+  history. It never writes and has no memory, since the copy is the live
+  book: it reports in the session only. Run after recording or correcting a
+  trade, after a conversion or restore, and before changing how realized
+  carry is computed.
 
 Since #349, `.gitignore` excludes `.claude/*` but un-ignores `!.claude/agents/`,
 so the agent *definition files* are tracked and public — only `agent-memory/`
