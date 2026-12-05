@@ -21,6 +21,7 @@ from deltadewa.analysis.crash_repricing import (
     crash_convexity_pct,
     describe_expired_legs,
 )
+from deltadewa.analysis.drawdown import CrashLossGrading, grade_crash_loss
 from deltadewa.analysis.market_environment import (
     DataQuality,
     HedgeCostVerdict,
@@ -81,6 +82,14 @@ _IPS_CONVEXITY = IpsConvexity(
     cliff_threshold_days=180,
     cliff_review_days=90,
     cliff_urgent_days=30,
+)
+
+
+_PASSING_CRASH_LOSS = CrashLossGrading(
+    loss_pct=3.0,
+    tolerance_pct=5.0,
+    shock_pct=_IPS_CONVEXITY.crash_scenario_pct,
+    portfolio_beta=1.0,
 )
 
 
@@ -316,6 +325,7 @@ def _build(
     schedule_steps: int = 2,
     monetization_plan: MonetizationPlan | None = None,
     vega_sufficiency_pct: float | None = 2.5,
+    crash_loss: CrashLossGrading | None = None,
 ) -> ProgramReport:
     portfolio = _make_portfolio(
         underlying_quantity=underlying_quantity,
@@ -335,6 +345,7 @@ def _build(
         ),
         carry_metrics=_make_carry_metrics(theta_annual),
         vega_sufficiency_pct=vega_sufficiency_pct,
+        crash_loss=crash_loss or _PASSING_CRASH_LOSS,
         market_env=market_env,
         provenance_ledger=_make_provenance_ledger(market_env),
         period_label="Q2 2026",
@@ -526,6 +537,7 @@ class TestBuildProgramReport:
             crash_result=_make_crash_result(),
             carry_metrics=_make_carry_metrics(),
             vega_sufficiency_pct=2.5,
+            crash_loss=_PASSING_CRASH_LOSS,
             market_env=market_env,
             provenance_ledger=ledger,
             period_label="Q2 2026",
@@ -610,12 +622,13 @@ class TestBuildProgramReport:
         assert report.ips_compliance.all_pass is False
 
     def test_ips_compliance_row_count(self) -> None:
-        """Exactly three rows: carry, convexity and vega sufficiency (#409)."""
+        """Four rows: carry, convexity, vega (#409) and net loss (#547)."""
         report = _build()
         assert [row.metric for row in report.ips_compliance.rows] == [
             "Annual carry cost",
             "Crash convexity (-25% shock)",
             "Vega sufficiency",
+            "Net loss (-25% shock)",
         ]
 
     def test_passing_rows_have_no_action(self) -> None:
@@ -1243,6 +1256,7 @@ class TestConvexityRowLabelMatchesItsFigure:
             ),
             carry_metrics=_make_carry_metrics(),
             vega_sufficiency_pct=2.5,
+            crash_loss=grade_crash_loss(book, ips),
             market_env=market_env,
             provenance_ledger=_make_provenance_ledger(market_env),
             period_label="Q2 2026",

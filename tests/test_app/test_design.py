@@ -2593,15 +2593,15 @@ class TestCompliancePanel:
 
         design_text = _collect_text(self._panel(app))
 
-        cost, protection, vega = compliance_sections_at_ips_anchor(
+        sections = compliance_sections_at_ips_anchor(
             app.program_state.portfolio,
             ips_config,
         )
-        reference = build_ips_compliance(cost, protection, vega)
+        reference = build_ips_compliance(*sections)
         reference_strip = compliance_strip(
             reference,
             stale_mark=None,
-            excluded_expired=protection.excluded_expired_legs,
+            excluded_expired=sections[1].excluded_expired_legs,
         )
         reference_text = _collect_text(reference_strip)
 

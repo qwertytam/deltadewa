@@ -25,6 +25,7 @@ what a single expired leg's crash-skew wing solve did before (#362).
 
 from __future__ import annotations
 
+import math
 from functools import cache
 from typing import TYPE_CHECKING, Any, Final
 
@@ -555,8 +556,25 @@ def _cost_panel(
     ]
 
 
-def _headline_sentence(result: ScenarioResult) -> html.P:
-    """Build the always-visible headline scenario sentence."""
+def _headline_sentence(
+    result: ScenarioResult,
+    *,
+    portfolio_beta: float,
+) -> html.P:
+    """Build the always-visible headline scenario sentence.
+
+    The compliance strip's net-loss row scales the underlying by the IPS
+    beta and this figure does not, so at any beta but 1 it says so (#547).
+    """
+    beta_note = (
+        ""
+        if math.isclose(portfolio_beta, 1.0)
+        else (
+            " The underlying moves one for one with the index here; the "
+            "policy's net-loss row scales it by your beta of "
+            f"{portfolio_beta:g}."
+        )
+    )
     return html.P(
         f"A {fmt.signed_percent(result.spot_pct)} spot move with a "
         f"{result.vol_points:+.2f} vol-point shock nets "
@@ -564,7 +582,7 @@ def _headline_sentence(result: ScenarioResult) -> html.P:
         f"{fmt.signed_compact_currency(result.hedge_gain)} against an "
         "underlying loss of "
         f"{fmt.signed_compact_currency(result.underlying_loss)} "
-        f"on {result.quantity:,.0f} shares.",
+        f"on {result.quantity:,.0f} shares.{beta_note}",
         className="plain-language plain-language--headline",
     )
 
@@ -926,14 +944,9 @@ def _build_compliance_panel(
     """
 
     def _build() -> Component:
-        cost_section, protection_section, vega_section = (
-            compliance_sections_at_ips_anchor(portfolio, ips_config)
-        )
-        compliance = build_ips_compliance(
-            cost_section,
-            protection_section,
-            vega_section,
-        )
+        sections = compliance_sections_at_ips_anchor(portfolio, ips_config)
+        compliance = build_ips_compliance(*sections)
+        protection_section = sections[1]
         return compliance_strip(
             compliance,
             stale_mark=verdict_stale_mark(
@@ -995,7 +1008,7 @@ def _build_scenario_explorer_panel(
         # Book-level facts for the efficiency sentence's "cheap but too
         # small" combination (#304) — this panel's own copy of the same
         # convexity_pct and vega sufficiency the compliance strip grades.
-        _cost_section, protection_section, vega_section = (
+        _cost, protection_section, vega_section, _loss = (
             compliance_sections_at_ips_anchor(portfolio, ips_config)
         )
         vega_sufficiency_pct = vega_section.sufficiency_pct
@@ -1092,7 +1105,10 @@ def _build_scenario_explorer_panel(
                     id="cost-panel",
                     className="cost-panel",
                 ),
-                _headline_sentence(result),
+                _headline_sentence(
+                    result,
+                    portfolio_beta=ips_config.sizing.portfolio_beta,
+                ),
                 dcc.Location(id=_RELOAD, refresh=True),
             ],
             className="scenario-explorer",

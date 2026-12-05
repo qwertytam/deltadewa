@@ -73,14 +73,9 @@ def _render_compliance_panel_logic(
     """Render the compliance strip for the current book."""
 
     def _build() -> Component:
-        cost_section, protection_section, vega_section = (
-            compliance_sections_at_ips_anchor(portfolio, ips_config)
-        )
-        compliance = build_ips_compliance(
-            cost_section,
-            protection_section,
-            vega_section,
-        )
+        sections = compliance_sections_at_ips_anchor(portfolio, ips_config)
+        compliance = build_ips_compliance(*sections)
+        protection_section = sections[1]
         strip = compliance_strip(
             compliance,
             stale_mark=verdict_stale_mark(

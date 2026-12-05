@@ -1,7 +1,7 @@
 """The five numbers "Where the program stands" opens with (9c.5, B5).
 
 ``/monitor`` and the weekly digest both print them, from here, so they cannot
-differ. The compliance strip beside them grades the three bands; these are
+differ. The compliance strip beside them grades the four limits; these are
 the figures the strip does not carry:
 
 1. hedge gain at the IPS crash shock,

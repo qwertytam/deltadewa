@@ -9,6 +9,7 @@ here; every figure is drawn from the arguments supplied by the caller.
 from __future__ import annotations
 
 import datetime
+import math
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from html import escape
@@ -58,6 +59,7 @@ from deltadewa.marketdata.releases import (
     describe_sessions_behind,
     previous_trading_day,
 )
+from deltadewa.portfolio.decisions import BreachDirection
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -65,6 +67,7 @@ if TYPE_CHECKING:
 
     from deltadewa.analysis.convexity_band import ConvexityGrading
     from deltadewa.analysis.crash_payoff import CrashConvexityResult
+    from deltadewa.analysis.drawdown import CrashLossGrading
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.pricing_resolution import FeedAlarm, OldQuotes
@@ -619,6 +622,7 @@ def build_program_report(  # pylint: disable=too-many-arguments
     crash_result: CrashConvexityResult,
     carry_metrics: dict[str, Any],
     vega_sufficiency_pct: float | None,
+    crash_loss: CrashLossGrading,
     market_env: MarketEnvironment,
     provenance_ledger: ProvenanceLedger,
     period_label: str,
@@ -646,6 +650,8 @@ def build_program_report(  # pylint: disable=too-many-arguments
             not reprice; every figure is consumed as supplied" contract.
             ``None`` when the reading could not be taken; the compliance
             row then reports it as unmeasured rather than as a breach.
+        crash_loss: Pre-graded by
+            ``analysis.drawdown.grade_crash_loss`` (#547).
         market_env: Pre-assessed from ``assess_market_environment``.
         provenance_ledger: Pre-built from
             ``analysis.provenance.build_provenance_ledger`` over the same
@@ -684,7 +690,7 @@ def build_program_report(  # pylint: disable=too-many-arguments
         ips_vega=ips_config.vega,
     )
     market_context = _build_market_context(market_env, provenance_ledger)
-    ips_compliance = build_ips_compliance(cost, protection, vega)
+    ips_compliance = build_ips_compliance(cost, protection, vega, crash_loss)
     decision = _build_decision(
         ips_config=ips_config,
         market_env=market_env,
@@ -1054,8 +1060,9 @@ def build_ips_compliance(
     cost: CostSection,
     protection: ProtectionSection,
     vega: VegaSection,
+    crash_loss: CrashLossGrading,
 ) -> IpsComplianceSection:
-    """Build the IPS compliance table from cost, protection and vega.
+    """Build the IPS compliance table: carry, convexity, vega and drawdown.
 
     Public (no leading underscore): this is the program's single
     definition of "compliant" (Batch 3b). ``/monitor``'s compliance strip
@@ -1069,8 +1076,9 @@ def build_ips_compliance(
     **What belongs here (#409).** A row is a standing constraint on the
     book's *shape* — one a reader can only answer by resizing or
     restructuring. Carry (the budget ceiling), crash convexity (the target
-    band) and vega sufficiency (the sufficiency band) are the three the IPS
-    states that way. The IPS's other numbers are *triggers* (the four rally
+    band), vega sufficiency (the sufficiency band) and the drawdown
+    tolerance on the net crash loss (#547) are the four the IPS states that
+    way. The IPS's other numbers are *triggers* (the four rally
     bands, delta-ratio deviation, expiry days, theta cost, gamma drift, the
     convexity cliff), which say "an event occurred, act" and are surfaced
     by ``analysis/hedge_triggers.py`` and ``analysis/roll_status.py``; or
@@ -1082,7 +1090,7 @@ def build_ips_compliance(
     pins that classification over every band the IPS defines, so a new one
     cannot be added without someone deciding which kind it is.
 
-    **An unpriced lot leaves every row unmeasured** (9c.3). All three
+    **An unpriced lot leaves every row unmeasured** (9c.3). All four
     readings are of the whole book, so while ``cost.unpriced_lots`` is not
     zero none of them can be taken, and the section reads INCOMPLETE rather
     than grading the part that is priced.
@@ -1197,12 +1205,53 @@ def build_ips_compliance(
         )
 
     rows.append(_vega_compliance_row(vega))
+    rows.append(_crash_loss_row(crash_loss))
     if cost.unpriced_lots:
         rows = [_unpriced_row(row, cost.unpriced_lots) for row in rows]
 
     return IpsComplianceSection(
         rows=tuple(rows),
         all_pass=all(r.passes is True for r in rows),
+    )
+
+
+def _crash_loss_row(grading: CrashLossGrading) -> IpsComplianceRow:
+    """One compliance row for the drawdown tolerance (#547).
+
+    The grade is :func:`~deltadewa.analysis.drawdown.grade_crash_loss`'s. A
+    breach is a loss *over* a ceiling that asks the hedge to *add*, so the
+    row says its edge itself (``beyond``).
+    """
+    metric = f"Net loss ({format_depth(grading.shock_pct)}% shock)"
+    ceiling = format_band_edge(grading.tolerance_pct)
+    target = f"≤ {ceiling}% of book"
+    if not math.isclose(grading.portfolio_beta, 1.0):
+        target += f" (underlying at beta {grading.portfolio_beta:g})"
+    passes = grading.meets
+    action: str | None = None
+    if passes is None:
+        action = (
+            f"Net loss {COULD_NOT_BE_MEASURED} — check that the book has an"
+            f" underlying position. {UNMEASURED_NOT_BREACHING}"
+        )
+    elif not passes:
+        action = (
+            "The book would lose more in the IPS crash than the drawdown"
+            " tolerance — add hedge size, or roll to strikes that gain more"
+            " in a crash."
+        )
+    breached = passes is False
+    return IpsComplianceRow(
+        metric=metric,
+        target=target,
+        actual=grading.display(),
+        passes=passes,
+        action=action,
+        direction=HedgeDirection.ADD if breached else None,
+        beyond=BreachDirection.ABOVE if breached else None,
+        reading=grading.loss_pct,
+        ceiling=float(grading.tolerance_pct),
+        band_key="drawdown.max_tolerance_pct",
     )
 
 

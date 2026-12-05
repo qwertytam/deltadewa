@@ -297,7 +297,11 @@ class IpsConvexity:
 
 @dataclass(frozen=True)
 class IpsDrawdown:
-    """Maximum tolerated portfolio drawdown."""
+    """Maximum tolerated portfolio drawdown.
+
+    Graded on the live book as the net loss in the IPS crash (#547, a
+    compliance row), and the target every sizing surface sizes a hedge to.
+    """
 
     max_tolerance_pct: float
 

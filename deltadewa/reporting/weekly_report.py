@@ -100,6 +100,7 @@ from deltadewa.analysis import (
     evaluate_roll_status,
     verdict_reason,
 )
+from deltadewa.analysis.drawdown import grade_crash_loss
 from deltadewa.analysis.hedge_triggers import (
     HedgeTriggerReason,
     HedgeTriggerThresholds,
@@ -1305,6 +1306,7 @@ def build_and_render(
         crash_result=crash_result,
         carry_metrics=carry_metrics,
         vega_sufficiency_pct=vega_sufficiency_pct,
+        crash_loss=grade_crash_loss(portfolio, ips_config),
         market_env=market_env,
         provenance_ledger=provenance_ledger,
         period_label=period_label,

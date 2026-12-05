@@ -28,6 +28,7 @@ from deltadewa.analysis.compliance import (
     ComplianceStanding,
     IpsComplianceSection,
 )
+from deltadewa.analysis.drawdown import CrashLossGrading
 from deltadewa.app.import_portfolio import main as import_portfolio_main
 from deltadewa.reporting.program_report import (
     build_cost_section,
@@ -85,7 +86,13 @@ def _compliance(theta: float, *, vega_in_band: bool = True) -> object:
         sufficiency_pct=2.5 if vega_in_band else 0.7,
         ips_vega=_ips().vega,
     )
-    return build_ips_compliance(cost, protection, vega)
+    crash_loss = CrashLossGrading(
+        loss_pct=1.0,
+        tolerance_pct=15.0,
+        shock_pct=-25.0,
+        portfolio_beta=1.0,
+    )
+    return build_ips_compliance(cost, protection, vega, crash_loss)
 
 
 def _crash_result(book: object) -> object:

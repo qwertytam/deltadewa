@@ -614,7 +614,8 @@ class TestAZeroBookIsUnmeasuredEverywhere:
 
         assert verdict.children.startswith("IPS compliance: FAIL")
         assert verdict.children.endswith(
-            "Not measured: Crash convexity (-25% shock).",
+            "Not measured: Crash convexity (-25% shock), "
+            "Net loss (-25% shock).",
         )
         assert "compliance-verdict--fail" in verdict.className
 
@@ -669,6 +670,7 @@ class TestAnEmptyBookIsUnmeasuredOnVegaToo:
         assert set(compliance.unmeasured_metrics) == {
             vega.metric,
             "Crash convexity (-25% shock)",
+            "Net loss (-25% shock)",
         }
         assert compliance.standing is ComplianceStanding.INCOMPLETE
         assert compliance.all_pass is False
@@ -759,7 +761,9 @@ class TestTheMonitorDialPathAgreesWithTheStrip:
     def test_book_convexity_grading_equals_the_strips_grading(self) -> None:
         ips = _ips()
         book = _book()
-        _cost, protection, _vega = compliance_sections_at_ips_anchor(book, ips)
+        _cost, protection, _vega, _loss = compliance_sections_at_ips_anchor(
+            book, ips
+        )
 
         assert book_convexity_grading(book, ips.convexity) == (
             protection.convexity
@@ -768,7 +772,9 @@ class TestTheMonitorDialPathAgreesWithTheStrip:
     def test_a_zero_book_is_unmeasured_on_both_paths(self) -> None:
         ips = _ips()
         book = _zero_underlying_book()
-        _cost, protection, _vega = compliance_sections_at_ips_anchor(book, ips)
+        _cost, protection, _vega, _loss = compliance_sections_at_ips_anchor(
+            book, ips
+        )
 
         cheap = book_convexity_grading(book, ips.convexity)
 
@@ -935,7 +941,9 @@ class TestTheDesignVerdictReadsTheSameConvexity:
         monkeypatch.setattr(panel, "decision_matrix", _spy)
         book = _zero_underlying_book() if zero_book else _book()
         ips = _ips()
-        _cost, protection, _vega = compliance_sections_at_ips_anchor(book, ips)
+        _cost, protection, _vega, _loss = compliance_sections_at_ips_anchor(
+            book, ips
+        )
 
         panel._render_market_env_panel_logic(
             portfolio=book,
@@ -1042,9 +1050,8 @@ class TestUnmeasuredIsSaidTheSameWayEverywhere:
             build_ips_compliance as build,
         )
 
-        _cost, protection, _vega = compliance_sections_at_ips_anchor(
-            _book(),
-            _ips(),
+        _cost, protection, _vega, crash_loss = (
+            compliance_sections_at_ips_anchor(_book(), _ips())
         )
         compliance = build(
             CostSection(
@@ -1062,6 +1069,7 @@ class TestUnmeasuredIsSaidTheSameWayEverywhere:
                 ceiling_pct=4.0,
                 meets_target=None,
             ),
+            crash_loss,
         )
         row = next(r for r in compliance.rows if r.metric == "Vega sufficiency")
 
@@ -1097,7 +1105,9 @@ class TestADepthMoreFinelyThanSixPlacesStillAgrees:
             ),
         )
         book = _book()
-        _cost, protection, _vega = compliance_sections_at_ips_anchor(book, ips)
+        _cost, protection, _vega, _loss = compliance_sections_at_ips_anchor(
+            book, ips
+        )
 
         cheap = book_convexity_grading(book, ips.convexity)
 

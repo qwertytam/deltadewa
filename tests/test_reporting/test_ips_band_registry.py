@@ -56,6 +56,7 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
 )
+from deltadewa.analysis.drawdown import CrashLossGrading
 from deltadewa.ips_config import (
     IpsBreachEscalation,
     IpsBudget,
@@ -99,12 +100,13 @@ class BandKind(StrEnum):
 #: (``program``, ``pricing``, ``monetization``) are covered by
 #: ``_SECTIONS_WITHOUT_THRESHOLDS`` below rather than enumerated here.
 _CLASSIFICATION: Final[dict[str, BandKind]] = {
-    # ── The three standing constraints on the book's shape ────────────
+    # ── The four standing constraints on the book's shape ────────────
     "budget.annual_carry_pct": BandKind.COMPLIANCE,
     "convexity.target_min_pct": BandKind.COMPLIANCE,
     "convexity.target_max_pct": BandKind.COMPLIANCE,
     "vega.sufficiency_min_pct": BandKind.COMPLIANCE,
     "vega.sufficiency_max_pct": BandKind.COMPLIANCE,
+    "drawdown.max_tolerance_pct": BandKind.COMPLIANCE,
     # ── Event thresholds ──────────────────────────────────────────────
     # Handbook Rule 2, graded per tranche by roll_status and book-level
     # by hedge_triggers (#297, #412).
@@ -137,8 +139,6 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     "convexity.cliff_threshold_days": BandKind.TRIGGER,
     "convexity.cliff_review_days": BandKind.TRIGGER,
     "convexity.cliff_urgent_days": BandKind.TRIGGER,
-    # The IPS's own drawdown tolerance: a stop, not a book-shape gate.
-    "drawdown.max_tolerance_pct": BandKind.TRIGGER,
     # The dividend yield's review cadence, the one typed input. It grades
     # an input's age, never the book's policy standing.
     "review.dividend_yield_max_age_days": BandKind.TRIGGER,
@@ -221,6 +221,7 @@ _EXPECTED_COMPLIANCE_METRICS: Final[tuple[str, ...]] = (
     "Annual carry cost",
     "Crash convexity",
     "Vega sufficiency",
+    "Net loss",
 )
 
 
@@ -304,12 +305,13 @@ def test_compliance_rows_are_exactly_the_compliance_bands() -> None:
         for key, kind in _CLASSIFICATION.items()
         if kind is BandKind.COMPLIANCE
     }
-    assert compliance_sections == {"budget", "convexity", "vega"}
+    assert compliance_sections == {"budget", "convexity", "vega", "drawdown"}
 
     rows = build_ips_compliance(
         _passing_cost(),
         _passing_protection(),
         build_vega_section(sufficiency_pct=2.5, ips_vega=VEGA),
+        _passing_crash_loss(),
     ).rows
 
     assert len(rows) == len(_EXPECTED_COMPLIANCE_METRICS)
@@ -318,6 +320,15 @@ def test_compliance_rows_are_exactly_the_compliance_bands() -> None:
 
 
 # ── The vega row's own behaviour ──────────────────────────────────────────
+
+
+def _passing_crash_loss() -> CrashLossGrading:
+    return CrashLossGrading(
+        loss_pct=10.0,
+        tolerance_pct=15.0,
+        shock_pct=-25.0,
+        portfolio_beta=1.0,
+    )
 
 
 def _passing_cost() -> CostSection:
@@ -367,13 +378,14 @@ class TestVegaBreachAlone:
                     sufficiency_max_pct=4.0,
                 ),
             ),
+            _passing_crash_loss(),
         )
 
     def test_below_the_floor_fails_the_book(self) -> None:
         compliance = self._compliance(0.8)
 
         assert compliance.all_pass is False
-        vega_row = compliance.rows[-1]
+        vega_row = compliance.rows[2]
         assert vega_row.metric == "Vega sufficiency"
         assert vega_row.passes is False
         assert vega_row.actual == "0.8%"
@@ -382,7 +394,7 @@ class TestVegaBreachAlone:
 
     def test_above_the_ceiling_fails_with_the_opposite_remedy(self) -> None:
         """Over-hedged on vega is a different problem, not the same one."""
-        vega_row = self._compliance(6.0).rows[-1]
+        vega_row = self._compliance(6.0).rows[2]
 
         assert vega_row.passes is False
         assert vega_row.action is not None
@@ -393,13 +405,13 @@ class TestVegaBreachAlone:
         compliance = self._compliance(2.5)
 
         assert compliance.all_pass is True
-        assert compliance.rows[-1].passes is True
-        assert compliance.rows[-1].action is None
+        assert compliance.rows[2].passes is True
+        assert compliance.rows[2].action is None
 
     @pytest.mark.parametrize("edge", [1.5, 4.0])
     def test_the_band_edges_are_inclusive(self, edge: float) -> None:
         """Matches ``ProtectionSection.meets_target``'s own convention."""
-        assert self._compliance(edge).rows[-1].passes is True
+        assert self._compliance(edge).rows[2].passes is True
 
     def test_an_unmeasured_reading_is_reported_as_such(self) -> None:
         """Not a breach — an em-dash and a reason, like the convexity row.
@@ -409,7 +421,7 @@ class TestVegaBreachAlone:
         is the failure mode ``leg_convexity_contribution_pct`` avoids by
         returning ``None`` rather than ``0.0`` (#362).
         """
-        vega_row = self._compliance(None).rows[-1]
+        vega_row = self._compliance(None).rows[2]
 
         assert vega_row.actual == "—"
         assert vega_row.action is not None

@@ -277,7 +277,7 @@ def _ask_where_rows_conflict(
         for row in rows
         if row.metric in standings and not standings[row.metric].held
     ]
-    if len({row.side for row in undecided}) < 2:
+    if len({row.direction for row in undecided}) < 2:
         return
     for row in undecided:
         standing = standings[row.metric]
