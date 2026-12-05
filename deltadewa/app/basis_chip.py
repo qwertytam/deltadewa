@@ -24,3 +24,17 @@ def basis_chip(text: str) -> html.Span:
 
     """
     return html.Span(text, className="basis-chip")
+
+
+def price_age_chip(mark: str) -> html.Span:
+    """Build the chip a section's heading carries when its prices are old.
+
+    Args:
+        mark: What the verdicts on the same prices say beside themselves,
+            e.g. ``"on prices 4 sessions old"``.
+
+    Returns:
+        An ``html.Span`` styled to stand out from the basis chip beside it.
+
+    """
+    return html.Span(mark, className="basis-chip price-age-chip")

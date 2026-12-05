@@ -25,6 +25,14 @@ quieter default pages. Its third, 9c.6: a standing breach asks for a recorded
 decision, a quarterly review records it, and the last policy values move into
 `ips.yaml`. 9c.7 corrects the review's checklist. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to 3.0.0".
 
+### Old prices said where they are read (#554)
+
+- With old prices (the feed down, or a lot on an old quote or fill), every
+  `/design` section worked out on them now says so beside its heading, and
+  `/monitor`'s "Do any legs need rolling?" and "What is held?" answers say it
+  too. Before, only the header, the queue and the graded verdicts did. No
+  figure or verdict changed.
+
 ### The quarterly checklist after a cold read (9c.7)
 
 - `docs/quarterly-review.md` now says what to do with an item that has no

@@ -612,6 +612,9 @@ design in `docs/quarterly-operator.md`, "As built (9c.5)"). The rules:
   (`app/panel_head.py`), read from what the panel goes on to detail, never
   worked out again. An answer never reads quieter than its data: a lot
   unpriced or a queue unbuilt is never "No", and old prices are said.
+- **A new `/design` section goes in one of `page.py`'s two price-age
+  tuples** (#554): its heading carries the old-prices mark, or it says why it
+  needs none.
 - **`/monitor` and `/design` start closed** below the queue and "Where the
   program stands". A browser test opens a section before reading it
   (`tests/test_app/conftest.py`'s `open_sections`).
