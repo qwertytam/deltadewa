@@ -1422,6 +1422,14 @@ later expiry's cost is not worked out (the carry-trim half of #556 is still
 open). The Roll form shows the plan's target strike as a placeholder and leaves
 the field empty: it is not a listed strike.
 
+## The queue and the feed say what is true (#564, #567, #541, #542)
+
+A convexity shortfall is queued once, as the compliance breach; a leg it alone
+asks about reads **ON BREACH** wherever its action is shown ("As built (queue
+and feed honesty)" in `docs/quarterly-operator.md`). The refresh job fails, and
+does not ping, when no usable pricing feed arrived (exit `4`) or the chain
+lists none of the held contracts (exit `5`); RUNBOOK §11.
+
 ## Book changes (#262)
 
 Issue #262 asked for a view of `ProgramState`'s change log, on the premise
