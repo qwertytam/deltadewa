@@ -16,7 +16,11 @@ from html import escape
 from typing import TYPE_CHECKING, Any, Final
 from zoneinfo import ZoneInfo
 
-from deltadewa.analysis.carry import carry_vs_budget, display_carry
+from deltadewa.analysis.carry import (
+    carry_trim,
+    carry_vs_budget,
+    display_carry,
+)
 from deltadewa.analysis.compliance import (
     ComplianceStanding,
     HedgeDirection,
@@ -1101,6 +1105,16 @@ def build_ips_compliance(
     book below the floor read PASS.
     """
     budget = format_band_edge(cost.budget_annual_pct, min_places=2)
+    trim = (
+        carry_trim(
+            theta_annual=cost.total_theta_annual,
+            book_notional=cost.book_notional,
+            budget_annual_pct=cost.budget_annual_pct,
+        )
+        if cost.within_budget is False
+        else None
+    )
+    remedy = None if trim is None else trim.sentence()
     rows: list[IpsComplianceRow] = [
         IpsComplianceRow(
             metric="Annual carry cost",
@@ -1118,8 +1132,10 @@ def build_ips_compliance(
                     f"{budget}% — trim position"
                     " size, or roll to a less expensive structure, to"
                     " bring theta back within budget."
+                    + ("" if remedy is None else f" {remedy}")
                 )
             ),
+            remedy=remedy,
             direction=(
                 HedgeDirection.REDUCE if cost.within_budget is False else None
             ),

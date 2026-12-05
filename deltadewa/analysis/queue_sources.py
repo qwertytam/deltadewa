@@ -416,6 +416,11 @@ def _how(
     return "Add to the hedge at the next roll, or sooner."
 
 
+def _sized(act: str, rows: Sequence[IpsComplianceRow]) -> str:
+    """Follow *act* with how big a change each row needs, where said."""
+    return " ".join([act, *(row.remedy for row in rows if row.remedy)])
+
+
 def _readings(rows: Sequence[IpsComplianceRow]) -> str:
     """Quote each row's reading against its band."""
     return "; ".join(f"{r.metric} {r.actual} vs {r.target}" for r in rows)
@@ -594,7 +599,7 @@ def _group_item(
         f"{row.metric} out of policy{_weeks(runs.get(key))}"
         for row, key in zip(rows, keys, strict=True)
     )
-    act = _how(direction, decision, plan)
+    act = _sized(_how(direction, decision, plan), rows)
     return ActionItem(
         key=(
             keys[0]
@@ -658,10 +663,11 @@ def _conflict_item(
         by=None,
         since=since,
         weeks=weeks,
-        how=(
+        how=_sized(
             "Act on one band, restructure, or amend a band in ips.yaml with "
             "a written rationale; or accept one until the next quarterly "
-            "review. Record the choice in the Quarterly review."
+            "review. Record the choice in the Quarterly review.",
+            rows,
         ),
         source=ItemSource.BREACH,
         where=Where.REVIEW,
@@ -718,7 +724,7 @@ def _held_item(
             f"Act on {row.metric}, still outside its band, as you "
             f"decided{_weeks(run)}"
         )
-        how = _how(row.direction, decision, plan)
+        how = _sized(_how(row.direction, decision, plan), [row])
     else:
         level = Level.DO
         what = (

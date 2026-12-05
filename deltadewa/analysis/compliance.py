@@ -78,9 +78,11 @@ class IpsComplianceRow:
             could not be taken or there is no band.
         floor: The band's lower edge, or ``None`` when it has none.
         ceiling: The band's upper edge, or ``None`` when it has none.
-            The three are what a recorded decision keeps (9c.6): to tell
-            later that the band moved or the reading got worse. Nothing
-            grades a row from them.
+            ``reading``, ``floor`` and ``ceiling`` are what a recorded
+            decision keeps (9c.6): to tell later that the band moved or the
+            reading got worse. Nothing grades a row from them.
+        remedy: How big a change would clear a breached row, or that this is
+            not worked out; ``None`` where there is nothing to size (#556).
 
     """
 
@@ -95,6 +97,7 @@ class IpsComplianceRow:
     ceiling: float | None = None
     band_key: str | None = None
     beyond: BreachDirection | None = None
+    remedy: str | None = None
 
     @property
     def side(self) -> BreachDirection | None:

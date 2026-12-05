@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from deltadewa.analysis.action_queue import _merge, build_action_queue
-from deltadewa.analysis.compliance import HedgeDirection
+from deltadewa.analysis.compliance import HedgeDirection, IpsComplianceRow
 from deltadewa.analysis.decision_matrix import DecisionResult, DecisionVerdict
 from deltadewa.analysis.health import NO_LONG_PUTS_CLIFF_DAYS
 from deltadewa.analysis.hedge_triggers import (
@@ -619,6 +619,34 @@ class TestWhatTheAuditsFound:
         decided = leg_action(record, ips_triggers=_POLICY.triggers)
         assert decided is not None
         assert item.why.startswith(decided.rationale)
+
+
+class TestTheSizeOfATrim:
+    """A carry breach says how big a trim, wherever it says to act (#556)."""
+
+    _SIZE = "At least 38% off every option lot."
+
+    def _carry(self) -> IpsComplianceRow:
+        return replace(row(CARRY, False, REDUCE), remedy=self._SIZE)
+
+    def test_the_reduce_item_says_it(self) -> None:
+        item = _by_key(_q(rows=[self._carry()]))[breach_key(CARRY)]
+
+        assert item.how is not None
+        assert item.how.endswith(self._SIZE)
+
+    def test_so_does_the_conflict_item(self) -> None:
+        queue = _q(rows=[self._carry(), row(CONVEXITY, False, ADD)])
+
+        item = _by_key(queue)[CONFLICT_KEY]
+
+        assert item.how is not None
+        assert item.how.endswith(self._SIZE)
+
+    def test_a_row_with_nothing_to_size_adds_nothing(self) -> None:
+        item = _by_key(_q(rows=[row(CARRY, False, REDUCE)]))[breach_key(CARRY)]
+
+        assert item.how == "Trim at the next roll rather than sell now."
 
 
 def _item(
