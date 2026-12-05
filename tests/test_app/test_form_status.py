@@ -11,8 +11,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from dash import no_update
 
+from deltadewa import history_store
 from deltadewa.app.pages.design import book, trades
 
+from ..test_state_history import _order
 from .test_design_trades import _app
 
 if TYPE_CHECKING:
@@ -95,3 +97,58 @@ class TestImportSaysTheFileNameAndNeverAServerPath:
         said = _import(tmp_path, path=str(tmp_path / "gone.yaml"))
 
         assert said == "gone.yaml could not be read."
+
+    def _importable(self, tmp_path: Path) -> tuple[Any, Path]:
+        """Return a saved state and a file it can import."""
+        state = _app(tmp_path).program_state
+        state.open_position(_order(2))
+        source = state.export_snapshot("mine.yaml", fmt="yaml")
+        return state, source
+
+    def _run(self, state: Any, source: Path) -> tuple[Any, str]:
+        version, status, _pending, _hidden = book._import_logic(
+            confirm=False,
+            source_path=str(source),
+            upload_contents=None,
+            upload_filename=None,
+            pending_source=None,
+            version=3,
+            state=state,
+        )
+        said = str(status.children)
+        assert str(source.parent) not in said
+        return version, said
+
+    def test_a_save_that_fails_says_the_book_did_change(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        state, source = self._importable(tmp_path)
+
+        def _disk_full() -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(state, "_mutate_and_save", _disk_full)
+        version, said = self._run(state, source)
+
+        assert version == 4
+        assert said.startswith("mine.yaml was imported but could not be saved")
+
+    def test_a_history_write_that_fails_is_not_called_a_read_failure(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        state, source = self._importable(tmp_path)
+        before = state.record
+
+        def _disk_full(*_args: object, **_kwargs: object) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(history_store, "_append_lines", _disk_full)
+        version, said = self._run(state, source)
+
+        assert state.record is before
+        assert version is no_update
+        assert said == "mine.yaml was not imported: No space left on device."

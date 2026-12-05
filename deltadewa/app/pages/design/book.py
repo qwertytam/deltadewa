@@ -465,6 +465,10 @@ def _decode_upload_contents(contents: str) -> bytes:
         raise ValueError("The uploaded file could not be read.") from exc
 
 
+class _ImportedUnsavedError(ValueError):
+    """The book was replaced, and saving it afterwards failed."""
+
+
 def _import_message(
     exc: Exception,
     *,
@@ -489,7 +493,10 @@ def _import_message(
                 f"{name} is not valid JSON: {error.msg} at line {error.lineno}."
             )
     if isinstance(exc, OSError):
-        return f"{name} could not be read."
+        if exc.filename is not None and Path(exc.filename) == path:
+            return f"{name} could not be read."
+        why = exc.strerror or "a file could not be written"
+        return f"{name} was not imported: {why}."
     said = str(exc).replace(str(path), name)
     for folder in (export_dir, path.parent):
         if str(folder) != ".":
@@ -505,10 +512,17 @@ def _import_file(
     state: ProgramState,
 ) -> None:
     """Import *path*, reporting a failure under the file's *name*."""
+    before = state.record
     try:
         state.import_portfolio(path, confirm=confirm)
     except (ValueError, OSError) as exc:
         _logger.warning("importing %s failed", name, exc_info=True)
+        if state.record is not before:
+            raise _ImportedUnsavedError(
+                f"{name} was imported but could not be saved: the book on "
+                "screen holds changes that are not on disk. Check Positions "
+                "and Book changes before importing again.",
+            ) from exc
         raise ValueError(
             _import_message(
                 exc,
@@ -629,6 +643,9 @@ def _import_logic(
         _apply_import(source, confirm=confirm, state=state)
     except ConfirmationRequiredError as exc:
         return no_update, _status(str(exc), error=True), source, False
+    except _ImportedUnsavedError as exc:
+        # The book did change, so the tables have to be redrawn.
+        return version + 1, _status(str(exc), error=True), None, True
     except (ValueError, OSError) as exc:
         return no_update, _status(str(exc), error=True), no_update, True
     except Exception:  # pylint: disable=broad-exception-caught
