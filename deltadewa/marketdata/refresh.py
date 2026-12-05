@@ -53,11 +53,20 @@ series has had its live-fetch attempt, :func:`verify_read_back`
 constructs a **separate, read-only** ``CboeFredProvider`` over the same
 resolved ``cache_dir`` and re-reads each series that fetched live through
 it — deliberately not trusting the writer's own tally, since the writer
-succeeding is exactly the thing under test. The exit code summarizes the
-run:
+succeeding is exactly the thing under test.
+
+**A run that got no usable pricing feed is a failed run** (#541, #542),
+however many of the other readings it fetched. The chain and the rate are the
+only fresh source of spot, the rate and each held option's IV, and the
+heartbeat is the check that says this job did its work. So the run fails, and
+does not ping, when ``ips.yaml`` did not load, when the chain or the rate was
+not fetched and read back, or when the chain lists none of the held,
+unexpired contracts. It still does everything else it can first. The exit
+code summarizes the run:
 
     0   every series refreshed live and read back through the app's own path
-    1   some series refreshed+verified live, some did not
+    1   some series refreshed+verified live, some did not; the chain and the
+        rate are among those that did
     2   no series fetched live at all (a fetch failure) — or the provider
         construction / fetch / read-back sequence itself raised an
         exception this job did not anticipate (R-a.3): either way, no
@@ -66,15 +75,24 @@ run:
         the app's own read path (a write-readability failure — #377 —
         distinct from a fetch failure: the network worked, the write
         didn't land somewhere this process's own read path can see)
+    4   no pricing feed: ``ips.yaml`` did not load, or the chain or the rate
+        was not fetched and read back (#541)
+    5   the chain was fetched and read back, and lists none of the held,
+        unexpired contracts (#542)
+
+A chain that lists some held contracts and not others is not a failure: the
+log counts the missing ones and the app prices them on an older quote, which
+it says. A book that cannot be read, or holds nothing unexpired, leaves the
+check unmade.
 
 FRED's VIXCLS series publishes with a lag, so an early-morning run
 reporting exit 1 with only the VIX-derived series unavailable is a
 plausible *normal* state, not an incident by itself — a caller consuming
-this exit code should treat 0 and 1 alike and escalate only on sustained
-1s or any 2 or 3.
+this exit code should treat 0 and 1 alike and escalate on sustained 1s or
+any other code.
 
-If ``REFRESH_HEARTBEAT_URL`` is set, this job pings it on exit 0 and 1
-(exit 2 and 3 do not ping — see ``deltadewa.heartbeat``).
+If ``REFRESH_HEARTBEAT_URL`` is set, this job pings it on exit 0 and 1 only
+(see ``deltadewa.heartbeat``).
 
 A note on ``as_of``: it is the *source series'* observation date, not when
 this job ran — a Saturday run fetching Friday's close reports
@@ -90,8 +108,8 @@ folder) join the run. Without one neither is fetched. After a live chain
 fetch the job also appends a small daily record to
 ``<exports-dir>/chain-history/`` (``deltadewa.marketdata.chain_history``):
 the held contracts' quotes, fixed market points and the rate. The app reads
-it back as its last good prices, so it is what survives a restore. That
-step is logged and never changes the exit code.
+it back as its last good prices, so it is what survives a restore. Writing
+that record is logged and never changes the exit code.
 """
 
 from __future__ import annotations
@@ -101,13 +119,13 @@ import logging
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.heartbeat import ping
 from deltadewa.ips_config import (
     NO_POLICY_MARKET_ENVIRONMENT,
-    IpsConfigError,
     load_ips_config,
 )
 from deltadewa.marketdata import (
@@ -121,6 +139,7 @@ from deltadewa.marketdata import (
 )
 from deltadewa.marketdata.chain_history import (
     append_daily_record,
+    listed_quote,
     read_held_contracts,
 )
 from deltadewa.marketdata.marketdata_chain import MARKETDATA_TOKEN_ENV
@@ -129,6 +148,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from deltadewa.marketdata import MarketDataProvider
+    from deltadewa.marketdata.chain import ChainSnapshot
     from deltadewa.marketdata.chain_history import HeldContract
 
 _logger = logging.getLogger(__name__)
@@ -144,6 +164,11 @@ _EXIT_OK: Final[int] = 0
 _EXIT_PARTIAL: Final[int] = 1
 _EXIT_FETCH_FAILED: Final[int] = 2
 _EXIT_WRITE_UNREADABLE: Final[int] = 3
+_EXIT_NO_PRICING_FEED: Final[int] = 4
+_EXIT_NO_HELD_LISTED: Final[int] = 5
+
+#: The two series the book is priced from.
+_FEED_SERIES: Final = ("chain", "rate")
 
 
 def _series(
@@ -286,6 +311,48 @@ def refresh_all(
     return live, len(series)
 
 
+@dataclass(frozen=True)
+class ReadBack:
+    """What a read through the app's own path found.
+
+    Attributes:
+        verified: The series that read back, in fetch order.
+        held: How many held, unexpired contracts the chain was checked for;
+            ``0`` when there was nothing to check or no chain read back.
+        unlisted: How many of those the chain does not list.
+
+    """
+
+    verified: tuple[str, ...]
+    held: int = 0
+    unlisted: int = 0
+
+    @property
+    def none_listed(self) -> bool:
+        """Whether the chain lists not one of the held contracts."""
+        return 0 < self.held == self.unlisted
+
+
+def _check_held(
+    snapshot: ChainSnapshot,
+    held: Sequence[HeldContract],
+) -> tuple[int, int]:
+    """Count the held, unexpired contracts, and those the chain lacks.
+
+    A contract at or past its expiry on the chain's session is left out: no
+    chain lists it, and an unsettled lot must not fail every run.
+    """
+    live = [c for c in held if c.expiry > snapshot.session_date]
+    unlisted = sum(listed_quote(snapshot, c) is None for c in live)
+    if unlisted:
+        _logger.warning(
+            "chain: %d of %d held contracts are not listed",
+            unlisted,
+            len(live),
+        )
+    return len(live), unlisted
+
+
 def verify_read_back(
     cache_dir: Path,
     symbol: str,
@@ -293,7 +360,8 @@ def verify_read_back(
     *,
     skew_lookback_days: int,
     rate_series: str | None = None,
-) -> tuple[str, ...]:
+    held: Sequence[HeldContract] = (),
+) -> ReadBack:
     """Confirm each just-refreshed series reads back through the app's own path.
 
     Builds a **separate**, read-only ``CboeFredProvider`` over the same
@@ -326,14 +394,16 @@ def verify_read_back(
             ``None``; see ``_series``.
         live: The series names and ``fetched_at`` timestamps
             ``refresh_all`` reported as freshly written.
+        held: The book's contracts, to look for on the chain read back
+            (#542); empty when the book was not read or holds nothing.
 
     Returns:
-        The subset of *live*'s names that verified, in *live*'s
-        iteration order.
+        The names of *live* that verified, in *live*'s iteration order, and
+        what the chain lists of *held*.
 
     """
     if not live:
-        return ()
+        return ReadBack(())
 
     reader = CboeFredProvider(cache_dir=cache_dir, read_only=True)
     fetch_by_name = dict(
@@ -346,6 +416,7 @@ def verify_read_back(
     )
 
     verified: list[str] = []
+    snapshot: ChainSnapshot | None = None
     for name, recorded_fetched_at in live.items():
         fetch = fetch_by_name[name]
         try:
@@ -362,6 +433,8 @@ def verify_read_back(
             and read_fetched_at >= recorded_fetched_at
         ):
             verified.append(name)
+            if name == "chain":
+                snapshot = observation.value
             _logger.info(
                 "%s: read-back verified (%s)",
                 name,
@@ -376,7 +449,10 @@ def verify_read_back(
                 read_fetched_at,
                 observation.source,
             )
-    return tuple(verified)
+    if snapshot is None:
+        return ReadBack(tuple(verified))
+    checked, unlisted = _check_held(snapshot, held)
+    return ReadBack(tuple(verified), held=checked, unlisted=unlisted)
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -438,6 +514,22 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _held_contracts(exports_dir: Path) -> tuple[HeldContract, ...] | None:
+    """Read the book's contracts, or ``None`` when it cannot be read.
+
+    Never fatal: the job's work is the market data.
+    """
+    try:
+        return read_held_contracts(exports_dir / _BOOK_FILENAME)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        _logger.warning(
+            "could not read the book, so its contracts are neither recorded "
+            "nor checked against the chain: %s",
+            exc,
+        )
+        return None
+
+
 def record_chain_history(
     cache_dir: Path,
     symbol: str,
@@ -477,19 +569,9 @@ def record_chain_history(
                     rate_series,
                     exc,
                 )
-        held: tuple[HeldContract, ...] | None
-        try:
-            held = read_held_contracts(exports_dir / _BOOK_FILENAME)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            _logger.warning(
-                "chain history: could not read the book, recording market "
-                "points only: %s",
-                exc,
-            )
-            held = None
         written = append_daily_record(
             snapshot,
-            held,
+            _held_contracts(exports_dir),
             exports_dir / _CHAIN_HISTORY_DIRNAME,
             rate=rate,
             rate_series=rate_series,
@@ -512,10 +594,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     within-TTL cache hit must never stand in for this job having run.
 
     Returns:
-        Process exit code — see the module docstring's table: ``0``
-        every series refreshed live and read back, ``1`` some did,
-        ``2`` no series fetched live at all, ``3`` at least one fetched
-        live but none of it read back (a write-readability failure).
+        Process exit code — see the module docstring's table.
 
     """
     logging.basicConfig(level=logging.INFO)
@@ -523,11 +602,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         ips_config = load_ips_config(args.ips_path)
-    except IpsConfigError as exc:
-        _logger.warning(
-            "%s unavailable, using the default TTL and fetching NO pricing "
-            "feed (the chain and the rate need its pricing_feed section): %s",
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        # Not IpsConfigError alone: a blank number raises TypeError, and an
+        # escape here exits 1, which reads as a partial run (#541).
+        _logger.error(
+            "%s did not load, using the default TTL and fetching NO pricing "
+            "feed (the chain and the rate need its pricing_feed section): "
+            "%s: %s",
             args.ips_path,
+            type(exc).__name__,
             exc,
         )
         ips_config = None
@@ -576,13 +659,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         _logger.info("Fetched %d/%d series live", len(live), total)
 
-        verified = verify_read_back(
+        read_back = verify_read_back(
             cache_dir,
             symbol,
             live,
             skew_lookback_days=skew_lookback_days,
             rate_series=rate_series,
+            held=(
+                (_held_contracts(args.exports_dir) or ())
+                if "chain" in live
+                else ()
+            ),
         )
+        verified = read_back.verified
         _logger.info(
             "Verified %d/%d fetched series read back through the app's "
             "own path",
@@ -624,30 +713,56 @@ def main(argv: Sequence[str] | None = None) -> int:
             exc,
         )
 
-    if len(verified) == total:
-        exit_code = _EXIT_OK
-    elif verified:
-        exit_code = _EXIT_PARTIAL
-    elif live:
-        exit_code = _EXIT_WRITE_UNREADABLE
-    else:
-        exit_code = _EXIT_FETCH_FAILED
-
-    if exit_code in (_EXIT_OK, _EXIT_PARTIAL):
-        ping(os.environ.get(_HEARTBEAT_ENV_VAR), label="refresh")
-    elif exit_code == _EXIT_WRITE_UNREADABLE:
-        _logger.warning(
-            "refresh: fetched %d series live but none read back through "
-            "the app's own path, skipping heartbeat ping so it stays "
-            "visible instead of masking a real outage",
-            len(live),
-        )
-    else:
-        _logger.warning(
-            "refresh: total failure, skipping heartbeat ping so it stays "
-            "visible instead of masking a real outage",
-        )
+    exit_code = _exit_code(read_back, live=len(live), total=total)
+    _finish(exit_code)
     return exit_code
+
+
+def _exit_code(read_back: ReadBack, *, live: int, total: int) -> int:
+    """Return the run's exit code: see the module docstring's table.
+
+    Nothing fetched, or nothing readable, is said first: it explains the rest.
+    A chain that lists no held contract is said before a missing rate: it is
+    the one a re-run is unlikely to mend.
+    """
+    verified = read_back.verified
+    if not live:
+        return _EXIT_FETCH_FAILED
+    if not verified:
+        return _EXIT_WRITE_UNREADABLE
+    if read_back.none_listed:
+        return _EXIT_NO_HELD_LISTED
+    if not all(name in verified for name in _FEED_SERIES):
+        return _EXIT_NO_PRICING_FEED
+    return _EXIT_OK if len(verified) == total else _EXIT_PARTIAL
+
+
+#: What the log says beside a withheld ping, per failing exit code.
+_NO_PING: Final[Mapping[int, str]] = {
+    _EXIT_FETCH_FAILED: "total failure",
+    _EXIT_WRITE_UNREADABLE: (
+        "series were fetched live but none read back through the app's own path"
+    ),
+    _EXIT_NO_PRICING_FEED: (
+        "no pricing feed: ips.yaml did not load, or the chain or the rate "
+        "was not fetched and read back"
+    ),
+    _EXIT_NO_HELD_LISTED: "the chain lists none of the held contracts",
+}
+
+
+def _finish(exit_code: int) -> None:
+    """Ping the heartbeat on success, or say why it is not pinged."""
+    why = _NO_PING.get(exit_code)
+    if why is None:
+        ping(os.environ.get(_HEARTBEAT_ENV_VAR), label="refresh")
+        return
+    _logger.warning(
+        "refresh: FAILED (exit %d), %s; skipping heartbeat ping so it stays "
+        "visible instead of masking a real outage",
+        exit_code,
+        why,
+    )
 
 
 if __name__ == "__main__":

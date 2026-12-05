@@ -647,8 +647,8 @@ two expiries at one strike share one ROLL NOW run.
 | Market-environment series | | past their TTL | fresh |
 | Compliance row FAIL | weeks 1 to N-1 "BREACH"; from week N "DECISION NEEDED" (B6) | | accepted: one quiet line, B6 |
 | Compliance row unmeasured | | INCOMPLETE, unless the feed item explains it | |
-| Roll | ROLL NOW; EXPIRED and unsettled (an EXPIRY item) | ROLL BY (with its date); DELAY; REVIEW | CHECKED; HOLD; MONITOR |
-| Short put graded ROLL with no plan (#495) | | "no standalone roll: decide with its structure" | |
+| Roll | ROLL NOW; EXPIRED and unsettled (an EXPIRY item) | ROLL BY (with its date); DELAY; REVIEW | ON BREACH; CHECKED; HOLD; MONITOR |
+| Short put whose own trigger fired, with no plan (#495) | | "no standalone roll: decide with its structure" | |
 | Decision verdict | attached to the breach item it explains (B2) | MONETIZE with no breach | MAINTAIN with no breach |
 | Convexity cliff | | runway at or under `cliff_review_days`, deadline = cliff date | outside |
 | Hedge triggers | | delta-ratio or gamma ACTION | OK, MONITOR. Theta, expiry and rally duplicate carry and roll, so they are never queued |
@@ -761,7 +761,7 @@ once (`app/legend.py`), is used in the page header and the digest footer:
 
 | Family | Do this | Worth a look | Nothing needs you |
 |---|---|---|---|
-| Roll verdict and action | ROLL NOW; EXPIRED unsettled | ROLL BY; DELAY; REVIEW; ROLL with no plan | CHECKED; HOLD; MONITOR |
+| Roll verdict and action | ROLL NOW; EXPIRED unsettled | ROLL BY; DELAY; REVIEW; ROLL with no plan | ON BREACH; CHECKED; HOLD; MONITOR |
 | Compliance | FAIL (BREACH, DECISION NEEDED) | INCOMPLETE | PASS; accepted |
 | Market timing | | MONETIZE (no breach); INSUFFICIENT DATA (not feed-caused) | MAINTAIN |
 | Feed | PRICING FEED DOWN; not priced | a leg not measured; market series stale | fetched; last good inside the limit |
@@ -1361,6 +1361,29 @@ those stay. The checklist says so.
 **B10, the cold-reader bar is not met.** The counts are in
 `docs/implementation-plan.md`, "Batch 9c". The wording it found was fixed;
 what needed more than wording is filed. #558 holds the plan to meet the bar.
+
+# As built (queue and feed honesty, #564, #567)
+
+**Decided 2026-12-05, no hysteresis.** Crash convexity is one reading of the
+whole book, and its trigger is copied onto every leg, so one shortfall read as
+several things to do.
+
+- The convexity trigger resolves to **ON BREACH**, not ROLL NOW
+  (`roll_planner`). It outranks CHECKED and yields to DELAY, ROLL BY and ROLL
+  NOW. Every surface takes the action from `leg_action`, so none has a rule of
+  its own.
+- ON BREACH makes no queue item, run or `roll_now_keys` entry. The breach item
+  holding the below-floor convexity row points to the Roll plan.
+- Trigger readings and verdicts are unchanged: a ROLL badge can sit beside ON
+  BREACH, and the action says why there is no roll.
+- Rule 2's REVIEW band still rolls when convexity is outside the band. That is
+  the rally rule's own condition, so such a leg keeps its ROLL NOW.
+- A window opening on a closed day reads ROLL BY until its first trading day.
+  The time trigger's reading does not move (#470).
+- Short legs are queued for their own time and rally triggers only.
+- Both pages' roll answers say how many legs read ON BREACH. With no other
+  roll asked they read "Not on their own triggers", never "No".
+- Weekly snapshots already written are not rewritten.
 
 # Unfiled candidate issues from 9c.1
 

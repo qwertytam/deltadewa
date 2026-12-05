@@ -696,7 +696,7 @@ _CONVEXITY_OUT = _CONVEXITY_BELOW
         pytest.param(
             _RALLY_MONITOR,
             _CONVEXITY_OUT,
-            RollAction.ROLL_NOW,
+            RollAction.ON_BREACH,
             id="MONITOR-band-x-convexity-out",
         ),
         pytest.param(
@@ -747,11 +747,10 @@ def test_four_rally_bands_by_convexity_matrix(
 
     Time trigger held clear (``_DAYS_CLEAR``) so only the rally x convexity
     interaction is on test. ``CHECKED`` is reachable from exactly one
-    cell -- REVIEW-band rally with convexity in band --
-    and a convexity-below-floor reading escalates every other cell to
-    ``ROLL_NOW`` regardless of how mild the rally is, because the
-    convexity trigger fires ``ROLL`` in its own right and ``max()`` picks
-    it up (#408's second legitimate ground for a rally ``ROLL_NOW``).
+    cell -- REVIEW-band rally with convexity in band.
+    Below the floor, a REVIEW-band rally is ``ROLL_NOW`` because Rule 2's own
+    condition fails; a rally under that band asks nothing, and the book's
+    shortfall alone is ``ON_BREACH``, never a roll of this leg (#564).
     """
     _force_convexity(monkeypatch, convexity_pct)
     portfolio = _portfolio_with(_put_rallied_by(rally_pct, _DAYS_CLEAR))

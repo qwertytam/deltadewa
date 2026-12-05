@@ -24,6 +24,15 @@ mistyped trade can be fixed.
 holds a grouping, or a correction of a strike, expiry or quantity. See RUNBOOK
 §4. No saved file needs converting to deploy this.
 
+A convexity shortfall is one thing to do, and the refresh job fails when it
+brought no usable prices.
+
+**Before deploying:** the refresh heartbeat can now go overdue where it stayed
+green. A night with no chain or no rate, a missing `MARKETDATA_TOKEN`, or an
+`ips.yaml` that does not load exits `4` without a ping, and a chain listing
+none of the held contracts exits `5` (RUNBOOK §11, §13). The crontab line
+needs no change.
+
 ### Added
 
 - **Group lots into a structure** on `/design`'s Positions table, and ungroup
@@ -39,6 +48,23 @@ holds a grouping, or a correction of a strike, expiry or quantity. See RUNBOOK
 
 ### Changed
 
+- **A book-level crash-convexity shortfall is one queue item**, the breach
+  decision, which points to the Roll plan. It is no longer a ROLL NOW on every
+  long put (#564). A leg that only the shortfall asks about reads the new
+  action **ON BREACH** on the Roll plan, the Roll status table, `/monitor` and
+  the digest, and does not make the next roll date "due now". Trigger
+  readings, targets, costs and compliance grades are unchanged.
+- A leg's own queue item comes from its own time and rally triggers: a leg in
+  the review buffer reads ROLL BY its date even with convexity below the band.
+  A rally in its review band with convexity below still reads ROLL NOW, which
+  is that rule's own condition (#567).
+- A roll window opening on a weekend or holiday reads ROLL BY until its first
+  trading day, then ROLL NOW (#567).
+- A short leg is queued only for its own time or rally trigger.
+- `/monitor` and the Roll plan answer "Do any legs need rolling?" the same way
+  when only the convexity shortfall asks, instead of `/monitor` saying "No".
+- Import takes the file chosen last, shows its name, refuses an unsupported
+  type when chosen, and reports which file it read and how many lots (#502).
 - The Roll plan says which expiry and how many contracts its target strike and
   roll-up cost assume, each leg's new strike in a structure, and that a later
   expiry's cost is not worked out; the Roll status table says the same (#556, in
@@ -53,6 +79,12 @@ holds a grouping, or a correction of a strike, expiry or quantity. See RUNBOOK
 
 ### Fixed
 
+- The refresh job no longer reports success, or pings its heartbeat, when
+  `ips.yaml` did not load or the chain or rate was not fetched (exit `4`,
+  #541), or when the chain it fetched lists none of the held, unexpired
+  contracts (exit `5`, #542). Some missing is a warning with the count.
+- Import no longer re-reads an earlier upload after a server file is chosen
+  (#501).
 - Realized carry: a trade whose date puts its cash and its lot on different
   sides of a weekly mark now marks the periods on both sides as not
   reconcilable; one side could read clean (#487).

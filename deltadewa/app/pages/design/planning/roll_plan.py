@@ -27,6 +27,7 @@ from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
+from deltadewa.app.queue_block import on_breach_sentence
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
 
@@ -234,6 +235,8 @@ def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
     now = sum(r.action is RollAction.ROLL_NOW for r in records)
     dated = sum(r.action is RollAction.ROLL_BY for r in records)
     deferred = sum(r.action is RollAction.DELAY for r in records)
+    on_breach = sum(r.action is RollAction.ON_BREACH for r in records)
+    acting = f" {on_breach_sentence(on_breach, more=True)}" if on_breach else ""
     asks = [
         f"{count} {'leg' if count == 1 else 'legs'} {phrase}"
         for count, phrase in (
@@ -245,10 +248,21 @@ def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
     ]
     unread = f" {lots_not_priced(unpriced)}: not checked." if unpriced else ""
     if asks:
-        return f"Yes: {', '.join(asks)}.{unread}"
+        return f"Yes: {', '.join(asks)}.{acting}{unread}"
     if deferred:
         noun = "leg" if deferred == 1 else "legs"
-        return f"Not yet, but watch: {deferred} {noun} deferred.{unread}"
+        return (
+            f"Not yet, but watch: {deferred} {noun} deferred.{acting}{unread}"
+        )
+    if on_breach:
+        shortfall = on_breach_sentence(on_breach)
+        # A leg the plan has nothing for can still have fired its own.
+        if any(r.action is None and r.own_trigger_fired for r in records):
+            return (
+                "Not yet, but watch: a leg with its own trigger fired has no "
+                f"roll decided, below. {shortfall}{unread}"
+            )
+        return f"Not on their own triggers. {shortfall}{unread}"
     # A leg graded REVIEW or ROLL with no action, or one still HOLD because
     # its condition could not be checked, is not a "no".
     if any(
@@ -289,12 +303,16 @@ def _roll_plan_panel_view(
         "gamma/theta judgement defers one that is warranted (DELAY), and "
         "a trigger whose own action is conditional — the rally REVIEW "
         "band — can have that condition come back false, in which case no "
-        "roll is warranted at all (CHECKED). A leg in the review buffer "
+        "roll is warranted at all (CHECKED). A convexity shortfall is the "
+        "whole book's, so it asks for no roll of a leg on its own: the leg "
+        "reads ON BREACH, the shortfall is one decision on the compliance "
+        "breach, and the target here is what acting on it by rolling would "
+        "look like. A leg in the review buffer "
         "before the roll window, approaching it but not yet inside it, is "
         "due rather than overdue: it reads ROLL BY the date the window "
         "opens (and, when the market is closed that day, the first trading "
-        "day after it), and ROLL NOW is kept for a trigger that has reached "
-        "ROLL. "
+        "day after it), and reads ROLL NOW from that window's first trading "
+        "day. "
         "Each says why in the reasoning cell. Legs that get no "
         "recommendation of their own — short legs of a spread, non-puts, "
         "expired legs — are still listed, greyed, with the reason: a leg "

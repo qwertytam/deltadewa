@@ -350,9 +350,9 @@ prices after the app restarts." The restart takes a few seconds.
 The chain is the **last fully closed session**: on a trading day after 09:30
 New York that is yesterday's close; over a weekend it is Thursday's until
 Monday 09:30. The header says which close the book is priced on. A missing or
-rejected token is a failed `chain` series (exit `1`, the heartbeat still
-pings) whose log line names the cause; the book then prices on the last good
-close.
+rejected token is a failed `chain` series (exit `4`, no heartbeat ping, §11),
+and the log's `live fetch failed (…)` or `chain: FAILED` line names the cause;
+the book then prices on the last good close.
 
 **Where each lot's IV comes from.** One source per lot, the first that has
 it. The Market data panel's "From" column names it.
@@ -398,10 +398,10 @@ Stale market-environment readings (VIX, SKEW) and a dividend yield due for
 review are said in the header and the digest. They do **not** set `/health`
 to `degraded`.
 
-A feed that is only partly down does not stop the dead-man's-switch pings:
-the refresh job pings on a partial run (exit `1`, §11). A **total** outage
-(every series failed, exit `2`) pings nothing, and the refresh heartbeat
-alarms (§13).
+A market reading that is down does not stop the dead-man's-switch pings: the
+refresh job pings on a partial run (exit `1`, §11). A run with no pricing
+feed (exit `4`), a chain listing none of your contracts (`5`) or a total
+outage (`2`) pings nothing, and the refresh heartbeat alarms (§13).
 
 **The emergency override.** For a feed number you know is wrong, never as a
 routine. On `/design`, **Market data**, open **Emergency override**: pick the
@@ -913,6 +913,7 @@ curl http://<new-tailscale-ip>:8050/health   # state_loaded should be true
 # refresh by hand (§11), then restart the app so it reads the cache (it reads
 # it once, at start). A refresh exit of 1 is normal when FRED's VIXCLS lags
 # (§11), so read the market_data.series qualities, not just the exit code.
+# Exit 4 or 5 is not normal: the book got no new prices (§11).
 # Then check `pricing`: priced true, priced_session the latest close. Check
 # boot_wiring.ips_loaded.ok too (§12, #309): /health returns 200 even when
 # degraded, by design, so 200 alone doesn't confirm the restored
@@ -1761,8 +1762,8 @@ already cached (a weekend, a holiday, a second run the same day) no chain
 request is made: the log says `no chain request made`, the entry's
 `fetched_at` moves to now, and the series counts as refreshed. To ask again
 anyway (the vendor corrected a session you hold), add `--refetch-chain` to
-the refresh command. A chain download failing is a partial run (exit `1`): it
-does not stop the other series or the heartbeat. After a live chain fetch the
+the refresh command. A chain or rate that does not arrive fails the run (exit
+`4`, no ping): it does not stop the other series. After a live chain fetch the
 job appends the session to `exports/chain-history/`; a failure there is
 logged and never changes the exit code. What the book is priced on, and when
 the app reads it, is §4.1: the app reads once, when it starts, so a refresh
@@ -1802,19 +1803,42 @@ command above is a documented diagnosis, not a guess:
 |Exit|Meaning|Files/cache written?|Heartbeat pinged?|
 |---|---|---|---|
 |`0`|Every series refreshed live and read back through the app's own path (#377)|Data cache (every series) + refresh manifest (#378)|Yes|
-|`1`|Some series refreshed+verified live, some did not (partial — routine for FRED's VIXCLS lag)|Data cache (the series that succeeded) + refresh manifest|Yes|
-|`2`|No series fetched live at all (a fetch failure)|No data cache writes this run — refresh manifest still written, recording an empty series list|No|
+|`1`|Some series refreshed+verified live, some did not, with the chain and the rate among those that did (partial — routine for FRED's VIXCLS lag)|Data cache (the series that succeeded) + refresh manifest|Yes|
+|`2`|No series fetched live at all (a fetch failure)|No data cache writes this run — refresh manifest still written, recording an empty series list (not if the run stopped on an unexpected error)|No|
 |`3`|At least one series fetched live, but none of it reads back through the app's own read path (#377, a write-readability failure — distinct from exit 2: the network worked, the write didn't land somewhere this process's own read path can see)|Data cache write happened but couldn't be confirmed readable + refresh manifest|No|
+|`4`|No pricing feed (#541): `config/ips.yaml` did not load, or the chain or the rate was not fetched and read back|The series that succeeded (and chain history, if the chain was one) + refresh manifest|No|
+|`5`|The chain was fetched and read back, and lists **none** of the held, unexpired contracts (#542)|The series that succeeded + chain history + refresh manifest|No|
 
 See `deltadewa/marketdata/refresh.py`'s module docstring for the
 authoritative version of this table.
 
-**A chain that never works does not trip the dead-man's switch.** A missing or
-rejected `MARKETDATA_TOKEN` leaves the `chain` series failing
-every night: exit `1`, and the heartbeat still pings. The PRICING FEED DOWN
-alarm catches it once the prices are past `feed_down_after_sessions`
-(`/health` `degraded`, §12). Sooner than that, look after any deploy, and
-weekly, for `chain: NOT refreshed` in `logs/refresh.log`.
+**What a failed refresh looks like.** `logs/refresh.log` holds a
+`refresh: FAILED (exit n), <why>; skipping heartbeat ping` line, followed by
+the output of the cron line's restart (`grep 'refresh: FAILED'
+logs/refresh.log`), and the refresh heartbeat goes overdue (§13). The app is
+still restarted and prices on the last good close. A run that stopped on an
+unexpected error says `refresh: run FAILED unexpectedly` instead. Neither line
+means the job never ran: read the compose error in the log.
+
+- **Exit `4`.** If the log says `did not load`, fix `config/ips.yaml` (the
+  error is on that line), then rebuild and check it (§5, "IPS policy file").
+  Otherwise look for `live fetch failed (…)`, `chain: FAILED` or
+  `chain: NOT refreshed`, or the same for `rate`: a missing or rejected
+  `MARKETDATA_TOKEN`, the vendor down, or FRED down. One bad night raises this
+  too; run the refresh again by hand before looking further. This is the job's
+  report on one run, not the pages' **PRICING FEED DOWN** alarm (§4.1).
+- **Exit `5`.** The log says `n of n held contracts are not listed`. The chain
+  arrived but cannot price the book: a truncated response, a narrower expiry or
+  strike window at the vendor, or a changed symbol root. Check the book's
+  contracts under **Positions**, then run the refresh with `--refetch-chain`.
+- **After a re-run by hand succeeds**, `docker compose restart app`: the app
+  reads prices once, at start.
+- **Some contracts missing** is not a failure: the log says
+  `k of n held contracts are not listed`, and those lots price on an older
+  quote, which the pages say.
+
+A book that cannot be read (`could not read the book`) is not checked against
+the chain, and never fails the run by itself.
 
 **Weekly digest exit codes** — a manual `echo $?` after the command above
 is a documented diagnosis, not a guess:
@@ -1967,16 +1991,19 @@ period of 1 week), grace 1 day; backup
 also runs nightly, at 03:30).
 
 - **REFRESH overdue**: the market-data refresh hasn't produced even a
-  partial success (exit 0 or 1) within the grace window — either the cron
-  entry itself stopped firing, CBOE/FRED have been unreachable for longer
-  than a routine early-morning lag (exit 2), or every series fetched live
-  but none of it read back through the app's own read path (exit 3,
-  #377 — a write-readability failure, distinct from a fetch failure).
+  success (exit 0 or 1) within the grace window — either the cron entry
+  itself stopped firing, CBOE/FRED have been unreachable for longer than a
+  routine early-morning lag (exit 2), every series fetched live but none of
+  it read back through the app's own read path (exit 3, #377 — a
+  write-readability failure, distinct from a fetch failure), no pricing feed
+  arrived (exit 4: `ips.yaml`, the chain or the rate), or the chain lists
+  none of the held contracts (exit 5).
   Check `~/deltadewa/logs/refresh.log`, then run §11's refresh command by
   hand and read its exit code (`echo $?`; see §11's exit-code table:
   0/1 partial-or-full success and read-back-verified, 2 total fetch
   failure, 3 fetched but unreadable back through this process's own read
-  path).
+  path, 4 no pricing feed, 5 no held contract on the chain). After a run that
+  succeeds, `docker compose restart app` so the pages read what it fetched.
 - **DIGEST overdue**: the weekly email did not send. This is the
   dangerous one — an overdue digest reads exactly like "a quiet week, no
   news," which is precisely why the design pings only on a *confirmed*

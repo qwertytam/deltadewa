@@ -66,7 +66,9 @@ A **roll** replaces an option before it loses its value as protection. On a
 roll item, **Open on /design** goes to the **Roll plan**
 (`/design#section-roll-plan`), which gives the replacement strike and what
 rolling costs. In its Action column, **ROLL NOW** and **ROLL BY** ask for a
-roll. **DELAY** means one is warranted but not worth making yet, and a roll
+roll. **ON BREACH** asks for nothing on its own: the book is short of
+protection overall, which is the one decision on its breach item.
+**DELAY** means one is warranted but not worth making yet, and a roll
 item that reads **Review** followed by an option is a check the program could
 not make: note either. The plan shows a strike and cost for a spread even when
 no row asks.

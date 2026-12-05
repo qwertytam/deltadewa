@@ -2,8 +2,8 @@
 
 Converts the HOLD/MONITOR/REVIEW/ROLL verdict produced by
 :func:`~deltadewa.analysis.roll_status.evaluate_roll_status` into a
-concrete :class:`RollAction` (ROLL_NOW, ROLL_BY, DELAY, CHECKED, or HOLD)
-for each long protective put.
+concrete :class:`RollAction` (ROLL_NOW, ROLL_BY, DELAY, ON_BREACH, CHECKED,
+or HOLD) for each long protective put.
 
 A leg's action is **the most urgent of what each of its three triggers
 resolves to** (:func:`leg_action`), and the rationale names the trigger that
@@ -11,6 +11,12 @@ produced it, never one that merely shares the leg's verdict (#461). Before
 that, a buffer-zone time REVIEW, with a rally REVIEW beside it, was handed to
 the rally trigger's "no roll" sentence beside a ROLL NOW, because the two
 REVIEWs compared equal.
+
+**The convexity trigger asks for no roll of its own** (#564, #567). Crash
+convexity is one reading of the whole book, so a shortfall copied onto every
+leg read as several things to do, and a ROLL NOW from it hid the date a leg's
+own time trigger gave. It resolves to :attr:`RollAction.ON_BREACH`: the one
+thing to decide is the compliance breach. Its reading stays ``ROLL``.
 
 Two things can stop a fired trigger from becoming a roll now, and they are
 different judgements:
@@ -33,6 +39,7 @@ different judgements:
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeVar
 
@@ -48,6 +55,7 @@ from deltadewa.analysis.roll_status import (
     RollStatusRecord,
     RollTriggerName,
     RollVerdict,
+    TriggerReason,
     driving_trigger,
     estimate_roll_up_cost,
     evaluate_roll_status,
@@ -79,10 +87,10 @@ if TYPE_CHECKING:
 class RollAction(StrEnum):
     """Recommended action for a long put position.
 
-    Actions in increasing order of urgency are HOLD, CHECKED, DELAY, ROLL_BY,
-    ROLL_NOW. :data:`_ACTION_URGENCY` is the one place that order is
-    written, because a leg's action is the most urgent of what each of its
-    triggers resolves to (:func:`leg_action`).
+    Actions in increasing order of urgency are HOLD, CHECKED, ON_BREACH,
+    DELAY, ROLL_BY, ROLL_NOW. :data:`_ACTION_URGENCY` is the one place that
+    order is written, because a leg's action is the most urgent of what each
+    of its triggers resolves to (:func:`leg_action`).
 
     This scale is reduced once, per leg, there. The digest's worst-verdict
     line and its crossing reduce
@@ -127,6 +135,14 @@ class RollAction(StrEnum):
     convexity target is no longer met") — see :func:`rally_review_cleared`.
     """
 
+    ON_BREACH = "ON_BREACH"
+    """Only the book's convexity shortfall asks for this leg (#564, #567).
+
+    No roll of its own: the shortfall is one decision, on the compliance
+    breach, and the roll plan's target is what acting on it by rolling would
+    look like. Any time or rally trigger that asks for something outranks it.
+    """
+
     HOLD = "HOLD"
     """No trigger is active; no action needed."""
 
@@ -134,9 +150,10 @@ class RollAction(StrEnum):
 _ACTION_URGENCY: Final[dict[RollAction, int]] = {
     RollAction.HOLD: 0,
     RollAction.CHECKED: 1,
-    RollAction.DELAY: 2,
-    RollAction.ROLL_BY: 3,
-    RollAction.ROLL_NOW: 4,
+    RollAction.ON_BREACH: 2,
+    RollAction.DELAY: 3,
+    RollAction.ROLL_BY: 4,
+    RollAction.ROLL_NOW: 5,
 }
 
 
@@ -272,6 +289,8 @@ class RollPlanRecord:
             its structure's geometry (:func:`structure_target_strikes`), for
             every leg of a structure whose long put is planned; ``None``
             otherwise. The anchor's equals :attr:`target_strike`.
+        own_trigger_fired: Whether the leg's time or rally trigger reads
+            REVIEW or ROLL (:func:`own_trigger`).
 
     """
 
@@ -292,6 +311,7 @@ class RollPlanRecord:
     window_opens: date | None = None
     roll_cost_gap: str | None = None
     leg_target_strike: float | None = None
+    own_trigger_fired: bool = False
 
     @property
     def meets_convexity_target(self) -> bool | None:
@@ -808,7 +828,22 @@ def _excluded(
         gamma=record.position.option.gamma() * record.position.contract_size,
         theta=record.position.option.theta() * record.position.contract_size,
         rationale=reason,
+        own_trigger_fired=own_trigger(record) is not None,
     )
+
+
+def own_trigger(record: RollStatusRecord) -> TriggerReason | None:
+    """Return the leg's own trigger that asks something, ROLL before REVIEW.
+
+    Its time and rally triggers. The convexity trigger is the book's one
+    reading, copied onto every leg, and is queued once, as the breach (#564).
+    """
+    own = (record.time_trigger, record.rally_trigger)
+    for verdict in (RollVerdict.ROLL, RollVerdict.REVIEW):
+        for reading in own:
+            if reading.verdict is verdict:
+                return reading
+    return None
 
 
 def _exclusion_reason(
@@ -898,6 +933,11 @@ def leg_reason(
     status table still shows all three readings.
     """
     decided = leg_action(record, ips_triggers=ips_triggers)
+    if decided is not None and decided.action is RollAction.ON_BREACH:
+        return (
+            f"{_sentence(trigger_reading(record, 'convexity').reason)} No roll"
+            " of its own: decided once, on the compliance breach"
+        )
     if (
         decided is not None
         and decided.driver is not None
@@ -969,6 +1009,17 @@ def _roll_by_rationale(record: RollStatusRecord) -> str:
     return f"Time trigger: {_sentence(record.time_trigger.reason)} {by}"
 
 
+def _before_first_trading_day(record: RollStatusRecord) -> bool:
+    """Whether the roll window is open but has not yet had a trading day.
+
+    The record's own day: its maturity less its day count, which
+    :func:`~deltadewa.clock.days_between` counted in calendar dates.
+    """
+    maturity = record.position.option.maturity_date.date()
+    today = maturity - timedelta(days=record.days_to_maturity)
+    return today < first_trading_day(roll_window_opens(record))
+
+
 # One resolution per trigger: the action that trigger asks for, and why.
 _Resolution = tuple[RollAction, str]
 
@@ -984,6 +1035,10 @@ def _resolve_time(
     """
     verdict = record.time_trigger.verdict
     if verdict is RollVerdict.ROLL:
+        if _before_first_trading_day(record):
+            # The window opened on a day nothing trades on: still a date,
+            # not "now", until it can be acted on (#567).
+            return RollAction.ROLL_BY, _roll_by_rationale(record)
         return (
             RollAction.ROLL_NOW,
             f"Time trigger: {_sentence(record.time_trigger.reason)}",
@@ -1006,15 +1061,43 @@ def _resolve_time(
 
 
 def _resolve_convexity(record: RollStatusRecord) -> _Resolution | None:
-    """Below the band is ROLL_NOW; the trigger never grades REVIEW."""
+    """Below the band is ON_BREACH, never a roll of this leg (#564, #567).
+
+    The trigger grades ``ROLL`` or nothing; the reading is the whole book's,
+    so what it asks for is the one decision on the compliance breach.
+    """
     if record.convexity_trigger.verdict is not RollVerdict.ROLL:
         return None
-    floor = format_band_edge(record.convexity_target_min_pct, min_places=1)
-    shown = record.convexity.display()
-    return (
-        RollAction.ROLL_NOW,
-        f"Convexity {shown} below target minimum {floor}%.",
+    rationale = (
+        f"No roll of its own. {_shortfall(record)}, which is one decision, on"
+        f" the compliance breach. {_if_acting(record)}"
     )
+    return RollAction.ON_BREACH, rationale
+
+
+def _shortfall(record: RollStatusRecord) -> str:
+    """Say the book's convexity reading is under its floor."""
+    floor = format_band_edge(record.convexity_target_min_pct, min_places=1)
+    return (
+        f"Convexity {record.convexity.display()} below target minimum {floor}%"
+    )
+
+
+def _if_acting(record: RollStatusRecord) -> str:
+    """Say what re-striking this leg at its entry distance would do.
+
+    The plan's target restores the %OTM at entry, so it is above the held
+    strike only when the put is now further out of the money than it was.
+    """
+    drift = record.moneyness.drift_pct
+    if drift is None:
+        return "No entry spot is recorded, so it has no target strike."
+    if drift > 0:
+        return (
+            "If you act on it by rolling, the target strike, at this leg's"
+            " entry distance, is above the one held."
+        )
+    return "Re-striking it at its entry distance would not move its strike up."
 
 
 def _resolve_rally(record: RollStatusRecord) -> _Resolution | None:
@@ -1081,7 +1164,12 @@ def _also_note(
             "The rally trigger is also at REVIEW; convexity is in band, so it"
             " is not a reason to roll sooner."
         )
-    if name == "time" and action is RollAction.ROLL_BY:
+    if (
+        name == "time"
+        and action is RollAction.ROLL_BY
+        # A window that opened on a closed day is also dated, but is ROLL.
+        and record.time_trigger.verdict is RollVerdict.REVIEW
+    ):
         opens = roll_window_opens(record)
         return (
             "The time trigger is also in its review band; the"
@@ -1091,6 +1179,11 @@ def _also_note(
         return (
             "The time trigger is also in its review band, where a roll would"
             " be deferred."
+        )
+    if name == "convexity" and action is RollAction.ON_BREACH:
+        return (
+            f"{_shortfall(record)} as well: that breach is one decision of its"
+            " own."
         )
     verdict = record.time_trigger.verdict if name == "time" else None
     if verdict is None:
@@ -1326,6 +1419,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             window_opens=decision.window_opens,
             roll_cost_gap=cost_gap,
             leg_target_strike=leg_target,
+            own_trigger_fired=own_trigger(record) is not None,
         )
 
     return out

@@ -214,12 +214,19 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         RollAction.ROLL_BY: Word(
             "ROLL BY",
             _LOOK,
-            "replace the leg by the date shown, before its window opens",
+            "replace the leg by its date; not ROLL NOW until its window can "
+            "be traded",
         ),
         RollAction.DELAY: Word(
             "DELAY",
             _LOOK,
             "a roll is warranted but not worth making yet",
+        ),
+        RollAction.ON_BREACH: Word(
+            "ON BREACH",
+            _QUIET,
+            "no roll of its own: the book is short of convexity, which is "
+            "decided once on that breach",
         ),
         RollAction.CHECKED: Word(
             "CHECKED",

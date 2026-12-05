@@ -38,9 +38,9 @@ from deltadewa.analysis.roll_planner import (
     RollAction,
     leg_action,
     leg_action_rank,
+    own_trigger,
     rally_review_unchecked,
 )
-from deltadewa.analysis.roll_status import RollVerdict, verdict_reason
 from deltadewa.analysis.runs import (
     BREACH_MAY_BE_LONGER_NOTE,
     MAY_BE_LONGER_NOTE,
@@ -63,7 +63,9 @@ if TYPE_CHECKING:
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.analysis.quarterly_review import ReviewStatus
     from deltadewa.analysis.roll_planner import LegAction
-    from deltadewa.analysis.roll_status import RollStatusRecord
+    from deltadewa.analysis.roll_status import (
+        RollStatusRecord,
+    )
     from deltadewa.analysis.runs import Run
     from deltadewa.ips_config import IpsConvexity, IpsTriggers
     from deltadewa.portfolio.position import OptionPosition
@@ -431,6 +433,17 @@ def _may_be_longer(
     )
 
 
+#: Where the operator looks to see what acting on a convexity shortfall by
+#: rolling would mean. The shortfall is queued here once, never per leg (#564).
+ROLL_PLAN_NOTE: Final = (
+    "The Roll plan shows which legs, if any, would roll up if you act on "
+    "convexity"
+)
+#: The IPS key of the edge a short book is beyond: only that row can be acted
+#: on by rolling strikes up.
+_CONVEXITY_FLOOR_KEY: Final = "convexity.target_min_pct"
+
+
 def _breach_why(
     rows: Sequence[IpsComplianceRow],
     runs: Mapping[str, Run],
@@ -442,6 +455,12 @@ def _breach_why(
     a run may be longer than counted, that.
     """
     notes = list(extra)
+    if any(
+        row.direction is HedgeDirection.ADD
+        and row.band_key == _CONVEXITY_FLOOR_KEY
+        for row in rows
+    ):
+        notes.append(ROLL_PLAN_NOTE)
     if _may_be_longer(rows, runs):
         notes.append(BREACH_MAY_BE_LONGER_NOTE)
     return ". ".join([_readings(rows), *notes])
@@ -995,10 +1014,9 @@ def lot_keys_by_item(
 
 
 #: Actions that ask nothing of the reader on their own.
-_QUIET: Final = frozenset({RollAction.HOLD, RollAction.CHECKED})
-#: Verdicts a leg can carry that the plan makes no standalone action for, when
-#: it is short: the badge says a trigger fired, and the plan is its structure's.
-_UNPLANNED_VERDICTS: Final = frozenset({RollVerdict.ROLL, RollVerdict.REVIEW})
+_QUIET: Final = frozenset(
+    {RollAction.HOLD, RollAction.CHECKED, RollAction.ON_BREACH},
+)
 
 
 def _window_day(action: LegAction) -> int:
@@ -1047,11 +1065,11 @@ def _unplanned(
     legs: Sequence[RollStatusRecord],
     triggers: IpsTriggers,
 ) -> list[RollStatusRecord]:
-    """Return the legs graded for a roll that the plan makes no action for."""
+    """Return the legs a trigger of their own fired on, with no action."""
     return [
         record
         for record in legs
-        if record.verdict in _UNPLANNED_VERDICTS
+        if own_trigger(record) is not None
         and leg_action(record, ips_triggers=triggers) is None
     ]
 
@@ -1120,7 +1138,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
             # Two dates would otherwise read as two answers.
             reason = (
                 f"{reason} The date it is due by is the last session before "
-                "the window opens."
+                "the window's opening day."
             )
     elif action is RollAction.DELAY:
         level, what, by = Level.LOOK, f"Roll {label} later (deferred)", None
@@ -1171,7 +1189,11 @@ def _unplanned_item(
         key=key,
         level=Level.LOOK,
         what=f"No standalone roll for {label}: decide with its structure",
-        why=verdict_reason(unplanned[0]),
+        why=next(
+            reading.reason
+            for record in unplanned
+            if (reading := own_trigger(record)) is not None
+        ),
         by=None,
         since=None,
         weeks=None,

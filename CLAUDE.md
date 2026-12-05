@@ -583,6 +583,12 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
 - **A raise in the queue never costs the page or the digest.** `assemble_queue`
   returns a `QueueUnavailable` (rendered as a named line, never as "nothing
   needs you"); the digest is still built, sent and its heartbeat pinged.
+- **The convexity trigger queues no leg** (#564): it resolves to `ON_BREACH`,
+  and the one item is the compliance breach. A leg's item comes from its own
+  time and rally triggers.
+- **The refresh heartbeat means usable prices arrived** (#541, #542): no
+  policy, no chain, no rate or no held contract on the chain exits non-zero
+  and does not ping.
 - **Runs are per item key** (`roll:<structure tag, else the leg's id>`,
   `breach:<metric>`), never per label. The weekly snapshot's
   `roll_now_keys` feeds them; an item's weeks are the longest run, never the

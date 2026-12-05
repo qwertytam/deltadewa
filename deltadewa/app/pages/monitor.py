@@ -57,6 +57,8 @@ from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import InputOrigin
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.roll_planner import (
+    RollAction,
+    leg_action,
     leg_action_label,
     leg_reason,
     unplanned_note,
@@ -733,9 +735,9 @@ def _decisions_section(
                 "Each position's roll verdict, the roll plan's action beside "
                 "it (ROLL NOW, ROLL BY the date the roll window opens, "
                 "with the first trading day after it when the market is "
-                "closed that day, DELAY or CHECKED), and any monetization "
-                "already "
-                "recommended by the IPS schedule at the current mark.",
+                "closed that day, DELAY, CHECKED, or ON BREACH where only the "
+                "book's convexity shortfall asks), and any monetization "
+                "already recommended by the IPS schedule at the current mark.",
                 className="plain-language",
             ),
             html.Div(roll_rows, className="decision-list"),
@@ -1217,6 +1219,18 @@ def _answer(read: Callable[[], str]) -> str:
     return value
 
 
+def _on_breach_legs(portfolio: OptionPortfolio, ips_config: IpsConfig) -> int:
+    """Count the legs reading ON BREACH, as the Roll plan counts them."""
+    decided = (
+        leg_action(record, ips_triggers=ips_config.triggers)
+        for record in evaluate_roll_status(portfolio, ips_config)
+    )
+    return sum(
+        action is not None and action.action is RollAction.ON_BREACH
+        for action in decided
+    )
+
+
 def _numbers_by_key(
     app: ProgramDashApp,
     ips_config: IpsConfig,
@@ -1382,6 +1396,10 @@ def render(app: ProgramDashApp) -> html.Div:
                             roll_answer(
                                 queue(),
                                 unpriced_lots=len(portfolio.unpriced_legs),
+                                on_breach_legs=_on_breach_legs(
+                                    portfolio,
+                                    ips_config,
+                                ),
                             ),
                             _stale_mark(app, ips_config),
                             how="read",

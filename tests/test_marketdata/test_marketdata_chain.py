@@ -490,7 +490,7 @@ class TestTheRefreshJob:
         requested = [str(c.args[0]) for c in self.session.get.call_args_list]
         assert not any("delayed_quotes" in u for u in requested)
 
-    def test_without_the_token_it_is_a_partial_run_that_still_pings(
+    def test_without_the_token_the_run_fails_and_does_not_ping(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
@@ -498,8 +498,8 @@ class TestTheRefreshJob:
     ) -> None:
         code = self._run(tmp_path, monkeypatch, token=None)
 
-        assert code == 1
-        assert self.pinged
+        assert code == 4
+        assert not self.pinged
         assert "MARKETDATA_TOKEN is not set" in caplog.text
         assert not (tmp_path / "cache" / "mdchain_SPX.json").exists()
         assert _TOKEN not in caplog.text

@@ -500,6 +500,14 @@ body {
   background: #7a5ea8;
 }
 
+/* ON_BREACH (#564): nothing to do on this leg alone, and not "all clear"
+   either, since the book's breach is open. The unmeasured grey would read as
+   "not read", and CHECKED's green as fine, so it is a slate of its own. */
+
+.verdict-badge--on_breach {
+  background: #4a6274;
+}
+
 /* ROLL_BY (#461): a roll that is due but not overdue, dated to the day the
    roll window opens. It is the roll status table's REVIEW, as an action,
    so it takes REVIEW's orange: the same call in the same colour, one rung
