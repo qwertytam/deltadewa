@@ -57,7 +57,7 @@ class BookChange:  # pylint: disable=too-many-instance-attributes  # one field p
             effective date. Can precede ``recorded_at`` for a back-dated
             entry.
         kind: ``OPEN``, ``CLOSE`` or ``SETTLE`` for a fill; ``AMEND``,
-            ``DELETE`` or ``REPLACE`` for an edit.
+            ``DELETE``, ``REPLACE`` or ``GROUP`` for an edit.
         is_fill: Whether cash moved. A fill has a cash figure (possibly not
             captured); an edit never does.
         lot: The contract it concerned, e.g. ``PUT 4150 2027-08-13``, or

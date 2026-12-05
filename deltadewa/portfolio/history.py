@@ -30,7 +30,9 @@ Three record types
         ``/design``'s correction workflow keeps working, and any period
         containing one is reported as not reconcilable. That is the
         handbook's reconciliation break, caught at the moment it happens
-        rather than found at year-end.
+        rather than found at year-end. The exception is ``GROUP``, a
+        change of a lot's structure tag: it moves no contract and no
+        value, so it is no break.
     :class:`BookMark`
         One per program date: every open leg's model mark plus the
         inputs it was priced on, including how old the priced close was.
@@ -101,6 +103,9 @@ class EditKind(StrEnum):
     AMEND = "AMEND"
     DELETE = "DELETE"
     REPLACE = "REPLACE"
+    #: A lot's structure tag set or removed (#565). Contract, quantity and
+    #: entry data are unchanged.
+    GROUP = "GROUP"
 
 
 class CloseReason(StrEnum):
@@ -389,7 +394,7 @@ class BookEdit:  # pylint: disable=too-many-instance-attributes  # before/after 
 
     Attributes:
         event_id: Unique id.
-        kind: ``AMEND``, ``DELETE`` or ``REPLACE``.
+        kind: ``AMEND``, ``DELETE``, ``REPLACE`` or ``GROUP``.
         effective_date: The program trading date it was made on.
         recorded_at: When it was made (timezone-aware).
         written_by: The writing process's label (#355).

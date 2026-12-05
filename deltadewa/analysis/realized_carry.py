@@ -214,10 +214,12 @@ def _late_fill_breaks(
 
 
 def _edit_breaks(edits: Iterable[BookEdit]) -> list[str]:
+    # A GROUP edit changes which lots roll together, not what is held.
     return [
         f"book edited without a fill on {edit.effective_date} "
         f"({edit.kind.value}): {edit.detail}"
         for edit in edits
+        if edit.kind is not EditKind.GROUP
     ]
 
 

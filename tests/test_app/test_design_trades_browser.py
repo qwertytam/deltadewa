@@ -154,8 +154,9 @@ def _date(page: Page, selector: str, iso: str) -> None:
     page.keyboard.press("Enter")  # commits the typed date
 
 
-def _status(page: Page) -> str:
-    return page.inner_text("#mutation-status")
+def _status(page: Page, form: str) -> str:
+    """Return what the line beside *form*'s buttons says (#499)."""
+    return page.inner_text(f"#{form}-status")
 
 
 def _held_quantity(trade_app: TradeApp) -> int:
@@ -201,7 +202,7 @@ class TestClose:
 
         assert _held_quantity(trade_app) == 6
         assert _fills(trade_app) == [FillKind.CLOSE]
-        assert "Recorded: Close 4 of 10" in _status(page)
+        assert "Recorded: Close 4 of 10" in _status(page, "close")
         assert page.input_value("#close-fees") == ""
 
     def test_editing_after_the_review_withdraws_the_confirm(
@@ -235,7 +236,7 @@ class TestClose:
 
         page.click("#close-review")
         page.wait_for_function(
-            "document.getElementById('mutation-status').innerText"
+            "document.getElementById('close-status').innerText"
             ".includes('Fees is required')",
         )
         assert page.locator("#close-confirm-row[hidden]").count() == 1
@@ -362,7 +363,7 @@ class TestSettle:
         page.click("#settle-review")
 
         page.wait_for_function(
-            "document.getElementById('mutation-status').innerText"
+            "document.getElementById('settle-status').innerText"
             ".includes('Settlement date')",
         )
         assert _fills(trade_app) == []
@@ -510,7 +511,7 @@ class TestRoll:
         page.click("#roll-review")
 
         page.wait_for_function(
-            "document.getElementById('mutation-status').innerText"
+            "document.getElementById('roll-status').innerText"
             ".includes('Leg 2')",
         )
         assert len(trade_app.state.record.legs) == 4
@@ -562,6 +563,75 @@ class TestAddRecordsAFill:
         )
         assert _fills(trade_app) == []
         assert len(trade_app.state.record.legs) == 4
+
+
+class TestWholeLotWithNoLot:
+    def test_it_says_why_beside_the_close_buttons(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+
+        page.click("#close-whole-lot")
+
+        page.wait_for_function(
+            "document.getElementById('close-status').innerText"
+            ".includes('Choose a lot first.')",
+        )
+
+
+class TestGroupingLotsFromThePositionsTable:
+    def _tick(self, page: Page, strike: str) -> None:
+        row = page.locator(".position-table tr", has_text=strike)
+        row.locator("input[type=checkbox]").check()
+
+    def test_two_lots_are_grouped_and_the_roll_form_offers_them(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+        page.wait_for_selector(".position-table")
+        self._tick(page, "4,500")
+        self._tick(page, "3,500")
+        page.fill("#group-tag", "tranche-b")
+
+        page.click("#group-review")
+        page.wait_for_selector("#group-confirm-row:not([hidden])")
+        assert "No cash moves" in page.inner_text("#group-review-text")
+        assert trade_app.state.history is not None
+        assert trade_app.state.history.load().edits == ()
+
+        page.click("#group-confirm")
+        page.wait_for_function(
+            "document.getElementById('group-status').innerText"
+            ".includes('Recorded:')",
+        )
+
+        tags = [leg.structure_id for leg in trade_app.state.record.legs]
+        assert tags.count("tranche-b") == 2
+        assert _fills(trade_app) == []
+        page.click("#roll-structure")
+        page.wait_for_selector(".dash-dropdown-option:has-text('tranche-b')")
+
+    def test_one_ticked_lot_is_refused_beside_the_button(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+        page.wait_for_selector(".position-table")
+        self._tick(page, "4,500")
+        page.fill("#group-tag", "tranche-b")
+
+        page.click("#group-review")
+
+        page.wait_for_function(
+            "document.getElementById('group-status').innerText"
+            ".includes('at least two')",
+        )
+        assert page.locator("#group-confirm-row[hidden]").count() == 1
 
 
 class TestRemoveStillCorrectsATypo:

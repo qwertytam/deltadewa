@@ -78,6 +78,7 @@ __all__ = [
     "dividend_items",
     "expiry_items",
     "feed_items",
+    "lot_keys_by_item",
     "market_items",
     "override_items",
     "review_items",
@@ -974,6 +975,23 @@ def _structures(
         )
         groups.setdefault(key, []).append(record)
     return groups
+
+
+def lot_keys_by_item(
+    records: Sequence[RollStatusRecord],
+    as_of: date,
+) -> dict[str, tuple[str, ...]]:
+    """Return each roll item's member lots as their standalone keys.
+
+    The keys those lots had before they were grouped, for
+    :func:`~deltadewa.analysis.runs.roll_runs`.
+    """
+    return {
+        key: tuple(
+            roll_key(None, record.position.position_id) for record in legs
+        )
+        for key, legs in _structures(records, as_of).items()
+    }
 
 
 #: Actions that ask nothing of the reader on their own.

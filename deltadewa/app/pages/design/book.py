@@ -25,11 +25,14 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import logging
+import os
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+import yaml
 from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.development.base_component import Component
 
@@ -68,6 +71,10 @@ _ImportSource = dict[str, str | None]
 # and the Market data panel's dividend and override controls write both.
 BOOK_VERSION_STORE = "book-version"
 MUTATION_STATUS = "mutation-status"
+#: Where Import and Export report, beside their own buttons (#499, #503).
+IMPORT_STATUS = "import-status"
+#: The ``type`` of each Positions row's tick box, which ``grouping`` reads.
+GROUP_SELECT = "group-select"
 
 #: #357: this zone's TOC entries and heading ids, in render order. The
 #: trade forms (``trades.SECTIONS``, #446) sit between the two groups: they
@@ -141,6 +148,13 @@ def _position_row(
     )
     return html.Tr(
         [
+            html.Td(
+                dcc.Checklist(
+                    id={"type": GROUP_SELECT, "lot": position.position_id},
+                    options=[{"label": "", "value": "on"}],
+                    value=[],
+                ),
+            ),
             html.Td(
                 f"{position.strike_price:,.0f}"
                 + ("" if priced else " (not priced)"),
@@ -237,6 +251,7 @@ def _render_position_table_logic(
 
     header = html.Tr(
         [
+            html.Th("Group"),
             html.Th("Strike"),
             html.Th("Type"),
             html.Th("Exercise"),
@@ -450,6 +465,60 @@ def _decode_upload_contents(contents: str) -> bytes:
         raise ValueError("The uploaded file could not be read.") from exc
 
 
+def _import_message(
+    exc: Exception,
+    *,
+    path: Path,
+    name: str,
+    export_dir: Path,
+) -> str:
+    """Say why an import failed: the file's name, never a server path (#503).
+
+    A parse error is cut down to what was wrong and the line; the parser's
+    full text goes to the log. Any other message keeps its words, with
+    *path* named as *name* and paths under *export_dir* made relative.
+    """
+    for error in (exc, exc.__cause__):
+        if isinstance(error, yaml.MarkedYAMLError) and error.problem_mark:
+            return (
+                f"{name} is not valid YAML: {error.problem} at line "
+                f"{error.problem_mark.line + 1}."
+            )
+        if isinstance(error, json.JSONDecodeError):
+            return (
+                f"{name} is not valid JSON: {error.msg} at line {error.lineno}."
+            )
+    if isinstance(exc, OSError):
+        return f"{name} could not be read."
+    said = str(exc).replace(str(path), name)
+    for folder in (export_dir, path.parent):
+        if str(folder) != ".":
+            said = said.replace(f"{folder}{os.sep}", "")
+    return said
+
+
+def _import_file(
+    path: Path,
+    *,
+    name: str,
+    confirm: bool,
+    state: ProgramState,
+) -> None:
+    """Import *path*, reporting a failure under the file's *name*."""
+    try:
+        state.import_portfolio(path, confirm=confirm)
+    except (ValueError, OSError) as exc:
+        _logger.warning("importing %s failed", name, exc_info=True)
+        raise ValueError(
+            _import_message(
+                exc,
+                path=path,
+                name=name,
+                export_dir=state.state_path.parent,
+            ),
+        ) from exc
+
+
 def _apply_import(
     source: _ImportSource,
     *,
@@ -484,7 +553,12 @@ def _apply_import(
             handle.write(payload)
         temp_path = Path(handle.name)
         try:
-            state.import_portfolio(temp_path, confirm=confirm)
+            _import_file(
+                temp_path,
+                name=Path(filename).name,
+                confirm=confirm,
+                state=state,
+            )
         finally:
             temp_path.unlink(missing_ok=True)
         return
@@ -492,7 +566,8 @@ def _apply_import(
     value = source["value"]
     if not value:
         raise ValueError("An import path is required.")
-    state.import_portfolio(Path(value), confirm=confirm)
+    path = Path(value)
+    _import_file(path, name=path.name, confirm=confirm, state=state)
 
 
 def _import_logic(
@@ -754,13 +829,14 @@ def layout(
     app: ProgramDashApp,
     portfolio: OptionPortfolio,
     default_style: str,
+    grouping_form: Component,
     trade_forms: Component,
 ) -> html.Div:
     """Build the BOOK zone: add form, positions, trade forms, import/export.
 
-    *trade_forms* is ``trades.layout()``, handed in by the page: ``trades``
-    imports this module for the ids it shares, so this module cannot import
-    ``trades`` back.
+    *grouping_form* and *trade_forms* are ``grouping.layout()`` and
+    ``trades.layout()``, handed in by the page: both modules import this one
+    for the ids it shares, so this module cannot import them back.
     """
     return html.Div(
         [
@@ -830,6 +906,7 @@ def layout(
                 _guarded_position_table(app.program_state),
                 id="position-table",
             ),
+            grouping_form,
             trade_forms,
             html.H3(
                 SECTIONS_AFTER_TRADES[0].title,
@@ -856,6 +933,7 @@ def layout(
                         id="import-submit",
                         className="btn btn-primary",
                     ),
+                    html.Div(id=IMPORT_STATUS, className="field-hint--wide"),
                     html.Div(
                         [
                             html.Label("Export format"),
@@ -1024,7 +1102,7 @@ def register(app: ProgramDashApp) -> None:
 
     @app.callback(
         Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),
-        Output(MUTATION_STATUS, "children", allow_duplicate=True),
+        Output(IMPORT_STATUS, "children", allow_duplicate=True),
         Output("import-pending-path", "data"),
         Output("import-confirm-row", "hidden"),
         Input("import-submit", "n_clicks"),
@@ -1058,7 +1136,7 @@ def register(app: ProgramDashApp) -> None:
 
     @app.callback(
         Output("export-download", "data"),
-        Output(MUTATION_STATUS, "children", allow_duplicate=True),
+        Output(IMPORT_STATUS, "children", allow_duplicate=True),
         Input("export-submit", "n_clicks"),
         State("export-format", "value"),
         prevent_initial_call=True,

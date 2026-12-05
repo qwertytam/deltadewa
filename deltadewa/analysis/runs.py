@@ -276,6 +276,7 @@ def roll_runs(
     keys: Sequence[str],
     *,
     today: date,
+    aliases: Mapping[str, Sequence[str]] | None = None,
 ) -> Mapping[str, Run]:
     """Count each roll item's run of snapshots at ROLL NOW, by item key.
 
@@ -287,6 +288,10 @@ def roll_runs(
         history: Every snapshot written so far.
         keys: The item keys at ROLL NOW in the live reading.
         today: The day of the live reading.
+        aliases: Other keys a past snapshot may have recorded an item
+            under. Lots grouped into a structure since then rolled under
+            their own keys (#565), and tagging them must not restart the
+            count.
 
     Returns:
         One run per key; empty when *keys* is.
@@ -301,8 +306,9 @@ def roll_runs(
         weeks = 1
         since = counted_at
         may_be_longer = False
+        names = (key, *(aliases or {}).get(key, ()))
         for snap in ordered:
-            if not _was_rolling(snap, key):
+            if not any(_was_rolling(snap, name) for name in names):
                 may_be_longer = _hides_roll(snap)
                 break
             weeks += 1

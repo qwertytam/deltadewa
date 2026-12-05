@@ -103,7 +103,10 @@ mutator decides which record:
 * ``remove_position``, ``clear_positions`` and ``import_portfolio``
   change the book without a fill, so they write a
   :class:`~deltadewa.portfolio.history.BookEdit`. Any period containing
-  one reports itself as not reconcilable, naming the edit.
+  one reports itself as not reconcilable, naming the edit;
+* ``group_structure`` and ``ungroup_structure`` set or remove lots'
+  structure tag. They write a ``GROUP`` book edit per lot, which moves no
+  contract and is no break (#565).
 
 The dividend yield and the overrides write nothing: they move the marks,
 not the book.
@@ -1537,6 +1540,116 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 ],
                 previous=previous,
             )
+
+    # ── Structures: which lots roll together (#565) ─────────────────────
+
+    def group_structure(
+        self,
+        position_ids: Sequence[str],
+        tag: str,
+        *,
+        confirm: bool = False,
+    ) -> None:
+        """Give held lots one structure tag, so they roll as one.
+
+        No cash moves, and no lot's identity, contract, quantity or entry
+        data changes. Journaled as one ``GROUP`` edit per lot, all or none.
+
+        Args:
+            position_ids: Two or more lots, none already in a structure.
+            tag: The structure's name; no held lot may carry it.
+            confirm: Must be ``True``.
+
+        Raises:
+            ConfirmationRequiredError: If not ``confirm``.
+            KeyError: If a lot is not in the book.
+            ValueError: If the lots or the tag are refused. Nothing has
+                changed.
+
+        """
+        if not confirm:
+            raise ConfirmationRequiredError(
+                "group_structure changes which lots roll together; pass "
+                "confirm=True",
+            )
+        name = tag.strip()
+        if not name:
+            raise ValueError("a structure needs a tag")
+        if len(set(position_ids)) != len(position_ids):
+            raise ValueError("a lot is named twice")
+        if len(position_ids) < 2:
+            raise ValueError("a structure needs at least two lots")
+        with self._lock:
+            self._check_history_readable()
+            previous = self._record
+            legs = [previous.leg(position_id) for position_id in position_ids]
+            tagged = [leg for leg in legs if leg.structure_id is not None]
+            if tagged:
+                raise ValueError(
+                    f"{tagged[0].label()} is already in structure "
+                    f"{tagged[0].structure_id!r}: ungroup it first",
+                )
+            if any(leg.structure_id == name for leg in previous.legs):
+                raise ValueError(f"structure tag {name!r} is already in use")
+            self._retag(legs, name, previous=previous)
+
+    def ungroup_structure(self, tag: str, *, confirm: bool = False) -> None:
+        """Remove a structure tag from every lot that carries it.
+
+        The undo for a wrong grouping. All legs of the tag at once, so no
+        part of a structure is left behind.
+
+        Args:
+            tag: The structure's name.
+            confirm: Must be ``True``.
+
+        Raises:
+            ConfirmationRequiredError: If not ``confirm``.
+            ValueError: If no held lot carries *tag*.
+
+        """
+        if not confirm:
+            raise ConfirmationRequiredError(
+                "ungroup_structure changes which lots roll together; pass "
+                "confirm=True",
+            )
+        with self._lock:
+            self._check_history_readable()
+            previous = self._record
+            legs = [leg for leg in previous.legs if leg.structure_id == tag]
+            if not legs:
+                raise ValueError(f"no lot is in structure {tag!r}")
+            self._retag(legs, None, previous=previous)
+
+    def _retag(
+        self,
+        legs: Sequence[LegRecord],
+        tag: str | None,
+        *,
+        previous: BookRecord,
+    ) -> None:
+        """Set *legs*' structure tag and journal it. Called under the lock."""
+        record = previous
+        edits: list[Fill | BookEdit] = []
+        for leg in legs:
+            record = record.replace_leg(replace(leg, structure_id=tag))
+            lot = self._lot(leg)
+            said = (
+                f"grouped into structure {tag!r}"
+                if tag is not None
+                else f"removed from structure {leg.structure_id!r}"
+            )
+            edits.append(
+                self._edit(
+                    EditKind.GROUP,
+                    position_id=leg.position_id,
+                    before=lot,
+                    after=lot,
+                    detail=f"{self._describe_lot(lot)} {said}; no cash moved",
+                ),
+            )
+        self._record = record
+        self._journal_and_save(edits, previous=previous)
 
     # ── Trades, recorded with their cash (#313) ─────────────────────────
 

@@ -437,6 +437,51 @@ def parse_open(
     return order, _optional_date(raw, "date", "Trade date", today=today)
 
 
+@dataclass(frozen=True)
+class GroupEntry:
+    """A validated grouping form: the lots picked and, to group, the tag."""
+
+    position_ids: tuple[str, ...]
+    tag: str | None
+
+
+def _selected(raw: Mapping[str, Any]) -> tuple[str, ...]:
+    return tuple(str(item) for item in raw.get("selected") or ())
+
+
+def parse_group(raw: Mapping[str, Any]) -> GroupEntry:
+    """Validate the group-as-a-structure form.
+
+    Raises:
+        TradeEntryError: Fewer than two lots are picked, or the tag is blank.
+
+    """
+    selected = _selected(raw)
+    if len(selected) < 2:
+        raise TradeEntryError(
+            "Tick at least two lots in the Positions table to group them.",
+        )
+    tag = raw.get("tag")
+    if not isinstance(tag, str) or not tag.strip():
+        raise TradeEntryError("Structure tag is required.")
+    return GroupEntry(position_ids=selected, tag=tag.strip())
+
+
+def parse_ungroup(raw: Mapping[str, Any]) -> GroupEntry:
+    """Validate the ungroup form.
+
+    Raises:
+        TradeEntryError: No lot is picked.
+
+    """
+    selected = _selected(raw)
+    if not selected:
+        raise TradeEntryError(
+            "Tick the lots of the structure to ungroup in the Positions table.",
+        )
+    return GroupEntry(position_ids=selected, tag=None)
+
+
 # ── What the book holds ─────────────────────────────────────────────────
 #
 # Read off the saved record, not the priced book, so a lot the feed cannot
@@ -798,7 +843,105 @@ def _require_whole_structure(
         )
 
 
+def review_group(
+    entry: GroupEntry,
+    positions: Sequence[LegRecord],
+) -> Review:
+    """Say what grouping the picked lots would record.
+
+    Raises:
+        TradeEntryError: A lot is gone or already in a structure, or the tag
+            is in use.
+
+    """
+    lots = [_lot(positions, position_id) for position_id in entry.position_ids]
+    for lot in lots:
+        if lot.structure_id is not None:
+            raise TradeEntryError(
+                f"{lot_label(lot)} is already in structure "
+                f"{lot.structure_id!r}: ungroup it first.",
+            )
+    if any(p.structure_id == entry.tag for p in positions):
+        raise TradeEntryError(f"Structure tag {entry.tag!r} is already in use.")
+    warnings: list[str] = []
+    if not any(
+        OptionType(lot.option_type) is OptionType.PUT and lot.quantity > 0
+        for lot in lots
+    ):
+        warnings.append(
+            "No long put among these lots: the Roll plan will make no "
+            "recommendation for this structure.",
+        )
+    if len({lot.expiry for lot in lots}) > 1:
+        warnings.append(
+            "These lots expire on different dates. They will still roll as "
+            "one.",
+        )
+    return Review(
+        summary=(
+            f"Group {len(lots)} lots into structure {entry.tag!r}. No cash "
+            "moves, and no lot's contract, quantity or entry data changes."
+        ),
+        lines=tuple(lot_label(lot) for lot in lots),
+        warnings=tuple(warnings),
+    )
+
+
+def _structure_picked(
+    entry: GroupEntry,
+    positions: Sequence[LegRecord],
+) -> str:
+    """Return the one tag whose every leg, and nothing else, is picked."""
+    tags = {_lot(positions, p).structure_id for p in entry.position_ids}
+    if len(tags) != 1 or None in tags:
+        raise TradeEntryError(
+            "Tick the lots of one structure, and no others, to ungroup it.",
+        )
+    (tag,) = tags
+    members = {p.position_id for p in positions if p.structure_id == tag}
+    if members != set(entry.position_ids):
+        raise TradeEntryError(
+            f"Tick every lot of structure {tag!r} to ungroup it.",
+        )
+    return str(tag)
+
+
+def review_ungroup(
+    entry: GroupEntry,
+    positions: Sequence[LegRecord],
+) -> Review:
+    """Say what ungrouping would record.
+
+    Raises:
+        TradeEntryError: The ticked lots are not exactly one structure.
+
+    """
+    tag = _structure_picked(entry, positions)
+    lots = [_lot(positions, position_id) for position_id in entry.position_ids]
+    return Review(
+        summary=(
+            f"Remove structure {tag!r} from {len(lots)} lots, which then "
+            "roll one by one. No cash moves."
+        ),
+        lines=tuple(lot_label(lot) for lot in lots),
+        warnings=(),
+    )
+
+
 # ── Recording ───────────────────────────────────────────────────────────
+
+
+def record_group(entry: GroupEntry, state: ProgramState) -> None:
+    """Group the lots. The operator has confirmed it."""
+    state.group_structure(entry.position_ids, entry.tag or "", confirm=True)
+
+
+def record_ungroup(entry: GroupEntry, state: ProgramState) -> None:
+    """Ungroup the structure. The operator has confirmed it."""
+    state.ungroup_structure(
+        _structure_picked(entry, state.record.legs),
+        confirm=True,
+    )
 
 
 def record_close(entry: CloseEntry, state: ProgramState) -> None:
