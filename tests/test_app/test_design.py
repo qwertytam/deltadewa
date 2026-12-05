@@ -4263,3 +4263,155 @@ class TestIpsGateRendersClientSide:
         assert "no ips policy" in content.lower()
         assert page.locator("#add-submit").count() == 0
         assert page.locator("#position-table").count() == 0
+
+
+class TestTheLastChosenImportSourceWins:
+    """#501, #502: one source is pending, it is named, and it is what's read."""
+
+    def test_an_upload_empties_the_server_picker_and_is_named(self) -> None:
+        picked, contents, filename, label = design.book._choose_logic(
+            chose_upload=True,
+            picked="/srv/exports/old.json",
+            filename="mine.yaml",
+        )
+
+        assert picked is None
+        assert contents is no_update
+        assert filename is no_update
+        assert label == "Selected: mine.yaml (uploaded)"
+
+    def test_a_server_file_empties_the_upload_and_names_no_path(self) -> None:
+        picked, contents, filename, label = design.book._choose_logic(
+            chose_upload=False,
+            picked="/srv/exports/other.json",
+            filename="mine.yaml",
+        )
+
+        assert picked is no_update
+        assert (contents, filename) == (None, None)
+        assert label == "Selected: other.json (on the server)"
+
+    def test_an_unsupported_upload_is_refused_when_chosen(self) -> None:
+        picked, contents, filename, label = design.book._choose_logic(
+            chose_upload=True,
+            picked="/srv/exports/other.json",
+            filename="book.csv",
+        )
+
+        # Nothing is left pending: an earlier choice must not stand in.
+        assert (picked, contents, filename) == (None, None, None)
+        assert "book.csv cannot be imported" in label.children
+
+    def test_emptying_both_clears_the_label(self) -> None:
+        *_, label = design.book._choose_logic(
+            chose_upload=False,
+            picked=None,
+            filename=None,
+        )
+
+        assert label == ""
+
+    def test_a_server_file_chosen_after_an_upload_is_the_one_imported(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _app_with_ips(tmp_path).program_state
+        other = _write_other_export(tmp_path)
+        _, contents, filename, _ = design.book._choose_logic(
+            chose_upload=False,
+            picked=str(other),
+            filename="stale_upload.json",
+        )
+
+        _, status, *_ = design._import_logic(
+            confirm=False,
+            source_path=str(other),
+            upload_contents=contents,
+            upload_filename=filename,
+            pending_source=None,
+            version=0,
+            state=state,
+        )
+
+        assert state.portfolio.symbol == "OTHER"
+        assert status.children == "Imported import_me.json: 1 lot."
+
+    def test_in_the_browser_the_second_choice_is_imported(
+        self,
+        page: Page,
+        design_app: DesignAppHandle,
+        tmp_path: Path,
+    ) -> None:
+        upload = tmp_path / "upload_me.yaml"
+        upload.write_text(
+            "book:\n"
+            "  contract_size: 100\n"
+            "  symbol: UPLOADED\n"
+            "  dividend_yield:\n"
+            "    value: 0.015\n"
+            "positions:\n"
+            "  - option_type: PUT\n"
+            "    strike_price: 4000.0\n"
+            f'    maturity_date: "{_MATURITY.isoformat()}"\n'
+            "    quantity: 2\n"
+            "    exercise_style: EUROPEAN\n",
+        )
+        record = BookRecord(symbol="OTHER", legs=())
+        PortfolioSerializer(
+            export_dir=design_app.export_dir,
+        ).export_to_json(record, filename="server_side.json")
+
+        page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
+        page.wait_for_selector("#import-upload", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        shows = (
+            "(text) => document.getElementById('import-selected')"
+            ".innerText.includes(text)"
+        )
+
+        # Through the file dialog, as a person does: the same file twice
+        # must register the second time too.
+        with page.expect_file_chooser() as chooser:
+            page.click("#import-upload button")
+        chooser.value.set_files(str(upload))
+        page.wait_for_function(
+            shows,
+            arg="upload_me.yaml",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        page.click("#import-submit")
+        page.wait_for_function(
+            "document.body.innerText.includes('Imported upload_me.yaml')",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        # The label stops naming a file that is no longer pending.
+        page.wait_for_function(
+            "document.getElementById('import-selected').innerText === ''",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        assert design_app.state.portfolio.symbol == "UPLOADED"
+
+        # Through the file dialog, as a person does: the same file twice
+        # must register the second time too.
+        with page.expect_file_chooser() as chooser:
+            page.click("#import-upload button")
+        chooser.value.set_files(str(upload))
+        page.wait_for_function(
+            shows,
+            arg="upload_me.yaml",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        page.click("#import-source-picker")
+        page.get_by_text("server_side.json").first.click()
+        page.wait_for_function(
+            shows,
+            arg="server_side.json",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        page.click("#import-submit")
+        page.wait_for_function(
+            "document.body.innerText.includes('Imported server_side.json')",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+
+        assert design_app.state.portfolio.symbol == "OTHER"

@@ -73,6 +73,8 @@ BOOK_VERSION_STORE = "book-version"
 MUTATION_STATUS = "mutation-status"
 #: Where Import and Export report, beside their own buttons (#499, #503).
 IMPORT_STATUS = "import-status"
+#: Which file Import will read, under the two controls that choose it (#502).
+IMPORT_SELECTED = "import-selected"
 #: The ``type`` of each Positions row's tick box, which ``grouping`` reads.
 GROUP_SELECT = "group-select"
 
@@ -584,6 +586,57 @@ def _apply_import(
     _import_file(path, name=path.name, confirm=confirm, state=state)
 
 
+def _source_name(source: _ImportSource) -> str:
+    """Return the file's name, never a server path."""
+    if source["kind"] == "upload":
+        return Path(source["filename"] or "upload").name
+    return Path(source["value"] or "").name
+
+
+def _choose_logic(
+    *,
+    chose_upload: bool,
+    picked: str | None,
+    filename: str | None,
+) -> tuple[Any, Any, Any, Any]:
+    """Keep one pending import source, the last chosen, and name it (#501).
+
+    ``dcc.Upload`` holds its file until it is cleared, so a server file
+    chosen after an upload was silently beaten by it. Choosing either now
+    empties the other.
+
+    Args:
+        chose_upload: Whether the upload is what just changed.
+        picked: The server picker's value.
+        filename: The upload's file name.
+
+    Returns:
+        ``(picker value, upload contents, upload filename, label)``.
+
+    """
+    if chose_upload and filename:
+        name = Path(filename).name
+        if PortfolioSerializer.detect_file_format(name) is None:
+            refusal = _status(
+                f"{name} cannot be imported: choose a .yaml, .yml or .json "
+                "file.",
+                error=True,
+            )
+            return None, None, None, refusal
+        return None, no_update, no_update, f"Selected: {name} (uploaded)"
+    if not chose_upload and picked:
+        label = f"Selected: {Path(picked).name} (on the server)"
+        return no_update, None, None, label
+    # One was emptied: say what is still held.
+    if filename:
+        label = f"Selected: {Path(filename).name} (uploaded)"
+    elif picked:
+        label = f"Selected: {Path(picked).name} (on the server)"
+    else:
+        label = ""
+    return no_update, no_update, no_update, label
+
+
 def _import_logic(
     *,
     confirm: bool,
@@ -598,11 +651,10 @@ def _import_logic(
 
     Two ways in (#325): *source_path*, chosen from the server-side file
     picker, or *upload_contents*/*upload_filename*, from the operator's own
-    machine. An upload takes priority when both are present — choosing a
-    new file is the more deliberate act. On confirm, *pending_source* (not
-    the controls' current values) is replayed, so a confirm-retry imports
-    exactly what was refused even if the operator has since touched either
-    control.
+    machine. Only one is held at a time, the last chosen
+    (:func:`_choose_logic`, #501). On confirm, *pending_source* (not the
+    controls' current values) is replayed, so a confirm-retry imports exactly
+    what was refused; choosing another file withdraws the offer.
 
     Doesn't route through :func:`_guarded_mutation` — unlike the other
     mutators, this needs to tell a policy refusal
@@ -641,8 +693,12 @@ def _import_logic(
 
     try:
         _apply_import(source, confirm=confirm, state=state)
-    except ConfirmationRequiredError as exc:
-        return no_update, _status(str(exc), error=True), source, False
+    except ConfirmationRequiredError:
+        refusal = (
+            f"{_source_name(source)} was not imported: unsaved changes would "
+            "be discarded. Confirm & import below replaces them."
+        )
+        return no_update, _status(refusal, error=True), source, False
     except _ImportedUnsavedError as exc:
         # The book did change, so the tables have to be redrawn.
         return version + 1, _status(str(exc), error=True), None, True
@@ -668,7 +724,9 @@ def _import_logic(
         for lot in state.record.legs
         if is_expiry_reached(lot.expiry, valuation_date=state.valuation_date)
     )
-    message = "Imported."
+    count = len(state.record.legs)
+    lots = "1 lot" if count == 1 else f"{count} lots"
+    message = f"Imported {_source_name(source)}: {lots}."
     if expired_count:
         leg_word = "leg" if expired_count == 1 else "legs"
         message += (
@@ -946,6 +1004,7 @@ def layout(
                         ],
                         className="editor-field",
                     ),
+                    html.Div(id=IMPORT_SELECTED, className="field-hint--wide"),
                     html.Button(
                         "Import",
                         id="import-submit",
@@ -1119,10 +1178,40 @@ def register(app: ProgramDashApp) -> None:
         )
 
     @app.callback(
+        Output("import-source-picker", "value"),
+        Output("import-upload", "contents"),
+        Output("import-upload", "filename"),
+        Output(IMPORT_SELECTED, "children"),
+        Output("import-pending-path", "data", allow_duplicate=True),
+        Output("import-confirm-row", "hidden", allow_duplicate=True),
+        Input("import-source-picker", "value"),
+        Input("import-upload", "filename"),
+        prevent_initial_call=True,
+    )
+    def _choose_source(
+        picked: str | None,
+        filename: str | None,
+    ) -> tuple[Any, Any, Any, Any, Any, Any]:
+        chose_upload = ctx.triggered_id == "import-upload"
+        controls = _choose_logic(
+            chose_upload=chose_upload,
+            picked=picked,
+            filename=filename,
+        )
+        # A new choice withdraws an offer to confirm the one before it.
+        chosen = filename if chose_upload else picked
+        pending: Any = None if chosen else no_update
+        hidden: Any = True if chosen else no_update
+        return (*controls, pending, hidden)
+
+    @app.callback(
         Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),
         Output(IMPORT_STATUS, "children", allow_duplicate=True),
         Output("import-pending-path", "data"),
         Output("import-confirm-row", "hidden"),
+        Output("import-source-picker", "value", allow_duplicate=True),
+        Output("import-upload", "contents", allow_duplicate=True),
+        Output("import-upload", "filename", allow_duplicate=True),
         Input("import-submit", "n_clicks"),
         Input("import-confirm-submit", "n_clicks"),
         State("import-source-picker", "value"),
@@ -1140,9 +1229,9 @@ def register(app: ProgramDashApp) -> None:
         upload_filename: str | None,
         pending_source: _ImportSource | None,
         version: int,
-    ) -> tuple[Any, Component, Any, Any]:
+    ) -> tuple[Any, ...]:
         confirm = ctx.triggered_id == "import-confirm-submit"
-        return _import_logic(
+        outcome = _import_logic(
             confirm=confirm,
             source_path=source_path,
             upload_contents=upload_contents,
@@ -1151,6 +1240,10 @@ def register(app: ProgramDashApp) -> None:
             version=version,
             state=app.program_state,
         )
+        # The book was replaced: nothing is pending any more, and a label
+        # left behind would name a file that no longer is.
+        cleared = no_update if outcome[0] is no_update else None
+        return (*outcome, cleared, cleared, cleared)
 
     @app.callback(
         Output("export-download", "data"),
