@@ -2700,7 +2700,7 @@ review form, and no real outage.
 
 On the checklist's own eight steps in the three states (24 readings): 8
 answered, 10 guessed, 6 stuck. **The bar in the design's B10 (every step
-answered) is not met.**
+answered) is not met.** #558 holds the plan to close it.
 
 - Fixed as wording, after the read and **not re-read**: items with no date,
   what the week count means, a feed fault the reader cannot mend, an override

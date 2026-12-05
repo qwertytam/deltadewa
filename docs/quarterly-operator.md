@@ -1360,7 +1360,7 @@ those stay. The checklist says so.
 
 **B10, the cold-reader bar is not met.** The counts are in
 `docs/implementation-plan.md`, "Batch 9c". The wording it found was fixed;
-what needed more than wording is filed.
+what needed more than wording is filed. #558 holds the plan to meet the bar.
 
 # Unfiled candidate issues from 9c.1
 
