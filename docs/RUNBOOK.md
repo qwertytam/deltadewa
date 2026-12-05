@@ -211,6 +211,17 @@ docker compose build app jobs   # COPY config ./config bakes the restored
 docker compose up -d
 ```
 
+**Going back from 3.1.0 to 3.0.0** has one limit. 3.0.0 cannot read a position
+history that holds a **grouping** or a **correction of a strike, expiry or
+quantity** (§6.1): it treats the history as unreadable and refuses changes to
+the book. Ungrouping does not undo this, since the history is only added to.
+Before either is recorded, checking out `v3.0.0` and rebuilding is enough.
+Afterwards, also restore all of `exports/` from the last backup made before the
+first of them (§7 "2a-decrypt", §8). Everything recorded after that backup is
+lost and has to be entered again: trades, weekly marks, and quarterly reviews
+and breach decisions. Then check `/health` reads `state_loaded: true` and that
+§5.1's `history_cli status` runs.
+
 **Moving a 2.x host to 3.0.0 is not this procedure.** Follow §9, "Upgrading
 2.x to 3.0.0", instead: the saved files have to be converted with the app
 stopped, and 3.0.0 will not start on a 2.x book.
@@ -587,27 +598,27 @@ Bookmark `http://<tailscale-ip>:8050/design`. This is the operator's editor
   and "zero" are different things in the history. Trade date is blank for
   today. A maturity on or before today is refused (the program's day, not the
   app's possibly older valuation date). Click **Add position**. Add records at
-  once, with no review step: a trade dated on or before the latest weekly mark
+  once, with no review step: a trade dated before the latest weekly mark
   is recorded and the status line carries the warning beside "Added." (see
   "What a back-dated trade does", §6.1).
 - You type no volatility. A new lot is priced from the chain's quote for its
   contract; until there is one, from the IV your entry premium implies (the
   Market data panel says "From your fill").
 - **A lot you already hold is not entered here.** It comes in through §5's
-  importer, which starts the history at an opening mark. Adding it here would
+  importer, and the history starts at an opening mark (§5.1). Adding it here would
   record a purchase that did not happen in this period.
 - **Structure**: give both legs of a spread the **same tag** when you add them
   (for example the tranche's name). The Roll form, and the roll plan, group
   legs by that tag; an untagged spread is two single legs and has to be rolled
-  one at a time.
-- There is no in-place edit. **Remove** takes a lot out of the book and
-  records a deletion with no cash, so the period it falls in cannot be
-  reconciled. Use it for a lot that should never have been in the book (an
-  import mistake), not to book a trade: for that use §6.1. **A lot entered
-  here with a wrong price or strike cannot be corrected by removing and
-  re-adding it:** its opening fill stays in the history, so the purchase would
-  be recorded twice. Nothing in the app corrects a recorded fill yet, so enter
-  the Add form carefully and check the **Book changes** panel afterwards.
+  one at a time. Lots already in the book are tagged without being re-entered
+  (§6.1, "Group a spread you already hold").
+- **Remove** takes a lot out of the book and records a deletion with no cash,
+  so the period it falls in cannot be reconciled. Use it for a lot that should
+  never have been in the book (an import mistake), not to book a trade or to
+  fix one: for those use §6.1. **A lot entered here with a wrong price or strike
+  is never fixed by removing and re-adding it:** its opening fill stays in the
+  history, so the purchase would be recorded twice. Correct the recorded fill
+  instead (§6.1, "Correct a recorded trade").
 - Underlying quantity has its own field at the top of the BOOK zone; it
   autosaves like every other mutation on this page.
 - Every add/remove autosaves immediately to `exports/program_state.json`
@@ -625,10 +636,34 @@ Use **Record a trade**, in the BOOK zone below the Positions table (it is in
 the page's "jump to" list). Have the broker's confirmation open: you are
 entering *each fill*, not the net. This needs the app image built with #446
 (§4's `build app jobs` and `up -d`); the Add form showing **Fees** is the
-check.
+check. The forms need a priced book: with nothing priced, `/design` shows
+Market data and no trade forms (§4.1). For a spread you already hold, the order
+is: **group, roll, check, correct**.
+
+**Group a spread you already hold** (before its first roll). A spread whose two
+legs carry no tag is two single lots to the Roll form, and the roll plan costs
+the long leg alone.
+
+1. In the **Positions** table (BOOK zone), tick the **Group** box on each leg of
+   one spread.
+2. Under **Group lots into a structure**, give a **Structure tag** (a name for
+   the spread, such as the tranche's), click **Review grouping**, read the lots
+   listed, then **Confirm and record grouping**.
+3. Repeat for the next spread, with a different tag.
+
+No cash moves and no lot's contract, quantity or entry data changes; the history
+records one GROUP book edit per lot, and the period stays reconcilable. **Never
+Remove and re-add a lot to tag it.** To undo a wrong grouping, tick every lot of
+that structure and no other, then **Review ungrouping** and **Confirm and record
+ungrouping**.
+
+**Verify:** the Roll form's **Structure** list offers the spread once, naming both
+legs under its tag, and the **Roll plan** (Planning zone) shows one group for it
+with a netted cost. A structure with no long put gets a group in the Roll form
+but no recommendation or cost in the Roll plan; that is expected.
 
 **A roll** (a spread is rolled as one action, if both legs carry the same
-structure tag, §6):
+structure tag):
 
 1. **Roll** → **Structure**: choose the structure. A tagged spread lists both
    legs under its tag; a single put is a structure of one.
@@ -637,8 +672,18 @@ structure tag, §6):
    maturity**, **New quantity (signed)** (blank keeps the old signed
    quantity), **New price per share** and **New fees (enter 0 if none)**.
    A blank fee is refused. If the broker priced the spread as one package,
-   enter each leg's executed price from the confirmation. The package net the
-   review shows is for checking against the broker's net, and is not stored.
+   enter each leg's executed price from the confirmation. The review ends with
+   the package net (every leg's close and open together, fees included; + is
+   cash received, the opposite of the Roll plan's "+ is paid"), shown only so
+   you can check it against your broker's confirmation. Each fill is recorded
+   on its own; this total is not saved.
+
+   Where the roll plan has a target strike, **New strike** shows it greyed
+   ("plan … · was …") with a hint. The field stays empty: type the strike that
+   traded, since the plan's target need not be a listed one. The plan's strike
+   and roll-up cost assume the **same expiry** and contracts as held; the cost
+   of a later expiry is not worked out there, so do not check the new expiry's
+   quote against it. The plan proposes no maturity, price or fee.
 3. **Reason**: ROUTINE for a scheduled roll; MONETIZATION only for a gain
    harvested in stress. It is never inferred later, and it decides whether the
    proceeds reduce gross carry.
@@ -654,6 +699,9 @@ structure tag, §6):
 7. Click **Confirm and record roll**. All legs are recorded together or none
    are.
 
+Each form's review, refusal or "Recorded:" message appears beside its own
+buttons.
+
 **Verify:** the Positions table shows the new legs and not the old ones, and
 the **Book changes** panel (in `/design`'s Planning zone) shows a close and an
 open per leg, each marked "(roll)" with its cash. Then run §5.1's
@@ -661,8 +709,8 @@ open per leg, each marked "(roll)" with its cash. Then run §5.1's
 breaks. (The next weekly digest's §4 is the same check, a week later.)
 
 **A close**: **Close** → **Lot**, **Contracts to close** (the **Whole lot**
-button fills the size; a partial close is a number you type), **Price per
-share**, **Fees (enter 0 if none)**, **Reason**, **Trade date**, then **Review
+button fills the size; a partial close is a number you type), **Closing price
+per share**, **Fees (enter 0 if none)**, **Reason**, **Trade date**, then **Review
 close** and **Confirm and record close**.
 
 **An expiry**: SPX options are European and cash-settled, so every expiry is a
@@ -688,15 +736,66 @@ and it may not (one dated before the history's opening mark is not listed by
 any period). Enter trades the week they happen. **Remove** follows the same
 rule.
 
-**If you used Remove for a trade.** It cannot be turned into a close
-afterwards. A deletion is a book edit with no cash, and the lot is gone from
-the book, so there is nothing left to close. The period holding the deletion
-stays "not reconcilable", which is the honest answer. Do **not** add the lot
-back and close it: that records a purchase that never happened. The history
-can hold a correction to a recorded fill (a later record that supersedes it),
-but nothing in the app writes one yet, and a deletion cannot be corrected at
-all. If it matters for a period you must report, say so in the report rather
-than editing the history.
+**Correct a recorded trade** (a mistyped price, fee, date or reason). Read the
+confirmation again first.
+
+1. In `/design`'s Planning zone, open **Book changes** and find **Correct a
+   recorded trade**.
+2. **Recorded trade**: choose the fill. The fields start at what was recorded.
+   Change only what is wrong. A roll is two fills per leg, so correct each one
+   that is wrong; changing a roll's date needs both halves.
+3. **Review correction**: read each "was → now" line, the cash line and any
+   warning, then **Confirm and record correction**.
+
+The history is only ever added to: the original stays, and the Book changes
+panel shows it as superseded. Realized carry uses the corrected figures. If the
+lot is still held, its entry premium and date follow a corrected opening fill;
+the spot recorded at entry does not change.
+
+- **Strike, expiry and quantity** can be corrected only on an **opening** fill,
+  and only until the next weekly mark is taken after it was recorded, with no
+  later trade of that lot. After that the form says why. A wrong contract found
+  later cannot be fixed in the app: say so in any report of that period.
+- **A date moved across a weekly mark** leaves the periods on both sides of the
+  mark "not reconcilable". The review warns you before you confirm.
+- **A price corrected after a mark that priced the lot from it** (a new lot with
+  no quote yet) leaves that period "not reconcilable", because a mark is never
+  recomputed.
+- Figures already sent in a digest are not re-sent.
+
+**Verify:** the **Book changes** panel shows the correction and the original as
+superseded, then run §5.1's `history_cli status`.
+
+**If you used Remove for a trade.** It cannot be turned into a close, here or by
+a correction: a deletion is a book edit with no cash, the lot is gone from the
+book, and only a fill can be corrected. The period holding the deletion stays
+"not reconcilable", which is the honest answer. Do **not** add the lot back and
+close it: that records a purchase that never happened. If it matters for a
+period you must report, say so in the report rather than editing the history.
+
+**To try Settle without waiting for an expiry**, use a throwaway copy on your
+own machine, **never the live book**: importing replaces the whole book. Add
+refuses an expired maturity, but the importer accepts one. The copy has to be
+priced, or `/design` shows no trade forms, so it needs the recorded prices: a
+copy of the host's `exports/chain-history/` (or one from a restored backup,
+§7.1), and a `config/ips.yaml` with the same `pricing_feed.rate_series`. From
+the repository:
+
+```bash
+py="$(poetry env info --path)/bin/python"
+mkdir -p ~/settle-try/config ~/settle-try/exports ~/settle-try/cache
+cp config/ips.yaml ~/settle-try/config/ips.yaml
+cp -R <your copy of exports/chain-history> ~/settle-try/exports/
+cp examples/portfolios/spx_protective_put.yaml ~/settle-try/exports/settle-try.yaml
+# In ~/settle-try/exports/settle-try.yaml, delete the second position and give
+# the first a maturity_date in the past.
+(cd ~/settle-try && DELTADEWA_CACHE_DIR=cache DELTADEWA_PORT=8051 "$py" -m deltadewa.app)
+```
+
+Open `http://127.0.0.1:8051/design`, choose `settle-try.yaml` under **Import /
+export**, click **Import** (confirming if asked), and the lot is listed above the
+trade forms with its **Settle…** link. The header may report old prices; that is
+expected on a copy. Stop it with Ctrl-C and delete `~/settle-try` afterwards.
 
 ## 7. Recovery — the droplet dies
 

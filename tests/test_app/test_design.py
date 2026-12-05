@@ -1735,6 +1735,22 @@ class TestRollPlanPanel:
             ips_config=ips_config,
         )
 
+    def test_a_lone_leg_says_what_its_figures_assume(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#556: which expiry and how many contracts."""
+        app = self._app_with_put(tmp_path)
+        (lot,) = app.program_state.record.legs
+
+        text = _collect_text(self._panel(app))
+
+        assert (
+            "Re-strike at the held expiry, same contracts: "
+            f"{lot.expiry} x +10." in text
+        )
+        assert "later expiry is not worked out here" in text
+
     def test_action_target_strike_and_cost_all_render(
         self,
         tmp_path: Path,
@@ -1866,6 +1882,13 @@ class TestRollPlanPanel:
 
         assert "test-spread" in text
         assert "2 legs" in text
+        # #556: what the netted cost assumes, leg by leg.
+        assert "Each leg re-struck at its held expiry" in text
+        assert "x +10" in text
+        assert "x -10" in text
+        # Each leg's own new strike, the short's too.
+        assert text.count(" to ") >= 2
+        assert "later expiry is not worked out here" in text
         # 9c.7: the target and cost are shown whether or not a roll is asked,
         # so the header says they are what a roll today would be.
         assert "which roll together (if rolled today:" in text

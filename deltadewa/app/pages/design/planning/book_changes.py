@@ -36,6 +36,7 @@ from deltadewa.formatters.values import format_currency
 from deltadewa.history_store import HistoryCorruptError
 
 from ..book import BOOK_VERSION_STORE
+from . import fill_correction
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
@@ -62,7 +63,10 @@ _DISCLAIMER = (
     "and edits that moved no cash. A trade entered without its fees shows "
     "them as not captured, not as zero. Edits and deletions are recorded "
     "but carry no proceeds, so realized carry over a period containing one "
-    "cannot be reconciled against statements."
+    "cannot be reconciled against statements. Grouping lots into a "
+    "structure only changes which lots roll together, and breaks nothing. "
+    "A mistyped trade is corrected below; the original stays, marked "
+    "superseded."
 )
 
 
@@ -243,17 +247,21 @@ def layout(*, app: ProgramDashApp) -> html.Div:
                 _render_book_changes_panel_logic(app=app),
                 id=_PANEL_ID,
             ),
+            # Outside the re-rendered body, so a book change cannot wipe a
+            # form part filled in.
+            fill_correction.layout(),
         ],
         className="panel",
     )
 
 
 def register(app: ProgramDashApp) -> None:
-    """Wire the Book changes panel's one callback.
+    """Wire the Book changes panel's callbacks and its correction form.
 
-    It watches ``book-version``, which every BOOK mutation bumps, so the log
+    The log watches ``book-version``, which every BOOK mutation bumps, so it
     re-reads the history whenever the book changes.
     """
+    fill_correction.register(app)
 
     @app.callback(
         Output(_PANEL_ID, "children"),

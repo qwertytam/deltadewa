@@ -524,7 +524,10 @@ and Roll (review, then confirm; a spread rolls as one atomic action, two linked
 fills per leg), the unsettled-expiry prompt, and fees on Add (premium and fees
 both required; `0` is a recorded zero, blank is refused). The logic is
 `deltadewa/app/trade_entry.py` (no Dash import); the page is
-`app/pages/design/trades.py`. Remaining follow-ons to #313: `/monitor` cost
+`app/pages/design/trades.py`. A recorded fill is corrected only by
+`ProgramState.correct_fill` (a superseding fill; nothing is edited in place,
+#487), and held lots are tagged only by `group_structure` (a `GROUP` edit that
+moves nothing, never Remove and re-add, #565). Remaining follow-ons to #313: `/monitor` cost
 since inception, and the hedge-success gauge rebuilt on realized carry. See
 `docs/part-x-coverage.md`, "The position history (8e.1)", and RUNBOOK §5.1
 (run `history_cli init` once) and §6.1 (recording a roll).

@@ -17,28 +17,30 @@ Every strike, price, fee and date here is an invented figure.
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from deltadewa.app import trade_entry as te
-from deltadewa.constants import OptionType
+from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.formatters.values import format_currency
 from deltadewa.portfolio.history import (
     CloseReason,
     FillKind,
 )
 from tests.clock_helpers import days_from_today, program_date
-from tests.state_helpers import mark_of
+from tests.state_helpers import FlatFeedState, mark_of
 
 from ..test_state_history import _history, _load, _order
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from deltadewa.portfolio.position import OptionPosition
     from deltadewa.state import ProgramState
 
+_EXAMPLE_IPS_YAML = (
+    Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
+)
 TODAY = program_date().date()
 _LATER = days_from_today(540)
 _TAG = "tranche-a"
@@ -130,7 +132,7 @@ class TestABlankIsNeverZero:
     @pytest.mark.parametrize("blank", [None, ""])
     def test_close_price(self, state: ProgramState, blank: object) -> None:
         position = state.open_position(_order(10))
-        with pytest.raises(te.TradeEntryError, match="Price per share"):
+        with pytest.raises(te.TradeEntryError, match="Closing price per share"):
             te.parse_close(_close_raw(position, price=blank), today=TODAY)
 
     @pytest.mark.parametrize("blank", [None, ""])
@@ -699,7 +701,7 @@ class TestRollingASpread:
             f"Package net {format_currency(total, show_sign=True)}"
             in (review.lines[-1])
         )
-        assert "not stored" in review.lines[-1]
+        assert "this total is not saved" in review.lines[-1]
         assert len(review.lines) == 5
 
     def test_a_roll_of_part_of_a_structure_is_refused(
@@ -816,3 +818,28 @@ class TestUnsettledLotsAreWhatTheMarkFlags:
             )
             == ()
         )
+
+
+class TestThePlansStrikeIsOnlyASuggestion:
+    """#491: the Roll form shows the plan's target and records none of it."""
+
+    def test_every_leg_of_a_planned_spread_has_one(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+    ) -> None:
+        planned = FlatFeedState.load(
+            tmp_path / "planned",
+            ips_path=_EXAMPLE_IPS_YAML,
+            default_exercise_style=ExerciseStyle.EUROPEAN,
+        )
+        long_leg, short_leg = _spread(planned)
+
+        targets = te.plan_strikes(planned, planned.record.legs)
+
+        assert set(targets) == {long_leg.position_id, short_leg.position_id}
+
+    def test_no_ips_means_no_suggestion(self, state: ProgramState) -> None:
+        _spread(state)
+
+        assert te.plan_strikes(state, state.record.legs) == {}

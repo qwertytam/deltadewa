@@ -755,6 +755,56 @@ class TestGroupIntoStructures:
         assert group_into_structures([short_only])[0].anchor is None
 
 
+class TestEachLegsTarget:
+    """The plan states every leg's target, for the Roll form (#491)."""
+
+    def _records(self, *legs: OptionPosition) -> list[RollPlanRecord]:
+        portfolio = _surface_at_the_legs_vol()
+        for leg in legs:
+            portfolio.positions.append(leg)
+        return build_roll_plan(portfolio, _make_ips_config())
+
+    def test_a_spread_keeps_its_width_leg_by_leg(self) -> None:
+        long_leg = _spread_leg(
+            strike_price=90.0,
+            quantity=5,
+            structure_id="spread-a",
+        )
+        short_leg = _spread_leg(
+            strike_price=80.0,
+            quantity=-5,
+            structure_id="spread-a",
+        )
+
+        long_rec, short_rec = self._records(long_leg, short_leg)
+
+        assert long_rec.leg_target_strike == long_rec.target_strike
+        assert long_rec.leg_target_strike is not None
+        assert short_rec.target_strike is None
+        assert short_rec.leg_target_strike == pytest.approx(
+            long_rec.leg_target_strike * 80.0 / 90.0,
+        )
+
+    def test_a_structure_with_no_long_put_has_none(self) -> None:
+        (record,) = self._records(
+            _spread_leg(strike_price=80.0, quantity=-5, structure_id=None),
+        )
+
+        assert record.leg_target_strike is None
+
+    def test_a_structure_with_no_long_put_is_not_said_to_net(self) -> None:
+        """Grouping can make one, and nothing is netted for it."""
+        records = self._records(
+            _spread_leg(strike_price=80.0, quantity=-5, structure_id="s"),
+            _spread_leg(strike_price=70.0, quantity=-5, structure_id="s"),
+        )
+
+        for record in records:
+            assert record.excluded_reason is not None
+            assert "has no long put" in record.excluded_reason
+            assert "netted" not in record.excluded_reason
+
+
 class TestStructureGeometryAndCost:
     """A spread keeps its percentage width, and its cost nets."""
 

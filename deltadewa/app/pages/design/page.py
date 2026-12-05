@@ -62,7 +62,7 @@ from deltadewa.app.shape_notice import shape_notice_text
 from deltadewa.app.unpriced import build_unpriced_layout
 from deltadewa.clock import program_now
 
-from . import book, review_form, trades
+from . import book, grouping, review_form, trades
 from .exploration import (
     monte_carlo,
     spot_vol,
@@ -397,6 +397,7 @@ def render(app: ProgramDashApp) -> html.Div:
             app=app,
             portfolio=portfolio,
             default_style=default_style,
+            grouping_form=grouping.layout(),
             trade_forms=trades.layout(),
         ),
         opened=book_open,
@@ -631,6 +632,7 @@ def register_callbacks(  # pylint: disable=too-many-locals
     book.register(app)
     review_form.register(app, ips_config=ips_config)
     trades.register(app)
+    grouping.register(app)
 
     @app.callback(
         Output(QUEUE_BODY_ID, "children"),
