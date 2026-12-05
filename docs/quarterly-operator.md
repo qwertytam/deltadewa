@@ -1381,6 +1381,8 @@ several things to do.
 - A window opening on a closed day reads ROLL BY until its first trading day.
   The time trigger's reading does not move (#470).
 - Short legs are queued for their own time and rally triggers only.
+- Both pages' roll answers say how many legs read ON BREACH. With no other
+  roll asked they read "Not on their own triggers", never "No".
 - Weekly snapshots already written are not rewritten.
 
 # Unfiled candidate issues from 9c.1

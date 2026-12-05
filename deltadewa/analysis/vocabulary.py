@@ -214,7 +214,8 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         RollAction.ROLL_BY: Word(
             "ROLL BY",
             _LOOK,
-            "replace the leg by the date shown, before its window opens",
+            "replace the leg by its date; not ROLL NOW until its window can "
+            "be traded",
         ),
         RollAction.DELAY: Word(
             "DELAY",

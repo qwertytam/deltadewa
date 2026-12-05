@@ -283,7 +283,7 @@ class TestTheNewActionIsExplainedAndFits:
         text = _all_text(roll_plan._roll_plan_panel_view([]))
 
         assert "ROLL BY the date the window opens" in text
-        assert "ROLL NOW is kept for a trigger that has reached ROLL" in text
+        assert "ROLL NOW from that window's first trading day" in text
 
     def test_the_badge_cannot_wrap_its_date(self) -> None:
         from pathlib import Path

@@ -198,7 +198,23 @@ def render_queue(outcome: QueueOutcome) -> Component:
     )
 
 
-def roll_answer(outcome: QueueOutcome, *, unpriced_lots: int) -> str:
+def on_breach_sentence(legs: int, *, more: bool = False) -> str:
+    """Say how many legs read ON BREACH, for both pages' roll answers."""
+    noun = "leg" if legs == 1 else "legs"
+    verb = "reads" if legs == 1 else "read"
+    extra = " more" if more else ""
+    return (
+        f"{legs} {noun}{extra} {verb} ON BREACH: roll only if you act on the"
+        " convexity breach."
+    )
+
+
+def roll_answer(
+    outcome: QueueOutcome,
+    *,
+    unpriced_lots: int,
+    on_breach_legs: int = 0,
+) -> str:
     """Answer "do any legs need rolling?" from the queue's own roll items.
 
     Read off the queue, not off the roll records, so a panel's first line
@@ -208,9 +224,11 @@ def roll_answer(outcome: QueueOutcome, *, unpriced_lots: int) -> str:
         outcome: The queue, or why there is none.
         unpriced_lots: Held lots with no roll verdict. With any, the answer
             is never "no".
+        on_breach_legs: Legs reading ON BREACH. They are not roll items, and
+            with any the answer is not a bare "no" either.
 
     Returns:
-        One sentence.
+        The answer.
 
     """
     if not isinstance(outcome, ActionQueue):
@@ -221,6 +239,16 @@ def roll_answer(outcome: QueueOutcome, *, unpriced_lots: int) -> str:
         if item.source in {ItemSource.ROLL, ItemSource.EXPIRY}
     ]
     if not rolls:
+        if on_breach_legs:
+            unchecked = (
+                f" {lots_not_priced(unpriced_lots)}: not checked."
+                if unpriced_lots
+                else ""
+            )
+            return (
+                "Not on their own triggers. "
+                f"{on_breach_sentence(on_breach_legs)}{unchecked}"
+            )
         if unpriced_lots:
             why = lots_not_priced(unpriced_lots)
             return f"{NOT_MEASURED.capitalize()}: {why}."
@@ -237,7 +265,12 @@ def roll_answer(outcome: QueueOutcome, *, unpriced_lots: int) -> str:
         if unpriced_lots
         else ""
     )
-    return f"{lead}: {first.what}{by}{more}.{unread}"
+    acting = (
+        f" {on_breach_sentence(on_breach_legs, more=True)}"
+        if on_breach_legs
+        else ""
+    )
+    return f"{lead}: {first.what}{by}{more}.{acting}{unread}"
 
 
 def queue_body(

@@ -461,10 +461,11 @@ class TestAWindowOpeningOnAClosedDay:
         *,
         closed: bool,
         after: int = 0,
+        **leg: float,
     ):
         """Decide a leg *after* days past the day its window opens."""
         days = _buffer_days(closed=closed)
-        (status,) = _plan_status(monkeypatch, _put(days=days))
+        (status,) = _plan_status(monkeypatch, _put(days=days, **leg))
         opens = roll_window_opens(status)
         inside = dataclasses.replace(
             status,
@@ -509,6 +510,18 @@ class TestAWindowOpeningOnAClosedDay:
 
         assert decided is not None
         assert decided.action is RollAction.ROLL_NOW
+
+    def test_a_rally_that_wins_there_does_not_call_it_a_review(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The time trigger reads ROLL, so it is not "in its review band"."""
+        _, decided = self._on_day(monkeypatch, closed=True, spot=_ENTRY * 1.3)
+
+        assert decided is not None
+        assert decided.action is RollAction.ROLL_NOW
+        assert "Time trigger also at ROLL." in decided.rationale
+        assert "review band" not in decided.rationale
 
 
 class TestTheRationaleNamesTheTriggerThatDecided:

@@ -224,7 +224,7 @@ def _next_roll(
     unit = "day" if days == 1 else "days"
     note = f"roll by {due}"
     if due != first:
-        note += f", before the window opens {first}"
+        note += f"; the window's opening day, {first}, is a closed day"
     return f"{days:,} {unit}", note
 
 

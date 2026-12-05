@@ -55,6 +55,7 @@ from deltadewa.analysis.roll_status import (
     RollStatusRecord,
     RollTriggerName,
     RollVerdict,
+    TriggerReason,
     driving_trigger,
     estimate_roll_up_cost,
     evaluate_roll_status,
@@ -288,6 +289,8 @@ class RollPlanRecord:
             its structure's geometry (:func:`structure_target_strikes`), for
             every leg of a structure whose long put is planned; ``None``
             otherwise. The anchor's equals :attr:`target_strike`.
+        own_trigger_fired: Whether the leg's time or rally trigger reads
+            REVIEW or ROLL (:func:`own_trigger`).
 
     """
 
@@ -308,6 +311,7 @@ class RollPlanRecord:
     window_opens: date | None = None
     roll_cost_gap: str | None = None
     leg_target_strike: float | None = None
+    own_trigger_fired: bool = False
 
     @property
     def meets_convexity_target(self) -> bool | None:
@@ -824,7 +828,22 @@ def _excluded(
         gamma=record.position.option.gamma() * record.position.contract_size,
         theta=record.position.option.theta() * record.position.contract_size,
         rationale=reason,
+        own_trigger_fired=own_trigger(record) is not None,
     )
+
+
+def own_trigger(record: RollStatusRecord) -> TriggerReason | None:
+    """Return the leg's own trigger that asks something, ROLL before REVIEW.
+
+    Its time and rally triggers. The convexity trigger is the book's one
+    reading, copied onto every leg, and is queued once, as the breach (#564).
+    """
+    own = (record.time_trigger, record.rally_trigger)
+    for verdict in (RollVerdict.ROLL, RollVerdict.REVIEW):
+        for reading in own:
+            if reading.verdict is verdict:
+                return reading
+    return None
 
 
 def _exclusion_reason(
@@ -1145,7 +1164,12 @@ def _also_note(
             "The rally trigger is also at REVIEW; convexity is in band, so it"
             " is not a reason to roll sooner."
         )
-    if name == "time" and action is RollAction.ROLL_BY:
+    if (
+        name == "time"
+        and action is RollAction.ROLL_BY
+        # A window that opened on a closed day is also dated, but is ROLL.
+        and record.time_trigger.verdict is RollVerdict.REVIEW
+    ):
         opens = roll_window_opens(record)
         return (
             "The time trigger is also in its review band; the"
@@ -1395,6 +1419,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             window_opens=decision.window_opens,
             roll_cost_gap=cost_gap,
             leg_target_strike=leg_target,
+            own_trigger_fired=own_trigger(record) is not None,
         )
 
     return out

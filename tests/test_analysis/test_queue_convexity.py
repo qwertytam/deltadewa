@@ -34,6 +34,8 @@ from deltadewa.analysis.roll_status import (
     evaluate_roll_status,
     roll_window_opens,
 )
+from deltadewa.app import queue_block
+from deltadewa.app.pages.design.planning import roll_plan
 from deltadewa.portfolio.decisions import BreachChoice
 from deltadewa.reporting import headline_numbers
 from tests.queue_helpers import CARRY, CONVEXITY, VEGA, queue_of, row
@@ -254,6 +256,47 @@ class TestTheNextRollDate:
         assert opens == record.position.option.maturity_date.date() - timedelta(
             days=_WINDOW_DAYS,
         )
+
+
+class TestBothPagesAnswerAShortfallAlone:
+    """/monitor and the Roll plan answer "any legs to roll?" the same way."""
+
+    def test_neither_says_no(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        position = _quiet_put()
+        records = _records(monkeypatch, position)
+        plan = build_roll_plan(_book(position), _POLICY)
+
+        monitor = queue_block.roll_answer(
+            queue_of(_POLICY, records=records, as_of=_TODAY),
+            unpriced_lots=0,
+            on_breach_legs=1,
+        )
+
+        assert monitor == roll_plan._plan_answer(plan, unpriced=0)
+        assert monitor.startswith("Not on their own triggers. 1 leg reads")
+
+    @pytest.mark.parametrize(
+        ("days", "lead"),
+        [(150, "Not yet, but watch"), (400, "Not on their own triggers")],
+        ids=["its own time trigger", "nothing of its own"],
+    )
+    def test_a_short_lots_own_trigger_is_not_hidden(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        days: int,
+        lead: str,
+    ) -> None:
+        long_leg = _quiet_put(strike=5_300.0)
+        short_leg = _put(days=days, spot=_ENTRY, strike=4_800.0, quantity=-5)
+        _convexity(monkeypatch, _BELOW_BAND)
+
+        answer = roll_plan._plan_answer(
+            build_roll_plan(_book(long_leg, short_leg), _POLICY),
+            unpriced=0,
+        )
+
+        assert answer.startswith(lead)
+        assert "1 leg reads ON BREACH" in answer
 
 
 def _next_roll(

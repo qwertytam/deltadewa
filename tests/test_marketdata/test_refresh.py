@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -834,6 +835,29 @@ class TestNoPricingFeedFailsTheRun:
             (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).read_text(),
         )
         assert "vix" in manifest["series"]
+
+    def test_a_blank_number_in_the_policy(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The loader raises TypeError here, not its own error."""
+        text, count = re.subn(
+            r"(?m)^(\s+annual_carry_pct:)[^\n]*$",
+            r"\1",
+            _EXAMPLE_IPS.read_text(),
+        )
+        assert count == 1
+        path = tmp_path / "blank-ips.yaml"
+        path.write_text(text)
+
+        with caplog.at_level(logging.ERROR):
+            code, ping = _run_main(tmp_path, "--ips-path", str(path))
+
+        assert code == 4
+        ping.assert_not_called()
+        assert "blank-ips.yaml did not load" in caplog.text
+        assert "TypeError" in caplog.text
 
     @pytest.mark.parametrize(
         "needle",

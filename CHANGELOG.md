@@ -61,6 +61,8 @@ needs no change.
 - A roll window opening on a weekend or holiday reads ROLL BY until its first
   trading day, then ROLL NOW (#567).
 - A short leg is queued only for its own time or rally trigger.
+- `/monitor` and the Roll plan answer "Do any legs need rolling?" the same way
+  when only the convexity shortfall asks, instead of `/monitor` saying "No".
 - Import takes the file chosen last, shows its name, refuses an unsupported
   type when chosen, and reports which file it read and how many lots (#502).
 - The Roll plan says which expiry and how many contracts its target strike and

@@ -126,7 +126,6 @@ from typing import TYPE_CHECKING, Any, Final
 from deltadewa.heartbeat import ping
 from deltadewa.ips_config import (
     NO_POLICY_MARKET_ENVIRONMENT,
-    IpsConfigError,
     load_ips_config,
 )
 from deltadewa.marketdata import (
@@ -331,7 +330,7 @@ class ReadBack:
     @property
     def none_listed(self) -> bool:
         """Whether the chain lists not one of the held contracts."""
-        return self.held > 0 and self.unlisted == self.held
+        return 0 < self.held == self.unlisted
 
 
 def _check_held(
@@ -603,11 +602,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         ips_config = load_ips_config(args.ips_path)
-    except IpsConfigError as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        # Not IpsConfigError alone: a blank number raises TypeError, and an
+        # escape here exits 1, which reads as a partial run (#541).
         _logger.error(
             "%s did not load, using the default TTL and fetching NO pricing "
-            "feed (the chain and the rate need its pricing_feed section): %s",
+            "feed (the chain and the rate need its pricing_feed section): "
+            "%s: %s",
             args.ips_path,
+            type(exc).__name__,
             exc,
         )
         ips_config = None
@@ -719,8 +722,8 @@ def _exit_code(read_back: ReadBack, *, live: int, total: int) -> int:
     """Return the run's exit code: see the module docstring's table.
 
     Nothing fetched, or nothing readable, is said first: it explains the rest.
-    A feed that is there and lists no held contract is said before a feed
-    that is missing, which it cannot be at the same time as.
+    A chain that lists no held contract is said before a missing rate: it is
+    the one a re-run is unlikely to mend.
     """
     verified = read_back.verified
     if not live:
