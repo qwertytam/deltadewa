@@ -174,7 +174,9 @@ class TestParsing:
     ) -> None:
         view = _view(state)
         raw = _raw(view)
-        state.set_input_override(OverrideKind.SPOT, 5000.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 5000.0, confirm=True, reason="the close is wrong"
+        )
 
         with pytest.raises(ReviewEntryError, match="have changed"):
             _parse(_view(state), raw)

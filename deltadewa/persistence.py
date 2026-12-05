@@ -41,7 +41,7 @@ except ImportError:
 
 
 #: The saved format's version, in ``metadata.version``.
-FORMAT_VERSION: Final = "3.0"
+FORMAT_VERSION: Final = "4.0"
 
 #: The keys :meth:`PortfolioSerializer.export_to_json` always writes under
 #: ``book``, and on each position, that its reader needs.
@@ -83,9 +83,8 @@ _MARKET_KEYS: Final[frozenset[str]] = frozenset(
 )
 
 _UPGRADE_HINT: Final = (
-    "A book saved by 2.x is converted with "
-    "`python -m deltadewa.upgrade_to_3` (docs/RUNBOOK.md §9); one saved by "
-    "1.x is converted first with the script in tag v2.0.1 (§7)."
+    "A book saved by 2.x is converted first with the script in tag v3.0.0; "
+    "one saved by 1.x with the script in tag v2.0.1 (docs/RUNBOOK.md §9)."
 )
 
 
@@ -199,6 +198,7 @@ def _override_to_dict(override: Override | None) -> dict[str, Any] | None:
     return {
         "value": override.value,
         "set_at": override.set_at.isoformat(),
+        "reason": override.reason,
         "reviewed_at": _iso(override.reviewed_at),
     }
 
@@ -206,17 +206,23 @@ def _override_to_dict(override: Override | None) -> dict[str, Any] | None:
 def _override_from_dict(raw: object, where: str) -> Override | None:
     if raw is None:
         return None
-    if not isinstance(raw, dict) or "value" not in raw or "set_at" not in raw:
+    if not isinstance(raw, dict) or not {"value", "set_at", "reason"} <= set(
+        raw,
+    ):
         raise ValueError(
-            f"{where} must be null or a mapping with 'value' and 'set_at', "
-            f"got {raw!r}",
+            f"{where} must be null or a mapping with 'value', 'set_at' and "
+            f"'reason', got {raw!r}. A 3.x book is converted with "
+            "`python -m deltadewa.upgrade_to_4` (docs/RUNBOOK.md §9).",
         )
+    if not isinstance(raw["reason"], str):
+        raise ValueError(f"{where}.reason must be text")
     set_at = _when(raw["set_at"])
     if set_at is None:
         raise ValueError(f"{where}.set_at must be a timestamp")
     return Override(
         value=float(raw["value"]),
         set_at=set_at,
+        reason=raw["reason"],
         reviewed_at=_when(raw.get("reviewed_at")),
     )
 

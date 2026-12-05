@@ -66,8 +66,11 @@ This is the shape `PortfolioSerializer.import_from_yaml()`
 (`deltadewa/persistence.py`) parses — see
 `examples/portfolios/spx_protective_put.yaml` for the canonical SPX
 tail-hedge example, or `examples/portfolios/spy_collar.yaml` for a
-multi-leg collar. A 2.x book (a `market_parameters:` section) is converted
-once with `python -m deltadewa.upgrade_to_3` (RUNBOOK §9).
+multi-leg collar. A 2.x book (a `market_parameters:` section) does not load;
+convert it with the script in tag `v3.0.0` (RUNBOOK §9).
+
+An override, if a file carries one, is a mapping of `value`, `set_at`,
+`reason` (why it was set; required) and, optionally, `reviewed_at`.
 
 **`book`**: `dividend_yield` (a mapping with a `value`) is required.
 

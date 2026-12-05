@@ -211,20 +211,15 @@ docker compose build app jobs   # COPY config ./config bakes the restored
 docker compose up -d
 ```
 
-**Going back from 3.1.0 to 3.0.0** has one limit. 3.0.0 cannot read a position
-history that holds a **grouping** or a **correction of a strike, expiry or
-quantity** (§6.1): it treats the history as unreadable and refuses changes to
-the book. Ungrouping does not undo this, since the history is only added to.
-Before either is recorded, checking out `v3.0.0` and rebuilding is enough.
-Afterwards, also restore all of `exports/` from the last backup made before the
-first of them (§7 "2a-decrypt", §8). Everything recorded after that backup is
-lost and has to be entered again: trades, weekly marks, and quarterly reviews
-and breach decisions. Then check `/health` reads `state_loaded: true` and that
-§5.1's `history_cli status` runs.
+**Moving a 3.x host to 4.0.0 is not this procedure.** Follow §9, "Upgrading
+3.x to 4.0.0", instead: the saved files have to be converted with the app
+stopped. A 2.x host goes to `v3.0.0` first, by that tag's own RUNBOOK §9.
 
-**Moving a 2.x host to 3.0.0 is not this procedure.** Follow §9, "Upgrading
-2.x to 3.0.0", instead: the saved files have to be converted with the app
-stopped, and 3.0.0 will not start on a 2.x book.
+**Going back from 4.0.0 to 3.0.0** is described with the upgrade (§9). Beyond
+the files the converter changed, 3.0.0 cannot read a position history that
+holds a **grouping** or a **correction of a strike, expiry or quantity**
+(§6.1): it treats the history as unreadable and refuses changes to the book.
+Ungrouping does not undo this, since the history is only added to.
 
 ```bash
 # Deploy an update — pull a TAG, not main, so what's running is
@@ -482,9 +477,10 @@ docker compose restart app
 **A book carries no market input.** The file has a `book:` section (the
 underlying holding, the contract size, the dividend yield and its
 confirmation) and a `positions:` list. A file that names a spot, a rate or a
-volatility is refused by name. A 2.x JSON book is converted first (§9,
-"Upgrading 2.x to 3.0.0"); a 2.x YAML book is not converted and will not
-import. An imported lot has no recorded opening fill, so
+volatility is refused by name, and so is an override that gives no reason. A
+3.x JSON book with such an override is converted first (§9, "Upgrading 3.x to
+4.0.0"); a YAML book is not converted, so add the reason by hand. A 2.x book
+does not import. An imported lot has no recorded opening fill, so
 it is priced only if the chain or the chain history quotes its contract
 (§4.1).
 
@@ -947,9 +943,10 @@ backup." Recreate it from the private ops doc's own copy (kept current
 there per §14's quarterly review) before the jobs service can send email
 or the backup cron can run on this new droplet.
 
-**A backup taken under 2.x** loads on the commit it was captured under
-(step 2b). Upgrading it to 3.0.0 afterwards is a normal deploy plus §9's
-"Upgrading 2.x to 3.0.0".
+**A backup taken under an earlier major version** loads on the commit it was
+captured under (step 2b). Upgrading it afterwards is a normal deploy, one
+major version at a time: a 2.x backup goes to `v3.0.0` by that tag's RUNBOOK
+§9, then to 4.0.0 by this one's "Upgrading 3.x to 4.0.0".
 
 **A backup taken under 1.x needs converting first.** No later version can
 read a book or weekly snapshot that 1.x saved. The converter was removed
@@ -970,8 +967,8 @@ loads. Expect exit 0; a file it cannot read is named, and nothing is
 written. If it exits 1 with "Converted, but some files do not load", do
 not start the app: copy the backed-up files over the converted ones and
 keep the names it printed. Otherwise, check out the tag you are deploying
-again and follow §9's "Upgrading 2.x to 3.0.0": 1.x's converter writes the
-2.x format.
+`v3.0.0` and follow its RUNBOOK §9, "Upgrading 2.x to 3.0.0": 1.x's
+converter writes the 2.x format.
 
 ### 7.1. Recovery drill — run this before you need it
 
@@ -1401,35 +1398,28 @@ The first period after the move is **8 days**. Weekly and realized carry use
 the actual number of days, and the "Nth week" counts count digests, so
 neither needs adjusting.
 
-### Upgrading 2.x to 3.0.0 (once)
+### Upgrading 3.x to 4.0.0 (once)
 
-3.0.0 prices the program on the feed. It keeps no reader for a 2.x file, so
-the saved book, the position history and the weekly snapshots are converted
-once. The converter backs up every file it changes and checks that each one
-loads. It prints file names and counts. A `PROBLEM:` line also quotes the
-error, which can repeat a stored value: do not paste one anywhere public.
-It converts JSON only, and names any YAML file in `exports/`: a book
-exported to YAML by 2.x will not import into 3.0.0.
+4.0.0 asks an override why it was set, and dates the digest's carry total from
+the first week it covers. It keeps no reader for the old form of either, so
+saved books and weekly snapshots are converted once. The converter backs up
+every file it changes and checks that each one loads. It prints file names
+and counts, never a value. A `PROBLEM:` line also names the kind of error.
+`ips.yaml` and the position history need no change.
+
+A host on 2.x goes to `v3.0.0` first, by that tag's own copy of this section.
 
 **Before you start:**
 
-- Pick a time when no weekly digest is due.
-- Check that today's `/health` reads `ok` and `.env` carries
-  `MARKETDATA_TOKEN`.
+- Pick a time when no weekly digest is due, and convert before the next one:
+  an unconverted weekly snapshot is skipped, so a digest sent first starts
+  its carry total and its week-over-week comparison again.
 - Note what `history_cli status` prints: the start date, and the counts of
   marks, fills and book edits.
 - **Pause both crontabs** until the end: comment out the refresh and digest
   lines (`crontab -e`) and the backup line (`sudo crontab -e`). The refresh
   line ends in `restart app`, which starts a stopped app, here against files
-  half converted. The converter takes no history lock, so a job that writes
-  while it runs can be lost, and the backup would push a half-converted tree.
-- **Keep your 2.x policy.** Step 2 deletes keys that 2.x requires, so going
-  back needs this copy. Keep it outside the checkout, so it is never
-  committed or built into an image:
-
-  ```bash
-  cp -p ~/deltadewa/config/ips.yaml ~/ips-2.x.yaml
-  ```
+  half converted, and the backup would push a half-converted tree.
 
 ```bash
 cd ~/deltadewa
@@ -1437,111 +1427,73 @@ cd ~/deltadewa
 git fetch --tags
 git checkout <tag>
 
-# 2. Edit config/ips.yaml (it is yours: nothing edits it for you).
-#    Delete: pricing_inputs, pricing_feed.adopt, pricing_feed.chain_source
-#      and liquidity.observation_max_age_days.
-#    Rename: pricing_feed.max_quote_age_sessions to feed_down_after_sessions,
-#      and market_environment.spot_divergence_warn_pct to
-#      index_spot_divergence_warn_pct.
-#    Add the whole breach_escalation section, and under review: interval_days,
-#      grace_days, override_max_age_days and dividend_yield_max_age_days.
-#    Add, where not already set (they had code defaults until now):
-#      convexity.cliff_threshold_days, cliff_review_days and
-#      cliff_urgent_days, triggers.roll_review_buffer, and
-#      market_environment.vix_label_low_pct and vix_label_high_pct.
-#      Before 3.0.0 an unset cliff_threshold_days meant 180, an unset
-#      cliff_review_days 90, cliff_urgent_days 30, roll_review_buffer 1.5,
-#      and the two VIX labels were fixed at 25 and 75: write those to keep
-#      every reading as it was. The example file's values are not all the same.
-#    pricing_feed is now required, with rate_series,
-#      feed_down_after_sessions, max_spread_pct and
-#      override_warn_vol_points. If you had no such section, copy it.
-#    config/ips.example.yaml shows each key. Its numbers are examples: choose
-#      your own. The two renamed keys also changed what they measure, so
-#      choose those again rather than carrying the numbers over.
-
-# 3. Build both, and check the baked policy before cutover. If the check
-#    fails it names the key: fix config/ips.yaml, build again, check again.
-#    Read any "warnings:" it prints too: a key it does not recognise is
-#    ignored, though the file loads.
+# 2. Build both, and check the baked policy before cutover.
 docker compose build app jobs
 docker compose run --rm app python -m deltadewa.ips_config \
     --check config/ips.yaml
 
-# 4. Stop the app, so nothing writes the files while they are converted.
+# 3. Stop the app, so nothing writes the files while they are converted.
 docker compose stop app
 
-# 5. Dry run: writes nothing.
-docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_3
+# 4. Dry run: writes nothing.
+docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_4
 
-# 6. Convert. Backs up first, into exports/upgrade-backup-3.0.0/.
-docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_3 \
+# 5. Convert. Backs up first, into exports/upgrade-backup-4.0.0/.
+docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_4 \
     --write
 
-# 7. Refresh. This also adds today's rate to the chain history when 2.x had
-#    already recorded the session without one.
-docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh
-
-# 8. Cut over.
+# 6. Cut over.
 docker compose up -d
 ```
 
-- Step 5 ends "Dry run: nothing was written". It exits `0` when it prints no
+- Step 4 ends "Dry run: nothing was written". It exits `0` when it prints no
   `PROBLEM:` line and `1` when it does. A `PROBLEM:` line names a file it
-  cannot convert, and step 6 then writes nothing. A file saved by 1.x is
-  converted with tag `v2.0.1` first (§7).
-- Step 6's list of converted files must name `program_state.json`. If it
-  does not, the saved book was not read: **do not start the app**, and go
-  back, below.
-- Step 6 exits `0`. If it exits `1` with "Converted, but some files do not
+  cannot convert, and step 5 then writes nothing.
+- Step 4 may say "would convert: 0 file(s)" only if no weekly digest has ever
+  run and no override is active. Otherwise check that `exports/` is the
+  directory the app uses.
+- A file listed as "not converted" is a YAML export holding an override. It
+  will not import until you add a `reason:` line to that override.
+- Step 5 exits `0`. If it exits `1` with "Converted, but some files do not
   load", **do not start the app**: keep the printed names and go back, below.
-- Step 7 exits `0`, or `1` when only some series refreshed. On `2` or `3`
-  (§11), fix that and rerun it before step 8.
-- Step 8 starts the app, which reads the cache step 7 wrote.
 
 **Verify:**
 
-1. `curl http://<tailscale-ip>:8050/health`: `status: "ok"`,
-   `state_loaded: true` (`false` means the app started an empty book,
-   which `status` does not show), `pricing.priced: true`, `pricing.priced_session` the latest close, `pricing.legs_by_origin`
-   all `FETCHED` (anything else: the Market data panel names why),
-   `boot_wiring.ips_loaded.ok: true`.
-2. `/design` → **Market data**: every lot has an IV and a quote. The queue
-   asks for a quarterly review, none being recorded yet: do the first one
-   ([`quarterly-review.md`](quarterly-review.md)) when you are ready.
-3. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
-   status`: the same start date and the same counts of marks, fills and book
-   edits as before.
-4. **Restore both crontabs.** The refresh line is the 15:00 UTC one above,
-   with the restart.
+1. `curl http://<tailscale-ip>:8050/health`: `state_loaded: true` (`false`
+   means the app started an empty book, which `status` does not show),
+   `pricing.priced: true` and `boot_wiring.ips_loaded.ok: true`.
+2. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
+   status`: the same start date and the same counts as before.
+3. `/design`: any active override shows "Reason given: not recorded". Clear
+   it, or set it again to give the reason.
+4. **Restore both crontabs.**
 
-**Expect the figures to move:** spot, the rate and every IV now come from the
-feed, not from what you typed.
+**Expect in the first digest:** a fourth compliance row, the book's net loss
+in the IPS crash against `drawdown.max_tolerance_pct`, and it can add a
+breach to decide at the next review. "Cumulative carry cost since" moves
+about a week earlier, with the same total.
 
-**Expect in the first digest:** §4 names each lot whose IV went from a typed
-value to the feed as re-priced, not carry, and the week-over-week comparison
-has no feed status to compare with.
-
-**Going back** is safe only before the first change under 3.0.0 (a trade, an
-override, a dividend edit, a quarterly review or a weekly mark). With the crontabs still paused:
+**Going back** is safe only before the first change under 4.0.0 (a trade, an
+override, a grouping or correction, a quarterly review or a weekly mark).
+With the crontabs still paused:
 
 ```bash
 cd ~/deltadewa
 docker compose stop app
 # The files under exports/ belong to the container's user (§1), so copy as
-# root. -a keeps their owner.
-sudo cp -a exports/upgrade-backup-3.0.0/. exports/
-cp -p ~/ips-2.x.yaml config/ips.yaml
-git checkout <previous tag>
+# root. -a keeps their owner. Skip this if nothing was converted.
+sudo cp -a exports/upgrade-backup-4.0.0/. exports/
+git checkout v3.0.0
 docker compose build app jobs
 docker compose up -d
 ```
 
-Then check `/health` reads `status: "ok"`, `state_loaded: true` and
-`boot_wiring.ips_loaded.ok: true` (2.x has no `pricing` block), and restore
-both crontabs. Once you are
-satisfied with 3.0.0, delete `exports/upgrade-backup-3.0.0/` (with `sudo`)
-and `~/ips-2.x.yaml`.
+After a change, also restore all of `exports/` from the last backup made
+before it (§7 "2a-decrypt", §8). Everything recorded after that backup is lost
+and has to be entered again: trades, weekly marks, and quarterly reviews and
+breach decisions. Then check `/health` reads `state_loaded: true` and that
+§5.1's `history_cli status` runs, and restore both crontabs. Once you are
+satisfied with 4.0.0, delete `exports/upgrade-backup-4.0.0/` (with `sudo`).
 
 **Log rotation (#244)** — install once, as root:
 

@@ -1077,9 +1077,7 @@ class TestOneSpotLine:
     def test_an_override_is_named_as_yours(self, tmp_path: Path) -> None:
         app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=None)
         app.program_state.set_input_override(
-            OverrideKind.SPOT,
-            4900.0,
-            confirm=True,
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
         )
 
         text = str(monitor.render(app))

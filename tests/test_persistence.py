@@ -61,7 +61,12 @@ def record() -> BookRecord:
                 entry_date=_STAMP,
                 entry_premium=48.5,
                 structure_id="spread-1",
-                volatility_override=Override(0.27, _STAMP, reviewed_at=_STAMP),
+                volatility_override=Override(
+                    0.27,
+                    _STAMP,
+                    reviewed_at=_STAMP,
+                    reason="the close is wrong",
+                ),
             ),
             _lot(
                 "short",
@@ -76,7 +81,7 @@ def record() -> BookRecord:
         symbol="SPX",
         contract_size=100,
         dividend_yield=DividendYield(0.013, confirmed_at=_STAMP),
-        spot_override=Override(5050.0, _STAMP),
+        spot_override=Override(5050.0, _STAMP, reason="the close is wrong"),
     )
 
 
@@ -234,6 +239,17 @@ class TestOnlyTheCurrentFormatLoads:
         with pytest.raises(ValueError, match=rf"positions\[1\]\.{key}"):
             _load_text(tmp_path, data)
 
+    def test_an_override_saved_with_no_reason_is_refused(
+        self,
+        tmp_path: Path,
+        record: BookRecord,
+    ) -> None:
+        data = _written(tmp_path, record)
+        del data["book"]["spot_override"]["reason"]
+
+        with pytest.raises(ValueError, match=r"book\.spot_override.*reason"):
+            _load_text(tmp_path, data)
+
     def test_a_2x_book_is_refused_and_points_at_the_converter(
         self,
         tmp_path: Path,
@@ -243,7 +259,7 @@ class TestOnlyTheCurrentFormatLoads:
         with pytest.raises(ValueError, match="market_parameters") as raised:
             _load_text(tmp_path, old)
 
-        assert "upgrade_to_3" in str(raised.value)
+        assert "tag v3.0.0" in str(raised.value)
 
     @pytest.mark.parametrize(
         ("section", "key"),

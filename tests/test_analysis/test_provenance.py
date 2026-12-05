@@ -212,7 +212,9 @@ class TestOnlyTheFeedAlarms:
 
     def test_a_due_dividend_and_an_override_do_not_alarm(self) -> None:
         record = BookRecord(
-            spot_override=Override(4900.0, _stamp(date(2026, 1, 2))),
+            spot_override=Override(
+                4900.0, _stamp(date(2026, 1, 2)), reason="the close is wrong"
+            ),
             dividend_yield=DividendYield(0.013, _stamp(date(2026, 1, 2))),
         )
 
@@ -251,8 +253,19 @@ class TestTheDividend:
 class TestOverrides:
     def test_each_is_listed_with_its_age_and_the_feeds_figure(self) -> None:
         record = BookRecord(
-            legs=(_lot("a", Override(0.31, _stamp(date(2026, 11, 10)))),),
-            spot_override=Override(4900.0, _stamp(date(2026, 11, 16))),
+            legs=(
+                _lot(
+                    "a",
+                    Override(
+                        0.31,
+                        _stamp(date(2026, 11, 10)),
+                        reason="the close is wrong",
+                    ),
+                ),
+            ),
+            spot_override=Override(
+                4900.0, _stamp(date(2026, 11, 16)), reason="the close is wrong"
+            ),
         )
         resolution = _resolution(
             {"a": _value(0.31, InputOrigin.OVERRIDE, fetched=0.27)},
@@ -263,8 +276,9 @@ class TestOverrides:
 
         assert spot.sentence() == (
             "Override active: Spot is your 4,900.00, set 1d ago; "
-            "the feed says 5,000.00."
+            "the feed says 5,000.00. Reason given: the close is wrong."
         )
+        assert spot.row_words().endswith("reason given: the close is wrong")
         assert "is your 31.00%, set 7d ago; the feed says 27.00%" in (
             leg.sentence()
         )
@@ -272,12 +286,27 @@ class TestOverrides:
     def test_one_on_an_unpriced_book_is_still_listed(self) -> None:
         """Read off the saved book: an unpriced book cannot hide a pin."""
         record = BookRecord(
-            spot_override=Override(4900.0, _stamp(date(2026, 11, 16))),
+            spot_override=Override(
+                4900.0, _stamp(date(2026, 11, 16)), reason="the close is wrong"
+            ),
         )
 
         (note,) = _ledger(record, _resolution(priced=False)).overrides
 
         assert "the feed has no figure" in note.sentence()
+
+    def test_a_reason_ending_in_a_stop_takes_no_second_one(self) -> None:
+        record = BookRecord(
+            spot_override=Override(
+                4900.0,
+                _stamp(date(2026, 11, 16)),
+                reason="The close is wrong.",
+            ),
+        )
+
+        (note,) = _ledger(record).overrides
+
+        assert note.sentence().endswith("Reason given: The close is wrong.")
 
 
 class TestWhatEveryLotIsPricedOn:

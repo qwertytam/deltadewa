@@ -298,6 +298,7 @@ class TestTheReviewAndTheAges:
             age_days=16,
             unreviewed_days=8,
             max_age_days=7,
+            reason="the close is wrong",
         )
 
         item = _item(

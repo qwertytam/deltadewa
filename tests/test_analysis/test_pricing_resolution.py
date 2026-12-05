@@ -162,7 +162,11 @@ def _resolve(
 def _pinned_leg(value: float, leg: LegTerms) -> BookInputs:
     return BookInputs(
         dividend_yield=DIVIDEND,
-        leg_overrides={leg.position_id: Override(value, _PINNED_AT)},
+        leg_overrides={
+            leg.position_id: Override(
+                value, _PINNED_AT, reason="the close is wrong"
+            )
+        },
     )
 
 
@@ -230,7 +234,9 @@ class TestSpotAndRate:
     def test_a_spot_override_beats_the_chain_and_shows_the_feeds(self) -> None:
         book = BookInputs(
             dividend_yield=DIVIDEND,
-            spot_override=Override(4800.0, _PINNED_AT),
+            spot_override=Override(
+                4800.0, _PINNED_AT, reason="the close is wrong"
+            ),
         )
 
         resolved = _resolve(book=book)
@@ -433,7 +439,9 @@ class TestNoChainAtAll:
             feed=_feed(chain=False),
             book=BookInputs(
                 dividend_yield=DIVIDEND,
-                spot_override=Override(5000.0, _PINNED_AT),
+                spot_override=Override(
+                    5000.0, _PINNED_AT, reason="the close is wrong"
+                ),
             ),
         )
         assert resolved.priced

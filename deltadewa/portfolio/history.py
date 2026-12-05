@@ -74,7 +74,7 @@ if TYPE_CHECKING:
 #: On-disk record version. A reader refuses any other value rather than
 #: guessing at a shape it was not written for. 2: marks record where each
 #: IV came from and the age of the priced close, and no confirmation stamps
-#: (9c.3). ``python -m deltadewa.upgrade_to_3`` converts version 1.
+#: (9c.3). Tag ``v3.0.0``'s ``upgrade_to_3`` converts version 1.
 SCHEMA_VERSION: Final = 2
 
 #: A leg's IV origin on marks taken before 9c.3, when a person typed it.
@@ -765,7 +765,8 @@ def record_from_json(data: object) -> HistoryRecord:
             f"history record schema {version!r} is not {SCHEMA_VERSION} — "
             "written by a different version of deltadewa; refusing to guess. "
             "A record from before 3.0.0 is converted once with "
-            "`python -m deltadewa.upgrade_to_3` (docs/RUNBOOK.md §9)",
+            "`python -m deltadewa.upgrade_to_3` from tag v3.0.0 "
+            "(docs/RUNBOOK.md §9)",
         )
     decoder = _DECODERS.get(str(data.get("record")))
     if decoder is None:

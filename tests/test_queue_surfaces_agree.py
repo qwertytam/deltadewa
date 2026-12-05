@@ -149,7 +149,9 @@ class TestOneBookThreeSurfaces:
     def seen(self, tmp_path: Path) -> _Seen:
         write_book(tmp_path)
         state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
-        state.set_input_override(OverrideKind.SPOT, 4900.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
+        )
         return _Seen(tmp_path, make_provider())
 
     def test_the_queue_is_not_empty(self, seen: _Seen) -> None:

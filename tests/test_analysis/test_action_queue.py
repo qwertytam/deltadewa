@@ -169,6 +169,7 @@ class TestEachSource:
             age_days=16,
             unreviewed_days=3,
             max_age_days=7,
+            reason="the close is wrong",
         )
 
         queue = _q(ledger_=ledger(overrides=(note,)))

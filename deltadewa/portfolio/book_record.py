@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from deltadewa.constants import ExerciseStyle, OptionType
 
 __all__ = [
+    "MAX_OVERRIDE_REASON",
     "MAX_OVERRIDE_VOLATILITY",
     "BookRecord",
     "DividendYield",
@@ -42,6 +43,10 @@ __all__ = [
 #: where a fraction was asked for (25 for 25%), which would price the leg at
 #: 2,500% vol.
 MAX_OVERRIDE_VOLATILITY: Final = 5.0
+
+#: An override's reason is said in the header and the digest: a sentence or
+#: two, not a note.
+MAX_OVERRIDE_REASON: Final = 200
 
 #: The shares per contract an SPX option is written on.
 _DEFAULT_CONTRACT_SIZE: Final = 100
@@ -64,12 +69,14 @@ class Override:
     Attributes:
         value: An index level, or an IV as a fraction.
         set_at: When it was pinned (aware).
+        reason: Why you pinned it, in your words; kept on one line.
         reviewed_at: When a review last kept it, or ``None``.
 
     """
 
     value: float
     set_at: datetime
+    reason: str
     reviewed_at: datetime | None = None
 
     def __post_init__(self) -> None:
@@ -79,6 +86,15 @@ class Override:
                 f"an override must be a positive number, got {self.value!r}",
             )
         _require_aware(self.set_at, "set_at")
+        reason = " ".join(self.reason.split())
+        if not reason:
+            raise ValueError("an override needs a reason: say why")
+        if len(reason) > MAX_OVERRIDE_REASON:
+            raise ValueError(
+                f"keep an override's reason to {MAX_OVERRIDE_REASON} "
+                "characters",
+            )
+        object.__setattr__(self, "reason", reason)
         _require_aware(self.reviewed_at, "reviewed_at")
 
 

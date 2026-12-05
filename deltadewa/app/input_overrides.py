@@ -13,8 +13,9 @@ action is two steps, the idiom the trade forms use:
 Each changes what every number on every page is priced on:
 
 * **Override spot or one option's IV**: an emergency tool for when the feed's
-  number is wrong. Your value is pinned above the feed until you clear it,
-  and every page and the digest list it with its age and the feed's figure.
+  number is wrong, and you must say why. Your value is pinned above the feed
+  until you clear it, and every page and the digest list it with its age, the
+  feed's figure and your reason.
 * **Clear an override**: the feed prices it again.
 * **Edit the dividend yield**, or confirm it still holds: never fetched
   (put-call parity cannot separate it from funding and timing), so it is
@@ -29,7 +30,10 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.pricing_resolution import OverrideKind
-from deltadewa.portfolio.book_record import MAX_OVERRIDE_VOLATILITY
+from deltadewa.portfolio.book_record import (
+    MAX_OVERRIDE_REASON,
+    MAX_OVERRIDE_VOLATILITY,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -53,8 +57,8 @@ TARGET_DIVIDEND: Final = "dividend"
 _IV_PREFIX: Final = "iv:"
 
 _LISTED: Final = (
-    "Every page and the digest list it, with its age and what the feed says, "
-    "so it is not forgotten."
+    "Every page and the digest list it, with its age, what the feed says and "
+    "your reason, so it is not forgotten."
 )
 
 #: A typed IV below this many percent is almost certainly a fraction typed
@@ -89,12 +93,14 @@ class InputEntry:
         value: The index level, the IV as a fraction, or the yield as a
             fraction. ``None`` for a clear.
         position_id: The option, for an IV entry.
+        reason: Why, for a set override; ``None`` otherwise.
 
     """
 
     kind: EntryKind
     value: float | None
     position_id: str | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -135,13 +141,30 @@ def _leg_id(target: str, state: ProgramState) -> str:
     return position_id
 
 
+def _why(raw: object) -> str:
+    """Read the reason an override is set for, which it cannot do without."""
+    reason = " ".join(str(raw or "").split())
+    if not reason:
+        raise InputEntryError(
+            "Say why you are not using the feed's number; it is shown with "
+            "the override.",
+        )
+    if len(reason) > MAX_OVERRIDE_REASON:
+        raise InputEntryError(
+            f"Keep the reason to {MAX_OVERRIDE_REASON} characters "
+            f"(it is {len(reason)}).",
+        )
+    return reason
+
+
 def parse_entry(raw: Mapping[str, Any], state: ProgramState) -> InputEntry:
     """Turn the form's raw values into one valid entry.
 
     Args:
         raw: ``action`` (``"set"`` or ``"clear"``), ``target`` (``"spot"``,
             ``"dividend"`` or ``"iv:<position_id>"``) and, for a set,
-            ``value`` (spot as an index level; an IV or a yield in percent).
+            ``value`` (spot as an index level; an IV or a yield in percent)
+            and, for an override, ``reason``.
         state: The program state, for which options exist.
 
     Returns:
@@ -169,7 +192,11 @@ def parse_entry(raw: Mapping[str, Any], state: ProgramState) -> InputEntry:
         spot = _number(raw.get("value"), "your spot")
         if spot <= 0.0:
             raise InputEntryError("A spot must be positive.")
-        return InputEntry(EntryKind.OVERRIDE_SPOT, spot)
+        return InputEntry(
+            EntryKind.OVERRIDE_SPOT,
+            spot,
+            reason=_why(raw.get("reason")),
+        )
     if not target.startswith(_IV_PREFIX):
         raise InputEntryError("Pick the input first.")
     position_id = _leg_id(target, state)
@@ -181,7 +208,12 @@ def parse_entry(raw: Mapping[str, Any], state: ProgramState) -> InputEntry:
             f"An IV is entered in percent, between {_MIN_IV_PCT:g} and "
             f"{_MAX_IV_PCT:g} (27.5 for 27.5%); {pct:g} is not one.",
         )
-    return InputEntry(EntryKind.OVERRIDE_IV, pct / 100.0, position_id)
+    return InputEntry(
+        EntryKind.OVERRIDE_IV,
+        pct / 100.0,
+        position_id,
+        reason=_why(raw.get("reason")),
+    )
 
 
 def _set_value(entry: InputEntry) -> float:
@@ -189,6 +221,13 @@ def _set_value(entry: InputEntry) -> float:
     if entry.value is None:
         raise InputEntryError("Enter a value first.")
     return entry.value
+
+
+def _set_reason(entry: InputEntry) -> str:
+    """Return the reason of an entry that sets an override."""
+    if entry.reason is None:
+        raise InputEntryError("Say why first.")
+    return entry.reason
 
 
 def _feed_figure(state: ProgramState, entry: InputEntry) -> float | None:
@@ -251,6 +290,7 @@ def _review_override_spot(
     lines = [
         "Your spot prices every number on every page until you clear it.",
         _LISTED,
+        f"Reason recorded: {_set_reason(entry)}",
         ivs,
     ]
     warnings: list[str] = []
@@ -286,6 +326,7 @@ def _review_override_iv(
     lines = [
         f"{label} is priced on your IV until you clear it.",
         _LISTED,
+        f"Reason recorded: {_set_reason(entry)}",
     ]
     warnings: list[str] = []
     if fed is not None:
@@ -362,11 +403,17 @@ def record_entry(entry: InputEntry, state: ProgramState) -> None:
     if kind is EntryKind.DIVIDEND and entry.value is not None:
         state.set_dividend_yield(entry.value, confirm=True)
     elif kind is EntryKind.OVERRIDE_SPOT and entry.value is not None:
-        state.set_input_override(OverrideKind.SPOT, entry.value, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT,
+            entry.value,
+            reason=_set_reason(entry),
+            confirm=True,
+        )
     elif kind is EntryKind.OVERRIDE_IV and entry.value is not None:
         state.set_input_override(
             OverrideKind.VOLATILITY,
             entry.value,
+            reason=_set_reason(entry),
             position_id=entry.position_id,
             confirm=True,
         )

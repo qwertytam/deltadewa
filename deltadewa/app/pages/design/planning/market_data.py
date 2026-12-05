@@ -34,6 +34,7 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_guard import status_message as _status
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now, program_trading_date
+from deltadewa.portfolio.book_record import MAX_OVERRIDE_REASON
 
 from ..book import BOOK_VERSION_STORE, MUTATION_STATUS, _guarded_mutation
 
@@ -61,6 +62,7 @@ _PANEL_ID = "plan-market-data-panel"
 _TARGET = "market-data-target"
 _ACTION = "market-data-action"
 _VALUE = "market-data-value"
+_WHY = "market-data-reason"
 _REVIEW_BUTTON = "market-data-review"
 _DIVIDEND_VALUE = "market-data-dividend-value"
 _DIVIDEND_REVIEW = "market-data-dividend-review"
@@ -298,6 +300,19 @@ def _override_controls() -> html.Details:
                         ],
                         className="editor-field",
                     ),
+                    html.Div(
+                        [
+                            html.Label("Why (required to set)"),
+                            dcc.Input(
+                                id=_WHY,
+                                type="text",
+                                debounce=False,
+                                maxLength=MAX_OVERRIDE_REASON,
+                                placeholder="e.g. the feed's close is wrong",
+                            ),
+                        ],
+                        className="editor-field",
+                    ),
                     html.Button("Review", id=_REVIEW_BUTTON, n_clicks=0),
                 ],
                 className="editor-row",
@@ -377,6 +392,7 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         State(_TARGET, "value"),
         State(_ACTION, "value"),
         State(_VALUE, "value"),
+        State(_WHY, "value"),
         State(_DIVIDEND_VALUE, "value"),
         prevent_initial_call=True,
     )
@@ -386,6 +402,7 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         target: str | None,
         action: str | None,
         value: str | None,
+        why: str | None,
         dividend: str | None,
     ) -> tuple[Any, ...]:
         if not (override_clicks or dividend_clicks):
@@ -393,7 +410,12 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         raw: dict[str, Any] = (
             {"target": io.TARGET_DIVIDEND, "action": "set", "value": dividend}
             if ctx.triggered_id == _DIVIDEND_REVIEW
-            else {"target": target, "action": action, "value": value}
+            else {
+                "target": target,
+                "action": action,
+                "value": value,
+                "reason": why,
+            }
         )
         return review_override(raw, app.program_state)
 

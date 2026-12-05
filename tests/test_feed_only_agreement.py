@@ -303,12 +303,18 @@ class TestAnOverrideIsTheSameEverywhere:
     def seen(self, tmp_path: Path) -> _Surfaces:
         write_book(tmp_path)
         state = _load(tmp_path, make_provider())
-        state.set_input_override(OverrideKind.SPOT, _PINNED_SPOT, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT,
+            _PINNED_SPOT,
+            confirm=True,
+            reason="the close is wrong",
+        )
         state.set_input_override(
             OverrideKind.VOLATILITY,
             _PINNED_VOL,
             position_id=_PINNED_LOT,
             confirm=True,
+            reason="the close is wrong",
         )
         return _surfaces(tmp_path, make_provider())
 

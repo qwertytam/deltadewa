@@ -256,6 +256,7 @@ def build(root: Path, name: str) -> Built:
                     OverrideKind.SPOT,
                     round(SPOT * _SPOT_PATH[week] * 0.99),
                     confirm=True,
+                    reason="the close is wrong",
                 )
             assert state.ips_config is not None
             take_mark(state, written_by="cold-read", as_of=monday)
