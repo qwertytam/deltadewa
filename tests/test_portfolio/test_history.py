@@ -468,9 +468,14 @@ class TestPositionHistory:
         assert history.booked_at(history.fills[0]) == at(D1, 9)
         assert history.fills_between(mark(D1), mark(D2)) == ()
 
-    def test_edit_kinds_cover_the_three_unfilled_changes(self) -> None:
-        """AMEND, DELETE and REPLACE are the whole vocabulary."""
-        assert {k.value for k in EditKind} == {"AMEND", "DELETE", "REPLACE"}
+    def test_edit_kinds_cover_the_unfilled_changes(self) -> None:
+        """AMEND, DELETE, REPLACE and GROUP are the whole vocabulary."""
+        assert {k.value for k in EditKind} == {
+            "AMEND",
+            "DELETE",
+            "REPLACE",
+            "GROUP",
+        }
         assert isinstance(edit(EditKind.REPLACE, None, day=D1), BookEdit)
 
 

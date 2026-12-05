@@ -62,8 +62,8 @@ _DISCLAIMER = (
     "and edits that moved no cash. A trade entered without its fees shows "
     "them as not captured, not as zero. Edits and deletions are recorded "
     "but carry no proceeds, so realized carry over a period containing one "
-    "cannot be reconciled against statements. A GROUP row only changes "
-    "which lots roll together, and breaks nothing."
+    "cannot be reconciled against statements. Grouping lots into a "
+    "structure only changes which lots roll together, and breaks nothing."
 )
 
 
