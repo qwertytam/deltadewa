@@ -11,7 +11,7 @@
   - Standing since 2026-08-05 (1st week).
   - How: Trim at the next roll rather than sell now.
 - **Roll long PUT 4,150 2026-12-31 now (1st week)**
-  - Time trigger: 28d to maturity — inside the 180d roll window. Convexity trigger also at ROLL. Rally trigger also at ROLL.
+  - Time trigger: 28d to maturity — inside the 180d roll window. Rally trigger also at ROLL.
   - Standing since 2026-08-05 (1st week).
   - How: Open the Roll plan for the target strike and the cost of rolling, then place the roll on /design.
 - **Settle 1 lot that expired 2026-07-06**

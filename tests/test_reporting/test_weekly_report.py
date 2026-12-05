@@ -309,7 +309,16 @@ def _roll_record(
         verdict=verdict,
         estimated_roll_up_cost=None,
         time_trigger=trigger,
-        convexity_trigger=trigger,
+        # Convexity is within its band below, so its trigger cannot have
+        # fired; an expired leg's three are un-run alike.
+        convexity_trigger=(
+            trigger
+            if verdict is RollVerdict.EXPIRED
+            else TriggerReason(
+                RollVerdict.HOLD,
+                reason="18.0% convexity vs 10-20% band",
+            )
+        ),
         rally_trigger=trigger,
     )
 

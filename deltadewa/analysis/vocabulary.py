@@ -221,6 +221,12 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             _LOOK,
             "a roll is warranted but not worth making yet",
         ),
+        RollAction.ON_BREACH: Word(
+            "ON BREACH",
+            _QUIET,
+            "no roll of its own: the book is short of convexity, which is "
+            "decided once on that breach",
+        ),
         RollAction.CHECKED: Word(
             "CHECKED",
             _QUIET,

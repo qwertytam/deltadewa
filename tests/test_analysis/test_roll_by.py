@@ -332,14 +332,12 @@ class TestWhatDoesNotMove:
         assert record.window_opens is None
         assert "inside the 180d roll window" in record.rationale
 
-    def test_the_first_day_of_the_window_is_roll_now(
+    def test_the_day_before_the_window_is_still_a_date(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        (record,) = _plan(monkeypatch, _put(days=_WINDOW_DAYS))
         (day_before,) = _plan(monkeypatch, _put(days=_WINDOW_DAYS + 1))
 
-        assert record.action is RollAction.ROLL_NOW
         assert day_before.action is RollAction.ROLL_BY
 
     def test_a_deferral_that_applies_is_still_delay_not_roll_by(
@@ -360,18 +358,88 @@ class TestWhatDoesNotMove:
         assert record.driver == "time"
         assert "Roll warranted (REVIEW) but deferring" in record.rationale
 
-    def test_convexity_below_the_band_is_roll_now_not_roll_by(
+    def test_a_buffer_leg_below_the_floor_keeps_its_own_date(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """#567: the book's shortfall does not replace the leg's date."""
+        (record,) = _plan(
+            monkeypatch,
+            _put(days=233, spot=_ENTRY),
+            convexity=_BELOW_BAND,
+        )
+
+        assert record.action is RollAction.ROLL_BY
+        assert record.driver == "time"
+        assert record.window_opens is not None
+        assert "that breach is one decision of its own" in record.rationale
+
+    def test_a_rally_review_below_the_floor_still_rolls(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Rule 2's REVIEW band rolls when its own condition fails."""
+        (record,) = _plan(monkeypatch, _put(days=233), convexity=_BELOW_BAND)
+
+        assert record.action is RollAction.ROLL_NOW
+        assert record.driver == "rally"
+
+    def test_below_the_floor_with_no_trigger_of_its_own_is_on_breach(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """#564: no roll of this leg; the plan still says what it would be."""
+        (record,) = _plan(
+            monkeypatch,
+            _put(days=400, spot=_ENTRY),
+            convexity=_BELOW_BAND,
+        )
+
+        assert record.action is RollAction.ON_BREACH
+        assert record.driver == "convexity"
+        assert record.rationale.startswith("No roll of its own.")
+        assert "would not move its strike up" in record.rationale
+        assert record.target_strike is not None
+
+    @pytest.mark.parametrize(
+        ("spot", "words"),
+        [
+            (_ENTRY * 1.03, "is above the one held"),
+            (_ENTRY * 0.97, "would not move its strike up"),
+        ],
+        ids=["rallied", "fallen"],
+    )
+    def test_on_breach_says_which_way_the_target_lies(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        spot: float,
+        words: str,
+    ) -> None:
+        (record,) = _plan(
+            monkeypatch,
+            _put(days=400, spot=spot),
+            convexity=_BELOW_BAND,
+        )
+
+        assert record.action is RollAction.ON_BREACH
+        assert words in record.rationale
+        assert record.target_strike is not None
+        held = record.position.option.strike_price
+        assert (record.target_strike > held) is (spot > _ENTRY)
+
+    def test_without_an_entry_spot_on_breach_has_no_target(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         (record,) = _plan(
             monkeypatch,
-            _put(days=233),
+            _put(days=400, entry_spot=None),
             convexity=_BELOW_BAND,
         )
 
-        assert record.action is RollAction.ROLL_NOW
-        assert record.driver == "convexity"
+        assert record.action is RollAction.ON_BREACH
+        assert "has no target strike" in record.rationale
+        assert record.target_strike is None
 
     def test_a_quiet_leg_holds(self, monkeypatch: pytest.MonkeyPatch) -> None:
         (record,) = _plan(
@@ -382,6 +450,65 @@ class TestWhatDoesNotMove:
         assert record.action is RollAction.HOLD
         assert record.driver is None
         assert record.rationale == "No trigger active; holding."
+
+
+class TestAWindowOpeningOnAClosedDay:
+    """#567: ROLL NOW from the first trading day of the window, not before."""
+
+    def _on_day(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        closed: bool,
+        after: int = 0,
+    ):
+        """Decide a leg *after* days past the day its window opens."""
+        days = _buffer_days(closed=closed)
+        (status,) = _plan_status(monkeypatch, _put(days=days))
+        opens = roll_window_opens(status)
+        inside = dataclasses.replace(
+            status,
+            days_to_maturity=_WINDOW_DAYS - after,
+            time_trigger=_time_trigger_verdict(
+                _WINDOW_DAYS - after,
+                _WINDOW_DAYS,
+                _BUFFER,
+            ),
+        )
+        return opens, leg_action(inside, ips_triggers=_ips().triggers)
+
+    def test_on_a_trading_day_the_window_opening_is_roll_now(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _, decided = self._on_day(monkeypatch, closed=False)
+
+        assert decided is not None
+        assert decided.action is RollAction.ROLL_NOW
+
+    def test_on_a_closed_day_it_is_still_a_date(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        opens, decided = self._on_day(monkeypatch, closed=True)
+
+        assert decided is not None
+        assert decided.action is RollAction.ROLL_BY
+        assert decided.window_opens == opens
+        assert first_trading_day(opens).isoformat() in decided.label
+
+    def test_from_the_first_trading_day_it_is_roll_now(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        days = _buffer_days(closed=True)
+        opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
+        wait = (first_trading_day(opens) - opens).days
+
+        _, decided = self._on_day(monkeypatch, closed=True, after=wait)
+
+        assert decided is not None
+        assert decided.action is RollAction.ROLL_NOW
 
 
 class TestTheRationaleNamesTheTriggerThatDecided:
@@ -406,7 +533,7 @@ class TestTheRationaleNamesTheTriggerThatDecided:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Time and convexity both ROLL_NOW: time is named, the other noted."""
+        """Time ROLL and convexity ROLL: time decides, the breach is noted."""
         (record,) = _plan(
             monkeypatch,
             _put(days=150),
@@ -417,7 +544,7 @@ class TestTheRationaleNamesTheTriggerThatDecided:
         assert record.action is RollAction.ROLL_NOW
         assert record.driver == "time"
         assert record.rationale.startswith("Time trigger:")
-        assert "Convexity trigger also at ROLL." in record.rationale
+        assert "that breach is one decision of its own" in record.rationale
 
     def test_the_status_reason_and_the_plan_driver_agree_on_a_tie(
         self,
@@ -500,12 +627,14 @@ class TestTheVerdictAndTheActionNameTheSameTrigger:
     ``driving_trigger`` names the trigger behind a *verdict* and
     ``leg_action`` the one behind an *action*. Both break ties with
     ``TRIGGER_PRECEDENCE``, so they agree wherever there is an action, with
-    one documented exception: a leg whose time and rally triggers are both at
+    two documented exceptions. A leg whose time and rally triggers are both at
     REVIEW is graded REVIEW on the time trigger, but when convexity is not in
-    band the rally's condition fails and the rally decides ROLL NOW. This
-    walks time x convexity x rally and fails if any cell disagrees in any
-    other way, and checks the reason printed beside the action is always the
-    action's own trigger's (``leg_reason``).
+    band the rally's condition fails and the rally decides ROLL NOW. And a
+    leg graded ROLL on the book's convexity is decided by its own time or
+    rally trigger when either asks something (#564). This walks time x
+    convexity x rally and fails if any cell disagrees in any other way, and
+    checks the reason printed beside the action is the action's own trigger's
+    (``leg_reason``).
     """
 
     @pytest.mark.parametrize("days", [150, 233, 400], ids=lambda d: f"{d}d")
@@ -542,16 +671,22 @@ class TestTheVerdictAndTheActionNameTheSameTrigger:
         assert decided.driver is not None
         # Whatever the verdict named, the reason beside the action is the
         # trigger that decided the action.
-        assert leg_reason(status, ips_triggers=ips.triggers) == (
-            trigger_reading(status, decided.driver).reason
-        )
-        if decided.driver != driving_trigger(status):
-            assert status.verdict is RollVerdict.REVIEW
-            assert decided.action is RollAction.ROLL_NOW
-            assert (decided.driver, driving_trigger(status)) == (
-                "rally",
-                "time",
+        reason = trigger_reading(status, decided.driver).reason
+        if decided.action is RollAction.ON_BREACH:
+            reason = (
+                f"{reason}. No roll of its own: decided once, on the "
+                "compliance breach"
             )
+        assert leg_reason(status, ips_triggers=ips.triggers) == reason
+        if decided.driver == driving_trigger(status):
+            return
+        if driving_trigger(status) == "convexity":
+            assert decided.driver in {"time", "rally"}
+            assert decided.action is not RollAction.ON_BREACH
+            return
+        assert status.verdict is RollVerdict.REVIEW
+        assert decided.action is RollAction.ROLL_NOW
+        assert (decided.driver, driving_trigger(status)) == ("rally", "time")
 
 
 class TestTheActionScale:
@@ -563,6 +698,7 @@ class TestTheActionScale:
         assert ordered == [
             RollAction.HOLD,
             RollAction.CHECKED,
+            RollAction.ON_BREACH,
             RollAction.DELAY,
             RollAction.ROLL_BY,
             RollAction.ROLL_NOW,
