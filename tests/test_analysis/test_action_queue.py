@@ -825,6 +825,31 @@ class TestTheHeadline:
         assert queue.items[0].weeks == 4
         assert "4th week" in queue.headline()
 
+    def test_grouping_lots_does_not_restart_the_queue_count(self) -> None:
+        """#565: the weeks recorded under a lot's own key carry to its tag."""
+        record = _roll_record(RollVerdict.ROLL)
+        own = roll_key(None, record.position.position_id)
+        position = record.position
+        grouped = replace(
+            record,
+            position=OptionPosition(
+                option=position.option,
+                quantity=position.quantity,
+                position_id=position.position_id,
+                structure_id="spread-1",
+                exercise_style=ExerciseStyle.EUROPEAN,
+            ),
+        )
+        history = [
+            _Snap(_weeks_ago(n), roll_now_keys=(own,)) for n in (3, 2, 1)
+        ]
+
+        queue = _q(records=[grouped], history=history)
+
+        (item,) = queue.items
+        assert item.key == roll_key("spread-1", position.position_id)
+        assert item.weeks == 4
+
     @pytest.mark.parametrize(
         "verdict",
         [RollVerdict.REVIEW, RollVerdict.MONITOR, RollVerdict.HOLD],
