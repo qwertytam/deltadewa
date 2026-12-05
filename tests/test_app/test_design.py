@@ -4415,3 +4415,30 @@ class TestTheLastChosenImportSourceWins:
         )
 
         assert design_app.state.portfolio.symbol == "OTHER"
+
+    def test_in_the_browser_an_unsupported_file_stays_refused(
+        self,
+        page: Page,
+        design_app: DesignAppHandle,
+        tmp_path: Path,
+    ) -> None:
+        """Clearing the upload must not wipe the refusal it just wrote."""
+        upload = tmp_path / "book.csv"
+        upload.write_text("not,a,book\n")
+        page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
+        page.wait_for_selector("#import-upload", timeout=_PAGE_LOAD_TIMEOUT_MS)
+
+        with page.expect_file_chooser() as chooser:
+            page.click("#import-upload button")
+        chooser.value.set_files(str(upload))
+        page.wait_for_function(
+            "document.getElementById('import-selected')"
+            ".innerText.includes('book.csv cannot be imported')",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        # Long enough for a second run of the callback to have landed.
+        page.wait_for_timeout(1_500)
+
+        refusal = page.inner_text("#import-selected")
+        assert "book.csv cannot be imported" in refusal

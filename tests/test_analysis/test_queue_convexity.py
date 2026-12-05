@@ -35,6 +35,7 @@ from deltadewa.analysis.roll_status import (
     roll_window_opens,
 )
 from deltadewa.app import queue_block
+from deltadewa.app.pages import monitor as monitor_page
 from deltadewa.app.pages.design.planning import roll_plan
 from deltadewa.portfolio.decisions import BreachChoice
 from deltadewa.reporting import headline_numbers
@@ -269,11 +270,30 @@ class TestBothPagesAnswerAShortfallAlone:
         monitor = queue_block.roll_answer(
             queue_of(_POLICY, records=records, as_of=_TODAY),
             unpriced_lots=0,
-            on_breach_legs=1,
+            on_breach_legs=monitor_page._on_breach_legs(
+                _book(position),
+                _POLICY,
+            ),
         )
 
         assert monitor == roll_plan._plan_answer(plan, unpriced=0)
         assert monitor.startswith("Not on their own triggers. 1 leg reads")
+
+    def test_monitor_counts_the_legs_the_roll_plan_counts(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        positions = (
+            _quiet_put(strike=5_300.0),
+            _quiet_put(strike=5_000.0),
+            _quiet_put(strike=4_800.0, quantity=-5),
+        )
+        _convexity(monkeypatch, _BELOW_BAND)
+        book = _book(*positions)
+        planned = build_roll_plan(book, _POLICY)
+
+        assert monitor_page._on_breach_legs(book, _POLICY) == 2
+        assert sum(r.action is RollAction.ON_BREACH for r in planned) == 2
 
     @pytest.mark.parametrize(
         ("days", "lead"),
