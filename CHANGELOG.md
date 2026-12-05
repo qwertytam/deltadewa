@@ -17,7 +17,47 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+Roll readiness: a spread already held can be recorded as a spread, and a
+mistyped trade can be fixed.
+
+**Going back to 3.0.0** has one limit: it cannot read a position history that
+holds a grouping, or a correction of a strike, expiry or quantity. See RUNBOOK
+§4. No saved file needs converting to deploy this.
+
+### Added
+
+- **Group lots into a structure** on `/design`'s Positions table, and ungroup
+  them, with no cash recorded. The Roll form then offers the spread as one
+  structure and the Roll plan nets its cost; before this, two untagged legs
+  were two single lots (#565).
+- **Correct a recorded trade** under Book changes: price, fees, date, note and a
+  close's reason, plus an opening trade's strike, expiry and quantity until the
+  next weekly mark. The original stays, shown as superseded, and realized carry
+  uses the correction. A lot removed with Remove still cannot be turned into a
+  close (#487).
+
+### Changed
+
+- The Roll plan says which expiry and how many contracts its target strike and
+  roll-up cost assume, and that a later expiry's cost is not worked out; the
+  Roll status table says the same (#556, in part).
+- The Roll form shows the plan's target strike beside each new-strike field,
+  which stays empty (#491).
+- Close, Settle, Roll and Import report beside their own buttons (#499, #503).
+  "Whole lot" with no lot chosen says so, and an import failure names the file,
+  never a server path.
+- Close's field is labelled "Closing price per share", and a roll review's
+  package net says it is not saved (#500).
+
+### Fixed
+
+- Realized carry: a trade whose date puts its cash and its lot on different
+  sides of a weekly mark now marks the periods on both sides as not
+  reconcilable; one side could read clean (#487).
+
+### Removed
+
+- `ProgramState.roll_position`, which nothing called (#490).
 
 ## [3.0.0] - 2026-12-04
 
