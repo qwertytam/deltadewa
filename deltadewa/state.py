@@ -96,7 +96,7 @@ Every change to the book is also journaled to ``exports/history/``
 mutator decides which record:
 
 * a trade method (``open_position``, ``close_position``,
-  ``settle_position``, ``roll_position``, ``roll_structure``) writes a
+  ``settle_position``, ``roll_structure``) writes a
   :class:`~deltadewa.portfolio.history.Fill` with its price and fees. These
   are what ``/design``'s Add, Close, Settle and Roll forms call (#446).
   A new lot's opening fill is also what prices it until the chain quotes it;
@@ -2009,78 +2009,6 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             month=traded.month,
             day=traded.day,
         )
-
-    def roll_position(  # pylint: disable=too-many-arguments
-        self,
-        position_id: str,
-        *,
-        close_price_per_share: float,
-        close_fees: float,
-        into: OpenOrder,
-        reason: CloseReason = CloseReason.ROUTINE,
-        trade_date: date | None = None,
-        note: str | None = None,
-        confirm: bool = False,
-    ) -> LegRecord:
-        """Close a whole lot and open its replacement, as two linked fills.
-
-        The handbook records a roll as two events, each at its own fill
-        price, even when the broker priced it as one package: the net
-        debit can be recovered by subtraction, but the two fills cannot
-        be recovered from the net. Both fills share one ``roll_id``.
-
-        Args:
-            position_id: The lot being rolled out of.
-            close_price_per_share: Its fill price.
-            close_fees: Its commissions and fees.
-            into: The lot being rolled into, with its own fill and fees.
-            reason: The close's reason; a scheduled roll is ``ROUTINE``.
-            trade_date: When it traded; today's program date if ``None``.
-            note: Free text kept with both fills.
-            confirm: Must be ``True``; this removes the old lot.
-
-        Returns:
-            The new lot.
-
-        Raises:
-            ConfirmationRequiredError: If not ``confirm``.
-            KeyError: If no lot has *position_id*.
-
-        """
-        if not confirm:
-            raise ConfirmationRequiredError(
-                "roll_position removes the old lot; pass confirm=True",
-            )
-        with self._lock:
-            self._check_history_readable()
-            previous = self._record
-            old = previous.leg(position_id)
-            roll_id = new_event_id()
-            traded = trade_date or self._program_date()
-            close_fill = self._fill(
-                FillKind.CLOSE,
-                old,
-                quantity=-int(old.quantity),
-                price_per_share=close_price_per_share,
-                fees=close_fees,
-                trade_date=traded,
-                reason=reason,
-                roll_id=roll_id,
-                note=note,
-            )
-            # Built before anything changes: if the new lot is refused (an
-            # expired maturity, say), nothing has changed.
-            new = self._leg_from_order(into, trade_date=traded)
-            opened = self._open_fill(
-                new,
-                into,
-                trade_date=traded,
-                roll_id=roll_id,
-                note=note,
-            )
-            self._record = previous.without_leg(position_id).with_leg(new)
-            self._journal_and_save([close_fill, opened], previous=previous)
-            return new
 
     def roll_structure(  # pylint: disable=too-many-arguments,too-many-locals
         self,

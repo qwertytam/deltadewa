@@ -660,7 +660,7 @@ class OpenOrder:  # pylint: disable=too-many-instance-attributes  # one field pe
     """What an operator bought or sold to open a lot, at its fill.
 
     The request half of ``ProgramState.open_position`` and the opening
-    leg of ``ProgramState.roll_position``. ``fees`` is required here,
+    half of a :class:`RollLeg`. ``fees`` is required here,
     unlike on :class:`Fill`: a trade entered through these methods is
     entered *as* a fill, so the operator is asked for the fee rather than
     allowed to leave it uncaptured. ``0.0`` is a legal answer.

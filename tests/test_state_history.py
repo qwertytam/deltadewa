@@ -23,6 +23,7 @@ from deltadewa.portfolio.history import (
     EditKind,
     FillKind,
     OpenOrder,
+    RollLeg,
 )
 from deltadewa.state import ConfirmationRequiredError, ProgramState
 from tests.clock_helpers import days_from_today, program_date
@@ -253,13 +254,6 @@ class TestTrades:
                 settlement_per_share=0.0,
                 fees=0.0,
             )
-        with pytest.raises(ConfirmationRequiredError):
-            state.roll_position(
-                position.position_id,
-                close_price_per_share=1.0,
-                close_fees=0.0,
-                into=_order(),
-            )
 
     def test_unknown_lot(self, state: ProgramState) -> None:
         """A position id the book does not hold is a KeyError."""
@@ -298,46 +292,6 @@ class TestTrades:
         assert settle.effective_reason is CloseReason.ROUTINE
         assert settle.cash_flow() == pytest.approx(2 * 12.5 * 100 - 1.0)
         assert state.portfolio.positions == []
-
-    def test_roll_is_two_linked_fills(self, state: ProgramState) -> None:
-        """Close then open, one roll id, the old lot gone."""
-        old = state.open_position(_order(10))
-        new = state.roll_position(
-            old.position_id,
-            close_price_per_share=20.0,
-            close_fees=6.5,
-            into=_order(
-                10,
-                strike_price=4400.0,
-                maturity_date=_LATER_MATURITY,
-            ),
-            confirm=True,
-        )
-        close, opened = _history(state).load().fills[-2:]
-        assert (close.kind, opened.kind) == (FillKind.CLOSE, FillKind.OPEN)
-        assert close.roll_id is not None
-        assert close.roll_id == opened.roll_id
-        assert close.position_id == old.position_id
-        assert opened.position_id == new.position_id
-        assert [p.position_id for p in state.portfolio.positions] == [
-            new.position_id,
-        ]
-
-    def test_refused_roll_changes_nothing(self, state: ProgramState) -> None:
-        """Rolling into an expired contract leaves the old lot and no fills."""
-        old = state.open_position(_order(10))
-        with pytest.raises(ValueError, match="already-expired"):
-            state.roll_position(
-                old.position_id,
-                close_price_per_share=20.0,
-                close_fees=0.0,
-                into=_order(10, maturity_date=days_from_today(-1)),
-                confirm=True,
-            )
-        assert [p.position_id for p in state.portfolio.positions] == [
-            old.position_id,
-        ]
-        assert len(_history(state).load().fills) == 1
 
 
 class TestJournalFailure:
@@ -390,32 +344,6 @@ class TestJournalFailure:
         assert state.dirty
         assert len(state.portfolio.positions) == 1
 
-    def test_a_multi_record_change_is_all_or_nothing(
-        self,
-        state: ProgramState,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A roll that cannot be journaled leaves no half of it behind."""
-        old = state.open_position(_order(10))
-        before = _history(state).events_path.read_text()
-
-        def _disk_full(*_args: object, **_kwargs: object) -> None:
-            raise OSError("No space left on device")
-
-        monkeypatch.setattr(history_store, "_append_lines", _disk_full)
-        with pytest.raises(OSError, match="No space"):
-            state.roll_position(
-                old.position_id,
-                close_price_per_share=20.0,
-                close_fees=0.0,
-                into=_order(10, strike_price=4400.0),
-                confirm=True,
-            )
-        assert _history(state).events_path.read_text() == before
-        assert [p.position_id for p in state.portfolio.positions] == [
-            old.position_id,
-        ]
-
 
 def test_trades_alone_reconcile_against_the_book(
     state: ProgramState,
@@ -433,11 +361,20 @@ def test_trades_alone_reconcile_against_the_book(
         reason=CloseReason.ROUTINE,
         confirm=True,
     )
-    state.roll_position(
-        first.position_id,
-        close_price_per_share=56.0,
-        close_fees=3.9,
-        into=_order(6, strike_price=4400.0, maturity_date=_LATER_MATURITY),
+    state.roll_structure(
+        [
+            RollLeg(
+                position_id=first.position_id,
+                close_price_per_share=56.0,
+                close_fees=3.9,
+                into=_order(
+                    6,
+                    strike_price=4400.0,
+                    maturity_date=_LATER_MATURITY,
+                ),
+            ),
+        ],
+        reason=CloseReason.ROUTINE,
         confirm=True,
     )
     assert reconcile_book(history.load(), state.record.legs) == ()
