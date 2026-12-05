@@ -30,7 +30,9 @@ Three record types
         ``/design``'s correction workflow keeps working, and any period
         containing one is reported as not reconcilable. That is the
         handbook's reconciliation break, caught at the moment it happens
-        rather than found at year-end.
+        rather than found at year-end. The exception is ``GROUP``, a
+        change of a lot's structure tag: it moves no contract and no
+        value, so it is no break.
     :class:`BookMark`
         One per program date: every open leg's model mark plus the
         inputs it was priced on, including how old the priced close was.
@@ -55,7 +57,7 @@ Storage is :mod:`deltadewa.history_store`; this module does no IO.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
@@ -101,6 +103,9 @@ class EditKind(StrEnum):
     AMEND = "AMEND"
     DELETE = "DELETE"
     REPLACE = "REPLACE"
+    #: A lot's structure tag set or removed (#565). Contract, quantity and
+    #: entry data are unchanged.
+    GROUP = "GROUP"
 
 
 class CloseReason(StrEnum):
@@ -389,7 +394,7 @@ class BookEdit:  # pylint: disable=too-many-instance-attributes  # before/after 
 
     Attributes:
         event_id: Unique id.
-        kind: ``AMEND``, ``DELETE`` or ``REPLACE``.
+        kind: ``AMEND``, ``DELETE``, ``REPLACE`` or ``GROUP``.
         effective_date: The program trading date it was made on.
         recorded_at: When it was made (timezone-aware).
         written_by: The writing process's label (#355).
@@ -655,7 +660,7 @@ class OpenOrder:  # pylint: disable=too-many-instance-attributes  # one field pe
     """What an operator bought or sold to open a lot, at its fill.
 
     The request half of ``ProgramState.open_position`` and the opening
-    leg of ``ProgramState.roll_position``. ``fees`` is required here,
+    half of a :class:`RollLeg`. ``fees`` is required here,
     unlike on :class:`Fill`: a trade entered through these methods is
     entered *as* a fill, so the operator is asked for the fee rather than
     allowed to leave it uncaptured. ``0.0`` is a legal answer.
@@ -838,7 +843,7 @@ class PositionHistory:
         object.__setattr__(
             self,
             "_active_fills",
-            _resolve_supersession(self.recorded_fills),
+            _resolve_supersession(self.recorded_fills, ordered),
         )
 
     @property
@@ -858,16 +863,48 @@ class PositionHistory:
             return self.marks[0]
         return None
 
+    def original_of(self, fill: Fill) -> Fill:
+        """Return the first record of *fill*'s trade, before any correction."""
+        by_id = {f.event_id: f for f in self.recorded_fills}
+        while fill.supersedes is not None:
+            fill = by_id[fill.supersedes]
+        return fill
+
     def booked_at(self, fill: Fill) -> datetime:
         """Return when *fill*'s trade was first recorded.
 
         For a correction that is the original's time: a correction changes
         what is written about a trade, not when the book changed.
         """
-        by_id = {f.event_id: f for f in self.recorded_fills}
-        while fill.supersedes is not None:
-            fill = by_id[fill.supersedes]
-        return fill.recorded_at
+        return self.original_of(fill).recorded_at
+
+    def contract_fix_refusal(
+        self,
+        fill: Fill,
+        *,
+        at: datetime,
+    ) -> str | None:
+        """Say why *fill*'s strike, expiry or quantity cannot be corrected.
+
+        A correction of the contract rewrites what the book held, so it is
+        allowed only while nothing has been worked out from it
+        (:func:`_contract_fix_refusal`).
+
+        Args:
+            fill: The fill that would be corrected.
+            at: When the correction would be recorded (aware).
+
+        Returns:
+            The reason, or ``None`` when the contract can be corrected.
+
+        """
+        return _contract_fix_refusal(
+            fill,
+            original=self.original_of(fill),
+            at=at,
+            fills=self.recorded_fills,
+            marks=self.marks,
+        )
 
     def fills_between(
         self,
@@ -906,15 +943,53 @@ class PositionHistory:
         yield from self.marks
 
 
-def _resolve_supersession(fills: tuple[Fill, ...]) -> tuple[Fill, ...]:
+def _contract_fix_refusal(
+    fill: Fill,
+    *,
+    original: Fill,
+    at: datetime,
+    fills: tuple[Fill, ...],
+    marks: tuple[BookMark, ...],
+) -> str | None:
+    """Say why a correction may not change *fill*'s contract or quantity.
+
+    Only an opening fill names a contract a person typed. It can be fixed
+    while no mark has been taken since it was recorded and the lot has no
+    other trade: after either, a stored value or a second record rests on
+    the old contract.
+    """
+    if fill.kind is not FillKind.OPEN:
+        return "only an opening fill's contract and quantity can be corrected"
+    taken = [m for m in marks if original.recorded_at <= m.marked_at <= at]
+    if taken:
+        return (
+            f"a weekly mark ({taken[0].mark_date}) has been taken since this "
+            "trade was recorded"
+        )
+    if any(
+        other.position_id == fill.position_id
+        and other.kind is not FillKind.OPEN
+        and other.recorded_at <= at
+        for other in fills
+    ):
+        return "the lot has a later trade"
+    return None
+
+
+def _resolve_supersession(
+    fills: tuple[Fill, ...],
+    marks: tuple[BookMark, ...],
+) -> tuple[Fill, ...]:
     """Replace each corrected fill with its correction.
 
     A correction fixes what was *recorded* about a trade: its price, fees,
-    reason, date or note. It cannot change which lot moved, in which
-    direction, or by how much, because that would change the book itself,
-    and a book change is a :class:`BookEdit` (``AMEND``), journaled as
-    one. Keeping the two apart is what lets the lot reconciliation in
-    :mod:`deltadewa.analysis.realized_carry` stay exact.
+    reason, date or note. It can never change which kind of trade it was,
+    which lot moved, or the option type, contract size or exercise style.
+    Strike, expiry and quantity can be fixed only while nothing rests on
+    them (:func:`_contract_fix_refusal`); otherwise a change to the book is
+    a :class:`BookEdit`, journaled as one. Keeping the two apart is what
+    lets the lot reconciliation in :mod:`deltadewa.analysis.realized_carry`
+    stay exact.
     """
     by_id = {f.event_id: f for f in fills}
     superseded: set[str] = set()
@@ -927,23 +1002,37 @@ def _resolve_supersession(fills: tuple[Fill, ...]) -> tuple[Fill, ...]:
                 f"fill {fill.event_id} supersedes {fill.supersedes}, "
                 "which was never recorded",
             )
-        if (
-            fill.kind,
-            fill.position_id,
+        same_trade = replace(
             fill.terms,
-            fill.quantity,
-        ) != (
+            strike=original.terms.strike,
+            expiry=original.terms.expiry,
+        )
+        if (fill.kind, fill.position_id, same_trade) != (
             original.kind,
             original.position_id,
             original.terms,
-            original.quantity,
         ):
             raise ValueError(
                 f"fill {fill.event_id} corrects {original.event_id} but "
-                "changes its kind, lot, contract or quantity — a "
-                "correction may only fix price, fees, reason, date or "
-                "note; record a book AMEND for anything else",
+                "changes its kind, lot, option type, contract size or "
+                "exercise style",
             )
+        if (fill.terms, fill.quantity) != (original.terms, original.quantity):
+            first = original
+            while first.supersedes is not None:
+                first = by_id[first.supersedes]
+            refusal = _contract_fix_refusal(
+                original,
+                original=first,
+                at=fill.recorded_at,
+                fills=fills,
+                marks=marks,
+            )
+            if refusal is not None:
+                raise ValueError(
+                    f"fill {fill.event_id} corrects {original.event_id}'s "
+                    f"contract or quantity, but {refusal}",
+                )
         if fill.supersedes in superseded:
             raise ValueError(
                 f"fill {fill.supersedes} is corrected more than once — "
@@ -951,6 +1040,62 @@ def _resolve_supersession(fills: tuple[Fill, ...]) -> tuple[Fill, ...]:
             )
         superseded.add(fill.supersedes)
     return tuple(f for f in fills if f.event_id not in superseded)
+
+
+@dataclass(frozen=True)
+class FillCorrection:
+    """What a recorded fill should have said: the whole corrected record.
+
+    The request half of ``ProgramState.correct_fill``. Price and fees are
+    required, as on a trade entered today. ``strike``, ``expiry`` and
+    ``quantity`` are ``None`` to leave the contract as recorded.
+
+    Attributes:
+        trade_date: When it traded.
+        price_per_share: The fill price (a settlement value for ``SETTLE``).
+        fees: Commissions and fees, ``>= 0``.
+        reason: The R partition, for a ``CLOSE``; ignored otherwise.
+        note: Free text kept with the fill.
+        strike: Corrected strike, or ``None``.
+        expiry: Corrected expiry, or ``None``.
+        quantity: Corrected signed quantity, or ``None``.
+
+    """
+
+    trade_date: date
+    price_per_share: float
+    fees: float
+    reason: CloseReason | None = None
+    note: str | None = None
+    strike: float | None = None
+    expiry: date | None = None
+    quantity: int | None = None
+
+    def applied_to(self, fill: Fill) -> Fill:
+        """Return *fill* as it should have read, keeping its identity.
+
+        The caller gives the result its own id, time and ``supersedes``.
+        """
+        return replace(
+            fill,
+            trade_date=self.trade_date,
+            price_per_share=self.price_per_share,
+            fees=self.fees,
+            reason=(
+                self.reason if fill.kind is FillKind.CLOSE else fill.reason
+            ),
+            note=self.note,
+            terms=replace(
+                fill.terms,
+                strike=(
+                    fill.terms.strike if self.strike is None else self.strike
+                ),
+                expiry=(
+                    fill.terms.expiry if self.expiry is None else self.expiry
+                ),
+            ),
+            quantity=fill.quantity if self.quantity is None else self.quantity,
+        )
 
 
 @dataclass(frozen=True)

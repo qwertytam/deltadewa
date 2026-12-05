@@ -41,7 +41,7 @@ from deltadewa.app.panel_guard import status_message as _status
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.portfolio.history import CloseReason
 
-from .book import BOOK_VERSION_STORE, MUTATION_STATUS, _guarded_mutation
+from .book import BOOK_VERSION_STORE, _guarded_mutation
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -135,6 +135,7 @@ ROLL: Final = TradeForm(
 )
 
 _UNEXPECTED = "Something went wrong — see the server log."
+_RECORDED = "Recorded: "
 
 
 def _review_children(review: te.Review) -> Component:
@@ -243,7 +244,7 @@ def confirm_trade(
                 "Book changes before entering this trade again."
             )
         return no_update, _status(error, error=True), False
-    return version + 1, _status(f"Recorded: {said[0]}", error=False), True
+    return version + 1, _status(f"{_RECORDED}{said[0]}", error=False), True
 
 
 def review_outputs(
@@ -286,7 +287,7 @@ def confirm_outputs(
 
 
 @dataclass(frozen=True)
-class _Wiring:
+class Wiring:
     """How a form's fields reach its callbacks."""
 
     states: Sequence[State]
@@ -295,10 +296,10 @@ class _Wiring:
     rebuild: Callable[[], Component]
 
 
-def _register_form(
+def register_form(
     app: ProgramDashApp,
     form: TradeForm,
-    wiring: _Wiring,
+    wiring: Wiring,
 ) -> None:
     """Register a form's review, confirm and edit-hides-confirm callbacks."""
     prefix = form.prefix
@@ -316,7 +317,7 @@ def _register_form(
         Output(f"{prefix}-pending", "data"),
         Output(f"{prefix}-confirm-row", "hidden"),
         Output(f"{prefix}-review-text", "children"),
-        Output(MUTATION_STATUS, "children", allow_duplicate=True),
+        Output(f"{prefix}-status", "children", allow_duplicate=True),
         Input(f"{prefix}-review", "n_clicks"),
         *wiring.states,
         prevent_initial_call=True,
@@ -331,7 +332,7 @@ def _register_form(
 
     @app.callback(
         Output(BOOK_VERSION_STORE, "data", allow_duplicate=True),
-        Output(MUTATION_STATUS, "children", allow_duplicate=True),
+        Output(f"{prefix}-status", "children", allow_duplicate=True),
         Output(f"{prefix}-pending", "data", allow_duplicate=True),
         Output(f"{prefix}-confirm-row", "hidden", allow_duplicate=True),
         Output(f"{prefix}-confirm", "disabled", allow_duplicate=True),
@@ -357,15 +358,30 @@ def _register_form(
     @app.callback(
         Output(f"{prefix}-confirm-row", "hidden", allow_duplicate=True),
         Output(f"{prefix}-pending", "data", allow_duplicate=True),
+        Output(f"{prefix}-status", "children", allow_duplicate=True),
         Input(f"{prefix}-cancel", "n_clicks"),
         *wiring.edit_inputs,
+        State(f"{prefix}-status", "children"),
         prevent_initial_call=True,
     )
-    def _hide(*_args: object) -> tuple[bool, None]:
+    def _hide(*args: object) -> tuple[bool, None, object]:
         # Any edit after a review makes the reviewed text stale, so the
         # operator reviews again rather than confirming a sentence that no
         # longer matches the form.
-        return True, None
+        return True, None, status_after_edit(args[-1])
+
+
+def status_after_edit(shown: object) -> object:
+    """Return a form's status line after one of its fields changes.
+
+    A refusal or a review prompt is about values since changed, so it is
+    cleared. "Recorded: ..." stays: confirming rebuilds the fields, which
+    counts as a change, and the operator must still see what was recorded.
+    *shown* is the status as the browser holds it.
+    """
+    props = shown.get("props", {}) if isinstance(shown, dict) else {}
+    said = str(props.get("children", ""))
+    return no_update if said.startswith(_RECORDED) else None
 
 
 def _guarded(build: Callable[[], _T], fallback: _T) -> _T:
@@ -401,7 +417,8 @@ def _field(
     return html.Div(children, className="editor-field")
 
 
-def _confirm_row(prefix: str, verb: str) -> Component:
+def confirm_row(prefix: str, verb: str) -> Component:
+    """Build a form's hidden confirm step."""
     return html.Div(
         [
             html.Div(id=f"{prefix}-review-text", className="trade-review"),
@@ -474,7 +491,7 @@ def _close_fields() -> Component:
                 ),
             ),
             _field(
-                "Price per share",
+                "Closing price per share",
                 dcc.Input(id="close-price", type="number"),
             ),
             _field(
@@ -519,7 +536,8 @@ def _close_form() -> Component:
                 className="plain-language",
             ),
             html.Div(_close_fields(), id="close-fields"),
-            _confirm_row("close", "close"),
+            html.Div(id="close-status"),
+            confirm_row("close", "close"),
             dcc.Store(id="close-pending", data=None),
         ],
         className="trade-form",
@@ -576,7 +594,8 @@ def _settle_form() -> Component:
                 className="plain-language",
             ),
             html.Div(_settle_fields(), id="settle-fields"),
-            _confirm_row("settle", "settlement"),
+            html.Div(id="settle-status"),
+            confirm_row("settle", "settlement"),
             dcc.Store(id="settle-pending", data=None),
         ],
         className="trade-form",
@@ -656,7 +675,8 @@ def _roll_form() -> Component:
                 className="plain-language",
             ),
             html.Div(_roll_fields(), id="roll-fields"),
-            _confirm_row("roll", "roll"),
+            html.Div(id="roll-status"),
+            confirm_row("roll", "roll"),
             dcc.Store(id="roll-pending", data=None),
         ],
         className="trade-form",
@@ -746,6 +766,7 @@ def _leg_field(
     label: str,
     *,
     placeholder: str | None = None,
+    hint: str | None = None,
 ) -> Component:
     return _field(
         label,
@@ -754,7 +775,42 @@ def _leg_field(
             type="number",
             placeholder=placeholder,
         ),
+        hint,
     )
+
+
+def _strike_field(lot: LegRecord, target: float | None) -> Component:
+    """Ask for the new strike, showing the Roll plan's target if it has one.
+
+    The field starts empty either way: the target is not a listed strike, and
+    only what traded is recorded.
+    """
+    was = f"was {lot.strike_price:g}"
+    if target is None:
+        return _leg_field(lot, "strike", "New strike", placeholder=was)
+    return _leg_field(
+        lot,
+        "strike",
+        "New strike",
+        placeholder=f"plan {target:,.0f} · {was}",
+        hint=(
+            f"The Roll plan's target is about {target:,.0f} (a re-strike at "
+            "the held expiry, not a listed strike). Type the strike you "
+            "traded."
+        ),
+    )
+
+
+def _suggested_strikes(
+    state: ProgramState,
+    legs: Sequence[LegRecord],
+) -> dict[str, float]:
+    """Return the plan's targets, or none: a suggestion never costs the form."""
+    try:
+        return te.plan_strikes(state, legs)
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("Could not read the Roll plan's target strikes")
+        return {}
 
 
 def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
@@ -766,6 +822,7 @@ def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
     except te.TradeEntryError as exc:
         return _status(str(exc), error=True)
     blocks: list[Component] = []
+    targets = _suggested_strikes(state, legs)
     for number, lot in enumerate(legs, start=1):
         quantity = int(lot.quantity)
         blocks.append(
@@ -782,12 +839,7 @@ def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
                         "close_fees",
                         "Close fees (enter 0 if none)",
                     ),
-                    _leg_field(
-                        lot,
-                        "strike",
-                        "New strike",
-                        placeholder=f"was {lot.strike_price:g}",
-                    ),
+                    _strike_field(lot, targets.get(lot.position_id)),
                     _field(
                         "New maturity",
                         dcc.DatePickerSingle(
@@ -862,10 +914,10 @@ def _simple_raw(
 
 
 def _register_close(app: ProgramDashApp) -> None:
-    _register_form(
+    register_form(
         app,
         CLOSE,
-        _Wiring(
+        Wiring(
             states=[
                 State("close-lot", "value"),
                 State("close-contracts", "value"),
@@ -915,11 +967,18 @@ def _register_close(app: ProgramDashApp) -> None:
 
     @app.callback(
         Output("close-contracts", "value", allow_duplicate=True),
+        Output("close-status", "children", allow_duplicate=True),
         Input("close-whole-lot", "n_clicks"),
         State("close-lot", "value"),
         prevent_initial_call=True,
     )
-    def _whole_lot(_clicks: int | None, lot_id: str | None) -> object:
+    def _whole_lot(
+        _clicks: int | None,
+        lot_id: str | None,
+    ) -> tuple[object, object]:
+        if not lot_id:
+            return no_update, _status("Choose a lot first.", error=True)
+
         def _size() -> object:
             for position in app.program_state.record.legs:
                 if position.position_id == lot_id:
@@ -927,14 +986,14 @@ def _register_close(app: ProgramDashApp) -> None:
             return no_update
 
         keep: object = no_update
-        return _guarded(_size, keep)
+        return _guarded(_size, keep), keep
 
 
 def _register_settle(app: ProgramDashApp) -> None:
-    _register_form(
+    register_form(
         app,
         SETTLE,
-        _Wiring(
+        Wiring(
             states=[
                 State("settle-lot", "value"),
                 State("settle-value", "value"),
@@ -1030,10 +1089,10 @@ def _register_settle(app: ProgramDashApp) -> None:
 def _register_roll(app: ProgramDashApp) -> None:
     leg_fields = {"type": "roll-field", "lot": ALL, "field": ALL}
     leg_maturities = {"type": "roll-maturity", "lot": ALL}
-    _register_form(
+    register_form(
         app,
         ROLL,
-        _Wiring(
+        Wiring(
             states=[
                 State("roll-structure", "value"),
                 State("roll-reason", "value"),

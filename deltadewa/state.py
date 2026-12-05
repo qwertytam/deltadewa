@@ -96,14 +96,19 @@ Every change to the book is also journaled to ``exports/history/``
 mutator decides which record:
 
 * a trade method (``open_position``, ``close_position``,
-  ``settle_position``, ``roll_position``, ``roll_structure``) writes a
+  ``settle_position``, ``roll_structure``) writes a
   :class:`~deltadewa.portfolio.history.Fill` with its price and fees. These
   are what ``/design``'s Add, Close, Settle and Roll forms call (#446).
   A new lot's opening fill is also what prices it until the chain quotes it;
 * ``remove_position``, ``clear_positions`` and ``import_portfolio``
   change the book without a fill, so they write a
   :class:`~deltadewa.portfolio.history.BookEdit`. Any period containing
-  one reports itself as not reconcilable, naming the edit.
+  one reports itself as not reconcilable, naming the edit;
+* ``correct_fill`` appends a fill that supersedes one already recorded,
+  and makes the held lot agree with it (#487). Nothing is edited in place;
+* ``group_structure`` and ``ungroup_structure`` set or remove lots'
+  structure tag. They write a ``GROUP`` book edit per lot, which moves no
+  contract and is no break (#565).
 
 The dividend yield and the overrides write nothing: they move the marks,
 not the book.
@@ -182,7 +187,12 @@ if TYPE_CHECKING:
         ReviewLog,
         ReviewSubmission,
     )
-    from deltadewa.portfolio.history import OpenOrder, RollLeg
+    from deltadewa.portfolio.history import (
+        FillCorrection,
+        OpenOrder,
+        PositionHistory,
+        RollLeg,
+    )
 
 STATE_FILENAME: Final = "program_state.json"
 
@@ -1538,6 +1548,116 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 previous=previous,
             )
 
+    # ── Structures: which lots roll together (#565) ─────────────────────
+
+    def group_structure(
+        self,
+        position_ids: Sequence[str],
+        tag: str,
+        *,
+        confirm: bool = False,
+    ) -> None:
+        """Give held lots one structure tag, so they roll as one.
+
+        No cash moves, and no lot's identity, contract, quantity or entry
+        data changes. Journaled as one ``GROUP`` edit per lot, all or none.
+
+        Args:
+            position_ids: Two or more lots, none already in a structure.
+            tag: The structure's name; no held lot may carry it.
+            confirm: Must be ``True``.
+
+        Raises:
+            ConfirmationRequiredError: If not ``confirm``.
+            KeyError: If a lot is not in the book.
+            ValueError: If the lots or the tag are refused. Nothing has
+                changed.
+
+        """
+        if not confirm:
+            raise ConfirmationRequiredError(
+                "group_structure changes which lots roll together; pass "
+                "confirm=True",
+            )
+        name = tag.strip()
+        if not name:
+            raise ValueError("a structure needs a tag")
+        if len(set(position_ids)) != len(position_ids):
+            raise ValueError("a lot is named twice")
+        if len(position_ids) < 2:
+            raise ValueError("a structure needs at least two lots")
+        with self._lock:
+            self._check_history_readable()
+            previous = self._record
+            legs = [previous.leg(position_id) for position_id in position_ids]
+            tagged = [leg for leg in legs if leg.structure_id is not None]
+            if tagged:
+                raise ValueError(
+                    f"{tagged[0].label()} is already in structure "
+                    f"{tagged[0].structure_id!r}: ungroup it first",
+                )
+            if any(leg.structure_id == name for leg in previous.legs):
+                raise ValueError(f"structure tag {name!r} is already in use")
+            self._retag(legs, name, previous=previous)
+
+    def ungroup_structure(self, tag: str, *, confirm: bool = False) -> None:
+        """Remove a structure tag from every lot that carries it.
+
+        The undo for a wrong grouping. All legs of the tag at once, so no
+        part of a structure is left behind.
+
+        Args:
+            tag: The structure's name.
+            confirm: Must be ``True``.
+
+        Raises:
+            ConfirmationRequiredError: If not ``confirm``.
+            ValueError: If no held lot carries *tag*.
+
+        """
+        if not confirm:
+            raise ConfirmationRequiredError(
+                "ungroup_structure changes which lots roll together; pass "
+                "confirm=True",
+            )
+        with self._lock:
+            self._check_history_readable()
+            previous = self._record
+            legs = [leg for leg in previous.legs if leg.structure_id == tag]
+            if not legs:
+                raise ValueError(f"no lot is in structure {tag!r}")
+            self._retag(legs, None, previous=previous)
+
+    def _retag(
+        self,
+        legs: Sequence[LegRecord],
+        tag: str | None,
+        *,
+        previous: BookRecord,
+    ) -> None:
+        """Set *legs*' structure tag and journal it. Called under the lock."""
+        record = previous
+        edits: list[Fill | BookEdit] = []
+        for leg in legs:
+            record = record.replace_leg(replace(leg, structure_id=tag))
+            lot = self._lot(leg)
+            said = (
+                f"grouped into structure {tag!r}"
+                if tag is not None
+                else f"removed from structure {leg.structure_id!r}"
+            )
+            edits.append(
+                self._edit(
+                    EditKind.GROUP,
+                    position_id=leg.position_id,
+                    before=lot,
+                    after=lot,
+                    detail=f"{self._describe_lot(lot)} {said}; no cash moved",
+                ),
+            )
+        self._record = record
+        self._journal_and_save(edits, previous=previous)
+
     # ── Trades, recorded with their cash (#313) ─────────────────────────
 
     def open_position(
@@ -1707,77 +1827,188 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             self._record = previous.without_leg(position_id)
             self._journal_and_save([fill], previous=previous)
 
-    def roll_position(  # pylint: disable=too-many-arguments
+    def correct_fill(
         self,
-        position_id: str,
+        event_id: str,
+        correction: FillCorrection,
         *,
-        close_price_per_share: float,
-        close_fees: float,
-        into: OpenOrder,
-        reason: CloseReason = CloseReason.ROUTINE,
-        trade_date: date | None = None,
-        note: str | None = None,
         confirm: bool = False,
-    ) -> LegRecord:
-        """Close a whole lot and open its replacement, as two linked fills.
+    ) -> Fill:
+        """Replace what a recorded fill says, and make the lot agree.
 
-        The handbook records a roll as two events, each at its own fill
-        price, even when the broker priced it as one package: the net
-        debit can be recovered by subtraction, but the two fills cannot
-        be recovered from the net. Both fills share one ``roll_id``.
+        History is append-only: this adds a fill that supersedes the one
+        named, which stays on record. A held lot takes the corrected entry
+        premium and date and, where the contract may still be fixed
+        (``PositionHistory.contract_fix_refusal``), the corrected strike,
+        expiry and quantity. The spot recorded at entry is not changed.
 
         Args:
-            position_id: The lot being rolled out of.
-            close_price_per_share: Its fill price.
-            close_fees: Its commissions and fees.
-            into: The lot being rolled into, with its own fill and fees.
-            reason: The close's reason; a scheduled roll is ``ROUTINE``.
-            trade_date: When it traded; today's program date if ``None``.
-            note: Free text kept with both fills.
-            confirm: Must be ``True``; this removes the old lot.
+            event_id: The fill in force that is wrong.
+            correction: What it should have said.
+            confirm: Must be ``True``; this changes recorded cash.
 
         Returns:
-            The new lot.
+            The correcting fill.
 
         Raises:
             ConfirmationRequiredError: If not ``confirm``.
-            KeyError: If no lot has *position_id*.
+            ValueError: If the fill is not in force, nothing would change,
+                or the correction is refused. Nothing has changed.
 
         """
         if not confirm:
             raise ConfirmationRequiredError(
-                "roll_position removes the old lot; pass confirm=True",
+                "correct_fill changes what was recorded; pass confirm=True",
             )
         with self._lock:
-            self._check_history_readable()
+            if self._history is None:
+                raise ValueError("there is no position history to correct")
+            history = self._history.load()
             previous = self._record
-            old = previous.leg(position_id)
-            roll_id = new_event_id()
-            traded = trade_date or self._program_date()
-            close_fill = self._fill(
-                FillKind.CLOSE,
-                old,
-                quantity=-int(old.quantity),
-                price_per_share=close_price_per_share,
-                fees=close_fees,
-                trade_date=traded,
-                reason=reason,
-                roll_id=roll_id,
-                note=note,
+            fixed = self.corrected_fill(history, event_id, correction)
+            record = previous
+            held = [
+                leg
+                for leg in previous.legs
+                if leg.position_id == fixed.position_id
+            ]
+            if held and fixed.kind is FillKind.OPEN:
+                (old,) = (f for f in history.fills if f.event_id == event_id)
+                record = previous.replace_leg(
+                    self._lot_after_correction(held[0], old, fixed),
+                )
+            self._record = record
+            self._journal_and_save([fixed], previous=previous)
+            return fixed
+
+    def corrected_fill(
+        self,
+        history: PositionHistory,
+        event_id: str,
+        correction: FillCorrection,
+    ) -> Fill:
+        """Build and check the fill :meth:`correct_fill` would append.
+
+        Changes nothing, so a form can review a correction through the same
+        rules that will accept or refuse it.
+
+        Raises:
+            ValueError: As :meth:`correct_fill`.
+
+        """
+        old = next(
+            (f for f in history.fills if f.event_id == event_id),
+            None,
+        )
+        if old is None:
+            raise ValueError(
+                "that fill is no longer in force (it has been corrected "
+                "since): pick it again",
             )
-            # Built before anything changes: if the new lot is refused (an
-            # expired maturity, say), nothing has changed.
-            new = self._leg_from_order(into, trade_date=traded)
-            opened = self._open_fill(
-                new,
-                into,
-                trade_date=traded,
-                roll_id=roll_id,
-                note=note,
+        now = program_now(self._timezone())
+        applied = correction.applied_to(old)
+        if applied == old:
+            raise ValueError("nothing would change")
+        fixed = replace(
+            applied,
+            event_id=new_event_id(),
+            recorded_at=now,
+            written_by=self._serializer.writer_label,
+            supersedes=old.event_id,
+        )
+        self._check_corrected_dates(history, fixed)
+        if (fixed.terms, fixed.quantity) != (old.terms, old.quantity):
+            refusal = history.contract_fix_refusal(old, at=now)
+            if refusal is not None:
+                raise ValueError(
+                    "strike, expiry and quantity can no longer be "
+                    f"corrected: {refusal}",
+                )
+            if all(
+                leg.position_id != old.position_id for leg in self._record.legs
+            ):
+                raise ValueError("the lot is no longer in the book")
+            if (
+                fixed.terms.expiry != old.terms.expiry
+                and fixed.terms.expiry <= self._valuation_date.date()
+            ):
+                raise ValueError(
+                    f"expiry {fixed.terms.expiry} is at or before the book's "
+                    "valuation date",
+                )
+            if fixed.terms.strike <= 0:
+                raise ValueError("strike must be > 0")
+        return fixed
+
+    def _check_corrected_dates(
+        self,
+        history: PositionHistory,
+        fixed: Fill,
+    ) -> None:
+        """Refuse a date no trade of this lot could have had."""
+        day = fixed.trade_date
+        if day > self._program_date():
+            raise ValueError(f"trade date {day} is in the future")
+        others = [
+            f
+            for f in history.fills
+            if f.position_id == fixed.position_id
+            and f.event_id != fixed.supersedes
+        ]
+        if fixed.kind is FillKind.SETTLE and day < fixed.terms.expiry:
+            raise ValueError(
+                f"lot expires {fixed.terms.expiry}; it cannot settle on {day}",
             )
-            self._record = previous.without_leg(position_id).with_leg(new)
-            self._journal_and_save([close_fill, opened], previous=previous)
-            return new
+        if fixed.kind is FillKind.OPEN:
+            if day > fixed.terms.expiry:
+                raise ValueError(
+                    f"lot expires {fixed.terms.expiry}; it cannot open "
+                    f"on {day}",
+                )
+            ends = [f.trade_date for f in others if f.kind is not FillKind.OPEN]
+            if ends and day > min(ends):
+                raise ValueError(
+                    f"the lot was traded out on {min(ends)}; it cannot open "
+                    f"on {day}",
+                )
+            return
+        opened = [f.trade_date for f in others if f.kind is FillKind.OPEN]
+        if opened and day < opened[0]:
+            raise ValueError(
+                f"the lot was opened on {opened[0]}; it cannot close on {day}",
+            )
+
+    def _lot_after_correction(
+        self,
+        lot: LegRecord,
+        old: Fill,
+        fixed: Fill,
+    ) -> LegRecord:
+        """Return the held *lot* as the corrected opening fill describes it."""
+        changes: dict[str, object] = {}
+        if fixed.price_per_share != old.price_per_share:
+            changes["entry_premium"] = fixed.price_per_share
+        if fixed.trade_date != old.trade_date:
+            changes["entry_date"] = self._entry_date(fixed.trade_date)
+        if fixed.terms.strike != old.terms.strike:
+            changes["strike_price"] = fixed.terms.strike
+        if fixed.terms.expiry != old.terms.expiry:
+            changes["maturity_date"] = lot.maturity_date.replace(
+                year=fixed.terms.expiry.year,
+                month=fixed.terms.expiry.month,
+                day=fixed.terms.expiry.day,
+            )
+        if fixed.quantity != old.quantity:
+            changes["quantity"] = fixed.quantity
+        return replace(lot, **changes)  # type: ignore[arg-type]
+
+    def _entry_date(self, traded: date) -> datetime:
+        """Return *traded* as the program records a lot's entry date."""
+        return program_trading_date(self._timezone()).replace(
+            year=traded.year,
+            month=traded.month,
+            day=traded.day,
+        )
 
     def roll_structure(  # pylint: disable=too-many-arguments,too-many-locals
         self,
@@ -1888,9 +2119,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         """Build the lot an order opens, refusing an expired contract."""
         today = self._program_date()
         traded = trade_date or today
-        entry_date = program_trading_date(
-            self._timezone(),
-        ).replace(year=traded.year, month=traded.month, day=traded.day)
+        entry_date = self._entry_date(traded)
         style = order.exercise_style or self._default_exercise_style
         if style is None:
             raise ValueError(

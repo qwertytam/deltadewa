@@ -32,7 +32,7 @@ different judgements:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeVar
 
@@ -268,6 +268,10 @@ class RollPlanRecord:
             which is the date to roll before.
         roll_cost_gap: Why a roll cost that was wanted is unmeasured, else
             ``None``.
+        leg_target_strike: The strike this leg itself would move to, keeping
+            its structure's geometry (:func:`structure_target_strikes`), for
+            every leg of a structure whose long put is planned; ``None``
+            otherwise. The anchor's equals :attr:`target_strike`.
 
     """
 
@@ -287,6 +291,7 @@ class RollPlanRecord:
     driver: RollTriggerName | None = None
     window_opens: date | None = None
     roll_cost_gap: str | None = None
+    leg_target_strike: float | None = None
 
     @property
     def meets_convexity_target(self) -> bool | None:
@@ -819,16 +824,22 @@ def _exclusion_reason(
     """
     if record.verdict is RollVerdict.EXPIRED:
         return expired_reason(position, record.days_to_maturity)
+    # Only a long put anchors a structure: without one nothing is netted.
+    anchored = structure.is_spread and structure.anchor is not None
     if position.option.option_type != OptionType.PUT:
         return (
             "not a protective put — rolls with its structure"
-            if structure.is_spread
+            if anchored
             else "not a protective put; no roll recommendation"
         )
     if position.quantity <= 0:
+        if anchored:
+            return (
+                "short leg — rolls with its structure, priced in the "
+                "structure's netted cost"
+            )
         return (
-            "short leg — rolls with its structure, priced in the "
-            "structure's netted cost"
+            "its structure has no long put; no roll recommendation or cost"
             if structure.is_spread
             else "short put — no standalone roll recommendation"
         )
@@ -1245,10 +1256,24 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
         except UnmeasuredVolError as exc:
             cost_gap = roll_cost_gap(exc)
 
+    leg_targets = (
+        structure_target_strikes(structure, anchor_target)
+        if anchor_target is not None
+        and anchor is not None
+        and anchor_record is not None
+        and _exclusion_reason(anchor, anchor_record, structure) is None
+        else {}
+    )
+
     for leg in structure.legs:
         record = by_position.get(leg.position_id)
         if record is None:  # pragma: no cover - every leg has a record
             continue
+        leg_target = (
+            None
+            if record.verdict is RollVerdict.EXPIRED
+            else leg_targets.get(leg.position_id)
+        )
         reason = _exclusion_reason(leg, record, structure)
         decision = (
             leg_action(record, ips_triggers=ips_triggers)
@@ -1261,10 +1286,13 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             or anchor is None
             or anchor_record is None
         ):
-            out[leg.position_id] = _excluded(
-                record,
-                structure,
-                reason or "no long put in this structure to roll around",
+            out[leg.position_id] = replace(
+                _excluded(
+                    record,
+                    structure,
+                    reason or "no long put in this structure to roll around",
+                ),
+                leg_target_strike=leg_target,
             )
             continue
 
@@ -1297,6 +1325,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             driver=decision.driver,
             window_opens=decision.window_opens,
             roll_cost_gap=cost_gap,
+            leg_target_strike=leg_target,
         )
 
     return out

@@ -15,7 +15,9 @@ from enum import StrEnum
 import pytest
 
 from deltadewa.analysis.realized_carry import (
+    CorrectionEffect,
     RealizedCarry,
+    correction_effect,
     hedged_return,
     latest_period,
     realized_carry,
@@ -380,6 +382,229 @@ class TestBreaks:
             end=mark(D1),
         )
         assert result.reconcilable
+
+
+class TestAReDatedFill:
+    """A correction that moves cash across a mark (#487).
+
+    The lot entered the book when the trade was first recorded, and a
+    correction cannot move it. So moving the date leaves the lot in one
+    period and its cash in another, and **both** must say so: before the fix
+    the source period read clean, the superseded record being unread.
+    """
+
+    @staticmethod
+    def _history(
+        *,
+        recorded: date,
+        was: date,
+        now: date,
+    ) -> PositionHistory:
+        original = fill(
+            FillKind.OPEN, "a", 1, 10.0, day=was, recorded_at=at(recorded)
+        )
+        fixed = fill(
+            FillKind.OPEN,
+            "a",
+            1,
+            10.0,
+            day=now,
+            recorded_at=at(date(2026, 11, 30)),
+            supersedes=original.event_id,
+        )
+        return PositionHistory(recorded_fills=(original, fixed))
+
+    def test_moved_later_breaks_both_periods(self) -> None:
+        history = self._history(
+            recorded=date(2026, 11, 12),
+            was=date(2026, 11, 12),
+            now=date(2026, 11, 18),
+        )
+
+        first = realized_carry(history, start=mark(D0), end=mark(D1))
+        second = realized_carry(history, start=mark(D1), end=mark(D2))
+
+        assert len(first.breaks) == 1
+        assert "dated after the 2026-11-14 mark" in first.breaks[0]
+        assert len(second.breaks) == 1
+        assert "2026-11-14 mark" in second.breaks[0]
+
+    def test_moved_earlier_breaks_both_periods(self) -> None:
+        history = self._history(
+            recorded=date(2026, 11, 18),
+            was=date(2026, 11, 18),
+            now=date(2026, 11, 12),
+        )
+
+        for start, end in ((D0, D1), (D1, D2)):
+            result = realized_carry(history, start=mark(start), end=mark(end))
+            assert len(result.breaks) == 1, (start, end)
+
+    def test_the_span_over_both_still_ties(self) -> None:
+        """The lot and its cash are both inside it."""
+        history = self._history(
+            recorded=date(2026, 11, 12),
+            was=date(2026, 11, 12),
+            now=date(2026, 11, 18),
+        )
+
+        result = realized_carry(history, start=mark(D0), end=mark(D2))
+
+        assert result.reconcilable
+
+    def test_moved_within_a_period_breaks_nothing(self) -> None:
+        history = self._history(
+            recorded=date(2026, 11, 12),
+            was=date(2026, 11, 12),
+            now=date(2026, 11, 10),
+        )
+
+        for start, end in ((D0, D1), (D1, D2)):
+            assert realized_carry(
+                history,
+                start=mark(start),
+                end=mark(end),
+            ).reconcilable
+
+
+class TestAPriceCorrectedAfterAMarkReadIt:
+    """A never-quoted lot is marked at the IV its opening price implies."""
+
+    @staticmethod
+    def _carry(
+        *, origin: str, price: float, corrected_on: date
+    ) -> tuple[str, ...]:
+        original = fill(FillKind.OPEN, "a", 1, 10.0, day=date(2026, 11, 12))
+        fixed = fill(
+            FillKind.OPEN,
+            "a",
+            1,
+            price,
+            day=date(2026, 11, 12),
+            recorded_at=at(corrected_on),
+            supersedes=original.event_id,
+        )
+        return realized_carry(
+            PositionHistory(recorded_fills=(original, fixed)),
+            start=mark(D0),
+            end=mark(D1, (leg("a", 1, 10.0, origin=origin),)),
+        ).breaks
+
+    def test_the_mark_that_used_the_wrong_price_is_named(self) -> None:
+        breaks = self._carry(
+            origin="FILL",
+            price=11.0,
+            corrected_on=date(2026, 11, 30),
+        )
+
+        assert len(breaks) == 1
+        assert "since corrected" in breaks[0]
+        assert "2026-11-14 mark" in breaks[0]
+
+    @pytest.mark.parametrize(
+        ("origin", "price", "corrected_on"),
+        [
+            ("FETCHED", 11.0, date(2026, 11, 30)),  # priced off the chain
+            ("FILL", 10.0, date(2026, 11, 30)),  # only fees or note changed
+            ("FILL", 11.0, date(2026, 11, 13)),  # fixed before the mark
+        ],
+    )
+    def test_a_mark_that_did_not_is_not(
+        self,
+        origin: str,
+        price: float,
+        corrected_on: date,
+    ) -> None:
+        breaks = self._carry(
+            origin=origin,
+            price=price,
+            corrected_on=corrected_on,
+        )
+
+        assert not any("since corrected" in line for line in breaks)
+
+
+class TestWhatACorrectionWouldDo:
+    """The review's warnings are this, so it has to name every period."""
+
+    SPAN1 = (D0, D1)
+    SPAN2 = (D1, D2)
+
+    @staticmethod
+    def _effect(
+        *,
+        latest_origin: str = "FETCHED",
+        **changes: object,
+    ) -> CorrectionEffect:
+        original = fill(FillKind.OPEN, "a", 1, 10.0, day=date(2026, 11, 12))
+        history = PositionHistory(
+            recorded_fills=(original,),
+            marks=(
+                mark(D0),
+                mark(D1, (leg("a", 1, 10.0),)),
+                mark(D2, (leg("a", 1, 10.0, origin=latest_origin),)),
+            ),
+        )
+        fixed = dataclasses.replace(
+            original,
+            event_id="fixed",
+            recorded_at=at(date(2026, 11, 30)),
+            supersedes=original.event_id,
+            **changes,
+        )
+        return correction_effect(history, fixed)
+
+    def test_a_price_restates_its_period(self) -> None:
+        effect = self._effect(price_per_share=11.0)
+
+        assert effect == CorrectionEffect((), (self.SPAN1,), False)
+
+    @pytest.mark.parametrize(
+        "changes",
+        [{"note": "typo"}, {"trade_date": date(2026, 11, 10)}],
+    )
+    def test_nothing_that_moves_no_figure_is_said(
+        self,
+        changes: dict[str, object],
+    ) -> None:
+        assert self._effect(**changes) == CorrectionEffect((), (), False)
+
+    def test_a_date_across_a_mark_breaks_both_sides(self) -> None:
+        effect = self._effect(trade_date=date(2026, 11, 18))
+
+        assert effect.broken == (self.SPAN1, self.SPAN2)
+        assert not effect.next_period_broken
+
+    def test_a_date_past_the_latest_mark_breaks_the_open_period(self) -> None:
+        effect = self._effect(trade_date=date(2026, 11, 25))
+
+        assert effect.broken == (self.SPAN1,)
+        assert effect.next_period_broken
+
+    def test_a_price_the_latest_mark_read_breaks_both_its_sides(self) -> None:
+        effect = self._effect(price_per_share=11.0, latest_origin="FILL")
+
+        assert effect.broken == (self.SPAN2,)
+        assert effect.restated == (self.SPAN1,)
+        assert effect.next_period_broken
+
+
+class TestACorrectedQuantityReconciles:
+    def test_the_book_is_checked_against_the_corrected_quantity(self) -> None:
+        original = fill(FillKind.OPEN, "a", 10, 10.0, day=date(2026, 11, 10))
+        fixed = dataclasses.replace(
+            original,
+            event_id="fixed",
+            quantity=12,
+            recorded_at=at(date(2026, 11, 10), 15),
+            supersedes=original.event_id,
+        )
+        history = PositionHistory(
+            recorded_fills=(original, fixed),
+            marks=(mark(D0), mark(D1, (leg("a", 12, 10.0),))),
+        )
+
+        assert _mark_findings(history) == []
 
 
 class TestTradesOnAMarksOwnDate:

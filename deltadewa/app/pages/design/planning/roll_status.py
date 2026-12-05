@@ -195,7 +195,9 @@ def _roll_panel_view(
         "The evidence behind the roll plan above — every position in "
         "the book, and how each of its three IPS triggers reads. The "
         "plan turns these results into an action; this table is where "
-        "you check one.",
+        "you check one. Its roll-up cost is a re-strike of that leg at its "
+        "held expiry with the same contracts; the cost of a later expiry is "
+        "not worked out here.",
         className="plain-language",
     )
     flagged = sum(

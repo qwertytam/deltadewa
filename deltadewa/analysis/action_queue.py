@@ -53,6 +53,7 @@ from deltadewa.analysis.queue_sources import (
     dividend_items,
     expiry_items,
     feed_items,
+    lot_keys_by_item,
     market_items,
     override_items,
     review_items,
@@ -204,7 +205,12 @@ def build_action_queue(
         today=as_of,
     )
     rolling = roll_now_keys(inputs.roll_records, policy.triggers, as_of)
-    rolls = roll_runs(inputs.history, rolling, today=as_of)
+    rolls = roll_runs(
+        inputs.history,
+        rolling,
+        today=as_of,
+        aliases=lot_keys_by_item(inputs.roll_records, as_of),
+    )
     runs: Mapping[str, Run] = {**breaches, **rolls}
     # With no record to read, nothing is decided and no review is claimed.
     log = inputs.review_log

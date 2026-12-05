@@ -29,7 +29,7 @@ from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today, program_date
 from tests.state_helpers import FlatFeedState
 
-from .conftest import EXAMPLE_IPS
+from .conftest import EXAMPLE_IPS, open_sections
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -154,8 +154,9 @@ def _date(page: Page, selector: str, iso: str) -> None:
     page.keyboard.press("Enter")  # commits the typed date
 
 
-def _status(page: Page) -> str:
-    return page.inner_text("#mutation-status")
+def _status(page: Page, form: str) -> str:
+    """Return what the line beside *form*'s buttons says (#499)."""
+    return page.inner_text(f"#{form}-status")
 
 
 def _held_quantity(trade_app: TradeApp) -> int:
@@ -201,7 +202,7 @@ class TestClose:
 
         assert _held_quantity(trade_app) == 6
         assert _fills(trade_app) == [FillKind.CLOSE]
-        assert "Recorded: Close 4 of 10" in _status(page)
+        assert "Recorded: Close 4 of 10" in _status(page, "close")
         assert page.input_value("#close-fees") == ""
 
     def test_editing_after_the_review_withdraws_the_confirm(
@@ -235,7 +236,7 @@ class TestClose:
 
         page.click("#close-review")
         page.wait_for_function(
-            "document.getElementById('mutation-status').innerText"
+            "document.getElementById('close-status').innerText"
             ".includes('Fees is required')",
         )
         assert page.locator("#close-confirm-row[hidden]").count() == 1
@@ -362,7 +363,7 @@ class TestSettle:
         page.click("#settle-review")
 
         page.wait_for_function(
-            "document.getElementById('mutation-status').innerText"
+            "document.getElementById('settle-status').innerText"
             ".includes('Settlement date')",
         )
         assert _fills(trade_app) == []
@@ -423,7 +424,7 @@ class TestRoll:
         review = page.inner_text("#roll-review-text")
         assert "Roll 2 legs" in review
         assert "Package net" in review
-        assert "not stored" in review
+        assert "this total is not saved" in review
         assert len(trade_app.state.record.legs) == 4
 
         page.click("#roll-confirm")
@@ -490,6 +491,23 @@ class TestRoll:
         assert cells.filter(has_text="not captured").count() == 0
         assert cells.filter(has_text="$").count() >= 4
 
+    def test_the_plans_strike_is_shown_but_not_filled_in(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+        _choose(page, "roll-structure", _TAG)
+        page.wait_for_selector(".trade-leg")
+
+        strike = self._field(self._leg(page, 0), "strike")
+
+        assert strike.get_attribute("placeholder").startswith("plan ")
+        assert strike.input_value() == ""
+        assert "Roll plan's target" in self._leg(page, 0).inner_text()
+        price = self._field(self._leg(page, 0), "price")
+        assert price.input_value() == ""
+
     def test_a_leg_left_blank_refuses_the_whole_roll(
         self,
         page: Page,
@@ -510,7 +528,7 @@ class TestRoll:
         page.click("#roll-review")
 
         page.wait_for_function(
-            "document.getElementById('mutation-status').innerText"
+            "document.getElementById('roll-status').innerText"
             ".includes('Leg 2')",
         )
         assert len(trade_app.state.record.legs) == 4
@@ -562,6 +580,115 @@ class TestAddRecordsAFill:
         )
         assert _fills(trade_app) == []
         assert len(trade_app.state.record.legs) == 4
+
+
+class TestWholeLotWithNoLot:
+    def test_it_says_why_beside_the_close_buttons(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+
+        page.click("#close-whole-lot")
+
+        page.wait_for_function(
+            "document.getElementById('close-status').innerText"
+            ".includes('Choose a lot first.')",
+        )
+
+
+class TestGroupingLotsFromThePositionsTable:
+    def _tick(self, page: Page, strike: str) -> None:
+        row = page.locator(".position-table tr", has_text=strike)
+        row.locator("input[type=checkbox]").check()
+
+    def test_two_lots_are_grouped_and_the_roll_form_offers_them(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+        page.wait_for_selector(".position-table")
+        self._tick(page, "4,500")
+        self._tick(page, "3,500")
+        page.fill("#group-tag", "tranche-b")
+
+        page.click("#group-review")
+        page.wait_for_selector("#group-confirm-row:not([hidden])")
+        assert "No cash moves" in page.inner_text("#group-review-text")
+        assert trade_app.state.history is not None
+        assert trade_app.state.history.load().edits == ()
+
+        page.click("#group-confirm")
+        page.wait_for_function(
+            "document.getElementById('group-status').innerText"
+            ".includes('Recorded:')",
+        )
+
+        tags = [leg.structure_id for leg in trade_app.state.record.legs]
+        assert tags.count("tranche-b") == 2
+        assert _fills(trade_app) == []
+        page.click("#roll-structure")
+        page.wait_for_selector(".dash-dropdown-option:has-text('tranche-b')")
+
+    def test_one_ticked_lot_is_refused_beside_the_button(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+        page.wait_for_selector(".position-table")
+        self._tick(page, "4,500")
+        page.fill("#group-tag", "tranche-b")
+
+        page.click("#group-review")
+
+        page.wait_for_function(
+            "document.getElementById('group-status').innerText"
+            ".includes('at least two')",
+        )
+        assert page.locator("#group-confirm-row[hidden]").count() == 1
+
+
+class TestCorrectingARecordedTrade:
+    def test_a_mistyped_price_is_corrected_and_shown_superseded(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+        _choose(page, "close-lot", "PUT 4500")
+        _fill_close(page, contracts="4", price="550", fees="1")
+        page.click("#close-review")
+        page.wait_for_selector("#close-confirm-row:not([hidden])")
+        page.click("#close-confirm")
+        page.wait_for_function(
+            "document.getElementById('close-status').innerText"
+            ".includes('Recorded:')",
+        )
+        open_sections(page)
+
+        _choose(page, "correct-fill", "CLOSE")
+        price = page.locator('input[id*=\'"name":"price"\']')
+        assert price.input_value() == "550"
+        price.fill("55")
+        page.click("#correct-review")
+        page.wait_for_selector("#correct-confirm-row:not([hidden])")
+        assert "550.00 \u2192 55.00" in page.inner_text("#correct-review-text")
+        assert len(_fills(trade_app)) == 1
+
+        page.click("#correct-confirm")
+        page.wait_for_function(
+            "document.getElementById('correct-status').innerText"
+            ".includes('Recorded:')",
+        )
+
+        assert trade_app.state.history is not None
+        history = trade_app.state.history.load()
+        assert [f.price_per_share for f in history.fills] == [55.0]
+        assert len(history.recorded_fills) == 2
+        page.wait_for_selector("td:has-text('CLOSE (superseded)')")
 
 
 class TestRemoveStillCorrectsATypo:

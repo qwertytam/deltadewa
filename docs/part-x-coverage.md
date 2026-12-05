@@ -1267,7 +1267,8 @@ quarters-sum-to-the-year and reconciliation.
   (contract or quantity), `remove_position`, `clear_positions` and
   `import_portfolio` write a `BookEdit`, so a removal stays possible and the
   period says it cannot tie to a statement. (No `/design` control calls
-  `update_position`; nothing in the app writes a fill correction either.)
+  `update_position`.) A recorded fill is corrected by a superseding fill, and a
+  lot is tagged by a `GROUP` edit that moves nothing ("Roll readiness", below).
 - **The history starts at an opening mark.** Legs held before it enter at V0,
   never as synthetic opens from `entry_premium` (that would charge years of
   premium to week one). Every surface says "No position history before
@@ -1394,6 +1395,32 @@ if it is the same, so two adds with the same quantity in a row failed with
 "quantity is required". With required fees (`0` every time) it would have failed
 every second add. The add form and the trade forms rebuild their fields on
 success instead of blanking them.
+
+## Roll readiness (#565, #487, #556, #491)
+
+Three things so that one spread roll is recorded as a spread, and can be fixed.
+
+**Grouping lots already held (#565).** Tick the lots in the Positions table and
+give a structure tag; no cash moves. Journaled as one `EditKind.GROUP` edit per
+lot, which `realized_carry` does not count as a break. Ungrouping takes every
+lot of a tag. The queue's "for N weeks" carries over from the lot's own key to
+the tag (`analysis/runs.roll_runs`, `aliases`).
+
+**Correcting a recorded fill (#487).** `ProgramState.correct_fill` appends a
+superseding fill; the held lot follows it. Any fill: price, fees, date, note,
+and a close's reason. Strike, expiry and quantity: an opening fill only, while
+no weekly mark has been taken since it was recorded and the lot has no later
+trade (`PositionHistory.contract_fix_refusal`). Never the kind, lot or option
+type. A period is broken when the change in cash a mark counted differs from
+the change in the lots it holds, so a date moved across a mark breaks both
+sides; a mark that priced a lot from a since-corrected price is named too.
+**A removed lot stays unconvertible**: only a fill can be superseded.
+
+**What the Roll plan's figures assume (#556, #491).** Its roll-up cost is a
+re-strike at the held expiry with the contracts held, and the panel says so; a
+later expiry's cost is not worked out (the carry-trim half of #556 is still
+open). The Roll form shows the plan's target strike as a placeholder and leaves
+the field empty: it is not a listed strike.
 
 ## Book changes (#262)
 

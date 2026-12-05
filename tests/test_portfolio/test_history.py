@@ -21,6 +21,7 @@ from deltadewa.portfolio.history import (
     BookMark,
     CloseReason,
     EditKind,
+    Fill,
     FillKind,
     HistorySchemaError,
     MarkBasis,
@@ -356,17 +357,88 @@ class TestSupersession:
         with pytest.raises(ValueError, match="never recorded"):
             PositionHistory(recorded_fills=(stray,))
 
-    def test_correction_cannot_change_quantity(self) -> None:
-        """Changing how much moved is a book change: an AMEND, not a fix."""
+    @pytest.mark.parametrize(
+        "change",
+        [{"position_id": "b"}, {"kind": FillKind.SETTLE}],
+    )
+    def test_correction_cannot_change_which_trade_it_was(
+        self,
+        change: dict[str, object],
+    ) -> None:
         original = fill(FillKind.OPEN, "a", 1, 10.0, day=D1)
         wrong = dataclasses.replace(
             original,
             event_id="x",
+            supersedes=original.event_id,
+            **change,
+        )
+        with pytest.raises(ValueError, match="changes its kind, lot"):
+            PositionHistory(recorded_fills=(original, wrong))
+
+    @staticmethod
+    def _requantified(original: Fill, hour: int) -> Fill:
+        return dataclasses.replace(
+            original,
+            event_id="x",
             quantity=2,
+            recorded_at=at(D1, hour),
             supersedes=original.event_id,
         )
-        with pytest.raises(ValueError, match="record a book AMEND"):
-            PositionHistory(recorded_fills=(original, wrong))
+
+    def test_quantity_can_be_fixed_before_any_mark(self) -> None:
+        original = fill(FillKind.OPEN, "a", 1, 10.0, day=D1)
+        fixed = self._requantified(original, 15)
+
+        # The mark at 22:00 came after the correction, so saw the fix.
+        history = PositionHistory(
+            recorded_fills=(original, fixed),
+            marks=(mark(D1),),
+        )
+
+        assert history.fills == (fixed,)
+
+    def test_quantity_cannot_be_fixed_once_a_mark_was_taken(self) -> None:
+        original = fill(FillKind.OPEN, "a", 1, 10.0, day=D1)
+        late = self._requantified(original, 23)
+
+        with pytest.raises(ValueError, match="a weekly mark"):
+            PositionHistory(recorded_fills=(original, late), marks=(mark(D1),))
+
+    def test_quantity_cannot_be_fixed_after_a_later_trade(self) -> None:
+        original = fill(FillKind.OPEN, "a", 1, 10.0, day=D1)
+        closed = fill(
+            FillKind.CLOSE,
+            "a",
+            -1,
+            11.0,
+            day=D1,
+            reason=CloseReason.ROUTINE,
+            recorded_at=at(D1, 13),
+        )
+
+        with pytest.raises(ValueError, match="a later trade"):
+            PositionHistory(
+                recorded_fills=(
+                    original,
+                    closed,
+                    self._requantified(original, 15),
+                ),
+            )
+
+    def test_only_an_opening_fill_has_a_contract_to_fix(self) -> None:
+        sold = fill(
+            FillKind.CLOSE,
+            "a",
+            -1,
+            11.0,
+            day=D1,
+            reason=CloseReason.ROUTINE,
+        )
+
+        with pytest.raises(ValueError, match="only an opening fill"):
+            PositionHistory(
+                recorded_fills=(sold, self._requantified(sold, 15)),
+            )
 
     def test_double_correction_refused(self) -> None:
         """Two corrections of one fill would be ambiguous."""
@@ -468,9 +540,14 @@ class TestPositionHistory:
         assert history.booked_at(history.fills[0]) == at(D1, 9)
         assert history.fills_between(mark(D1), mark(D2)) == ()
 
-    def test_edit_kinds_cover_the_three_unfilled_changes(self) -> None:
-        """AMEND, DELETE and REPLACE are the whole vocabulary."""
-        assert {k.value for k in EditKind} == {"AMEND", "DELETE", "REPLACE"}
+    def test_edit_kinds_cover_the_unfilled_changes(self) -> None:
+        """AMEND, DELETE, REPLACE and GROUP are the whole vocabulary."""
+        assert {k.value for k in EditKind} == {
+            "AMEND",
+            "DELETE",
+            "REPLACE",
+            "GROUP",
+        }
         assert isinstance(edit(EditKind.REPLACE, None, day=D1), BookEdit)
 
 

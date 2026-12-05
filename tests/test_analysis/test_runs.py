@@ -138,6 +138,24 @@ class TestRollRuns:
 
         assert roll_runs(history, [self._A], today=_DAY)[self._A].weeks == 1
 
+    def test_grouping_a_lot_does_not_restart_its_count(self) -> None:
+        """Weeks recorded under the lot's own key still count (#565)."""
+        tagged = roll_key("spread-1", "lot-a")
+        history = [
+            _Snap(_weeks_before(2), roll_now_keys=(self._A,)),
+            _Snap(_weeks_before(1), roll_now_keys=(self._A,)),
+        ]
+
+        runs = roll_runs(
+            history,
+            [tagged],
+            today=_DAY,
+            aliases={tagged: (self._A, self._B)},
+        )
+
+        assert runs[tagged].weeks == 3
+        assert roll_runs(history, [tagged], today=_DAY)[tagged].weeks == 1
+
     def test_only_snapshots_before_the_reading_count(self) -> None:
         history = [
             _Snap(_weeks_before(1), roll_now_keys=(self._A,)),
