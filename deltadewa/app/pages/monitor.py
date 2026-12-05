@@ -147,7 +147,7 @@ _VOL_SLIDER_MAX = 0.30
 # (see monitor_scenario.ScenarioResult's own docstring) rather than a
 # looser paraphrase, so the tooltip and the engine can't drift apart.
 _HEDGE_VALUE_SHOCKED_HELP: Final = (
-    "What the hedge (the long puts only, not the underlying) would be "
+    "What the option legs, long and short (not the underlying), would be "
     "worth if this scenario played out."
 )
 _HEDGE_GAIN_HELP: Final = (
@@ -759,8 +759,8 @@ def _decisions_section(
             html.P(
                 "Each position's roll verdict, the roll plan's action beside "
                 "it (ROLL NOW, ROLL BY the date the roll window opens, "
-                "with the first trading day after it when the market is "
-                "closed that day, DELAY, CHECKED, or ON BREACH where only the "
+                "or the last session before it when the market is closed "
+                "that day, DELAY, CHECKED, or ON BREACH where only the "
                 "book's convexity shortfall asks), and any monetization "
                 "already recommended by the IPS schedule at the current mark.",
                 className="plain-language",

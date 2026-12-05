@@ -27,11 +27,11 @@ from deltadewa.analysis.monitor_scenario import (
     ips_anchor_dials,
 )
 from deltadewa.analysis.priced_book import lots_not_priced
-from deltadewa.analysis.queue_sources import roll_by_day
 from deltadewa.analysis.realized_carry import since_inception
 from deltadewa.analysis.roll_planner import (
     RollAction,
     leg_action,
+    roll_by_day,
     unplanned_note,
 )
 from deltadewa.analysis.roll_status import (

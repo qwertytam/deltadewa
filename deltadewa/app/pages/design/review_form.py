@@ -166,7 +166,8 @@ def _breach(breach: BreachRow) -> html.Div:
                         ),
                     ),
                     _field(
-                        "Act by (YYYY-MM-DD, for Act only)",
+                        "Act by (YYYY-MM-DD, for Act only; at a roll, the "
+                        "roll's date)",
                         dcc.Input(
                             id={"type": _ACT_BY, "metric": metric},
                             type="text",
@@ -218,8 +219,8 @@ def _form(view: ReviewView) -> html.Div:
             html.H4("3. Breaches"),
             *breaches,
             html.P(
-                "Review shows what will be recorded. Nothing is written until "
-                "you confirm.",
+                "Review shows what will be recorded. Only Confirm review "
+                "writes it.",
                 className="plain-language",
             ),
             html.Button("Review", id=_REVIEW_BUTTON, n_clicks=0),

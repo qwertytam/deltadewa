@@ -1542,4 +1542,10 @@ Where this changes the text above. Nothing here reopens a decision.
   deleted, and tag `v3.0.0` holds it.
 - **The cold-read harness is in the repo**: `tests/cold_read.py`
   (`python -m tests.cold_read <dir>`).
+- **One date to roll by** (B1, #522's wording). `roll_by_day` moved to
+  `analysis/roll_planner.py`, and a ROLL BY label for a window opening on a
+  closed day leads with it. The cold read found the plan's first trading day
+  after and the queue's day before read as two deadlines.
+- **B10 is still not met**; the counts are in `docs/implementation-plan.md`,
+  "Batch 9c".
 

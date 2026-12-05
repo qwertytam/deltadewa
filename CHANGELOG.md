@@ -79,6 +79,14 @@ needs no change.
   steps are in plain words and say they change no dated roll; the "Jump to"
   lists link the action queue and the Quarterly review; the review says where
   the dividend yield is published; a session age says what it counts to.
+- A roll window that opens on a closed day now reads "ROLL BY" the last session
+  before it, the date the queue is due by, and says the opening day is closed.
+  The label no longer names the first trading day after.
+- Wording from the second cold read: a breach item holding several rows says
+  which way they all go and which row's week count may be short; the roll
+  panels say keeping the expiry does not answer a time trigger; the word key
+  explains the week count and PRICING FEED DOWN; "Theta cost is high" replaces
+  "Hedge cost is high"; the hedge-value tooltip no longer says long puts only.
 
 - **A book-level crash-convexity shortfall is one queue item**, the breach
   decision, which points to the Roll plan. It is no longer a ROLL NOW on every

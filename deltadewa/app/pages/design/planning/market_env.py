@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
 # The market-environment panel reprices nothing — it reads the live feed —
 # so it must not carry PLANNING's crash-skew chip.
-_BASIS_LIVE_MARKET_DATA = "basis: live market data"
+_BASIS_LIVE_MARKET_DATA = "basis: market readings from the feed"
 
 #: #357: this panel's TOC entry and heading id, from one source.
 SECTION: Final[SectionSpec] = SectionSpec(

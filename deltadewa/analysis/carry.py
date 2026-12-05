@@ -122,7 +122,8 @@ class CarryTrim:
                 "trim is not worked out here."
             )
         return (
-            f"To get inside budget takes about ${self.over_dollars:,.0f} a "
+            "To get inside budget takes about "
+            f"${math.ceil(self.over_dollars):,.0f} a "
             f"year less theta: at least {self.cut_pct}% off every option "
             "lot, short ones too, before rounding to whole contracts. What "
             "that does to convexity, vega and the net loss is not worked out "

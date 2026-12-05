@@ -318,7 +318,10 @@ def _verify(export_dir: Path) -> list[str]:
                 default_exercise_style=ExerciseStyle.EUROPEAN,
             )
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            problems.append(f"{path.name}: does not load ({exc})")
+            # The kind of error only: its message can quote a value.
+            problems.append(
+                f"{path.name}: does not load ({type(exc).__name__})",
+            )
     for path in _snapshot_paths(export_dir):
         try:
             WeeklySnapshot.from_json_dict(

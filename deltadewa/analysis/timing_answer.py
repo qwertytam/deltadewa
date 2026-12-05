@@ -45,13 +45,15 @@ def timing_answer(
             return f"Market timing decides whether: {said}. How to buy: {how}."
         return (
             f"Market timing decides whether: {said}. Entry timing, which "
-            "does not know what the book holds, would hold back; let it set "
-            f"how much and how fast: {how}."
+            "does not know what the book holds, would hold back. Market "
+            "timing governs: take from entry timing only how much and how "
+            f"fast. It says: {how}."
         )
     if verdict is DecisionVerdict.INSUFFICIENT_DATA:
         return (
-            f"Market timing, which decides whether to buy: {said}. Entry "
-            f"timing says only how: {how}."
+            f"Market timing, which decides whether to buy: {said}, so whether "
+            "is not known. Entry timing says only how, if a purchase is "
+            f"decided: {how}."
         )
     nothing = (
         "it asks for no new purchase"

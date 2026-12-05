@@ -160,8 +160,9 @@ def _record() -> BookRecord:
 def _provider(spot: float, *, last_day: date | None = None) -> FedProvider:
     """A feed priced at *spot*, as of today or as of *last_day*."""
     today = clock.program_trading_date()
+    # The refresh reads the last close already made, never today's.
     day = (
-        today
+        today - timedelta(days=1)
         if last_day is None
         else today - timedelta(days=(today.date() - last_day).days)
     )
@@ -211,12 +212,18 @@ class Built:
     headline: str
 
 
+def _mondays() -> list[date]:
+    """Return the replayed Mondays, oldest first, ending with last Monday."""
+    return [LAST_MONDAY - timedelta(weeks=w) for w in range(_WEEKS, -1, -1)]
+
+
 def _feed_for(name: str, week: int, day: date) -> FedProvider:
     """The feed as it stood on *day*, the *week*-th Monday replayed."""
-    spot = SPOT * _SPOT_PATH[week]
     if name == "down" and day > _LAST_GOOD_DAY:
-        return _provider(spot, last_day=_LAST_GOOD_DAY)
-    return _provider(spot)
+        # One close, so one price, on every day the feed stays down.
+        last = sum(monday <= _LAST_GOOD_DAY for monday in _mondays()) - 1
+        return _provider(SPOT * _SPOT_PATH[last], last_day=_LAST_GOOD_DAY)
+    return _provider(SPOT * _SPOT_PATH[week])
 
 
 def build(root: Path, name: str) -> Built:
@@ -241,7 +248,7 @@ def build(root: Path, name: str) -> Built:
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True)
     write_cache_manifest(default_cache_dir(), {})
-    mondays = [LAST_MONDAY - timedelta(weeks=w) for w in range(_WEEKS, -1, -1)]
+    mondays = _mondays()
 
     with program_day(mondays[0]):
         write_book(root, _record())
@@ -409,8 +416,9 @@ def main(argv: list[str] | None = None) -> int:
                     built = build(root, name)
                     pages = out / "pages" / name
                     pages.mkdir(parents=True, exist_ok=True)
+                    # The subject is the email's own line, not the body's.
                     (pages / "digest.md").write_text(
-                        built.digest,
+                        f"Subject: {built.headline}\n\n{built.digest}",
                         encoding="utf-8",
                     )
                     page = browser.new_page(

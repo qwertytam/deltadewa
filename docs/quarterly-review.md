@@ -68,10 +68,10 @@ roll item, **Open on /design** goes to the **Roll plan**
 rolling costs. In its Action column, **ROLL NOW** and **ROLL BY** ask for a
 roll. **ON BREACH** asks for nothing on its own: the book is short of
 protection overall, which is the one decision on its breach item.
-**DELAY** means one is warranted but not worth making yet, and a roll
-item that reads **Review** followed by an option is a check the program could
-not make: note either. The plan shows a strike and cost for a spread even when
-no row asks.
+**DELAY** means one is warranted but not worth making yet. A queue item
+headed **Review** and an option's name is a check the program could not make
+(a **REVIEW** badge in a table only says a trigger has fired). Note either.
+The plan shows a strike and cost for a spread even when no row asks.
 
 Decide, or note the date by which you will. The review does not record a roll:
 after the trade, the operator records it ([RUNBOOK

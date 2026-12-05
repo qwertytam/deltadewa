@@ -1150,7 +1150,7 @@ def _build_action_list(
         actions.append(
             (
                 "🟡 REVIEW",
-                "Hedge cost is high → Consider structure optimization",
+                "Theta cost is high → Consider structure optimization",
             ),
         )
 

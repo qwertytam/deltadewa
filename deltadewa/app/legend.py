@@ -62,6 +62,17 @@ def word_key_block() -> html.Details:
                 ],
                 className="planning-table",
             ),
+            html.P(
+                "(3rd week) beside an item: the third weekly digest running "
+                "with it. Where the count may be short, the item says so.",
+                className="plain-language",
+            ),
+            html.P(
+                "PRICING FEED DOWN: the closing prices or the rate are older "
+                "than ips.yaml allows, or one is missing. The line that says "
+                "it says which, and what the book is priced on.",
+                className="plain-language",
+            ),
         ],
         className="word-key",
     )

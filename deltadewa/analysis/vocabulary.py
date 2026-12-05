@@ -262,7 +262,8 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         TriggerStatus.ACTION: Word(
             "ACTION",
             _LOOK,
-            "past its rebalance band",
+            "past the trigger's action line; the action queue says whether "
+            "anything is asked of you",
         ),
         TriggerStatus.UNAVAILABLE: Word(
             NOT_MEASURED,
@@ -355,7 +356,8 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         InputOrigin.LAST_GOOD: Word(
             "Last good",
             _QUIET,
-            "the last close the feed gave",
+            "the last close the feed gave; a mark or PRICING FEED DOWN says "
+            "when it is too old",
         ),
         InputOrigin.FILL: Word(
             "From your fill",

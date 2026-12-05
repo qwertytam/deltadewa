@@ -680,7 +680,8 @@ structure tag):
    traded, since the plan's target need not be a listed one. The plan's strike
    and roll-up cost assume the **same expiry** and contracts as held; the cost
    of a later expiry is not worked out there, so do not check the new expiry's
-   quote against it. The plan proposes no maturity, price or fee.
+   quote against it. A same-expiry re-strike does not answer a time trigger.
+   The plan proposes no maturity, price or fee.
 3. **Reason**: ROUTINE for a scheduled roll; MONETIZATION only for a gain
    harvested in stress. It is never inferred later, and it decides whether the
    proceeds reduce gross carry.
@@ -1420,7 +1421,12 @@ A host on 2.x goes to `v3.0.0` first, by that tag's own copy of this section.
 - **Pause both crontabs** until the end: comment out the refresh and digest
   lines (`crontab -e`) and the backup line (`sudo crontab -e`). The refresh
   line ends in `restart app`, which starts a stopped app, here against files
-  half converted, and the backup would push a half-converted tree.
+  half converted, and the backup would push a half-converted tree. Check
+  with `crontab -l` and `sudo crontab -l` that all three lines are commented
+  out. A heartbeat alarm (§13) for a job you paused is expected.
+- `jobs` needs `.env`'s SMTP block to start, as for any `jobs` command.
+
+Run one block at a time, and read what it prints before the next.
 
 ```bash
 cd ~/deltadewa
@@ -1438,13 +1444,24 @@ docker compose stop app
 
 # 4. Dry run: writes nothing.
 docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_4
+```
 
+Only if it printed no `PROBLEM:` line:
+
+```bash
 # 5. Convert. Backs up first, into exports/upgrade-backup-4.0.0/.
 docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_4 \
     --write
+```
 
+Only if step 5 exited `0`:
+
+```bash
 # 6. Cut over.
 docker compose up -d
+# Every weekly snapshot is converted: this prints nothing. A file it names
+# would be skipped by the digest without saying so.
+sudo sh -c 'grep -L carry_since exports/reports/weekly/snapshot-*.json'
 ```
 
 - Step 4 ends "Dry run: nothing was written". It exits `0` when it prints no
@@ -1465,9 +1482,13 @@ docker compose up -d
    `pricing.priced: true` and `boot_wiring.ips_loaded.ok: true`.
 2. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
    status`: the same start date and the same counts as before.
-3. `/design`: any active override shows "Reason given: not recorded". Clear
-   it, or set it again to give the reason.
+3. Step 6's `grep` printed nothing. (With no weekly digest ever run it
+   reports no such file, which is also right.)
 4. **Restore both crontabs.**
+
+Then, once you are staying on 4.0.0: an active override shows "Reason given:
+not recorded" on `/design`. Clear it, or set it again to give the reason.
+That is a change, so it ends the no-change way back below.
 
 **Expect in the first digest:** a fourth compliance row, the book's net loss
 in the IPS crash against `drawdown.max_tolerance_pct`, and it can add a
@@ -1487,13 +1508,19 @@ sudo cp -a exports/upgrade-backup-4.0.0/. exports/
 git checkout v3.0.0
 docker compose build app jobs
 docker compose up -d
+# No snapshot is left in the 4.0.0 form: this prints nothing. 3.x skips
+# such a file without saying so.
+sudo sh -c 'grep -l carry_since exports/reports/weekly/snapshot-*.json'
 ```
 
-After a change, also restore all of `exports/` from the last backup made
-before it (§7 "2a-decrypt", §8). Everything recorded after that backup is lost
-and has to be entered again: trades, weekly marks, and quarterly reviews and
-breach decisions. Then check `/health` reads `state_loaded: true` and that
-§5.1's `history_cli status` runs, and restore both crontabs. Once you are
+After a change, restore all of `exports/` instead of copying the originals
+back, from the last backup made **before the upgrade** (§7 "2a-decrypt", §8):
+a later one holds the 4.0.0 form, which 3.x cannot read. Everything recorded
+after that backup is lost and has to be entered again: trades, weekly marks,
+and quarterly reviews and breach decisions.
+
+Either way, then check `/health` reads `state_loaded: true` and that §5.1's
+`history_cli status` runs, and **restore both crontabs**. Once you are
 satisfied with 4.0.0, delete `exports/upgrade-backup-4.0.0/` (with `sudo`).
 
 **Log rotation (#244)** — install once, as root:
