@@ -1186,6 +1186,13 @@ def register(app: ProgramDashApp) -> None:
         Output("import-confirm-row", "hidden", allow_duplicate=True),
         Input("import-source-picker", "value"),
         Input("import-upload", "filename"),
+        # Until this lands the browser may still hold both choices, and Dash
+        # holds a callback back for a pending input, not a pending state, so
+        # a quick click would import the earlier one (#501).
+        running=[
+            (Output("import-submit", "disabled"), True, False),
+            (Output("import-confirm-submit", "disabled"), True, False),
+        ],
         prevent_initial_call=True,
     )
     def _choose_source(

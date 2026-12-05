@@ -95,7 +95,7 @@ from .conftest import open_sections
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from playwright.sync_api import Page
+    from playwright.sync_api import Page, Route
 
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
@@ -4414,6 +4414,86 @@ class TestTheLastChosenImportSourceWins:
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
 
+        assert design_app.state.portfolio.symbol == "OTHER"
+
+    def test_in_the_browser_import_waits_for_the_choice_to_register(
+        self,
+        page: Page,
+        design_app: DesignAppHandle,
+        tmp_path: Path,
+    ) -> None:
+        """A quick click must not import the file chosen before (#501).
+
+        Dash holds a callback back for a pending input, not a pending state,
+        so until the earlier upload is cleared both choices are still held.
+        """
+        upload = tmp_path / "upload_me.yaml"
+        upload.write_text(
+            "book:\n"
+            "  contract_size: 100\n"
+            "  symbol: UPLOADED\n"
+            "  dividend_yield:\n"
+            "    value: 0.015\n"
+            "positions:\n"
+            "  - option_type: PUT\n"
+            "    strike_price: 4000.0\n"
+            f'    maturity_date: "{_MATURITY.isoformat()}"\n'
+            "    quantity: 2\n"
+            "    exercise_style: EUROPEAN\n",
+        )
+        PortfolioSerializer(
+            export_dir=design_app.export_dir,
+        ).export_to_json(
+            BookRecord(symbol="OTHER", legs=()),
+            filename="server_side.json",
+        )
+        page.goto(f"{design_app.url}/design", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
+        page.wait_for_selector("#import-upload", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        with page.expect_file_chooser() as chooser:
+            page.click("#import-upload button")
+        chooser.value.set_files(str(upload))
+        page.wait_for_function(
+            "document.getElementById('import-selected')"
+            ".innerText.includes('upload_me.yaml')",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        page.wait_for_load_state("networkidle")
+        before = design_app.state.portfolio.symbol
+
+        held: list[Route] = []
+
+        def _hold_the_choice(route: Route) -> None:
+            body = route.request.post_data_json
+            if body["changedPropIds"] == ["import-source-picker.value"]:
+                held.append(route)
+            else:
+                route.continue_()
+
+        page.route("**/_dash-update-component*", _hold_the_choice)
+        page.click("#import-source-picker")
+        page.get_by_text("server_side.json").first.click()
+        page.wait_for_timeout(500)
+        assert held, "the choice was not intercepted"
+
+        # A person's click, while the choice is still in flight.
+        page.evaluate("document.getElementById('import-submit').click()")
+        page.wait_for_timeout(1500)
+        assert design_app.state.portfolio.symbol == before
+        assert page.is_disabled("#import-submit")
+        assert page.is_disabled("#import-confirm-submit")
+
+        for route in held:
+            route.continue_()
+        page.wait_for_function(
+            "!document.getElementById('import-submit').disabled",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
+        page.click("#import-submit")
+        page.wait_for_function(
+            "document.body.innerText.includes('Imported server_side.json')",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
         assert design_app.state.portfolio.symbol == "OTHER"
 
     def test_in_the_browser_an_unsupported_file_stays_refused(
