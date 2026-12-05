@@ -259,8 +259,8 @@ def ladder_from_book(portfolio: OptionPortfolio) -> ProposedLadder | None:
     calls and expired legs are counted in ``excluded_leg_count`` so the
     caller can say what was left out, never netted in with a sign. Per-leg
     volatility is not carried: a rung is repriced where a candidate at its
-    strike and tenor trades (the fetched smile when the feed prices
-    volatility, else the book's volatility).
+    strike and tenor trades (the fetched smile; where it cannot price the
+    rung, the rung is unmeasured).
 
     Args:
         portfolio: The live book.
