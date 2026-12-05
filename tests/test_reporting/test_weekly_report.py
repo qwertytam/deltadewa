@@ -216,7 +216,7 @@ def _make_report(
 def _prior_snapshot() -> WeeklySnapshot:
     return WeeklySnapshot(
         as_of=_PRIOR_AS_OF,
-        first_as_of=_FIRST_AS_OF,
+        carry_since=_FIRST_AS_OF,
         market_readings_quality="LIVE",
         feed_alarm=False,
         carry_pct_of_notional=1.0,
@@ -826,7 +826,11 @@ class TestBuildWeeklyDigest:
         )
 
         assert digest.elapsed_days == 7
-        assert digest.snapshot.first_as_of == _AS_OF
+        # The nominal week is in the total, so the date names its start.
+        assert digest.snapshot.carry_since == _AS_OF - timedelta(days=7)
+        assert f"carry cost since {_AS_OF - timedelta(days=7)}" in (
+            render_weekly_digest_markdown(digest)
+        )
         assert digest.weekly_carry_cost == pytest.approx(
             digest.snapshot.cumulative_carry_cost,
         )
@@ -850,7 +854,7 @@ class TestBuildWeeklyDigest:
         assert digest.snapshot.cumulative_carry_cost == pytest.approx(
             prior.cumulative_carry_cost + expected_weekly_cost,
         )
-        assert digest.snapshot.first_as_of == _FIRST_AS_OF
+        assert digest.snapshot.carry_since == _FIRST_AS_OF
 
     def test_the_headline_is_the_queues_and_never_no_action(self) -> None:
         """The subject is the queue's headline (#494); NO ACTION is retired."""

@@ -50,9 +50,11 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
 
     Attributes:
         as_of: The report date this snapshot was taken for.
-        first_as_of: The origin of ``cumulative_carry_cost``: the ``as_of``
-            of the very first snapshot, carried forward on every run until a
-            week with a lot unpriced, after which the total starts again.
+        carry_since: Where ``cumulative_carry_cost`` starts (#555): the day
+            the first integrated week began, which is before the ``as_of``
+            of the snapshot that integrated it. Carried forward on every run
+            until a week with a lot unpriced, after which the total starts
+            again.
         market_readings_quality: ``MarketContextSection.
             market_readings_quality``: the grade of the VIX, term-structure
             and SKEW readings. ``None`` on a snapshot converted from 2.x,
@@ -133,13 +135,13 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             roll verdict is given for one, so neither ``worst_roll_verdict``
             nor ``roll_now_keys`` could see it.
         cumulative_carry_cost: Running dollar total of carry (theta) cost
-            consumed since ``first_as_of`` — a genuine flow, integrated
+            consumed since ``carry_since`` — a genuine flow, integrated
             week over week from ``CostSection.total_theta_annual``.
 
     """
 
     as_of: date
-    first_as_of: date
+    carry_since: date
     market_readings_quality: str | None
     feed_alarm: bool | None
     carry_pct_of_notional: float
@@ -175,7 +177,7 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
         """
         return {
             "as_of": self.as_of.isoformat(),
-            "first_as_of": self.first_as_of.isoformat(),
+            "carry_since": self.carry_since.isoformat(),
             "market_readings_quality": self.market_readings_quality,
             "feed_alarm": self.feed_alarm,
             "carry_pct_of_notional": self.carry_pct_of_notional,
@@ -219,7 +221,7 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
         roll_now_keys = data["roll_now_keys"]
         return cls(
             as_of=date.fromisoformat(data["as_of"]),
-            first_as_of=date.fromisoformat(data["first_as_of"]),
+            carry_since=date.fromisoformat(data["carry_since"]),
             market_readings_quality=data["market_readings_quality"],
             feed_alarm=data["feed_alarm"],
             carry_pct_of_notional=data["carry_pct_of_notional"],
@@ -322,7 +324,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
     expired_leg_count: int,
     rally_status: str,
     worst_rally_pct: float | None,
-    first_as_of: date,
+    carry_since: date,
     cumulative_carry_cost: float,
     worst_roll_action: str | None = None,
     roll_now_keys: tuple[str, ...] | None = None,
@@ -347,7 +349,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
     ic = report.ips_compliance
     return WeeklySnapshot(
         as_of=report.header.as_of,
-        first_as_of=first_as_of,
+        carry_since=carry_since,
         market_readings_quality=mc.market_readings_quality,
         feed_alarm=mc.alarm is not None,
         carry_pct_of_notional=c.carry_pct_of_notional,

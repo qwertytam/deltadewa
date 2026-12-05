@@ -140,7 +140,7 @@ def _snapshot(**kwargs: object) -> WeeklySnapshot:
         expired_leg_count=0,
         rally_status="OK",
         worst_rally_pct=3.0,
-        first_as_of=_AS_OF,
+        carry_since=_AS_OF,
         cumulative_carry_cost=1_000.0,
     )
 
@@ -159,12 +159,12 @@ class TestSnapshotFromReport:
             expired_leg_count=0,
             rally_status="OK",
             worst_rally_pct=3.0,
-            first_as_of=date(2026, 7, 1),
+            carry_since=date(2026, 7, 1),
             cumulative_carry_cost=5_000.0,
         )
 
         assert snap.as_of == report.header.as_of
-        assert snap.first_as_of == date(2026, 7, 1)
+        assert snap.carry_since == date(2026, 7, 1)
         assert (
             snap.market_readings_quality
             == report.market_context.market_readings_quality
@@ -243,7 +243,7 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
             expired_leg_count=0,
             rally_status="OK",
             worst_rally_pct=3.0,
-            first_as_of=_AS_OF,
+            carry_since=_AS_OF,
             cumulative_carry_cost=1_000.0,
         )
 

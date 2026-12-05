@@ -462,7 +462,7 @@ class TestWeekOverWeek:
         earlier = replace(
             week,
             as_of=today - timedelta(days=7),
-            first_as_of=started,
+            carry_since=started,
             cumulative_carry_cost=12_345.0,
             unpriced_lots=left_out,
         )
@@ -484,7 +484,9 @@ class TestWeekOverWeek:
         )
 
         snapshot = rendered.digest.snapshot
-        assert snapshot.first_as_of == (today if restarts else started)
+        # A restart's total covers the week since the unpriced snapshot.
+        restarted = today - timedelta(days=7)
+        assert snapshot.carry_since == (restarted if restarts else started)
         assert bool(snapshot.cumulative_carry_cost < 12_345.0) is restarts
         said = "running carry total starts again" in rendered.markdown
         assert said is restarts

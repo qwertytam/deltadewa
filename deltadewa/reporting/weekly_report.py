@@ -81,7 +81,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from email.utils import formataddr
 from html import escape
 from pathlib import Path
@@ -562,10 +562,12 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
     else:
         elapsed_days = max((as_of - prior_snapshot.as_of).days, 0)
     if prior_snapshot is not None and carried:
-        first_as_of = prior_snapshot.first_as_of
+        carry_since = prior_snapshot.carry_since
         prior_cumulative = prior_snapshot.cumulative_carry_cost
     else:
-        first_as_of = as_of
+        # This run's days are in the total, so the total starts where they
+        # do, not on the day of the run (#555).
+        carry_since = as_of - timedelta(days=elapsed_days)
         prior_cumulative = 0.0
 
     weekly_carry_cost = (
@@ -580,7 +582,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
             weekly_carry_cost=weekly_carry_cost,
             elapsed_days=elapsed_days,
             cumulative_carry_cost=cumulative_carry_cost,
-            cumulative_since=first_as_of,
+            cumulative_since=carry_since,
             premium_paid_point_in_time=report.protection.premium_paid,
             cumulative_restarted=prior_snapshot is not None and not carried,
             realized=realized,
@@ -622,7 +624,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
             else TriggerStatus.UNAVAILABLE.value
         ),
         worst_rally_pct=worst_rally_pct,
-        first_as_of=first_as_of,
+        carry_since=carry_since,
         cumulative_carry_cost=cumulative_carry_cost,
     )
     diff = diff_snapshots(prior_snapshot, snapshot)
