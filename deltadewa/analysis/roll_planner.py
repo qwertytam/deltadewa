@@ -824,16 +824,22 @@ def _exclusion_reason(
     """
     if record.verdict is RollVerdict.EXPIRED:
         return expired_reason(position, record.days_to_maturity)
+    # Only a long put anchors a structure: without one nothing is netted.
+    anchored = structure.is_spread and structure.anchor is not None
     if position.option.option_type != OptionType.PUT:
         return (
             "not a protective put — rolls with its structure"
-            if structure.is_spread
+            if anchored
             else "not a protective put; no roll recommendation"
         )
     if position.quantity <= 0:
+        if anchored:
+            return (
+                "short leg — rolls with its structure, priced in the "
+                "structure's netted cost"
+            )
         return (
-            "short leg — rolls with its structure, priced in the "
-            "structure's netted cost"
+            "its structure has no long put; no roll recommendation or cost"
             if structure.is_spread
             else "short put — no standalone roll recommendation"
         )

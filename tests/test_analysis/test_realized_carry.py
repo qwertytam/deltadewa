@@ -15,7 +15,9 @@ from enum import StrEnum
 import pytest
 
 from deltadewa.analysis.realized_carry import (
+    CorrectionEffect,
     RealizedCarry,
+    correction_effect,
     hedged_return,
     latest_period,
     realized_carry,
@@ -520,6 +522,71 @@ class TestAPriceCorrectedAfterAMarkReadIt:
         )
 
         assert not any("since corrected" in line for line in breaks)
+
+
+class TestWhatACorrectionWouldDo:
+    """The review's warnings are this, so it has to name every period."""
+
+    SPAN1 = (D0, D1)
+    SPAN2 = (D1, D2)
+
+    @staticmethod
+    def _effect(
+        *,
+        latest_origin: str = "FETCHED",
+        **changes: object,
+    ) -> CorrectionEffect:
+        original = fill(FillKind.OPEN, "a", 1, 10.0, day=date(2026, 11, 12))
+        history = PositionHistory(
+            recorded_fills=(original,),
+            marks=(
+                mark(D0),
+                mark(D1, (leg("a", 1, 10.0),)),
+                mark(D2, (leg("a", 1, 10.0, origin=latest_origin),)),
+            ),
+        )
+        fixed = dataclasses.replace(
+            original,
+            event_id="fixed",
+            recorded_at=at(date(2026, 11, 30)),
+            supersedes=original.event_id,
+            **changes,
+        )
+        return correction_effect(history, fixed)
+
+    def test_a_price_restates_its_period(self) -> None:
+        effect = self._effect(price_per_share=11.0)
+
+        assert effect == CorrectionEffect((), (self.SPAN1,), False)
+
+    @pytest.mark.parametrize(
+        "changes",
+        [{"note": "typo"}, {"trade_date": date(2026, 11, 10)}],
+    )
+    def test_nothing_that_moves_no_figure_is_said(
+        self,
+        changes: dict[str, object],
+    ) -> None:
+        assert self._effect(**changes) == CorrectionEffect((), (), False)
+
+    def test_a_date_across_a_mark_breaks_both_sides(self) -> None:
+        effect = self._effect(trade_date=date(2026, 11, 18))
+
+        assert effect.broken == (self.SPAN1, self.SPAN2)
+        assert not effect.next_period_broken
+
+    def test_a_date_past_the_latest_mark_breaks_the_open_period(self) -> None:
+        effect = self._effect(trade_date=date(2026, 11, 25))
+
+        assert effect.broken == (self.SPAN1,)
+        assert effect.next_period_broken
+
+    def test_a_price_the_latest_mark_read_breaks_both_its_sides(self) -> None:
+        effect = self._effect(price_per_share=11.0, latest_origin="FILL")
+
+        assert effect.broken == (self.SPAN2,)
+        assert effect.restated == (self.SPAN1,)
+        assert effect.next_period_broken
 
 
 class TestACorrectedQuantityReconciles:

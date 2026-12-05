@@ -57,6 +57,16 @@ def _held(record: RollPlanRecord) -> str:
     return f"{position.option.maturity_date.date()} x {position.quantity:+,.0f}"
 
 
+def _restruck(record: RollPlanRecord) -> str:
+    """Name one leg of a netted cost: what is held and its new strike."""
+    leg = _plan_leg_text(record, show_structure_suffix=False)
+    if record.verdict is RollVerdict.EXPIRED:
+        return f"{leg}, {_held(record)} (expired)"
+    if record.leg_target_strike is None:
+        return f"{leg}, {_held(record)}"
+    return f"{leg}, {_held(record)} to {record.leg_target_strike:,.0f}"
+
+
 def _assumes(record: RollPlanRecord) -> str:
     """Say what a standalone leg's target and cost assume (#556)."""
     return (
@@ -200,10 +210,7 @@ def _plan_group_header_row(
         ""
         if priced is None
         else " Each leg re-struck at its held expiry with the same contracts: "
-        + "; ".join(
-            f"{_plan_leg_text(r, show_structure_suffix=False)}, {_held(r)}"
-            for r in legs
-        )
+        + "; ".join(_restruck(r) for r in legs)
         + f". {_NOT_WORKED_OUT}"
     )
     return html.Tr(

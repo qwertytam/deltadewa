@@ -792,6 +792,18 @@ class TestEachLegsTarget:
 
         assert record.leg_target_strike is None
 
+    def test_a_structure_with_no_long_put_is_not_said_to_net(self) -> None:
+        """Grouping can make one, and nothing is netted for it."""
+        records = self._records(
+            _spread_leg(strike_price=80.0, quantity=-5, structure_id="s"),
+            _spread_leg(strike_price=70.0, quantity=-5, structure_id="s"),
+        )
+
+        for record in records:
+            assert record.excluded_reason is not None
+            assert "has no long put" in record.excluded_reason
+            assert "netted" not in record.excluded_reason
+
 
 class TestStructureGeometryAndCost:
     """A spread keeps its percentage width, and its cost nets."""

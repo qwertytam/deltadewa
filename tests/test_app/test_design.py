@@ -1886,6 +1886,8 @@ class TestRollPlanPanel:
         assert "Each leg re-struck at its held expiry" in text
         assert "x +10" in text
         assert "x -10" in text
+        # Each leg's own new strike, the short's too.
+        assert text.count(" to ") >= 2
         assert "later expiry is not worked out here" in text
         # 9c.7: the target and cost are shown whether or not a roll is asked,
         # so the header says they are what a roll today would be.

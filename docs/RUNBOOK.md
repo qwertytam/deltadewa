@@ -673,9 +673,10 @@ structure tag):
    quantity), **New price per share** and **New fees (enter 0 if none)**.
    A blank fee is refused. If the broker priced the spread as one package,
    enter each leg's executed price from the confirmation. The review ends with
-   the package net (every leg's close and open together), shown only so you can
-   check it against your broker's confirmation. Each fill is recorded on its
-   own; this total is not saved.
+   the package net (every leg's close and open together, fees included; + is
+   cash received, the opposite of the Roll plan's "+ is paid"), shown only so
+   you can check it against your broker's confirmation. Each fill is recorded
+   on its own; this total is not saved.
 
    Where the roll plan has a target strike, **New strike** shows it greyed
    ("plan … · was …") with a hint. The field stays empty: type the strike that

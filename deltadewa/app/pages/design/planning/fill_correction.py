@@ -154,7 +154,8 @@ def layout() -> html.Div:
                 "Fix a mistyped price, fee, date or reason. The original "
                 "stays in the history, shown as superseded. An opening "
                 "trade's strike, expiry and quantity can be fixed only until "
-                "the next weekly mark. A lot removed with Remove cannot be "
+                "the next weekly mark, and while the lot has no later "
+                "trade. A lot removed with Remove cannot be "
                 "turned into a close.",
                 className="plain-language",
             ),

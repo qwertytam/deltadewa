@@ -413,10 +413,11 @@ class TestTheForm:
         assert refusal is not None
         assert "weekly mark" in refusal
 
-    def test_a_marked_trade_warns_that_reported_figures_change(
+    def test_a_trade_only_the_opening_mark_holds_changes_no_period(
         self,
         state: ProgramState,
     ) -> None:
+        """One mark is no period, so there is nothing to warn about."""
         _lot, wrong = _opened(state)
         assert take_mark(state, written_by="test").written
         entry = ce.parse_correction(
@@ -424,9 +425,7 @@ class TestTheForm:
             today=te.program_today(state),
         )
 
-        review = ce.review_correction(entry, state)
-
-        assert any("already" in warning for warning in review.warnings)
+        assert ce.review_correction(entry, state).warnings == ()
 
     def test_the_list_holds_only_fills_in_force(
         self,

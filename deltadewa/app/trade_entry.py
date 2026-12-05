@@ -866,9 +866,10 @@ def review_roll(
         )
     lines.append(
         f"Package net {format_currency(net, show_sign=True)} (every leg's "
-        "close and open together). Shown only so you can check it against "
-        "your broker's confirmation. Each fill above is recorded on its "
-        "own; this total is not saved.",
+        "close and open together, fees included; + is cash received). "
+        "Shown only so you can check it against your broker's "
+        "confirmation. Each fill above is recorded on its own; this total "
+        "is not saved.",
     )
     count = len(entry.legs)
     return Review(
@@ -940,8 +941,8 @@ def review_group(
         )
     if len({lot.expiry for lot in lots}) > 1:
         warnings.append(
-            "These lots expire on different dates. They will still roll as "
-            "one.",
+            "These lots expire on different dates. The Roll form offers them "
+            "as one; the Roll plan still dates each long put on its own.",
         )
     return Review(
         summary=(

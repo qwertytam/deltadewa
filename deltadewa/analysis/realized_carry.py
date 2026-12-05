@@ -42,6 +42,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from itertools import pairwise
+from math import isclose
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.portfolio.history import (
@@ -168,6 +169,16 @@ def _fill_cash_parts(fill: Fill) -> tuple[float, list[str]]:
             f"{fill.trade_date}: {' and '.join(missing)} not captured"
         ),
     ]
+
+
+def _split_by(history: PositionHistory, fill: Fill, mark: BookMark) -> bool:
+    """Whether *mark* includes the lot's change but not its cash, or not."""
+    booked = history.booked_at(fill)
+    return (booked <= mark.marked_at) == is_after_mark(
+        fill.trade_date,
+        booked,
+        mark,
+    )
 
 
 def _late_fill_breaks(
@@ -431,6 +442,75 @@ def realized_carry(
         breaks=tuple(breaks),
         leaves_out_lots=bool(unpriced),
     )
+
+
+@dataclass(frozen=True)
+class CorrectionEffect:
+    """What appending a correcting fill would do to the periods.
+
+    Attributes:
+        broken: Periods, as ``(start, end)`` mark dates, that gain a reason
+            they cannot be reconciled.
+        restated: Periods whose gross or net figure changes and that gain
+            no such reason.
+        next_period_broken: Whether the period still open, after the latest
+            mark, will be unreconcilable because of the correction.
+
+    """
+
+    broken: tuple[tuple[date, date], ...]
+    restated: tuple[tuple[date, date], ...]
+    next_period_broken: bool
+
+
+def correction_effect(
+    history: PositionHistory,
+    corrected: Fill,
+) -> CorrectionEffect:
+    """Work every period out with and without *corrected*, and compare.
+
+    Args:
+        history: Everything recorded so far.
+        corrected: The superseding fill that would be appended.
+
+    Returns:
+        Which periods would change, and how.
+
+    """
+    after = PositionHistory(
+        recorded_fills=(*history.recorded_fills, corrected),
+        edits=history.edits,
+        marks=history.marks,
+    )
+    broken: list[tuple[date, date]] = []
+    restated: list[tuple[date, date]] = []
+    for start, end in pairwise(history.marks):
+        if start.basis is not end.basis:
+            continue
+        was = realized_carry(history, start=start, end=end)
+        now = realized_carry(after, start=start, end=end)
+        span = (start.mark_date, end.mark_date)
+        if set(now.breaks) - set(was.breaks):
+            broken.append(span)
+        elif not all(
+            isclose(a, b, abs_tol=0.005)
+            for a, b in ((was.gross, now.gross), (was.net, now.net))
+        ):
+            restated.append(span)
+    next_broken = False
+    if history.marks:
+        last = history.marks[-1]
+        old = next(
+            f for f in history.fills if f.event_id == corrected.supersedes
+        )
+        next_broken = (
+            _split_by(after, corrected, last)
+            and not _split_by(history, old, last)
+        ) or bool(
+            set(_stale_fill_price_breaks(after, (last,)))
+            - set(_stale_fill_price_breaks(history, (last,))),
+        )
+    return CorrectionEffect(tuple(broken), tuple(restated), next_broken)
 
 
 def since_inception(history: PositionHistory) -> RealizedCarry | None:

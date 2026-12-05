@@ -13,14 +13,11 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, Final
 
+from deltadewa.analysis.realized_carry import correction_effect
 from deltadewa.app import trade_entry as te
 from deltadewa.clock import program_now
 from deltadewa.formatters.values import format_currency
-from deltadewa.portfolio.history import (
-    FillCorrection,
-    FillKind,
-    is_after_mark,
-)
+from deltadewa.portfolio.history import FillCorrection
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -38,6 +35,7 @@ __all__ = [
 ]
 
 _NOT_CAPTURED: Final = "not captured"
+_SPANS_SHOWN: Final = 4
 
 
 @dataclass(frozen=True)
@@ -212,47 +210,36 @@ def _changes(old: Fill, new: Fill) -> list[str]:
     return lines
 
 
+def _spans(spans: tuple[tuple[date, date], ...]) -> str:
+    named = [f"{start} to {end}" for start, end in spans[:_SPANS_SHOWN]]
+    more = len(spans) - len(named)
+    if more:
+        named.append(f"and {more} more")
+    return ", ".join(named)
+
+
 def _warnings(
     history: PositionHistory,
     old: Fill,
     new: Fill,
 ) -> list[str]:
+    effect = correction_effect(history, new)
     warnings: list[str] = []
-    booked = history.booked_at(old)
-    split = [
-        mark.mark_date
-        for mark in history.marks
-        if (booked <= mark.marked_at)
-        == is_after_mark(new.trade_date, booked, mark)
-    ]
-    if split:
+    if effect.broken:
         warnings.append(
-            f"Dated {new.trade_date}, this trade's cash and its lot fall on "
-            f"different sides of the {split[0]} mark: the periods around it "
-            "will read as not reconcilable.",
+            "These periods will read as not reconcilable: "
+            f"{_spans(effect.broken)}.",
         )
-    elif history.marks and booked <= history.marks[-1].marked_at:
+    if effect.next_period_broken:
         warnings.append(
-            "A weekly mark has been taken since this trade: figures already "
-            "reported for that period will change.",
+            f"The period after the {history.marks[-1].mark_date} mark will "
+            "read as not reconcilable.",
         )
-    if (old.trade_date, old.price_per_share) != (
-        new.trade_date,
-        new.price_per_share,
-    ):
-        used = [
-            mark.mark_date
-            for mark in history.marks
-            for leg in mark.legs
-            if leg.position_id == old.position_id
-            and leg.volatility_origin == "FILL"
-        ]
-        if old.kind is FillKind.OPEN and used:
-            warnings.append(
-                f"The {used[0]} mark priced this lot from the recorded "
-                "price, and a mark is never recomputed: its period will read "
-                "as not reconcilable.",
-            )
+    if effect.restated:
+        warnings.append(
+            "The figures for these periods will change, including any "
+            f"already sent in a digest: {_spans(effect.restated)}.",
+        )
     if old.roll_id is not None and old.trade_date != new.trade_date:
         warnings.append(
             "This is one half of a roll. Its other half keeps the date "
