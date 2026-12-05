@@ -491,7 +491,7 @@ def _close_fields() -> Component:
                 ),
             ),
             _field(
-                "Price per share",
+                "Closing price per share",
                 dcc.Input(id="close-price", type="number"),
             ),
             _field(
@@ -766,6 +766,7 @@ def _leg_field(
     label: str,
     *,
     placeholder: str | None = None,
+    hint: str | None = None,
 ) -> Component:
     return _field(
         label,
@@ -774,7 +775,42 @@ def _leg_field(
             type="number",
             placeholder=placeholder,
         ),
+        hint,
     )
+
+
+def _strike_field(lot: LegRecord, target: float | None) -> Component:
+    """Ask for the new strike, showing the Roll plan's target if it has one.
+
+    The field starts empty either way: the target is not a listed strike, and
+    only what traded is recorded.
+    """
+    was = f"was {lot.strike_price:g}"
+    if target is None:
+        return _leg_field(lot, "strike", "New strike", placeholder=was)
+    return _leg_field(
+        lot,
+        "strike",
+        "New strike",
+        placeholder=f"plan {target:,.0f} · {was}",
+        hint=(
+            f"The Roll plan's target is about {target:,.0f} (a re-strike at "
+            "the held expiry, not a listed strike). Type the strike you "
+            "traded."
+        ),
+    )
+
+
+def _suggested_strikes(
+    state: ProgramState,
+    legs: Sequence[LegRecord],
+) -> dict[str, float]:
+    """Return the plan's targets, or none: a suggestion never costs the form."""
+    try:
+        return te.plan_strikes(state, legs)
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("Could not read the Roll plan's target strikes")
+        return {}
 
 
 def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
@@ -786,6 +822,7 @@ def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
     except te.TradeEntryError as exc:
         return _status(str(exc), error=True)
     blocks: list[Component] = []
+    targets = _suggested_strikes(state, legs)
     for number, lot in enumerate(legs, start=1):
         quantity = int(lot.quantity)
         blocks.append(
@@ -802,12 +839,7 @@ def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
                         "close_fees",
                         "Close fees (enter 0 if none)",
                     ),
-                    _leg_field(
-                        lot,
-                        "strike",
-                        "New strike",
-                        placeholder=f"was {lot.strike_price:g}",
-                    ),
+                    _strike_field(lot, targets.get(lot.position_id)),
                     _field(
                         "New maturity",
                         dcc.DatePickerSingle(

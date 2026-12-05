@@ -47,6 +47,24 @@ SECTION: Final[SectionSpec] = SectionSpec(
 )
 
 
+#: What no figure on this panel covers (#556).
+_NOT_WORKED_OUT: Final = "The cost of a later expiry is not worked out here."
+
+
+def _held(record: RollPlanRecord) -> str:
+    """Name the expiry and contract count a leg's figures assume."""
+    position = record.position
+    return f"{position.option.maturity_date.date()} x {position.quantity:+,.0f}"
+
+
+def _assumes(record: RollPlanRecord) -> str:
+    """Say what a standalone leg's target and cost assume (#556)."""
+    return (
+        "Re-strike at the held expiry, same contracts: "
+        f"{_held(record)}. {_NOT_WORKED_OUT}"
+    )
+
+
 def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
     """One long put's recommended action, proposal, and reasoning.
 
@@ -101,7 +119,14 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
             html.Td(html.Span(action_text, className=action_class)),
             html.Td(_plan_leg_text(record, show_structure_suffix=not grouped)),
             html.Td(strike_text),
-            html.Td(cost_text),
+            html.Td(
+                cost_text
+                if grouped or record.target_strike is None
+                else [
+                    cost_text,
+                    html.Div(_assumes(record), className="field-hint"),
+                ],
+            ),
             html.Td(f"{record.gamma:,.4f} / {record.theta:,.2f}"),
             html.Td(record.rationale, className="plan-rationale"),
         ],
@@ -171,11 +196,21 @@ def _plan_group_header_row(
         None if priced is None else priced.roll_cost_gap,
         show=fmt.signed_currency,
     )
+    assumed = (
+        ""
+        if priced is None
+        else " Each leg re-struck at its held expiry with the same contracts: "
+        + "; ".join(
+            f"{_plan_leg_text(r, show_structure_suffix=False)}, {_held(r)}"
+            for r in legs
+        )
+        + f". {_NOT_WORKED_OUT}"
+    )
     return html.Tr(
         html.Td(
             f"{structure_id} — {len(legs)} legs, which roll together "
             f"(if rolled today: {strike_text}; the structure, netted: "
-            f"{cost_text})",
+            f"{cost_text}).{assumed}",
             colSpan=6,
             className="plan-group-header",
         ),

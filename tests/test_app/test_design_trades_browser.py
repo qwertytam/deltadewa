@@ -424,7 +424,7 @@ class TestRoll:
         review = page.inner_text("#roll-review-text")
         assert "Roll 2 legs" in review
         assert "Package net" in review
-        assert "not stored" in review
+        assert "this total is not saved" in review
         assert len(trade_app.state.record.legs) == 4
 
         page.click("#roll-confirm")
@@ -490,6 +490,23 @@ class TestRoll:
         cells = page.locator("#plan-book-changes-panel td")
         assert cells.filter(has_text="not captured").count() == 0
         assert cells.filter(has_text="$").count() >= 4
+
+    def test_the_plans_strike_is_shown_but_not_filled_in(
+        self,
+        page: Page,
+        trade_app: TradeApp,
+    ) -> None:
+        _open(page, trade_app)
+        _choose(page, "roll-structure", _TAG)
+        page.wait_for_selector(".trade-leg")
+
+        strike = self._field(self._leg(page, 0), "strike")
+
+        assert strike.get_attribute("placeholder").startswith("plan ")
+        assert strike.input_value() == ""
+        assert "Roll plan's target" in self._leg(page, 0).inner_text()
+        price = self._field(self._leg(page, 0), "price")
+        assert price.input_value() == ""
 
     def test_a_leg_left_blank_refuses_the_whole_roll(
         self,

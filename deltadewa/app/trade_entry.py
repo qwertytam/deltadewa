@@ -47,7 +47,10 @@ from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.crash_repricing import is_expiry_reached
-from deltadewa.analysis.roll_planner import group_by_structure
+from deltadewa.analysis.roll_planner import (
+    build_roll_plan,
+    group_by_structure,
+)
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.formatters.values import format_currency
@@ -312,7 +315,7 @@ def parse_close(raw: Mapping[str, Any], *, today: date) -> CloseEntry:
     return CloseEntry(
         position_id=_position_id(raw),
         contracts=_whole(raw, "contracts", "Contracts to close"),
-        price_per_share=_number(raw, "price", "Price per share"),
+        price_per_share=_number(raw, "price", "Closing price per share"),
         fees=_fees(raw, "fees", "Fees"),
         reason=_reason(raw),
         trade_date=_optional_date(raw, "date", "Trade date", today=today),
@@ -604,6 +607,31 @@ def structure_legs(
     )
 
 
+def plan_strikes(
+    state: ProgramState,
+    legs: Sequence[LegRecord],
+) -> dict[str, float]:
+    """Return the Roll plan's target strike for each of *legs* (#491).
+
+    A suggestion for the form to show, never a value it records. Read off the
+    plan's own records. Empty when the plan has no target for this structure,
+    the book is not priced, or any of its legs is unpriced (the plan would be
+    reading part of the structure as the whole).
+    """
+    if state.ips_config is None or not state.priced:
+        return {}
+    unpriced = state.resolution.unmeasured_legs
+    if any(leg.position_id in unpriced for leg in legs):
+        return {}
+    wanted = {leg.position_id for leg in legs}
+    return {
+        record.position.position_id: record.leg_target_strike
+        for record in build_roll_plan(state.portfolio, state.ips_config)
+        if record.position.position_id in wanted
+        and record.leg_target_strike is not None
+    }
+
+
 # ── Review ──────────────────────────────────────────────────────────────
 
 
@@ -780,7 +808,7 @@ def review_roll(
 
     The package net is shown so it can be checked against the broker's
     confirmation, and labelled as what it is: the fills are recorded
-    separately and the net is not stored.
+    separately and the total is not saved.
 
     Raises:
         TradeEntryError: A lot is gone, or the legs are not the whole of
@@ -837,9 +865,10 @@ def review_roll(
             contract_size=size,
         )
     lines.append(
-        f"Package net {format_currency(net, show_sign=True)}: for checking "
-        "against the broker's confirmation only. The fills above are "
-        "recorded separately; the net is not stored.",
+        f"Package net {format_currency(net, show_sign=True)} (every leg's "
+        "close and open together). Shown only so you can check it against "
+        "your broker's confirmation. Each fill above is recorded on its "
+        "own; this total is not saved.",
     )
     count = len(entry.legs)
     return Review(
