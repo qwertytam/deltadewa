@@ -1077,6 +1077,13 @@ fieldset.editor-form {
   vertical-align: middle;
 }
 
+/* #554: a heading over old prices. Amber, so it does not read as one more
+   label beside the basis. */
+.price-age-chip {
+  background: #fdf0d5;
+  color: #7a4b00;
+}
+
 .planning-table {
   border-collapse: collapse;
   width: 100%;

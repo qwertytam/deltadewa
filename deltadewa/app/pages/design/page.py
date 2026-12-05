@@ -40,7 +40,7 @@ from dash import Input, Output, dcc, html
 from deltadewa import __version__
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.queue_items import Level, QueueUnavailable
-from deltadewa.app.basis_chip import basis_chip
+from deltadewa.app.basis_chip import basis_chip, price_age_chip
 from deltadewa.app.compliance import verdict_stale_mark
 from deltadewa.app.ips_notice import build_no_ips_layout
 from deltadewa.app.legend import word_key_block
@@ -159,6 +159,54 @@ _EXPLORATION_SECTIONS: Final = (
     monte_carlo.SECTION,
     vega_term.SECTION,
 )
+
+# #554: every section is in one of these two tuples, and a test says so. The
+# first are worked out on the book's prices with nothing of their own to say
+# how old those are, so their headings carry the age when it is old.
+_HEADING_SAYS_PRICE_AGE: Final = (
+    ladder.SECTION,
+    ladder_composer.SECTION,
+    roll_plan.SECTION,
+    roll_status.SECTION,
+    position_aging.SECTION,
+    hedge_triggers.SECTION,
+    delta_drift.SECTION,
+    skew_beta.SECTION,
+    volatility_profile.SECTION,
+    spot_vol.SECTION,
+    time_price.SECTION,
+    monte_carlo.SECTION,
+    vega_term.SECTION,
+)
+# These say it in their answer or their table, or read no price at all (the
+# position history; the cliff's expiry dates).
+_NEEDS_NO_PRICE_AGE_HEADING: Final = (
+    compliance_panel.SECTION,
+    market_env_panel.SECTION,
+    monetization.SECTION,
+    market_data.SECTION,
+    book_changes.SECTION,
+    convexity_cliff.SECTION,
+)
+_PRICE_AGE_ANCHORS: Final = frozenset(
+    spec.anchor_id for spec in _HEADING_SAYS_PRICE_AGE
+)
+
+
+def _head_price_age(node: object, mark: str) -> None:
+    """Add *mark* to the heading of every section read on old prices.
+
+    The headings are built with the page, outside the parts a panel's own
+    callback redraws, so a redraw keeps them.
+    """
+    if isinstance(node, list | tuple):
+        for child in node:
+            _head_price_age(child, mark)
+    elif isinstance(node, html.H3):
+        if getattr(node, "id", None) in _PRICE_AGE_ANCHORS:
+            node.children = [*node.children, price_age_chip(mark)]
+    elif (children := getattr(node, "children", None)) is not None:
+        _head_price_age(children, mark)
 
 
 def _no_ips_layout(state: ProgramState) -> html.Div:
@@ -326,7 +374,7 @@ def render(app: ProgramDashApp) -> html.Div:
         return build_queue(app, ips_config, market_env=market_env)
 
     # What old prices put beside an answer read on them.
-    stale_mark, _unread = safe_value(
+    stale_mark, unread = safe_value(
         lambda: verdict_stale_mark(
             app.program_state.resolution,
             now=program_now(ips_config.program.timezone),
@@ -477,6 +525,10 @@ def render(app: ProgramDashApp) -> html.Div:
         ],
         className="zone-exploration",
     )
+    # An age that cannot be read is said too: no mark would read as current.
+    price_age = stale_mark if unread is None else "price age not read"
+    if price_age is not None:
+        _head_price_age([planning_body, exploration_body], price_age)
     exploration_zone = _zone(
         ["Exploration", basis_chip(_BASIS_PROPORTIONAL)],
         _EXPLORATION_ZONE_ANCHOR,

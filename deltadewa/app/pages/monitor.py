@@ -1258,6 +1258,13 @@ def _stale_mark(app: ProgramDashApp, ips_config: IpsConfig) -> str | None:
     )
 
 
+def _with_price_age(answer: str, mark: str | None, *, how: str) -> str:
+    """Add how old the prices are to an answer, when they are old (#554)."""
+    if mark is None:
+        return answer
+    return f"{answer.removesuffix('.')} ({how} {mark})."
+
+
 def _held_answer(state: ProgramState) -> str:
     """Say how many lots are held, and how many nothing prices."""
     count = len(state.record.legs)
@@ -1371,9 +1378,13 @@ def render(app: ProgramDashApp) -> html.Div:
                     _SECTION_DECISIONS.title,
                     "Do any legs need rolling?",
                     _answer(
-                        lambda: roll_answer(
-                            queue(),
-                            unpriced_lots=len(portfolio.unpriced_legs),
+                        lambda: _with_price_age(
+                            roll_answer(
+                                queue(),
+                                unpriced_lots=len(portfolio.unpriced_legs),
+                            ),
+                            _stale_mark(app, ips_config),
+                            how="read",
                         ),
                     ),
                     _build_decisions_panel(app, ips_config, portfolio),
@@ -1384,7 +1395,13 @@ def render(app: ProgramDashApp) -> html.Div:
                 collapsed_section(
                     _SECTION_POSITION_DETAIL.title,
                     "What is held?",
-                    _answer(lambda: _held_answer(app.program_state)),
+                    _answer(
+                        lambda: _with_price_age(
+                            _held_answer(app.program_state),
+                            _stale_mark(app, ips_config),
+                            how="valued",
+                        ),
+                    ),
                     _build_position_detail_panel(ips_config, portfolio),
                     class_name="position-detail",
                 ),
