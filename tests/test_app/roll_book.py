@@ -74,11 +74,11 @@ LEGS: Final[tuple[RollLeg, ...]] = (
 def expected_label(leg: RollLeg, *, roll_window_days: int) -> str | None:
     """The action label the plan prints for *leg*, date included.
 
-    A ROLL BY label carries the date the window opens: the leg's maturity less
-    the window, and, when the market is closed that day, the first day it is
-    open after it (#522). Which case this is depends on today's date. Worked
-    out here from the calendar, not asked of the code under test, so the
-    browser tests compare the app against an independent count.
+    A ROLL BY label carries the date to roll by: the day the window opens (the
+    leg's maturity less the window) or, when the market is closed that day, the
+    last day it is open before it (#522). Which case this is depends on today's
+    date. Worked out here from the calendar, not asked of the code under test,
+    so the browser tests compare the app against an independent count.
     """
     if leg.action != "ROLL BY":
         return leg.action
@@ -89,9 +89,12 @@ def expected_label(leg: RollLeg, *, roll_window_days: int) -> str | None:
         first += timedelta(days=1)
     if first == opens:
         return f"ROLL BY {opens.isoformat()}"
+    due = opens - timedelta(days=1)
+    while not is_trading_day(due):
+        due -= timedelta(days=1)
     return (
-        f"ROLL BY: window opens {opens.isoformat()}; first trading day "
-        f"{first.isoformat()}"
+        f"ROLL BY {due.isoformat()}; the window opens {opens.isoformat()}, "
+        "a closed day"
     )
 
 

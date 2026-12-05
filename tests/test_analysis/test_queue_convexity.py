@@ -20,7 +20,6 @@ from deltadewa.analysis.queue_items import ActionItem, ItemSource, Level
 from deltadewa.analysis.queue_sources import (
     ROLL_PLAN_NOTE,
     combine_verdict,
-    roll_by_day,
     roll_now_keys,
 )
 from deltadewa.analysis.roll_planner import (
@@ -28,6 +27,7 @@ from deltadewa.analysis.roll_planner import (
     build_roll_plan,
     leg_action_label,
     leg_reason,
+    roll_by_day,
 )
 from deltadewa.analysis.roll_status import (
     RollVerdict,

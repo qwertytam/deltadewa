@@ -20,12 +20,20 @@ history for that record instead.
 Roll readiness: a spread already held can be recorded as a spread, and a
 mistyped trade can be fixed.
 
-**Going back to 3.0.0** has one limit: it cannot read a position history that
-holds a grouping, or a correction of a strike, expiry or quantity. See RUNBOOK
-§4. No saved file needs converting to deploy this.
+**Breaking: saved books and weekly snapshots are converted once**, with
+`python -m deltadewa.upgrade_to_4` (RUNBOOK §9, "Upgrading 3.x to 4.0.0"),
+before the first digest. `ips.yaml` needs no change. **Going back to 3.0.0**
+is in the same section; it also cannot read a position history that holds a
+grouping, or a correction of a strike, expiry or quantity.
 
 A convexity shortfall is one thing to do, and the refresh job fails when it
 brought no usable prices.
+
+The drawdown tolerance is graded, an override says why, and the wording a
+first-time reader stumbled on is fixed.
+
+**Before deploying:** the first digest and `/monitor` grade a fourth compliance
+row, which can add a breach to decide at the next review.
 
 **Before deploying:** the refresh heartbeat can now go overdue where it stayed
 green. A night with no chain or no rate, a missing `MARKETDATA_TOKEN`, or an
@@ -34,6 +42,15 @@ none of the held contracts exits `5` (RUNBOOK §11, §13). The crontab line
 needs no change.
 
 ### Added
+
+- **A fourth compliance row: the book's net loss in the IPS crash**, against
+  `drawdown.max_tolerance_pct`, the key sizing already targets. The underlying's
+  loss times beta, less the hedge's gain, as a share of the book. It is on the
+  strip, in the digest, the queue, the breach ladder and the review. A book
+  over it is asked to add to the hedge. No new policy key (#547).
+- **A carry breach says how big a trim**: the theta a year above budget, and
+  the equal cut to every option lot that would clear it; its effect on
+  convexity, vega and net loss is said to be not worked out (#556).
 
 - **Group lots into a structure** on `/design`'s Positions table, and ungroup
   them, with no cash recorded. The Roll form then offers the spread as one
@@ -47,6 +64,29 @@ needs no change.
   close (#487).
 
 ### Changed
+
+- **Breaking: an override needs a reason.** The `/design` form asks for it,
+  and the header, Market data row, digest and Quarterly review say it.
+  `/health` does not. An override saved before gets "not recorded".
+- **Breaking: the weekly snapshot's `first_as_of` is now `carry_since`**, the
+  day the carry total starts. The digest's "Cumulative carry cost since" date
+  was the first run's, although the total covered the days before it (#555).
+- Where market timing and entry timing differ, one line says which governs:
+  market timing says whether to buy, entry timing only how. It replaces the
+  digest's "Entry-timing recommendation" and the two answers on `/design`.
+- Wording from the cold read (#557): the delta rebalance says buy or sell;
+  the current hedge gain and payoff ratio say long puts only; the VIX and term
+  steps are in plain words and say they change no dated roll; the "Jump to"
+  lists link the action queue and the Quarterly review; the review says where
+  the dividend yield is published; a session age says what it counts to.
+- A roll window that opens on a closed day now reads "ROLL BY" the last session
+  before it, the date the queue is due by, and says the opening day is closed.
+  The label no longer names the first trading day after.
+- Wording from the second cold read: a breach item holding several rows says
+  which way they all go and which row's week count may be short; the roll
+  panels say keeping the expiry does not answer a time trigger; the word key
+  explains the week count and PRICING FEED DOWN; "Theta cost is high" replaces
+  "Hedge cost is high"; the hedge-value tooltip no longer says long puts only.
 
 - **A book-level crash-convexity shortfall is one queue item**, the breach
   decision, which points to the Roll plan. It is no longer a ROLL NOW on every
@@ -79,6 +119,12 @@ needs no change.
 
 ### Fixed
 
+- `/monitor`'s cost panel prints carry at the compliance strip's two decimals
+  (#545), and the crash chart's legend no longer covers the offset-ratio axis
+  (#552). The Decisions bars' labels no longer overlap, now checked in a
+  browser (#546).
+- The clock-shift probe no longer fails inside a daylight-saving window (#528).
+
 - The refresh job no longer reports success, or pings its heartbeat, when
   `ips.yaml` did not load or the chain or rate was not fetched (exit `4`,
   #541), or when the chain it fetched lists none of the held, unexpired
@@ -90,6 +136,10 @@ needs no change.
   reconcilable; one side could read clean (#487).
 
 ### Removed
+
+- **The one-time 2.x converter, `deltadewa.upgrade_to_3`.** The host is
+  converted. The `v3.0.0` tag holds it; a 2.x backup is converted with that
+  tag first (RUNBOOK §9).
 
 - `ProgramState.roll_position`, which nothing called (#490).
 

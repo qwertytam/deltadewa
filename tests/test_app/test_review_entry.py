@@ -14,6 +14,7 @@ import pytest
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.analysis.queue_items import QueueUnavailable
+from deltadewa.app.pages.design.review_form import _YIELD_SOURCE
 from deltadewa.app.review_entry import (
     KEEP,
     LATER,
@@ -116,6 +117,11 @@ class TestParsing:
         assert submission.decisions == ()
         assert lines[0].startswith("Dividend yield: confirm")
 
+    def test_the_yield_says_where_to_check_it(self) -> None:
+        """#558: the form names the published figure to compare with."""
+        assert "S&P Dow Jones Indices publishes" in _YIELD_SOURCE
+        assert "spglobal.com/spdji" in _YIELD_SOURCE
+
     @pytest.mark.parametrize("typed", ["", "a lot", "25", "-1", "nan"])
     def test_an_unreadable_yield(
         self,
@@ -174,7 +180,9 @@ class TestParsing:
     ) -> None:
         view = _view(state)
         raw = _raw(view)
-        state.set_input_override(OverrideKind.SPOT, 5000.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 5000.0, confirm=True, reason="the close is wrong"
+        )
 
         with pytest.raises(ReviewEntryError, match="have changed"):
             _parse(_view(state), raw)

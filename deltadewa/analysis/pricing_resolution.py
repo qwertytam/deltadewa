@@ -552,11 +552,15 @@ class FeedAlarm:
                 "no option chain is cached or recorded; spot is your override"
             )
         elif self.rate_session is None:
-            cause = f"prices from the {self.session} close, {age}"
+            cause = (
+                f"prices from the {self.session} close, {age} (counted to the "
+                "newest released close)"
+            )
         else:
             cause = (
-                f"the rate, observed {self.rate_session}, is {age}; spot and "
-                f"quotes are from the {self.session} close"
+                f"the rate, observed {self.rate_session}, is {age} (counted "
+                "to the newest published rate); spot and quotes are from the "
+                f"{self.session} close"
             )
         return f"PRICING FEED DOWN: {cause}. Verdicts on it say how old it is."
 

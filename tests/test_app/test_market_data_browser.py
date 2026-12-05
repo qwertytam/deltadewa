@@ -125,6 +125,7 @@ def _override_spot(page: Page, *, value: str | None) -> None:
         page.get_by_text("Clear my override").click()
     else:
         page.fill("#market-data-value", value)
+        page.fill("#market-data-reason", "a bad print")
     page.click("#market-data-review")
     page.wait_for_selector("#market-data-confirm-row:not([hidden])")
     page.click("#market-data-apply")
@@ -145,6 +146,7 @@ class TestTheHeaderFollowsAnEdit:
 
         page.wait_for_selector(f"{_HEADER} >> text=Override active")
         assert "the feed says" in page.inner_text(_HEADER)
+        assert "Reason given: a bad print." in page.inner_text(_HEADER)
         assert _same_document(page)
 
         _override_spot(page, value=None)

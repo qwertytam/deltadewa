@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.carry import carry_vs_budget
+from deltadewa.analysis.carry import carry_trim, carry_vs_budget
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
 from deltadewa.constants import ExerciseStyle, OptionType
 from tests.book_helpers import FlatVolPortfolio
@@ -222,3 +222,73 @@ class TestCarryVsBudget:
         )
         assert negative.theta_annual == pytest.approx(-20_000.0)
         assert positive.theta_annual == pytest.approx(20_000.0)
+
+
+class TestCarryTrim:
+    """How much has to go to bring carry inside budget (#556)."""
+
+    def test_the_cut_clears_the_budget(self) -> None:
+        # Invented: 1.0% of 10,000,000 is 100,000; theta costs 160,000.
+        trim = carry_trim(
+            theta_annual=-160_000.0,
+            book_notional=10_000_000.0,
+            budget_annual_pct=1.0,
+        )
+
+        assert trim is not None
+        assert trim.over_dollars == pytest.approx(60_000.0)
+        assert trim.cut_pct == 38  # 37.5%, rounded up
+        left = -160_000.0 * (1 - trim.cut_pct / 100)
+        assert carry_vs_budget(
+            theta_annual=left,
+            book_notional=10_000_000.0,
+            budget_annual_pct=1.0,
+        ).within_budget
+
+    def test_an_exact_share_is_not_rounded_up_a_point(self) -> None:
+        trim = carry_trim(
+            theta_annual=-200_000.0,
+            book_notional=10_000_000.0,
+            budget_annual_pct=1.0,
+        )
+
+        assert trim is not None
+        assert trim.cut_pct == 50
+
+    @pytest.mark.parametrize(
+        ("theta", "notional"),
+        [(-90_000.0, 10_000_000.0), (-100_000.0, 10_000_000.0), (-1.0, 0.0)],
+    )
+    def test_nothing_to_size(self, theta: float, notional: float) -> None:
+        assert (
+            carry_trim(
+                theta_annual=theta,
+                book_notional=notional,
+                budget_annual_pct=1.0,
+            )
+            is None
+        )
+
+    def test_a_book_earning_theta_is_not_sized(self) -> None:
+        trim = carry_trim(
+            theta_annual=160_000.0,
+            book_notional=10_000_000.0,
+            budget_annual_pct=1.0,
+        )
+
+        assert trim is not None
+        assert trim.cut_pct is None
+        assert "not worked out here" in trim.sentence()
+
+    def test_the_sentence_gives_the_size_and_what_it_leaves_open(self) -> None:
+        trim = carry_trim(
+            theta_annual=-160_000.0,
+            book_notional=10_000_000.0,
+            budget_annual_pct=1.0,
+        )
+
+        assert trim is not None
+        said = trim.sentence()
+        assert "$60,000 a year less theta" in said
+        assert "at least 38% off every option lot, short ones too" in said
+        assert "convexity, vega and the net loss is not worked out" in said

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from deltadewa.state import ProgramState
 
 _LOT = "lot-4000"
+_WHY = "the feed's close is wrong"
 
 
 @pytest.fixture
@@ -45,7 +46,13 @@ def state(tmp_path: Path) -> ProgramState:
 
 def _entry(state: ProgramState, target: str, value: str = "", **raw: str):
     return parse_entry(
-        {"action": "set", "target": target, "value": value, **raw},
+        {
+            "action": "set",
+            "target": target,
+            "value": value,
+            "reason": _WHY,
+            **raw,
+        },
         state,
     )
 
@@ -90,6 +97,33 @@ class TestParsing:
         assert spot.kind is EntryKind.CLEAR_SPOT
         assert lot.kind is EntryKind.CLEAR_IV
         assert spot.value is None
+
+    def test_an_override_without_a_reason_is_refused(
+        self,
+        state: ProgramState,
+    ) -> None:
+        for target, value in (("spot", "4900"), (f"iv:{_LOT}", "30")):
+            with pytest.raises(InputEntryError, match="Say why"):
+                _entry(state, target, value, reason="   ")
+
+    def test_a_reason_too_long_for_the_header_is_refused(
+        self,
+        state: ProgramState,
+    ) -> None:
+        with pytest.raises(InputEntryError, match="200 characters"):
+            _entry(state, "spot", "4900", reason="x" * 201)
+
+    def test_a_reason_is_kept_on_one_line(self, state: ProgramState) -> None:
+        entry = _entry(state, "spot", "4900", reason="  a bad\n  print ")
+
+        assert entry.reason == "a bad print"
+
+    def test_the_yield_and_a_clear_ask_for_no_reason(
+        self,
+        state: ProgramState,
+    ) -> None:
+        assert _entry(state, "dividend", "1.3", reason="").reason is None
+        assert _entry(state, "spot", action="clear", reason="").reason is None
 
     @pytest.mark.parametrize(
         ("raw", "message"),
@@ -140,6 +174,7 @@ class TestReview:
         assert "4,990.00" in review.summary
         assert any("5,000.00" in line for line in review.lines)
         assert any("not forgotten" in line for line in review.lines)
+        assert f"Reason recorded: {_WHY}" in review.lines
         assert any("does not re-solve" in line for line in review.lines)
         assert review.warnings == ()
         assert state.portfolio.spot_price == pytest.approx(SPOT)

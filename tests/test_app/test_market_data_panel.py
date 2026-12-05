@@ -267,23 +267,30 @@ class TestAnActiveOverride:
     ) -> None:
         state = _state(tmp_path)
         pinned = state.record.legs[1].position_id
-        state.set_input_override(OverrideKind.SPOT, 4900.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
+        )
         state.set_input_override(
             OverrideKind.VOLATILITY,
             0.40,
             position_id=pinned,
             confirm=True,
+            reason="the close is wrong",
         )
 
         view = _view(state)
 
         spot = _book_row(view, "Spot")
         assert spot[1] == "4,900.00"
-        assert spot[2] == f"Override, set 0d ago; the feed says {SPOT:,.2f}"
+        assert spot[2] == (
+            f"Override, set 0d ago; the feed says {SPOT:,.2f}; "
+            "reason given: the close is wrong"
+        )
         lot = _lot(view, STRIKES[1])
         assert lot["IV"] == "40.00%"
         assert lot["From"] == (
-            f"Override, set 0d ago; the feed says {smile(STRIKES[1]):.2%}"
+            f"Override, set 0d ago; the feed says {smile(STRIKES[1]):.2%}; "
+            "reason given: the close is wrong"
         )
         # Said in the row, so not repeated below the tables.
         assert find_by_class(view, "market-data-override") is None
@@ -296,6 +303,7 @@ class TestAnActiveOverride:
             0.40,
             position_id=state.record.legs[0].position_id,
             confirm=True,
+            reason="the close is wrong",
         )
 
         view = _view(state)
@@ -308,7 +316,12 @@ class TestAnActiveOverride:
 class TestTheReloadHint:
     """The page's layout differs between a priced and an unpriced book."""
 
-    _SET: ClassVar = {"target": "spot", "action": "set", "value": "4900"}
+    _SET: ClassVar = {
+        "target": "spot",
+        "action": "set",
+        "value": "4900",
+        "reason": "the close is wrong",
+    }
     _CLEAR: ClassVar = {"target": "spot", "action": "clear", "value": None}
 
     @staticmethod

@@ -165,7 +165,8 @@ GROSS_SIZING_NOTE: Final[str] = (
     "Sized so the hedge's gross crash value covers the offset; convexity is "
     "measured on the hedge's gain over what it is worth today (its cost, for a "
     "new hedge), so a hedge sized exactly to the offset reads a little under "
-    "it (gross sizing kept, #436)."
+    "it, and the book's net loss a little over the drawdown tolerance (gross "
+    "sizing kept, #436)."
 )
 """The one sentence every surface shows beside "covers the offset" (#436)."""
 

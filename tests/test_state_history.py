@@ -156,7 +156,9 @@ class TestExistingMutators:
     def test_pricing_inputs_write_nothing(self, state: ProgramState) -> None:
         """The dividend, an override and the holding are not book changes."""
         state.set_dividend_yield(0.012, confirm=True)
-        state.set_input_override(OverrideKind.SPOT, 5100.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 5100.0, confirm=True, reason="the close is wrong"
+        )
         state.set_underlying_quantity(1000.0)
         assert not _history(state).exists()
 

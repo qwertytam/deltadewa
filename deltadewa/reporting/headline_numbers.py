@@ -1,7 +1,7 @@
 """The five numbers "Where the program stands" opens with (9c.5, B5).
 
 ``/monitor`` and the weekly digest both print them, from here, so they cannot
-differ. The compliance strip beside them grades the three bands; these are
+differ. The compliance strip beside them grades the four limits; these are
 the figures the strip does not carry:
 
 1. hedge gain at the IPS crash shock,
@@ -27,11 +27,11 @@ from deltadewa.analysis.monitor_scenario import (
     ips_anchor_dials,
 )
 from deltadewa.analysis.priced_book import lots_not_priced
-from deltadewa.analysis.queue_sources import roll_by_day
 from deltadewa.analysis.realized_carry import since_inception
 from deltadewa.analysis.roll_planner import (
     RollAction,
     leg_action,
+    roll_by_day,
     unplanned_note,
 )
 from deltadewa.analysis.roll_status import (

@@ -128,8 +128,19 @@ class TestWhatMustNotHide:
 
     def test_every_override_has_its_own_line(self) -> None:
         record = BookRecord(
-            legs=(_lot("a", Override(0.31, _stamp(date(2026, 11, 10)))),),
-            spot_override=Override(4900.0, _stamp(date(2026, 11, 16))),
+            legs=(
+                _lot(
+                    "a",
+                    Override(
+                        0.31,
+                        _stamp(date(2026, 11, 10)),
+                        reason="the close is wrong",
+                    ),
+                ),
+            ),
+            spot_override=Override(
+                4900.0, _stamp(date(2026, 11, 16)), reason="the close is wrong"
+            ),
             dividend_yield=_HEALTHY.dividend_yield,
         )
 

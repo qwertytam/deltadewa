@@ -1,5 +1,6 @@
 """Carry and theta analysis mixin for portfolio analysis."""
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -95,6 +96,79 @@ def carry_vs_budget(
         # ``all_pass`` False (a clean book read "BREACH: 0 IPS metrics").
         within_budget=bool(carry_pct <= budget_annual_pct),
         theta_annual=theta_annual,
+    )
+
+
+@dataclass(frozen=True)
+class CarryTrim:
+    """How much has to go to bring annual carry back inside budget (#556).
+
+    Attributes:
+        over_dollars: Theta a year above the budget, in dollars.
+        cut_pct: The share taken off every option lot alike, rounded up,
+            that would clear it; ``None`` when no equal cut can be said,
+            because the book's net theta is a gain and not a cost.
+
+    """
+
+    over_dollars: float
+    cut_pct: int | None
+
+    def sentence(self) -> str:
+        """Say the size of the trim, and what is not worked out."""
+        if self.cut_pct is None:
+            return (
+                "The book's net theta is a gain, not a cost, so how much to "
+                "trim is not worked out here."
+            )
+        return (
+            "To get inside budget takes about "
+            f"${math.ceil(self.over_dollars):,.0f} a "
+            f"year less theta: at least {self.cut_pct}% off every option "
+            "lot, short ones too, before rounding to whole contracts. What "
+            "that does to convexity, vega and the net loss is not worked out "
+            "here."
+        )
+
+
+def carry_trim(
+    *,
+    theta_annual: float,
+    book_notional: float,
+    budget_annual_pct: float,
+) -> CarryTrim | None:
+    """Size the trim that would bring carry inside budget.
+
+    Theta is linear in the number of contracts and the notional is the
+    underlying's, so the same share off every option lot takes the same share
+    off the theta.
+
+    Args:
+        theta_annual: Net annual theta in dollars, sign kept (negative =
+            cost).
+        book_notional: Protected book notional in dollars.
+        budget_annual_pct: IPS carry budget, in percent of notional.
+
+    Returns:
+        The trim, or ``None`` when carry is within budget or there is no
+        notional to measure it against.
+
+    """
+    status = carry_vs_budget(
+        theta_annual=theta_annual,
+        book_notional=book_notional,
+        budget_annual_pct=budget_annual_pct,
+    )
+    if book_notional <= 0 or status.within_budget:
+        return None
+    over = abs(theta_annual) - book_notional * budget_annual_pct / 100.0
+    if theta_annual > 0:
+        return CarryTrim(over_dollars=over, cut_pct=None)
+    # The small allowance keeps an exact share from rounding up a whole point.
+    share_pct = over / abs(theta_annual) * 100.0
+    return CarryTrim(
+        over_dollars=over,
+        cut_pct=max(math.ceil(share_pct - 1e-9), 1),
     )
 
 

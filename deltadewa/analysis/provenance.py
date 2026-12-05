@@ -84,6 +84,7 @@ class OverrideNote:
         value: Your pinned value.
         fetched: What the feed says, when it says anything.
         set_at: When you pinned it.
+        reason: Why you pinned it.
         age_days: Whole days since then.
         unreviewed_days: Whole days since it was pinned or a review last
             kept it, whichever is later.
@@ -96,6 +97,7 @@ class OverrideNote:
     value: float
     fetched: float | None
     set_at: datetime
+    reason: str
     age_days: int
     unreviewed_days: int
     max_age_days: int
@@ -125,17 +127,25 @@ class OverrideNote:
             return "the feed has no figure"
         return f"the feed says {self.show(self.fetched)}"
 
+    @property
+    def _why_words(self) -> str:
+        return self.reason.rstrip(".")
+
     def sentence(self) -> str:
-        """Say what is pinned, how old it is, and what the feed says."""
+        """Say what is pinned, how old it is, the feed's figure and why."""
         return (
             f"Override active: {self.label} is your "
             f"{self.show(self.value)}, set {self.age_days}d ago"
-            f"{self._kept_words}; {self._feed_words}."
+            f"{self._kept_words}; {self._feed_words}. "
+            f"Reason given: {self._why_words}."
         )
 
     def row_words(self) -> str:
         """Say it in the input's own table row, beside the pinned value."""
-        return f"Override, set {self.age_days}d ago; {self._feed_words}"
+        return (
+            f"Override, set {self.age_days}d ago; {self._feed_words}; "
+            f"reason given: {self._why_words}"
+        )
 
 
 @dataclass(frozen=True)
@@ -239,9 +249,12 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
             unit = "session" if self.sessions_behind == 1 else "sessions"
             age = f"{self.sessions_behind} {unit} behind"
             sentence += (
-                f" ({age})"
+                f" ({age} the newest released close)"
                 if self.lagging_rate is None
-                else f"; the rate, observed {self.lagging_rate}, is {age}"
+                else (
+                    f"; the rate, observed {self.lagging_rate}, is {age} the "
+                    "newest published rate"
+                )
             )
         return sentence + "."
 
@@ -288,6 +301,7 @@ def _override_notes(
                 value=pin.value,
                 fetched=None if spot is None else spot.fetched,
                 set_at=pin.set_at,
+                reason=pin.reason,
                 age_days=_age_days(as_of, pin.set_at),
                 unreviewed_days=_unreviewed_days(as_of, pin),
                 max_age_days=max_age_days,
@@ -305,6 +319,7 @@ def _override_notes(
                 value=pin.value,
                 fetched=None if resolved is None else resolved.fetched,
                 set_at=pin.set_at,
+                reason=pin.reason,
                 age_days=_age_days(as_of, pin.set_at),
                 unreviewed_days=_unreviewed_days(as_of, pin),
                 max_age_days=max_age_days,

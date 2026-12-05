@@ -78,7 +78,9 @@ class TestConfirm:
         self,
         state: ProgramState,
     ) -> None:
-        state.set_input_override(OverrideKind.SPOT, 5000.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 5000.0, confirm=True, reason="the close is wrong"
+        )
 
         record = state.record_review(
             _submission(
@@ -130,7 +132,9 @@ class TestConfirm:
         assert second.supersedes == first.decision_id
 
     def test_a_cleared_override_is_removed(self, state: ProgramState) -> None:
-        state.set_input_override(OverrideKind.SPOT, 5000.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 5000.0, confirm=True, reason="the close is wrong"
+        )
 
         state.record_review(
             _submission(clear_overrides=frozenset({"book.spot"})),
@@ -145,7 +149,9 @@ class TestRefusals:
         self,
         state: ProgramState,
     ) -> None:
-        state.set_input_override(OverrideKind.SPOT, 5000.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 5000.0, confirm=True, reason="the close is wrong"
+        )
 
         with pytest.raises(ValueError, match="overrides have changed"):
             state.record_review(_submission(), confirm=True)

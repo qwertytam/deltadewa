@@ -34,6 +34,7 @@ from deltadewa.analysis.crash_repricing import (
     gross_quantity,
     hedge_value,
 )
+from deltadewa.analysis.drawdown import grade_crash_loss
 from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
 from deltadewa.analysis.monitor_scenario import ScenarioResult, build_scenario
 from deltadewa.analysis.pricing_resolution import OverrideKind
@@ -41,7 +42,7 @@ from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import monitor
 from deltadewa.clock import days_between
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.ips_config import IpsConvexity
+from deltadewa.ips_config import IpsConvexity, IpsDrawdown
 from deltadewa.marketdata import StaticProvider
 from deltadewa.reporting import compliance_sections as compliance_module
 from deltadewa.reporting.compliance_sections import (
@@ -265,8 +266,13 @@ def _app_with_convexity_band(
     measured_vega_pct = PortfolioAnalyzer(
         state.portfolio,
     ).calculate_vega_sufficiency_pct()
+    # And the drawdown tolerance (#547), always clear of the measured loss:
+    # the convexity band is the one thing `band` forces.
+    loss_pct = grade_crash_loss(state.portfolio, ips_config).loss_pct
+    assert loss_pct is not None
     forced_ips_config = dataclasses.replace(
         ips_config,
+        drawdown=IpsDrawdown(max_tolerance_pct=loss_pct + 5.0),
         convexity=dataclasses.replace(
             ips_config.convexity,
             target_min_pct=target_min_pct,
@@ -627,6 +633,7 @@ class TestSectionNav:
         toc = _find_by_class(layout, "section-nav")
         assert toc is not None
         assert _hrefs(toc) == [
+            "#action-queue",
             "#section-compliance",
             "#section-crash-scenario",
             "#section-roll-status",
@@ -754,11 +761,11 @@ class TestComplianceStrip:
         app = _app_with_convexity_band(tmp_path, band="around")
         ips_config = app.ips_config
         assert ips_config is not None
-        cost, protection, vega = compliance_sections_at_ips_anchor(
+        sections = compliance_sections_at_ips_anchor(
             app.program_state.portfolio,
             ips_config,
         )
-        compliance = build_ips_compliance(cost, protection, vega)
+        compliance = build_ips_compliance(*sections)
 
         layout = monitor.render(app)
         strip = _find_component(layout, "compliance-strip")
@@ -1071,9 +1078,7 @@ class TestOneSpotLine:
     def test_an_override_is_named_as_yours(self, tmp_path: Path) -> None:
         app = _app_with_spot(tmp_path, book_spot=5000.0, market_spot=None)
         app.program_state.set_input_override(
-            OverrideKind.SPOT,
-            4900.0,
-            confirm=True,
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
         )
 
         text = str(monitor.render(app))

@@ -82,5 +82,5 @@ class TestScorecardIsTheStripPlusEfficiency:
 
         card = scorecard(shadow, ips)
 
-        assert len(card.compliance.rows) == 3
+        assert len(card.compliance.rows) == 4
         assert card.efficiency.ratio is None

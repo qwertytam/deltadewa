@@ -49,7 +49,10 @@ SECTION: Final[SectionSpec] = SectionSpec(
 
 
 #: What no figure on this panel covers (#556).
-_NOT_WORKED_OUT: Final = "The cost of a later expiry is not worked out here."
+_NOT_WORKED_OUT: Final = (
+    "Keeping the expiry does not answer a time trigger; the cost of a later "
+    "expiry is not worked out here."
+)
 
 
 def _held(record: RollPlanRecord) -> str:
@@ -310,8 +313,8 @@ def _roll_plan_panel_view(
         "look like. A leg in the review buffer "
         "before the roll window, approaching it but not yet inside it, is "
         "due rather than overdue: it reads ROLL BY the date the window "
-        "opens (and, when the market is closed that day, the first trading "
-        "day after it), and reads ROLL NOW from that window's first trading "
+        "opens (or the last session before it, when the market is closed "
+        "that day), and reads ROLL NOW from that window's first trading "
         "day. "
         "Each says why in the reasoning cell. Legs that get no "
         "recommendation of their own — short legs of a spread, non-puts, "

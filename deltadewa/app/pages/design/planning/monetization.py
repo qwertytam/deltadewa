@@ -97,7 +97,7 @@ def _monetization_panel_view(
         rows = [_monetization_step_row(step) for step in plan.steps]
         children = [
             html.P(
-                f"Current hedge gain: {gain_text}.",
+                f"Current hedge gain (long puts only): {gain_text}.",
                 className="plain-language",
             ),
             html.Table(

@@ -24,6 +24,7 @@ from deltadewa.app.review_entry import (
     build_review_view,
     parse_review,
 )
+from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_trading_date
 from deltadewa.portfolio.decisions import BreachChoice
 
@@ -39,9 +40,12 @@ if TYPE_CHECKING:
     from deltadewa.app.review_entry import BreachRow, ReviewView
     from deltadewa.ips_config import IpsConfig
 
-__all__ = ["layout", "register"]
+__all__ = ["SECTION", "layout", "register"]
 
 _logger = logging.getLogger(__name__)
+
+#: The form's entry in the page's "Jump to" list.
+SECTION: Final = SectionSpec(anchor_id=Where.REVIEW, title="Quarterly review")
 
 _SUMMARY: Final = "review-summary"
 _BODY: Final = "review-body"
@@ -63,8 +67,9 @@ _ACT_BY: Final = "review-act-by"
 
 _PAGE_PATH: Final = "/design"
 _YIELD_SOURCE: Final = (
-    "Check it against S&P Dow Jones Indices' published S&P 500 dividend "
-    "yield before confirming."
+    "Check it against the S&P 500 dividend yield S&P Dow Jones Indices "
+    "publishes (spglobal.com/spdji, the S&P 500 index page and its "
+    "factsheet) before confirming."
 )
 _UNREADABLE: Final = "The review could not be drawn ({reason})."
 
@@ -161,7 +166,8 @@ def _breach(breach: BreachRow) -> html.Div:
                         ),
                     ),
                     _field(
-                        "Act by (YYYY-MM-DD, for Act only)",
+                        "Act by (YYYY-MM-DD, for Act only; at a roll, the "
+                        "roll's date)",
                         dcc.Input(
                             id={"type": _ACT_BY, "metric": metric},
                             type="text",
@@ -213,8 +219,8 @@ def _form(view: ReviewView) -> html.Div:
             html.H4("3. Breaches"),
             *breaches,
             html.P(
-                "Review shows what will be recorded. Nothing is written until "
-                "you confirm.",
+                "Review shows what will be recorded. Only Confirm review "
+                "writes it.",
                 className="plain-language",
             ),
             html.Button("Review", id=_REVIEW_BUTTON, n_clicks=0),
@@ -232,7 +238,7 @@ def _contents(
 ) -> tuple[str, Component]:
     """Return the disclosure's title and form, degrading to a named line."""
     if app.program_state.history is None:
-        return "Quarterly review", html.P(
+        return SECTION.title, html.P(
             "This program keeps no history, so a review cannot be recorded.",
             className="plain-language",
         )
@@ -246,7 +252,7 @@ def _contents(
             if isinstance(exc, ReviewEntryError)
             else (type(exc).__name__)
         )
-        return "Quarterly review", html.P(
+        return SECTION.title, html.P(
             _UNREADABLE.format(reason=reason),
             className="env-verdict env-verdict--warn",
         )

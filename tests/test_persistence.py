@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from deltadewa.clock import program_trading_date
+from deltadewa.clock import days_between
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.persistence import (
     FORMAT_VERSION,
@@ -61,7 +61,12 @@ def record() -> BookRecord:
                 entry_date=_STAMP,
                 entry_premium=48.5,
                 structure_id="spread-1",
-                volatility_override=Override(0.27, _STAMP, reviewed_at=_STAMP),
+                volatility_override=Override(
+                    0.27,
+                    _STAMP,
+                    reviewed_at=_STAMP,
+                    reason="the close is wrong",
+                ),
             ),
             _lot(
                 "short",
@@ -76,7 +81,7 @@ def record() -> BookRecord:
         symbol="SPX",
         contract_size=100,
         dividend_yield=DividendYield(0.013, confirmed_at=_STAMP),
-        spot_override=Override(5050.0, _STAMP),
+        spot_override=Override(5050.0, _STAMP, reason="the close is wrong"),
     )
 
 
@@ -234,6 +239,17 @@ class TestOnlyTheCurrentFormatLoads:
         with pytest.raises(ValueError, match=rf"positions\[1\]\.{key}"):
             _load_text(tmp_path, data)
 
+    def test_an_override_saved_with_no_reason_is_refused(
+        self,
+        tmp_path: Path,
+        record: BookRecord,
+    ) -> None:
+        data = _written(tmp_path, record)
+        del data["book"]["spot_override"]["reason"]
+
+        with pytest.raises(ValueError, match=r"book\.spot_override.*reason"):
+            _load_text(tmp_path, data)
+
     def test_a_2x_book_is_refused_and_points_at_the_converter(
         self,
         tmp_path: Path,
@@ -243,7 +259,7 @@ class TestOnlyTheCurrentFormatLoads:
         with pytest.raises(ValueError, match="market_parameters") as raised:
             _load_text(tmp_path, old)
 
-        assert "upgrade_to_3" in str(raised.value)
+        assert "tag v3.0.0" in str(raised.value)
 
     @pytest.mark.parametrize(
         ("section", "key"),
@@ -332,17 +348,23 @@ class TestYaml:
     def test_unpinned_relative_maturity_uses_the_program_date(
         self,
         tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The program's trading date, never the server's UTC day (#182)."""
+        # Invented, and stood in for the clock so no real instant is read.
+        today = datetime(2027, 2, 20, tzinfo=UTC)
+        monkeypatch.setattr(
+            "deltadewa.persistence.program_trading_date",
+            lambda: today,
+        )
         path = _write_yaml(tmp_path, _yaml_book({"maturity_days": 30}))
 
         (lot,) = (
             PortfolioSerializer(tmp_path).import_from_yaml(path)["record"].legs
         )
 
-        assert lot.maturity_date == program_trading_date() + timedelta(
-            days=30,
-        )
+        assert lot.maturity_date == today + timedelta(days=30)
+        assert days_between(today, lot.maturity_date) == 30
 
     def test_a_lot_without_an_id_gets_one(self, tmp_path: Path) -> None:
         path = _write_yaml(

@@ -105,7 +105,7 @@ def _inputs(
             review_log_error=log_error,
         )
     portfolio = state.portfolio
-    cost, protection, vega = compliance_sections_at_ips_anchor(
+    cost, protection, vega, crash_loss = compliance_sections_at_ips_anchor(
         portfolio,
         ips_config,
     )
@@ -116,7 +116,7 @@ def _inputs(
     )
     return QueueInputs(
         ledger=ledger,
-        compliance=build_ips_compliance(cost, protection, vega),
+        compliance=build_ips_compliance(cost, protection, vega, crash_loss),
         decision=decision_result(
             ips_config=ips_config,
             market_env=market_env,

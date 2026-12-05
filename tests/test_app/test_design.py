@@ -1620,6 +1620,8 @@ class TestRollStatusTable:
         assert expected.time_trigger.reason in text
         assert expected.convexity_trigger.reason in text
         assert expected.rally_trigger.reason in text
+        # 9c.7: the table's cost is no answer to a time trigger.
+        assert "does not answer a time trigger" in text
 
     def test_crash_valuation_matches_engine_on_mixed_leg_book(
         self,
@@ -1750,6 +1752,7 @@ class TestRollPlanPanel:
             f"{lot.expiry} x +10." in text
         )
         assert "later expiry is not worked out here" in text
+        assert "does not answer a time trigger" in text
 
     def test_action_target_strike_and_cost_all_render(
         self,
@@ -1889,6 +1892,7 @@ class TestRollPlanPanel:
         # Each leg's own new strike, the short's too.
         assert text.count(" to ") >= 2
         assert "later expiry is not worked out here" in text
+        assert "does not answer a time trigger" in text
         # 9c.7: the target and cost are shown whether or not a roll is asked,
         # so the header says they are what a roll today would be.
         assert "which roll together (if rolled today:" in text
@@ -2445,7 +2449,7 @@ class TestMarketEnvironmentPanel:
         text = _collect_text(self._panel(tmp_path, _make_market_env()))
 
         assert "Market timing:" in text
-        assert "Entry timing:" in text
+        assert "Entry timing (how to buy, from the market alone):" in text
         assert "Hedge cost: CHEAP" in text
 
     def test_static_data_says_so_rather_than_fabricating_a_verdict(
@@ -2593,15 +2597,15 @@ class TestCompliancePanel:
 
         design_text = _collect_text(self._panel(app))
 
-        cost, protection, vega = compliance_sections_at_ips_anchor(
+        sections = compliance_sections_at_ips_anchor(
             app.program_state.portfolio,
             ips_config,
         )
-        reference = build_ips_compliance(cost, protection, vega)
+        reference = build_ips_compliance(*sections)
         reference_strip = compliance_strip(
             reference,
             stale_mark=None,
-            excluded_expired=protection.excluded_expired_legs,
+            excluded_expired=sections[1].excluded_expired_legs,
         )
         reference_text = _collect_text(reference_strip)
 

@@ -132,8 +132,10 @@ with a test — not in a page callback.
   **required** name. A saved record is never just discarded: back it up and
   convert it once. What counts as breaking, and the version number it takes,
   is in `docs/RELEASING.md`. #527 removed the compatibility code there was.
-  Its one-time 1.x converter is deleted too, now that the host is converted;
-  the `v2.0.1` tag still holds it (RUNBOOK §7).
+  The one-time converters for 1.x and 2.x files are deleted too, now that the
+  host is converted; the tags `v2.0.1` and `v3.0.0` still hold them
+  (RUNBOOK §7). 3.x files are converted once by `deltadewa/upgrade_to_4.py`
+  (RUNBOOK §9); delete it when the host is converted.
 - **Line length 80**, target `py311`.
 - **Docstrings required** (`pydocstyle`/`D`) on modules, classes, and public functions.
 - **Type annotations required** (`ANN`) on all new code; keep `mypy` clean.
@@ -564,8 +566,8 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
   (`MARKETDATA_TOKEN`, read by the refresh job alone; one IP at a time, so
   never fetch it on a dev machine). Cboe's delayed-quote chain is retired
   (#523).
-- 2.x files are converted once by `deltadewa/upgrade_to_3.py` (RUNBOOK §9);
-  delete it when the host is converted.
+- **An override says why** (CU-5): `Override.reason` is required, and every
+  place that lists an override says it. `/health` does not.
 
 **9c.4 (the action queue) has shipped** (#483, #492, #494; design in
 `docs/quarterly-operator.md`, "As built (9c.4)"). The rules:

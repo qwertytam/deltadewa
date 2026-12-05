@@ -127,7 +127,11 @@ class TestTheNamedCases:
         assert item.what.startswith("Reduce the hedge")
         assert CONVEXITY in item.what
         assert CARRY in item.what
-        assert item.how == "Trim at the next roll rather than sell now."
+        # Two rows, and the item says which way each goes (cold read).
+        assert item.how == (
+            "Trim at the next roll rather than sell now. Each of these "
+            "breaches wants less hedge."
+        )
 
     def test_the_market_verdict_supplies_the_how_for_selling(self) -> None:
         plan = SimpleNamespace(
@@ -359,3 +363,22 @@ class TestARunThatMayBeLonger:
         (item,) = _combine([row(CARRY, False, REDUCE)], runs=runs)
 
         assert BREACH_MAY_BE_LONGER_NOTE not in item.why
+
+    def test_an_item_with_several_rows_names_the_short_one(self) -> None:
+        runs = {
+            breach_key(CARRY): Run(breach_key(CARRY), 3, _SINCE_OLD),
+            breach_key(CONVEXITY): Run(
+                breach_key(CONVEXITY),
+                1,
+                _SINCE_NEW,
+                may_be_longer=True,
+            ),
+        }
+
+        (item,) = _combine(
+            [row(CARRY, False, REDUCE), row(CONVEXITY, False, REDUCE)],
+            runs=runs,
+        )
+
+        assert f"The count for {CONVEXITY} may be longer" in item.why
+        assert "this row" not in item.why

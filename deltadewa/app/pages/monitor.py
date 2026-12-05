@@ -25,7 +25,8 @@ what a single expired leg's crash-skew wing solve did before (#362).
 
 from __future__ import annotations
 
-from functools import cache
+import math
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any, Final
 
 from dash import Input, Output, Patch, dcc, html, no_update
@@ -87,6 +88,7 @@ from deltadewa.app.market_data import (
 from deltadewa.app.panel_guard import safe_render, safe_value
 from deltadewa.app.panel_head import collapsed_section, question_line
 from deltadewa.app.queue_block import (
+    QUEUE_SECTION,
     accepted_marks,
     build_queue,
     queue_block,
@@ -145,7 +147,7 @@ _VOL_SLIDER_MAX = 0.30
 # (see monitor_scenario.ScenarioResult's own docstring) rather than a
 # looser paraphrase, so the tooltip and the engine can't drift apart.
 _HEDGE_VALUE_SHOCKED_HELP: Final = (
-    "What the hedge (the long puts only, not the underlying) would be "
+    "What the option legs, long and short (not the underlying), would be "
     "worth if this scenario played out."
 )
 _HEDGE_GAIN_HELP: Final = (
@@ -191,6 +193,7 @@ _SECTION_MARKET_DATA: Final = SectionSpec(
     title="Market data",
 )
 _SECTIONS: Final = (
+    QUEUE_SECTION,
     _SECTION_COMPLIANCE,
     _SECTION_CRASH_SCENARIO,
     _SECTION_DECISIONS,
@@ -520,13 +523,12 @@ def _cost_panel(
                     display_carry(
                         result.carry.carry_pct_of_notional,
                         budget_pct,
-                        places=1,
                     ),
                     className="big-number",
                 ),
                 html.Span(
                     f" of notional vs "
-                    f"{format_band_edge(budget_pct, min_places=1)}% budget "
+                    f"{format_band_edge(budget_pct, min_places=2)}% budget "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
@@ -534,7 +536,12 @@ def _cost_panel(
                     value=result.carry.carry_pct_of_notional,
                     low=0.0,
                     high=budget_pct,
-                    fmt=fmt.percent,
+                    # The strip's own two decimals, and its text (#545).
+                    fmt=partial(fmt.percent, decimals=2),
+                    value_text=display_carry(
+                        result.carry.carry_pct_of_notional,
+                        budget_pct,
+                    ),
                 ),
             ],
         ),
@@ -555,8 +562,25 @@ def _cost_panel(
     ]
 
 
-def _headline_sentence(result: ScenarioResult) -> html.P:
-    """Build the always-visible headline scenario sentence."""
+def _headline_sentence(
+    result: ScenarioResult,
+    *,
+    portfolio_beta: float,
+) -> html.P:
+    """Build the always-visible headline scenario sentence.
+
+    The compliance strip's net-loss row scales the underlying by the IPS
+    beta and this figure does not, so at any beta but 1 it says so (#547).
+    """
+    beta_note = (
+        ""
+        if math.isclose(portfolio_beta, 1.0)
+        else (
+            " The underlying moves one for one with the index here; the "
+            "policy's net-loss row scales it by your beta of "
+            f"{portfolio_beta:g}."
+        )
+    )
     return html.P(
         f"A {fmt.signed_percent(result.spot_pct)} spot move with a "
         f"{result.vol_points:+.2f} vol-point shock nets "
@@ -564,7 +588,7 @@ def _headline_sentence(result: ScenarioResult) -> html.P:
         f"{fmt.signed_compact_currency(result.hedge_gain)} against an "
         "underlying loss of "
         f"{fmt.signed_compact_currency(result.underlying_loss)} "
-        f"on {result.quantity:,.0f} shares.",
+        f"on {result.quantity:,.0f} shares.{beta_note}",
         className="plain-language plain-language--headline",
     )
 
@@ -709,7 +733,8 @@ def _decisions_section(
         )
         monetization_children = [
             html.P(
-                f"Current hedge gain: {gain_text} — recommended cumulative "
+                f"Current hedge gain (long puts only): {gain_text} — "
+                "recommended cumulative "
                 f"sell: {fmt.percent(plan.recommended_cumulative_sell_pct)} "
                 f"({fmt.compact_currency(plan.value_to_harvest)} to "
                 "harvest — the dollar amount recommended to sell at this "
@@ -734,8 +759,8 @@ def _decisions_section(
             html.P(
                 "Each position's roll verdict, the roll plan's action beside "
                 "it (ROLL NOW, ROLL BY the date the roll window opens, "
-                "with the first trading day after it when the market is "
-                "closed that day, DELAY, CHECKED, or ON BREACH where only the "
+                "or the last session before it when the market is closed "
+                "that day, DELAY, CHECKED, or ON BREACH where only the "
                 "book's convexity shortfall asks), and any monetization "
                 "already recommended by the IPS schedule at the current mark.",
                 className="plain-language",
@@ -926,14 +951,9 @@ def _build_compliance_panel(
     """
 
     def _build() -> Component:
-        cost_section, protection_section, vega_section = (
-            compliance_sections_at_ips_anchor(portfolio, ips_config)
-        )
-        compliance = build_ips_compliance(
-            cost_section,
-            protection_section,
-            vega_section,
-        )
+        sections = compliance_sections_at_ips_anchor(portfolio, ips_config)
+        compliance = build_ips_compliance(*sections)
+        protection_section = sections[1]
         return compliance_strip(
             compliance,
             stale_mark=verdict_stale_mark(
@@ -995,7 +1015,7 @@ def _build_scenario_explorer_panel(
         # Book-level facts for the efficiency sentence's "cheap but too
         # small" combination (#304) — this panel's own copy of the same
         # convexity_pct and vega sufficiency the compliance strip grades.
-        _cost_section, protection_section, vega_section = (
+        _cost, protection_section, vega_section, _loss = (
             compliance_sections_at_ips_anchor(portfolio, ips_config)
         )
         vega_sufficiency_pct = vega_section.sufficiency_pct
@@ -1092,7 +1112,10 @@ def _build_scenario_explorer_panel(
                     id="cost-panel",
                     className="cost-panel",
                 ),
-                _headline_sentence(result),
+                _headline_sentence(
+                    result,
+                    portfolio_beta=ips_config.sizing.portfolio_beta,
+                ),
                 dcc.Location(id=_RELOAD, refresh=True),
             ],
             className="scenario-explorer",

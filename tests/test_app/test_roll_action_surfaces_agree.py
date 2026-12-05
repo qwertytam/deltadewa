@@ -31,7 +31,7 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.app.format import action_lines
 from deltadewa.app.pages import monitor
 from deltadewa.app.pages.design.planning import roll_plan, roll_status
-from deltadewa.marketdata.chain import first_trading_day
+from deltadewa.marketdata.releases import previous_trading_day
 from deltadewa.reporting.weekly_report import (
     build_weekly_digest,
     render_weekly_digest_markdown,
@@ -96,8 +96,8 @@ class TestFiveSurfacesOneStatement:
         (planned,) = plan
         opens = days_from_today(days).date() - timedelta(days=180)
         label = (
-            f"ROLL BY: window opens {opens}; first trading day "
-            f"{first_trading_day(opens)}"
+            f"ROLL BY {previous_trading_day(opens)}; the window opens "
+            f"{opens}, a closed day"
             if closed
             else f"ROLL BY {opens.isoformat()}"
         )

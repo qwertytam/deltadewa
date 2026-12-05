@@ -456,7 +456,9 @@ class TestOverrides:
         self,
         state: ProgramState,
     ) -> None:
-        state.set_input_override(OverrideKind.SPOT, 4900.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
+        )
 
         assert state.portfolio.spot_price == pytest.approx(4900.0)
         spot = state.resolution.spot
@@ -469,12 +471,15 @@ class TestOverrides:
         state: ProgramState,
         tmp_path: Path,
     ) -> None:
-        state.set_input_override(OverrideKind.SPOT, 4900.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
+        )
 
         pin = _saved(tmp_path)["book"]["spot_override"]
 
         assert pin["value"] == pytest.approx(4900.0)
         assert pin["set_at"]
+        assert pin["reason"] == "the close is wrong"
         assert "spot_price" not in (tmp_path / "program_state.json").read_text()
 
     def test_it_survives_a_restart(
@@ -482,17 +487,35 @@ class TestOverrides:
         state: ProgramState,
         tmp_path: Path,
     ) -> None:
-        state.set_input_override(OverrideKind.SPOT, 4900.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
+        )
 
         reloaded = load_state(tmp_path, feed_ips(tmp_path), make_provider())
 
         assert reloaded.portfolio.spot_price == pytest.approx(4900.0)
 
+    def test_a_blank_reason_pins_nothing(
+        self,
+        state: ProgramState,
+    ) -> None:
+        with pytest.raises(ValueError, match="needs a reason"):
+            state.set_input_override(
+                OverrideKind.SPOT,
+                4900.0,
+                reason="  ",
+                confirm=True,
+            )
+
+        assert state.record.spot_override is None
+
     def test_clearing_it_returns_to_the_feed(
         self,
         state: ProgramState,
     ) -> None:
-        state.set_input_override(OverrideKind.SPOT, 4900.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
+        )
 
         state.clear_input_override(OverrideKind.SPOT, confirm=True)
 
@@ -513,6 +536,7 @@ class TestOverrides:
             0.40,
             position_id=pinned,
             confirm=True,
+            reason="the close is wrong",
         )
 
         resolved = state.resolution.legs[pinned]
@@ -531,6 +555,7 @@ class TestOverrides:
             0.30,
             position_id=f"lot-{_UNLISTED:g}",
             confirm=True,
+            reason="the close is wrong",
         )
 
         assert state.portfolio.unpriced_legs == ()
@@ -538,7 +563,9 @@ class TestOverrides:
 
     def test_it_needs_confirmation(self, state: ProgramState) -> None:
         with pytest.raises(ConfirmationRequiredError):
-            state.set_input_override(OverrideKind.SPOT, 4900.0)
+            state.set_input_override(
+                OverrideKind.SPOT, 4900.0, reason="the close is wrong"
+            )
         with pytest.raises(ConfirmationRequiredError):
             state.clear_input_override(OverrideKind.SPOT)
 
@@ -549,7 +576,12 @@ class TestOverrides:
         bad: float,
     ) -> None:
         with pytest.raises(ValueError, match="positive number"):
-            state.set_input_override(OverrideKind.SPOT, bad, confirm=True)
+            state.set_input_override(
+                OverrideKind.SPOT,
+                bad,
+                confirm=True,
+                reason="the close is wrong",
+            )
 
         assert state.record.spot_override is None
 
@@ -563,6 +595,7 @@ class TestOverrides:
                 25.0,
                 position_id=state.record.legs[0].position_id,
                 confirm=True,
+                reason="the close is wrong",
             )
 
     @pytest.mark.parametrize(
@@ -581,6 +614,7 @@ class TestOverrides:
                 0.3,
                 position_id=position_id,
                 confirm=True,
+                reason="the close is wrong",
             )
 
 
@@ -693,6 +727,7 @@ class TestWeeklyMarks:
             0.40,
             position_id=position_id,
             confirm=True,
+            reason="the close is wrong",
         )
 
         outcome = take_mark(state, written_by="test")

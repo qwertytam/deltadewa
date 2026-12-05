@@ -181,7 +181,9 @@ class TestHealth:
             quantity=1,
             option_type=OptionType.PUT,
         )
-        state.set_input_override(OverrideKind.SPOT, 120.0, confirm=True)
+        state.set_input_override(
+            OverrideKind.SPOT, 120.0, confirm=True, reason="the close is wrong"
+        )
         app = create_app(
             state=state,
             market_data=_provider(),

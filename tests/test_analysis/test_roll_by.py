@@ -28,6 +28,7 @@ from deltadewa.analysis.roll_planner import (
     build_roll_plan,
     leg_action,
     leg_reason,
+    roll_by_day,
 )
 from deltadewa.analysis.roll_status import (
     TRIGGER_PRECEDENCE,
@@ -496,7 +497,7 @@ class TestAWindowOpeningOnAClosedDay:
         assert decided is not None
         assert decided.action is RollAction.ROLL_BY
         assert decided.window_opens == opens
-        assert first_trading_day(opens).isoformat() in decided.label
+        assert decided.label.startswith(f"ROLL BY {roll_by_day(opens)};")
 
     def test_from_the_first_trading_day_it_is_roll_now(
         self,
@@ -747,14 +748,19 @@ class TestTheActionScale:
         ],
         ids=["weekend", "holiday", "holiday-weekend", "thanksgiving"],
     )
-    def test_a_window_opening_on_a_closed_day_says_both_days(
+    def test_a_window_opening_on_a_closed_day_says_the_day_to_roll_by(
         self,
         opens: date,
         first: date,
     ) -> None:
-        """#522: no ROLL BY date the market is closed on."""
+        """#522: no ROLL BY date the market is closed on.
+
+        The date is the queue's "Due by", never the first day after.
+        """
+        due = roll_by_day(opens)
+        assert due < opens < first
         assert action_label(RollAction.ROLL_BY, opens) == (
-            f"ROLL BY: window opens {opens}; first trading day {first}"
+            f"ROLL BY {due}; the window opens {opens}, a closed day"
         )
 
     def test_the_rationale_says_both_days_and_the_edge_does_not_move(

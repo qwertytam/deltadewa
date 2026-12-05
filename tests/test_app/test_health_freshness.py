@@ -151,9 +151,7 @@ class TestOnlyTheFeedAlarmDegrades:
             record=replace(book_record(), dividend_yield=overdue),
         )
         app.program_state.set_input_override(
-            OverrideKind.SPOT,
-            4900.0,
-            confirm=True,
+            OverrideKind.SPOT, 4900.0, confirm=True, reason="the close is wrong"
         )
 
         payload = _health(app)

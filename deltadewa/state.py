@@ -1332,6 +1332,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         kind: OverrideKind,
         value: float,
         *,
+        reason: str,
         position_id: str | None = None,
         confirm: bool = False,
     ) -> None:
@@ -1345,6 +1346,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         Args:
             kind: ``SPOT``, or ``VOLATILITY`` for one option.
             value: Your value: an index level, or an IV as a fraction.
+            reason: Why the feed's number is not being used; required, and
+                said wherever the override is.
             position_id: The option, for ``VOLATILITY``.
             confirm: Must be ``True``. An override changes what every
                 number on every page is priced on, so it is a deliberate act
@@ -1352,8 +1355,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
 
         Raises:
             ConfirmationRequiredError: If not ``confirm``.
-            ValueError: If the value is not sensible, or *position_id* is
-                missing or unknown.
+            ValueError: If the value is not sensible, the reason is blank,
+                or *position_id* is missing or unknown.
 
         """
         if not confirm:
@@ -1362,7 +1365,11 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 "confirm=True",
             )
         with self._lock:
-            pin = Override(value, set_at=program_now(self._timezone()))
+            pin = Override(
+                value,
+                set_at=program_now(self._timezone()),
+                reason=reason,
+            )
             if kind is OverrideKind.SPOT:
                 self._record = replace(self._record, spot_override=pin)
             else:

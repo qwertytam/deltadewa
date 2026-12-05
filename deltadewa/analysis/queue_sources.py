@@ -40,6 +40,7 @@ from deltadewa.analysis.roll_planner import (
     leg_action_rank,
     own_trigger,
     rally_review_unchecked,
+    roll_by_day,
 )
 from deltadewa.analysis.runs import (
     BREACH_MAY_BE_LONGER_NOTE,
@@ -48,8 +49,6 @@ from deltadewa.analysis.runs import (
     roll_key,
 )
 from deltadewa.formatters.values import format_ordinal
-from deltadewa.marketdata.chain import is_trading_day
-from deltadewa.marketdata.releases import previous_trading_day
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -84,7 +83,6 @@ __all__ = [
     "market_items",
     "override_items",
     "review_items",
-    "roll_by_day",
     "roll_items",
     "roll_now_keys",
     "trigger_items",
@@ -251,9 +249,9 @@ def override_items(ledger: ProvenanceLedger) -> list[ActionItem]:
             since=note.set_at.date(),
             weeks=None,
             how=(
-                "Clear it once the feed's own number is right, on the Market "
-                "data panel's override section, or keep it in the Quarterly "
-                "review."
+                "Clear it once the reason given no longer holds (the feed's "
+                "figure is beside yours), on the Market data panel's override "
+                "section; or keep it in the Quarterly review."
             ),
             source=ItemSource.OVERRIDE,
             where=Where.REVIEW if note.due else Where.MARKET_DATA,
@@ -416,6 +414,11 @@ def _how(
     return "Add to the hedge at the next roll, or sooner."
 
 
+def _sized(act: str, rows: Sequence[IpsComplianceRow]) -> str:
+    """Follow *act* with how big a change each row needs, where said."""
+    return " ".join([act, *(row.remedy for row in rows if row.remedy)])
+
+
 def _readings(rows: Sequence[IpsComplianceRow]) -> str:
     """Quote each row's reading against its band."""
     return "; ".join(f"{r.metric} {r.actual} vs {r.target}" for r in rows)
@@ -424,13 +427,14 @@ def _readings(rows: Sequence[IpsComplianceRow]) -> str:
 def _may_be_longer(
     rows: Sequence[IpsComplianceRow],
     runs: Mapping[str, Run],
-) -> bool:
-    """Whether any breached row's run stopped where it could not be read."""
-    return any(
-        runs[key].may_be_longer
-        for key in (breach_key(row.metric) for row in rows)
-        if key in runs
-    )
+) -> list[str]:
+    """Name the breached rows whose run stopped where it could not be read."""
+    return [
+        row.metric
+        for row in rows
+        if (run := runs.get(breach_key(row.metric))) is not None
+        and run.may_be_longer
+    ]
 
 
 #: Where the operator looks to see what acting on a convexity shortfall by
@@ -461,8 +465,18 @@ def _breach_why(
         for row in rows
     ):
         notes.append(ROLL_PLAN_NOTE)
-    if _may_be_longer(rows, runs):
-        notes.append(BREACH_MAY_BE_LONGER_NOTE)
+    short = _may_be_longer(rows, runs)
+    if short:
+        # "This row" means nothing in an item that holds several.
+        notes.append(
+            BREACH_MAY_BE_LONGER_NOTE
+            if len(rows) == 1
+            else (
+                f"The count for {', '.join(short)} may be longer than shown: "
+                "it stops at an earlier week in which that row was "
+                "unmeasured, or was not tracked."
+            ),
+        )
     return ". ".join([_readings(rows), *notes])
 
 
@@ -595,6 +609,11 @@ def _group_item(
         for row, key in zip(rows, keys, strict=True)
     )
     act = _how(direction, decision, plan)
+    if len(rows) > 1:
+        # The reader must learn which way every row in the item goes.
+        way = "more" if direction is HedgeDirection.ADD else "less"
+        act = f"{act} Each of these breaches wants {way} hedge."
+    act = _sized(act, rows)
     return ActionItem(
         key=(
             keys[0]
@@ -651,17 +670,19 @@ def _conflict_item(
         why=_breach_why(
             rows,
             runs,
-            "This structure cannot satisfy both bands",
+            "These bands pull opposite ways, so this structure cannot "
+            "meet them all",
             *_ladder_notes(rows, standings),
             *beside,
         ),
         by=None,
         since=since,
         weeks=weeks,
-        how=(
+        how=_sized(
             "Act on one band, restructure, or amend a band in ips.yaml with "
             "a written rationale; or accept one until the next quarterly "
-            "review. Record the choice in the Quarterly review."
+            "review. Record the choice in the Quarterly review.",
+            rows,
         ),
         source=ItemSource.BREACH,
         where=Where.REVIEW,
@@ -718,7 +739,7 @@ def _held_item(
             f"Act on {row.metric}, still outside its band, as you "
             f"decided{_weeks(run)}"
         )
-        how = _how(row.direction, decision, plan)
+        how = _sized(_how(row.direction, decision, plan), [row])
     else:
         level = Level.DO
         what = (
@@ -1072,17 +1093,6 @@ def _unplanned(
         if own_trigger(record) is not None
         and leg_action(record, ips_triggers=triggers) is None
     ]
-
-
-def roll_by_day(window_opens: date) -> date:
-    """Return the last day a roll can be placed before the window opens.
-
-    The window opening on a weekend or an exchange holiday names a day nothing
-    trades on, so the deadline is the session before it (#522).
-    """
-    if is_trading_day(window_opens):
-        return window_opens
-    return previous_trading_day(window_opens)
 
 
 def roll_now_keys(

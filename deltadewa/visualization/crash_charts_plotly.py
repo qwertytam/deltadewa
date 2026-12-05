@@ -225,5 +225,14 @@ def plot_scenario_curve(
             "overlaying": "y",
             "side": "right",
         },
+        # Below the plot: on the right it covered the offset-ratio axis
+        # (#552).
+        legend={
+            "orientation": "h",
+            "x": 0,
+            "xanchor": "left",
+            "y": -0.3,
+            "yanchor": "top",
+        },
     )
     return fig

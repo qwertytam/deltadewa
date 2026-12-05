@@ -2713,6 +2713,48 @@ answered) is not met.** #558 holds the plan to close it.
 - Not exercised: the invented book never started its position history, so no
   realized-cost figure was read.
 
+### Cold read (CU-5, 2026-12-05)
+
+The same three states, built by the harness now in the repo
+(`tests/cold_read.py`), with at least six weekly marks.
+
+| | Answered | Guessed | Stuck |
+|---|---|---|---|
+| Eight checklist steps in three states, 9c.7 | 8 | 10 | 6 |
+| Eight checklist steps in three states, CU-5 | 14 | 7 | 3 |
+| The eight questions in three states, CU-5 | 11 | 11 | 2 |
+
+The questions by state (the 9c.7 read recorded one verdict per question, so
+the two are not like for like):
+
+| Question | Feed healthy | Feed down | Override |
+|---|---|---|---|
+| Does anything need me? | answered | answered | answered |
+| By when? | guessed | guessed | guessed |
+| Inside policy; if not, which rule and for how long? | answered | answered | answered |
+| Is any number stale or typed? | guessed | answered | guessed |
+| The next roll, and when? | guessed | guessed | guessed |
+| What did it cost? | answered | answered | guessed |
+| What must I confirm? | answered | guessed | guessed |
+| What if the feed is down? | stuck | answered | stuck |
+
+**B10 is still not met**, so #558 stays open.
+
+- Most of the guessed readings came from one fault: the queue and the roll plan
+  gave two dates for one roll when the window opened on a closed day.
+- Stuck in all three states: the dividend-yield check, which needs a figure
+  published outside the program. No screen change can answer it for a reader
+  who may not look it up.
+- Fixed after the read and **not re-read**: the one roll-by date; a grouped
+  breach says which way every row goes and which row's week count may be
+  short; a same-expiry roll is said not to answer a time trigger; the word
+  key explains the week count and PRICING FEED DOWN; the review's act-by and
+  confirm wording; and three phrases that read as contradictions. The harness
+  now prices on the previous close, holds one price while the feed is down and
+  prints the email's subject; three reported contradictions were its own.
+- Filed: #583 (two urgencies for one reading), #584 (figures with no units or
+  basis), #585 (no figures for a time roll's later expiry).
+
 ### Partner test
 
 **Not yet run with a partner.** On 2026-12-04 the operator ran the setup and

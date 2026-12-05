@@ -80,7 +80,7 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 |--------|-------|
 | Put premium paid (long legs) | $300,000 (paid) |
 | IPS crash scenario | -25% shock |
-| Payoff ratio at crash | 8.5× |
+| Payoff ratio at crash (long puts only) | 8.5× |
 | Crash convexity (hedge gain % of book) | 19.0% |
 | IPS convexity target | 15.0%–25.0% of book |
 | Status | ✓ PASS |
@@ -135,7 +135,7 @@ IPS schedule: 2 step(s) defined.
 
 > This is the market-timing answer only. What the program as a whole needs is the action queue's, above.
 
-**Entry-timing recommendation:** test entry recommendation
+**Whether and how to buy:** Market timing decides whether: MAINTAIN, so it asks for no new purchase. Entry timing says only how, if a roll or a purchase comes up anyway: test entry recommendation.
 
 
 ---

@@ -501,7 +501,7 @@ def entry_timing_tree(
         )
 
     urgency = " — increased urgency to accumulate" if vix <= vix_low else ""
-    step1_rec = f"Vol regime moderate to low{urgency}; proceed to skew check"
+    step1_rec = f"VIX not above the caution level{urgency}; check skew next"
     steps.append(
         EntryTimingStep(
             step=1,
@@ -597,11 +597,13 @@ def entry_timing_tree(
         step3_rec = (
             "Term in backwardation — roll costs lower;"
             " consider refreshing the ladder earlier"
+            " (this changes no dated roll)"
         )
     elif shape is TermShape.CONTANGO:
         step3_rec = (
             "Term in contango — roll costs higher;"
             " consider reducing roll frequency or size"
+            " (this changes no dated roll)"
         )
     else:
         step3_rec = "Term flat — normal conditions; proceed as planned"

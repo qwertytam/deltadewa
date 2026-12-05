@@ -1,8 +1,8 @@
-"""The three IPS-compliance sections for a book, built one way (9c.4).
+"""The IPS-compliance readings for a book, built one way (9c.4).
 
 ``/monitor``'s strip, ``/design``'s compliance panel, the ladder composer's
-shadow book and the action queue all grade a book off the same three
-sections. They live in ``reporting/`` (beside :func:`build_ips_compliance`,
+shadow book and the action queue all grade a book off the same four
+readings. They live in ``reporting/`` (beside :func:`build_ips_compliance`,
 which consumes them) rather than ``app/`` because the weekly digest builds the
 action queue too, and ``reporting/`` never imports ``app/``.
 """
@@ -19,6 +19,7 @@ from deltadewa.analysis.convexity_band import (
 )
 from deltadewa.analysis.crash_payoff import compute_crash_convexity
 from deltadewa.analysis.crash_repricing import CrashShock
+from deltadewa.analysis.drawdown import grade_crash_loss
 from deltadewa.analysis.maturity import MaturityBuckets
 from deltadewa.analysis.vocabulary import say
 from deltadewa.reporting.program_report import (
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     from datetime import date
 
     from deltadewa.analysis.compliance import IpsComplianceSection
+    from deltadewa.analysis.drawdown import CrashLossGrading
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.reporting.program_report import (
@@ -46,12 +48,13 @@ __all__ = ["compliance_sections_at_ips_anchor", "compliance_sentence"]
 def compliance_sections_at_ips_anchor(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
-) -> tuple[CostSection, ProtectionSection, VegaSection]:
-    """Build the three IPS-compliance sections for *portfolio* right now.
+) -> tuple[CostSection, ProtectionSection, VegaSection, CrashLossGrading]:
+    """Build the four IPS-compliance readings for *portfolio* right now.
 
-    One per standing IPS band — carry, crash convexity, vega sufficiency
-    (#409) — packaged exactly as ``build_ips_compliance`` consumes them,
-    so every caller grades the same book off the same three inputs.
+    One per standing IPS limit — carry, crash convexity, vega sufficiency
+    (#409) and the drawdown tolerance (#547) — packaged exactly as
+    ``build_ips_compliance`` consumes them, so every caller grades the same
+    book off the same inputs.
     Priced at the IPS crash anchor (``CrashShock.from_ips``), the same
     basis ``/monitor``'s gauge and ``/design``'s PLANNING zone both use.
     """
@@ -77,7 +80,12 @@ def compliance_sections_at_ips_anchor(
         sufficiency_pct=analyzer.calculate_vega_sufficiency_pct(),
         ips_vega=ips_config.vega,
     )
-    return cost_section, protection_section, vega_section
+    return (
+        cost_section,
+        protection_section,
+        vega_section,
+        grade_crash_loss(portfolio, ips_config),
+    )
 
 
 def _metric_list(compliance: IpsComplianceSection) -> str:

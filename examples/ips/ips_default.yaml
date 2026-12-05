@@ -85,6 +85,8 @@ convexity:
   cliff_urgent_days: 30
 
 drawdown:
+  # The most the book may lose, net of the hedge, in the IPS crash: graded
+  # on the live book (a compliance row) and what sizing sizes to.
   max_tolerance_pct: 15.0    # EXAMPLE VALUE
 
 sizing:

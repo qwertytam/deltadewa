@@ -71,13 +71,18 @@ class IpsComplianceRow:
             grade (9c.4).
         band_key: The ``ips.yaml`` key of the edge a breached row is beyond,
             which amending the band would change.
+        beyond: The edge a breached row is beyond, set only where that does
+            not follow from ``direction``: a loss over a ceiling asks the
+            hedge to *add* (#547). Read it through :attr:`side`.
         reading: The row's number, in its band's units; ``None`` when it
             could not be taken or there is no band.
         floor: The band's lower edge, or ``None`` when it has none.
         ceiling: The band's upper edge, or ``None`` when it has none.
-            The three are what a recorded decision keeps (9c.6): to tell
-            later that the band moved or the reading got worse. Nothing
-            grades a row from them.
+            ``reading``, ``floor`` and ``ceiling`` are what a recorded
+            decision keeps (9c.6): to tell later that the band moved or the
+            reading got worse. Nothing grades a row from them.
+        remedy: How big a change would clear a breached row, or that this is
+            not worked out; ``None`` where there is nothing to size (#556).
 
     """
 
@@ -91,15 +96,22 @@ class IpsComplianceRow:
     floor: float | None = None
     ceiling: float | None = None
     band_key: str | None = None
+    beyond: BreachDirection | None = None
+    remedy: str | None = None
 
     @property
     def side(self) -> BreachDirection | None:
         """Which edge a breached row is beyond, or ``None``.
 
-        Read off :attr:`direction`, so it is the same grade: a hedge to
-        reduce is a reading above its ceiling, one to add to is below its
-        floor.
+        For a band on the hedge itself it is read off :attr:`direction`, so
+        it is the same grade: a hedge to reduce is a reading above its
+        ceiling, one to add to is below its floor. A row where that does not
+        hold says its edge in :attr:`beyond`. Nothing may take two rows'
+        sides to mean they ask for opposite changes: that is
+        :attr:`direction`'s question.
         """
+        if self.beyond is not None:
+            return self.beyond
         if self.direction is None:
             return None
         if self.direction is HedgeDirection.REDUCE:

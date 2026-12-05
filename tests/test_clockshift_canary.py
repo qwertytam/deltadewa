@@ -25,6 +25,7 @@ from __future__ import annotations
 import datetime
 import os
 import time
+from zoneinfo import ZoneInfo
 
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
@@ -109,6 +110,18 @@ class TestClockShiftProbeBites:
         )
 
         assert book.valuation_date in {before, after}
+
+    def test_every_zone_reads_the_same_shifted_instant(self) -> None:
+        """New York's "now" and UTC's are one instant at any shift (#528).
+
+        The library takes its day from the first and tests take expectations
+        from the second. A shift across a daylight-saving change once put
+        them an hour apart.
+        """
+        new_york = datetime.datetime.now(ZoneInfo("America/New_York"))
+        utc = datetime.datetime.now(UTC)
+
+        assert abs(utc - new_york) < datetime.timedelta(minutes=1)
 
     def test_valuation_date_is_a_normalized_program_date(self) -> None:
         """The clock hands back a trading date, not an instant (#182).

@@ -70,6 +70,7 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
+from deltadewa.marketdata.releases import previous_trading_day
 from deltadewa.portfolio.vol_quote import (
     UnmeasuredVolError,
 )
@@ -157,20 +158,36 @@ _ACTION_URGENCY: Final[dict[RollAction, int]] = {
 }
 
 
+def roll_by_day(window_opens: date) -> date:
+    """Return the last day a roll can be placed before the window opens.
+
+    The window opening on a weekend or an exchange holiday names a day nothing
+    trades on, so the deadline is the session before it (#522).
+    """
+    if is_trading_day(window_opens):
+        return window_opens
+    return previous_trading_day(window_opens)
+
+
 def action_label(action: RollAction, window_opens: date | None = None) -> str:
     """Return the words every surface prints for an action (#461).
 
     ``ROLL BY 2026-10-23`` for a dated action, the plain upper-case name
-    otherwise. When the window opens on a day the market is closed, the
-    dated form says both days (:func:`window_dates`) rather than print a
-    day nothing can be traded on as the day to roll by (#522). One
-    function, so the roll plan, ``/monitor``, the roll status table and the
-    digest cannot word the same action, or its date, differently.
+    otherwise. The date is :func:`roll_by_day`, the one the action queue is
+    due by, so a plan and its queue item never name two days to roll by.
+    When the window opens on a day the market is closed, the label says that
+    too (#522). One function, so the roll plan, ``/monitor``, the roll
+    status table and the digest cannot word the same action, or its date,
+    differently.
     """
     if action is RollAction.ROLL_BY and window_opens is not None:
-        if is_trading_day(window_opens):
-            return f"ROLL BY {window_opens.isoformat()}"
-        return f"ROLL BY: {window_dates(window_opens)}"
+        due = roll_by_day(window_opens)
+        if due == window_opens:
+            return f"ROLL BY {due.isoformat()}"
+        return (
+            f"ROLL BY {due.isoformat()}; the window opens "
+            f"{window_opens.isoformat()}, a closed day"
+        )
     return action.value.replace("_", " ")
 
 
