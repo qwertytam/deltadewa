@@ -2715,8 +2715,11 @@ answered) is not met.** #558 holds the plan to close it.
 
 ### Partner test
 
-**Not yet run.** The method and pass criteria are the design's B10. Record
-here, in words and never as a figure from the book:
+**Not yet run with a partner.** On 2026-12-04 the operator ran the setup and
+the steps themselves and reported a pass. That checks the setup, not what a
+first-time reader can do, so it is not the partner test; development carries
+on meanwhile. The method and pass criteria are the design's B10. Record the
+partner's run here, in words and never as a figure from the book:
 
 - Date:
 - All eight steps within 30 minutes (time taken):
