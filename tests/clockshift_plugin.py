@@ -60,6 +60,8 @@ from typing import Any
 
 import pytest
 
+from tests.clockshift_math import shifted_instant
+
 SHIFT = _datetime.timedelta(days=int(os.environ.get("CLOCK_SHIFT_DAYS", "0")))
 
 # The applied shift is measured from two now() reads microseconds apart, so
@@ -71,23 +73,28 @@ _real_datetime = _datetime.datetime
 _real_date = _datetime.date
 
 
+def _shifted_now(tz: Any = None) -> Any:
+    """Return ``datetime.now(tz)`` as it will read ``SHIFT`` from now."""
+    return shifted_instant(_real_datetime.now(_datetime.UTC), SHIFT, tz)
+
+
 class ShiftedDatetime(_real_datetime):
     """``datetime.datetime`` with ``now()``/``today()`` moved by ``SHIFT``."""
 
     @classmethod
     def now(cls, tz: Any = None) -> Any:
-        """Return the real current time plus ``SHIFT``."""
-        return _real_datetime.now(tz) + SHIFT
+        """Return the real current instant plus ``SHIFT``, in *tz*."""
+        return _shifted_now(tz)
 
     @classmethod
     def today(cls) -> Any:
-        """Return the real current local time plus ``SHIFT``."""
-        return _real_datetime.today() + SHIFT
+        """Return the local time ``SHIFT`` from now."""
+        return _shifted_now()
 
     @classmethod
     def utcnow(cls) -> Any:
         """Return the real UTC time plus ``SHIFT``."""
-        return _real_datetime.now(_datetime.UTC).replace(tzinfo=None) + SHIFT
+        return _shifted_now(_datetime.UTC).replace(tzinfo=None)
 
 
 class ShiftedDate(_real_date):
@@ -96,7 +103,7 @@ class ShiftedDate(_real_date):
     @classmethod
     def today(cls) -> Any:
         """Return the real current date plus ``SHIFT``."""
-        return _real_date.today() + SHIFT
+        return _shifted_now().date()
 
 
 # ---------------------------------------------------------------------------

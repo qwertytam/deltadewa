@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from deltadewa.clock import program_trading_date
+from deltadewa.clock import days_between
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.persistence import (
     FORMAT_VERSION,
@@ -332,17 +332,23 @@ class TestYaml:
     def test_unpinned_relative_maturity_uses_the_program_date(
         self,
         tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The program's trading date, never the server's UTC day (#182)."""
+        # Invented, and stood in for the clock so no real instant is read.
+        today = datetime(2027, 2, 20, tzinfo=UTC)
+        monkeypatch.setattr(
+            "deltadewa.persistence.program_trading_date",
+            lambda: today,
+        )
         path = _write_yaml(tmp_path, _yaml_book({"maturity_days": 30}))
 
         (lot,) = (
             PortfolioSerializer(tmp_path).import_from_yaml(path)["record"].legs
         )
 
-        assert lot.maturity_date == program_trading_date() + timedelta(
-            days=30,
-        )
+        assert lot.maturity_date == today + timedelta(days=30)
+        assert days_between(today, lot.maturity_date) == 30
 
     def test_a_lot_without_an_id_gets_one(self, tmp_path: Path) -> None:
         path = _write_yaml(
