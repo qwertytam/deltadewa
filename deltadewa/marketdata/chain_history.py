@@ -56,6 +56,7 @@ __all__ = [
     "RecordedRate",
     "SessionRecord",
     "append_daily_record",
+    "listed_quote",
     "market_quotes",
     "read_held_contracts",
     "read_recent_sessions",
@@ -168,6 +169,23 @@ def read_held_contracts(book_path: Path) -> tuple[HeldContract, ...]:
         if contract not in held:
             held.append(contract)
     return tuple(held)
+
+
+def listed_quote(
+    snapshot: ChainSnapshot,
+    contract: HeldContract,
+) -> ChainQuote | None:
+    """Return the chain's quote for a held contract, or ``None`` if unlisted.
+
+    Any spread counts: the question is whether the contract is on the chain,
+    not whether its quote is usable.
+    """
+    return snapshot.match(
+        expiry=contract.expiry,
+        option_type=contract.option_type,
+        strike=contract.strike,
+        max_spread_pct=_ANY_SPREAD,
+    ).quote
 
 
 def _nearest(strikes: Sequence[float], wanted: float) -> float:
@@ -341,12 +359,7 @@ def append_daily_record(
         return len(rate_rows)
     rows: list[dict[str, Any]] = []
     for contract in held or ():
-        quote = snapshot.match(
-            expiry=contract.expiry,
-            option_type=contract.option_type,
-            strike=contract.strike,
-            max_spread_pct=_ANY_SPREAD,
-        ).quote
+        quote = listed_quote(snapshot, contract)
         if quote is None:
             _logger.warning(
                 "chain history: a held option is not listed on the chain",

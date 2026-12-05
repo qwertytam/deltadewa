@@ -21,7 +21,12 @@ from deltadewa.marketdata import (
 from deltadewa.marketdata import cboe_fred_provider as _cfp_module
 from deltadewa.marketdata import marketdata_chain as _chain_module
 from deltadewa.marketdata import refresh as refresh_module
-from deltadewa.marketdata.refresh import main, refresh_all, verify_read_back
+from deltadewa.marketdata.refresh import (
+    ReadBack,
+    main,
+    refresh_all,
+    verify_read_back,
+)
 from tests.chain_builders import SESSION
 from tests.marketdata_builders import md_response
 
@@ -145,6 +150,96 @@ def _dispatching_session(
     session = MagicMock(spec=requests.Session)
     session.get.side_effect = _get
     return session
+
+
+_EXAMPLE_IPS = Path(__file__).parents[2] / "config" / "ips.example.yaml"
+
+
+def _factory(session: MagicMock):
+    """Stand in for ``CboeFredProvider(...)`` with the fake session wired."""
+
+    def build(**kwargs: Any) -> CboeFredProvider:
+        return CboeFredProvider(session=session, **kwargs)
+
+    return build
+
+
+def _ips_with_chain(tmp_path: Path) -> Path:
+    """The shipped example policy, which feeds the program."""
+    path = tmp_path / "ips-chain.yaml"
+    path.write_text(_EXAMPLE_IPS.read_text())
+    return path
+
+
+@pytest.fixture(autouse=True)
+def _hermetic(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep every run off this machine's policy, book and calendar.
+
+    ``main()``'s defaults are ``config/ips.yaml`` and ``exports/``, which a
+    developer's checkout has and CI does not.
+    """
+    monkeypatch.setattr(
+        refresh_module,
+        "_DEFAULT_IPS_PATH",
+        # Not in tmp_path: some tests assert nothing was written there.
+        _ips_with_chain(tmp_path_factory.mktemp("policy")),
+    )
+    monkeypatch.setattr(
+        refresh_module,
+        "_DEFAULT_EXPORTS_DIR",
+        tmp_path / "exports",
+    )
+    monkeypatch.setenv("MARKETDATA_TOKEN", "test-token")
+    # The synthetic chain's expiries are fixed dates: ask for its own session.
+    for module in (_chain_module, _cfp_module):
+        monkeypatch.setattr(
+            module,
+            "latest_closed_session",
+            lambda _now: SESSION,
+        )
+
+
+def _run_main(
+    tmp_path: Path,
+    *extra: str,
+    fail: frozenset[str] = frozenset(),
+) -> tuple[int, MagicMock]:
+    """Run ``main()`` on the fake network; return its code and the ping mock."""
+    session = _dispatching_session(fail_url_substrings=fail)
+    with (
+        patch.object(
+            refresh_module,
+            "CboeFredProvider",
+            side_effect=_factory(session),
+        ),
+        patch.object(refresh_module, "ping") as ping,
+    ):
+        code = main(["--cache-dir", str(tmp_path / "cache"), *extra])
+    return code, ping
+
+
+def _hold(tmp_path: Path, *contracts: tuple[float, str]) -> None:
+    """Write an invented book holding puts at (strike, expiry)."""
+    exports = tmp_path / "exports"
+    exports.mkdir(exist_ok=True)
+    (exports / "program_state.json").write_text(
+        json.dumps(
+            {
+                "positions": [
+                    {
+                        "option_type": "PUT",
+                        "strike_price": strike,
+                        "maturity_date": f"{expiry}T00:00:00",
+                    }
+                    for strike, expiry in contracts
+                ],
+            },
+        ),
+    )
 
 
 class TestRefreshAll:
@@ -416,7 +511,7 @@ class TestVerifyReadBack:
                 skew_lookback_days=1260,
             )
 
-        assert verified == ()
+        assert verified == ReadBack(())
         mock_ctor.assert_not_called()
 
     def test_full_success_verifies_all_six(self, tmp_path: Path) -> None:
@@ -438,8 +533,8 @@ class TestVerifyReadBack:
             skew_lookback_days=1260,
         )
 
-        assert set(verified) == set(live)
-        assert len(verified) == 6
+        assert set(verified.verified) == set(live)
+        assert len(verified.verified) == 6
 
     def test_a_claim_the_disk_cannot_back_up_is_not_verified(
         self,
@@ -477,7 +572,7 @@ class TestVerifyReadBack:
                 skew_lookback_days=1260,
             )
 
-        assert verified == ()
+        assert verified.verified == ()
         assert "read-back STALE" in caplog.text
 
     def test_vix_vix_history_shared_key_both_verify_without_false_stale(
@@ -529,8 +624,8 @@ class TestVerifyReadBack:
             skew_lookback_days=1260,
         )
 
-        assert "vix" in verified
-        assert "vix_history" in verified
+        assert "vix" in verified.verified
+        assert "vix_history" in verified.verified
 
 
 class TestMain:
@@ -538,80 +633,35 @@ class TestMain:
 
     def test_exit_code_zero_on_full_success(self, tmp_path: Path) -> None:
         """All-series success is exit 0."""
-        # force_fetch=True: the mock below replaces CboeFredProvider
-        # wholesale, so this provider — not main()'s own construction —
-        # is what actually runs; it must be built the way main() builds
-        # its real one to be a faithful stand-in.
-        provider = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(),
-        )
-        with patch.object(
-            refresh_module,
-            "CboeFredProvider",
-            return_value=provider,
-        ):
-            exit_code = main(["--cache-dir", str(tmp_path)])
+        code, _ = _run_main(tmp_path)
 
-        assert exit_code == 0
+        assert code == 0
 
     def test_exit_code_three_when_fetch_succeeds_but_read_back_fails(
         self,
         tmp_path: Path,
     ) -> None:
         """Fetched live, but nothing reads back: exit 3, not 0/1/2 (#377)."""
-        provider = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(),
-        )
-        with (
-            patch.object(
-                refresh_module,
-                "CboeFredProvider",
-                return_value=provider,
-            ),
-            patch.object(
-                refresh_module,
-                "verify_read_back",
-                return_value=(),
-            ),
+        with patch.object(
+            refresh_module,
+            "verify_read_back",
+            return_value=ReadBack(()),
         ):
-            exit_code = main(["--cache-dir", str(tmp_path)])
+            code, _ = _run_main(tmp_path)
 
-        assert exit_code == 3
+        assert code == 3
 
     def test_exit_code_two_on_total_failure(self, tmp_path: Path) -> None:
         """Every series failing is exit 2."""
-        session = MagicMock(spec=requests.Session)
-        session.get.side_effect = requests.ConnectionError("offline")
-        provider = CboeFredProvider(cache_dir=tmp_path, session=session)
-        with patch.object(
-            refresh_module,
-            "CboeFredProvider",
-            return_value=provider,
-        ):
-            exit_code = main(["--cache-dir", str(tmp_path)])
+        code, _ = _run_main(tmp_path, fail=frozenset({"http"}))
 
-        assert exit_code == 2
+        assert code == 2
 
     def test_exit_code_one_on_partial_failure(self, tmp_path: Path) -> None:
-        """Some-but-not-all series failing is exit 1, not 0 or 2."""
-        provider = CboeFredProvider(
-            cache_dir=tmp_path,
-            session=_dispatching_session(
-                fail_url_substrings=frozenset({"VIXCLS"})
-            ),
-        )
-        with patch.object(
-            refresh_module,
-            "CboeFredProvider",
-            return_value=provider,
-        ):
-            exit_code = main(["--cache-dir", str(tmp_path)])
+        """A reading outside the pricing feed missing is exit 1."""
+        code, _ = _run_main(tmp_path, fail=frozenset({"VIXCLS"}))
 
-        assert exit_code == 1
+        assert code == 1
 
     def test_constructs_provider_not_read_only(self, tmp_path: Path) -> None:
         """The refresh job's provider must be the one allowed to fetch."""
@@ -710,120 +760,195 @@ class TestMain:
                 ],
             )
 
-        assert exit_code == 0
-        assert "unavailable" in caplog.text
+        assert exit_code == 4
+        assert "did not load" in caplog.text
         assert "NO pricing feed" in caplog.text
 
 
 class TestMainHeartbeat:
-    """REFRESH_HEARTBEAT_URL pings on exit 0/1, never on exit 2 or 3."""
+    """REFRESH_HEARTBEAT_URL pings on exit 0/1, never on a failed run."""
 
-    def test_pings_on_full_success(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
+    @pytest.fixture(autouse=True)
+    def _url(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("REFRESH_HEARTBEAT_URL", "https://hc-ping.com/x")
-        provider = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(),
-        )
-        with (
-            patch.object(
-                refresh_module,
-                "CboeFredProvider",
-                return_value=provider,
-            ),
-            patch.object(refresh_module, "ping") as mock_ping,
-        ):
-            exit_code = main(["--cache-dir", str(tmp_path)])
 
-        assert exit_code == 0
-        mock_ping.assert_called_once_with(
-            "https://hc-ping.com/x",
-            label="refresh",
-        )
+    def test_pings_on_full_success(self, tmp_path: Path) -> None:
+        code, ping = _run_main(tmp_path)
 
-    def test_pings_on_partial_success(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setenv("REFRESH_HEARTBEAT_URL", "https://hc-ping.com/x")
-        provider = CboeFredProvider(
-            cache_dir=tmp_path,
-            session=_dispatching_session(
-                fail_url_substrings=frozenset({"VIXCLS"}),
-            ),
-        )
-        with (
-            patch.object(
-                refresh_module,
-                "CboeFredProvider",
-                return_value=provider,
-            ),
-            patch.object(refresh_module, "ping") as mock_ping,
-        ):
-            exit_code = main(["--cache-dir", str(tmp_path)])
+        assert code == 0
+        ping.assert_called_once_with("https://hc-ping.com/x", label="refresh")
 
-        assert exit_code == 1
-        mock_ping.assert_called_once_with(
-            "https://hc-ping.com/x",
-            label="refresh",
-        )
+    def test_pings_on_partial_success(self, tmp_path: Path) -> None:
+        code, ping = _run_main(tmp_path, fail=frozenset({"VIXCLS"}))
 
-    def test_does_not_ping_on_total_failure(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setenv("REFRESH_HEARTBEAT_URL", "https://hc-ping.com/x")
-        session = MagicMock(spec=requests.Session)
-        session.get.side_effect = requests.ConnectionError("offline")
-        provider = CboeFredProvider(cache_dir=tmp_path, session=session)
-        with (
-            patch.object(
-                refresh_module,
-                "CboeFredProvider",
-                return_value=provider,
-            ),
-            patch.object(refresh_module, "ping") as mock_ping,
-        ):
-            exit_code = main(["--cache-dir", str(tmp_path)])
+        assert code == 1
+        ping.assert_called_once_with("https://hc-ping.com/x", label="refresh")
 
-        assert exit_code == 2
-        mock_ping.assert_not_called()
+    def test_does_not_ping_on_total_failure(self, tmp_path: Path) -> None:
+        code, ping = _run_main(tmp_path, fail=frozenset({"http"}))
+
+        assert code == 2
+        ping.assert_not_called()
 
     def test_does_not_ping_on_write_unreadable_failure(
         self,
         tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Exit 3 (fetched live, nothing read back) must not ping either."""
-        monkeypatch.setenv("REFRESH_HEARTBEAT_URL", "https://hc-ping.com/x")
-        provider = CboeFredProvider(
-            cache_dir=tmp_path,
-            force_fetch=True,
-            session=_dispatching_session(),
-        )
-        with (
-            patch.object(
-                refresh_module,
-                "CboeFredProvider",
-                return_value=provider,
-            ),
-            patch.object(
-                refresh_module,
-                "verify_read_back",
-                return_value=(),
-            ),
-            patch.object(refresh_module, "ping") as mock_ping,
+        with patch.object(
+            refresh_module,
+            "verify_read_back",
+            return_value=ReadBack(()),
         ):
-            exit_code = main(["--cache-dir", str(tmp_path)])
+            code, ping = _run_main(tmp_path)
 
-        assert exit_code == 3
-        mock_ping.assert_not_called()
+        assert code == 3
+        ping.assert_not_called()
+
+
+class TestNoPricingFeedFailsTheRun:
+    """#541: a run that got no pricing feed is not a successful refresh."""
+
+    @pytest.mark.parametrize(
+        "policy",
+        [None, "program: [unclosed", "program: {}\n"],
+        ids=["absent", "not YAML", "refused"],
+    )
+    def test_a_policy_that_does_not_load(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        policy: str | None,
+    ) -> None:
+        path = tmp_path / "broken-ips.yaml"
+        if policy is not None:
+            path.write_text(policy)
+
+        with caplog.at_level(logging.ERROR):
+            code, ping = _run_main(tmp_path, "--ips-path", str(path))
+
+        assert code == 4
+        ping.assert_not_called()
+        assert "broken-ips.yaml did not load" in caplog.text
+        manifest = json.loads(
+            (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).read_text(),
+        )
+        assert "vix" in manifest["series"]
+
+    @pytest.mark.parametrize(
+        "needle",
+        [_CHAIN_HOST, "id=DGS1"],
+        ids=["no chain", "no rate"],
+    )
+    def test_a_feed_series_that_did_not_arrive(
+        self,
+        tmp_path: Path,
+        needle: str,
+    ) -> None:
+        code, ping = _run_main(tmp_path, fail=frozenset({needle}))
+
+        assert code == 4
+        ping.assert_not_called()
+        assert (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).exists()
+
+    def test_nothing_at_all_is_still_the_total_failure(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        code, _ = _run_main(
+            tmp_path,
+            "--ips-path",
+            str(tmp_path / "missing.yaml"),
+            fail=frozenset({"http"}),
+        )
+
+        assert code == 2
+
+
+#: Contracts the synthetic chain does, and does not, list.
+_LISTED = (4_000.0, "2027-12-17")
+_UNLISTED = (1_234.0, "2027-12-17")
+_LAPSED = (1_234.0, "2020-01-17")
+
+
+class TestAChainThatListsNoHeldContract:
+    """#542: a chain that cannot price the book is not a refresh."""
+
+    def test_none_listed_fails_and_counts_them(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        _hold(tmp_path, _UNLISTED, (1_235.0, "2027-12-17"))
+
+        with caplog.at_level(logging.WARNING):
+            code, ping = _run_main(tmp_path)
+
+        assert code == 5
+        ping.assert_not_called()
+        assert "2 of 2 held contracts are not listed" in caplog.text
+        assert "lists none of the held contracts" in caplog.text
+        # Everything else was still done.
+        assert (tmp_path / "exports" / "chain-history").exists()
+        assert (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).exists()
+
+    def test_all_listed_is_unchanged(self, tmp_path: Path) -> None:
+        _hold(tmp_path, _LISTED)
+
+        code, ping = _run_main(tmp_path)
+
+        assert code == 0
+        ping.assert_called_once()
+
+    def test_some_listed_is_a_warning_with_the_count(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        _hold(tmp_path, _LISTED, _UNLISTED)
+
+        with caplog.at_level(logging.WARNING):
+            code, ping = _run_main(tmp_path)
+
+        assert code == 0
+        ping.assert_called_once()
+        assert "1 of 2 held contracts are not listed" in caplog.text
+
+    def test_an_expired_lot_is_not_looked_for(self, tmp_path: Path) -> None:
+        _hold(tmp_path, _LAPSED)
+
+        code, _ = _run_main(tmp_path)
+
+        assert code == 0
+
+    def test_an_expired_lot_does_not_hide_that_none_is_listed(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        _hold(tmp_path, _LAPSED, _UNLISTED)
+
+        code, _ = _run_main(tmp_path)
+
+        assert code == 5
+
+    @pytest.mark.parametrize(
+        "book",
+        [None, "not json", "{}", '{"positions": []}'],
+        ids=["absent", "not JSON", "no positions key", "empty"],
+    )
+    def test_a_book_that_cannot_be_checked_is_not_fatal(
+        self,
+        tmp_path: Path,
+        book: str | None,
+    ) -> None:
+        if book is not None:
+            (tmp_path / "exports").mkdir()
+            (tmp_path / "exports" / "program_state.json").write_text(book)
+
+        code, ping = _run_main(tmp_path)
+
+        assert code == 0
+        ping.assert_called_once()
 
 
 class TestMainUnexpectedFailure:
@@ -890,25 +1015,6 @@ class TestMainUnexpectedFailure:
 
         assert exit_code == 2
         mock_ping.assert_not_called()
-
-
-_EXAMPLE_IPS = Path(__file__).parents[2] / "config" / "ips.example.yaml"
-
-
-def _factory(session: MagicMock):
-    """Stand in for ``CboeFredProvider(...)`` with the fake session wired."""
-
-    def build(**kwargs: Any) -> CboeFredProvider:
-        return CboeFredProvider(session=session, **kwargs)
-
-    return build
-
-
-def _ips_with_chain(tmp_path: Path) -> Path:
-    """The shipped example policy, which feeds the program."""
-    path = tmp_path / "ips-chain.yaml"
-    path.write_text(_EXAMPLE_IPS.read_text())
-    return path
 
 
 class TestPricingFeedSeries:
@@ -1055,8 +1161,8 @@ class TestPricingFeedSeries:
             skew_lookback_days=1260,
         )
 
-        assert {"chain", "rate"} <= set(verified)
-        assert len(verified) == len(live)
+        assert {"chain", "rate"} <= set(verified.verified)
+        assert len(verified.verified) == len(live)
 
 
 class TestUnexpectedFaultInOneSeries:
@@ -1108,7 +1214,7 @@ class TestUnexpectedFaultInOneSeries:
 
         def build(**kwargs: Any) -> CboeFredProvider:
             provider = real(**kwargs)
-            provider.get_rate = MagicMock(  # type: ignore[method-assign]
+            provider.get_spot = MagicMock(  # type: ignore[method-assign]
                 side_effect=IndexError("list index out of range"),
             )
             return provider
@@ -1133,30 +1239,12 @@ class TestUnexpectedFaultInOneSeries:
         manifest = json.loads(
             (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).read_text(),
         )
-        assert "rate" not in manifest["series"]
+        assert "spot" not in manifest["series"]
         assert "chain" in manifest["series"]
 
 
 class TestMainPricingFeed:
     """main() with and without a policy file."""
-
-    @pytest.fixture(autouse=True)
-    def _token(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("MARKETDATA_TOKEN", "test-token")
-
-    @pytest.fixture(autouse=True)
-    def _pinned_session(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Ask for the synthetic chain's own session, whatever today is.
-
-        Its expiries are fixed dates, and the daily chain record keeps only
-        those within three years of the session asked for.
-        """
-        for module in (_chain_module, _cfp_module):
-            monkeypatch.setattr(
-                module,
-                "latest_closed_session",
-                lambda _now: SESSION,
-            )
 
     def _run(
         self,
@@ -1278,7 +1366,7 @@ class TestMainPricingFeed:
     ) -> None:
         exit_code = self._run(tmp_path, tmp_path / "no-ips.yaml")
 
-        assert exit_code == 0
+        assert exit_code == 4
         assert not (tmp_path / "cache" / "mdchain_SPX.json").exists()
         assert not (tmp_path / "cache" / "rate_DGS1.json").exists()
         assert not (tmp_path / "exports" / "chain-history").exists()
@@ -1315,7 +1403,7 @@ class TestMainPricingFeed:
         assert exit_code == 0
         assert "chain history" in caplog.text
 
-    def test_a_chain_failure_is_a_partial_run_that_still_pings(
+    def test_a_chain_failure_fails_the_run_and_records_nothing(
         self,
         tmp_path: Path,
     ) -> None:
@@ -1341,8 +1429,8 @@ class TestMainPricingFeed:
                 ],
             )
 
-        assert exit_code == 1
-        ping.assert_called_once()
+        assert exit_code == 4
+        ping.assert_not_called()
         assert not (tmp_path / "exports" / "chain-history").exists()
 
 
