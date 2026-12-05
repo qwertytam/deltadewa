@@ -2665,7 +2665,7 @@ pricing inputs", and RUNBOOK §4.1.
 
 ## Batch 9c — the quarterly operator (3.0.0)
 
-**Status: built; 3.0.0 not yet released; partner test not yet run.** The
+**Status: built and released as 3.0.0; partner test not yet run.** The
 release follows `docs/RELEASING.md` and RUNBOOK §9. The design is `docs/quarterly-operator.md`, whose "As built" notes record where
 the build differs.
 
@@ -2676,7 +2676,7 @@ the build differs.
 | 9c.4 | One action queue and its headline | #550 |
 | 9c.5 | Verdict first, one vocabulary, quieter pages | #551 |
 | 9c.6 | The breach ladder, the quarterly review, policy without code defaults | #553 |
-| 9c.7 | The checklist (`docs/quarterly-review.md`), cold read, partner test | this one |
+| 9c.7 | The checklist (`docs/quarterly-review.md`), cold read, partner test | #559 |
 
 ### Cold read (9c.7, 2026-12-04)
 

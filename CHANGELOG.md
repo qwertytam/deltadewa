@@ -17,13 +17,21 @@ history for that record instead.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [3.0.0] - 2026-12-04
+
+**Breaking:** `config/ips.yaml` has to be edited and the saved files
+converted before this version is deployed: RUNBOOK §9, "Upgrading 2.x to
+3.0.0".
+
 Part A of the quarterly-operator design (`docs/quarterly-operator.md`): the
 pricing feed prices the program. Part B's first step, 9c.4: one action queue
 says what needs doing, on both pages and in the digest, and its headline is
 the digest's subject. Its second, 9c.5: verdict first, one set of words, and
 quieter default pages. Its third, 9c.6: a standing breach asks for a recorded
 decision, a quarterly review records it, and the last policy values move into
-`ips.yaml`. 9c.7 corrects the review's checklist. **Upgrading from 2.x** is RUNBOOK §9, "Upgrading 2.x to 3.0.0".
+`ips.yaml`. 9c.7 corrects the review's checklist.
 
 ### Old prices said where they are read (#554)
 
@@ -203,8 +211,8 @@ decision, a quarterly review records it, and the last policy values move into
   as an emergency tool in a closed disclosure.
 - **Breaking: the saved files change format.** A saved or hand-written book
   now has a `book:` section and no market input, and is refused if it names
-  one. Position history records and weekly snapshots change too. **Before the
-  first digest:** run `python -m deltadewa.upgrade_to_3` (dry run), then with
+  one. Position history records and weekly snapshots change too. **Before the new
+  version is started:** run `python -m deltadewa.upgrade_to_3` (dry run), then with
   `--write`, which backs the files up and checks each one loads (RUNBOOK §9).
 - **Breaking: `ips.yaml` keys.** Removed: `pricing_inputs`,
   `pricing_feed.adopt`, `pricing_feed.chain_source` and
@@ -1347,7 +1355,8 @@ Phase 1 close-out and the start of Phase 2, tagged together:
 - **M2.2 — Dash skeleton + shared layer** (#212) — the two-page app
   scaffold and `state.ProgramState`. Observation provenance (#213).
 
-[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/qwertytam/deltadewa/compare/v2.0.1...v3.0.0
 [2.0.1]: https://github.com/qwertytam/deltadewa/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/qwertytam/deltadewa/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/qwertytam/deltadewa/compare/v0.11.0...v1.0.0

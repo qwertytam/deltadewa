@@ -139,7 +139,7 @@ IPS schedule: 2 step(s) defined.
 
 
 ---
-Running v2.0.1
+Running v3.0.0
 Dashboard: bookmark this program's own /monitor page — ask the operator for the address if you don't already have it saved.
 No digest for two weeks usually means the system itself is down, not a quiet market — see the continuity annex: https://qwertytam.github.io/deltadewa-handbook/part-7/continuity-planning/
 Do this — something needs a decision or an action, by its date where one is shown.
