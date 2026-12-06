@@ -59,7 +59,7 @@ def recorded_counts(
 
 def assess_program_history(
     state: ProgramState,
-    ips_config: IpsConfig,
+    ips_config: IpsConfig | None,
     *,
     today: date,
     snapshots: Sequence[SnapshotRecord],
@@ -68,7 +68,8 @@ def assess_program_history(
 
     Args:
         state: The loaded program state.
-        ips_config: The program's policy, for the late-mark limit.
+        ips_config: The program's policy, for the late-mark limit; without
+            one, a late mark is not graded and every other condition is.
         today: The program's day.
         snapshots: Every weekly snapshot written so far.
 
@@ -84,7 +85,11 @@ def assess_program_history(
         positions=state.record.legs,
         recorded=recorded_counts(snapshots),
         today=today,
-        mark_late_after_days=ips_config.history.mark_late_after_days,
+        mark_late_after_days=(
+            None
+            if ips_config is None
+            else ips_config.history.mark_late_after_days
+        ),
     )
 
 

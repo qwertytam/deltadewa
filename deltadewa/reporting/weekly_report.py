@@ -631,12 +631,10 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         carry_since=carry_since,
         cumulative_carry_cost=cumulative_carry_cost,
     )
-    diff = _diff_or_say(prior_snapshot, snapshot)
-
     return WeeklyDigest(
         report=enriched_report,
         snapshot=snapshot,
-        diff=diff,
+        diff=_diff_or_say(prior_snapshot, snapshot),
         queue=queue,
         roll_legs=roll_legs,
         weekly_carry_cost=weekly_carry_cost,

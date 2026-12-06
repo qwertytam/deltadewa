@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from deltadewa.analysis.history_health import (
+    DAMAGING,
     DEGRADING,
     HistoryCondition,
     assess_history,
@@ -263,6 +264,48 @@ class TestLateAndGap:
         assert _conditions(health) == [HistoryCondition.GAP]
         assert "2026-03-02" in health.findings[0].detail
         assert not health.degraded
+
+    def test_without_a_policy_lateness_is_not_graded(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        """The backup's check runs with no policy; nothing stands in."""
+        _started(store, OPENED, date(2026, 3, 30))
+        health = assess_history(
+            store.inspect(),
+            positions=(_lot("A", 2),),  # type: ignore[arg-type]
+            recorded=None,
+            today=date(2026, 6, 1),
+            mark_late_after_days=None,
+        )
+        assert health.findings == ()
+
+
+class TestDamaged:
+    """Whether a backup taken now would replace a good copy with a bad one."""
+
+    def test_an_unreadable_file_is_damage(self, store: HistoryStore) -> None:
+        _started(store, OPENED)
+        store.events_path.write_text("not json\n", encoding="utf-8")
+        assert _assess(store, today=OPENED).damaged
+
+    def test_a_late_mark_degrades_but_is_no_damage(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        health = _assess(store, today=date(2026, 3, 13))
+        assert health.degraded
+        assert not health.damaged
+
+
+def test_the_damaging_set_is_the_documented_one() -> None:
+    assert {
+        HistoryCondition.UNREADABLE,
+        HistoryCondition.LOST,
+        HistoryCondition.DUPLICATE,
+    } == DAMAGING
+    assert DAMAGING <= DEGRADING
 
 
 def test_the_degrading_set_is_the_documented_one() -> None:

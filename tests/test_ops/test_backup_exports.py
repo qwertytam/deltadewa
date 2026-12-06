@@ -110,6 +110,24 @@ def _default_age_recipients_file() -> Path:
     return _default_age_identity()[1]
 
 
+@functools.cache
+def _history_check(exit_code: int) -> Path:
+    """A stand-in for ``history_cli check`` that exits *exit_code*.
+
+    9d.3 (#445): the script checks the position history before archiving
+    it, through the jobs container. No test here runs docker, so every
+    ``_run()`` injects this, exiting 0 (a whole history) unless a test asks
+    otherwise through ``extra_env``.
+    """
+    stub = Path(tempfile.mkdtemp(prefix="deltadewa-history-check-")) / "check"
+    stub.write_text(
+        f"#!/usr/bin/env bash\necho 'history_cli: stub {exit_code}'\n"
+        f"exit {exit_code}\n",
+    )
+    stub.chmod(0o755)
+    return stub
+
+
 def _default_age_key_file() -> Path:
     return _default_age_identity()[0]
 
@@ -123,6 +141,7 @@ def _run(
         **os.environ,
         "DELTADEWA_REPO_DIR": str(repo_dir),
         "BACKUP_AGE_RECIPIENTS_FILE": str(_default_age_recipients_file()),
+        "BACKUP_HISTORY_CHECK": str(_history_check(0)),
         # GitHub-hosted Actions runners ship an unconditional
         # `safe.directory = *` in the SYSTEM git config
         # (/etc/gitconfig) — confirmed by inspecting a live runner —
@@ -418,6 +437,72 @@ class TestBackupHeartbeat:
         assert result.returncode == 0, result.stderr
         assert "pushed" in result.stdout
         assert "heartbeat ping failed" in result.stderr
+
+
+class TestTheHistoryIsCheckedBeforeArchiving:
+    """9d.3 (#445): a damaged history keeps the last good archive."""
+
+    def test_a_degraded_but_whole_history_is_backed_up(
+        self,
+        tmp_path: Path,
+        heartbeat_server: tuple[str, list[str]],
+    ) -> None:
+        url, received = heartbeat_server
+        repo_dir, remote = _seeded_exports(tmp_path)
+
+        result = _run(
+            repo_dir,
+            remote,
+            {
+                "BACKUP_HEARTBEAT_URL": url,
+                "BACKUP_HISTORY_CHECK": str(_history_check(1)),
+            },
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert "pushed" in result.stdout
+        assert received == ["/ping"]
+
+    def test_the_default_check_is_history_cli_in_the_jobs_container(
+        self,
+    ) -> None:
+        """The stub stands in for this command; it must stay the real one."""
+        script = _SCRIPT.read_text(encoding="utf-8")
+        assert "docker compose run --rm --no-deps -T jobs" in script
+        assert "python -m deltadewa.history_cli check" in script
+
+    @pytest.mark.parametrize(
+        ("exit_code", "said"),
+        [(2, "is damaged"), (125, "could not be checked (exit 125)")],
+    )
+    def test_damage_or_no_check_keeps_the_last_archive_and_does_not_ping(
+        self,
+        tmp_path: Path,
+        heartbeat_server: tuple[str, list[str]],
+        exit_code: int,
+        said: str,
+    ) -> None:
+        url, received = heartbeat_server
+        repo_dir, remote = _seeded_exports(tmp_path)
+        first = _run(repo_dir, remote)
+        assert first.returncode == 0, first.stderr
+        pushed = _git("rev-parse", "main", cwd=remote).stdout
+        (repo_dir / "exports" / "program_state.json").write_text("{}")
+
+        result = _run(
+            repo_dir,
+            remote,
+            {
+                "BACKUP_HEARTBEAT_URL": url,
+                "BACKUP_HISTORY_CHECK": str(_history_check(exit_code)),
+            },
+        )
+
+        assert result.returncode == 1
+        assert said in result.stderr
+        assert "keeping the last good archive" in result.stderr
+        assert received == []
+        assert _git("rev-parse", "main", cwd=remote).stdout == pushed
 
 
 class TestCleanTreeHeartbeatVerification:

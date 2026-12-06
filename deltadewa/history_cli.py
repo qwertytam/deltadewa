@@ -5,6 +5,7 @@ Run inside the ``jobs`` container, like the other cron entry points::
     python -m deltadewa.history_cli init     # start the history now
     python -m deltadewa.history_cli mark     # take today's mark
     python -m deltadewa.history_cli status   # what is recorded, and breaks
+    python -m deltadewa.history_cli check    # is the history whole (9d.3)
 
 ``init`` writes the **opening mark**: the book as it stands, priced once,
 which every later period is measured from. Nothing before it is known, and
@@ -20,6 +21,16 @@ silently restarted the history on the next Monday.
 wants recorded, e.g. a quarter-end. At most one mark per program date:
 a second on the same day keeps the first, because a boundary mark is
 computed once and reused, never recomputed.
+
+``check`` grades the history as ``/health`` does
+(:mod:`deltadewa.analysis.history_health`) and says each finding. Its exit
+code is what the nightly backup reads (``ops/backup-exports.sh``): ``0``
+nothing degrades; ``1`` something degrades but every file is whole (a late
+mark, a lot the history does not explain), so the backup still runs; ``2`` a
+file is unreadable, lost records or holds one twice, so the backup keeps the
+last good archive rather than replace it with this one. It needs no policy:
+without ``ips.yaml`` only the late-mark grade is left out, because a policy
+fault must not stop the backup.
 """
 
 from __future__ import annotations
@@ -28,6 +39,7 @@ import argparse
 import logging
 import sys
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -37,14 +49,16 @@ from deltadewa.analysis.realized_carry import (
     reconcile_book,
     since_inception,
 )
-from deltadewa.clock import program_now
+from deltadewa.analysis.vocabulary import say
+from deltadewa.clock import program_now, program_trading_date
 from deltadewa.marketdata import read_only_provider_for
 from deltadewa.portfolio.history import BookMark, MarkInput, mark_book
+from deltadewa.reporting.history_check import assess_program_history
+from deltadewa.reporting.weekly_snapshot import load_snapshot_history
 from deltadewa.state import ProgramState
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import date
 
 _DEFAULT_EXPORT_DIR: Final = Path("exports")
 _DEFAULT_IPS_PATH: Final = Path("config/ips.yaml")
@@ -53,6 +67,8 @@ _INIT_COMMAND: Final = "python -m deltadewa.history_cli init"
 
 _EXIT_OK: Final = 0
 _EXIT_REFUSED: Final = 1
+_EXIT_DEGRADED: Final = 1
+_EXIT_DAMAGED: Final = 2
 
 
 @dataclass(frozen=True)
@@ -237,11 +253,49 @@ def _status_lines(state: ProgramState) -> list[str]:
     return lines
 
 
+def _check(state: ProgramState, export_dir: Path) -> int:
+    """Say every finding about the history; return the backup's exit code."""
+    policy = state.ips_config
+    health = assess_program_history(
+        state,
+        policy,
+        today=program_trading_date(
+            policy.program.timezone if policy is not None else None,
+        ).date(),
+        snapshots=load_snapshot_history(export_dir, before=date.max),
+    )
+    if health is None:  # pragma: no cover - load() always attaches a store
+        print("history_cli: no history store")
+        return _EXIT_DAMAGED
+    for finding in health.findings:
+        where = f" in {finding.file}" if finding.file else ""
+        print(f"history_cli: {say(finding.condition)}{where}: {finding.detail}")
+    if policy is None:
+        print(
+            "history_cli: no policy loaded, so whether a mark is late is "
+            "not checked",
+        )
+    if health.damaged:
+        print(
+            "history_cli: a history file is not whole; restore it from the "
+            "offsite backup (RUNBOOK §7)",
+        )
+        return _EXIT_DAMAGED
+    if health.degraded:
+        return _EXIT_DEGRADED
+    if not health.findings:
+        print("history_cli: the position history is whole and up to date")
+    return _EXIT_OK
+
+
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Start, mark and inspect the position history.",
     )
-    parser.add_argument("command", choices=("init", "mark", "status"))
+    parser.add_argument(
+        "command",
+        choices=("init", "mark", "status", "check"),
+    )
     parser.add_argument(
         "--export-dir",
         type=Path,
@@ -262,7 +316,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         ``0`` on success; ``1`` when ``init`` is refused because the
-        history has already started, or no mark could be taken.
+        history has already started, or no mark could be taken. ``check``
+        returns ``0``, ``1`` or ``2`` as the module docstring says.
 
     """
     logging.basicConfig(level=logging.INFO)
@@ -275,6 +330,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "status":
         print("\n".join(_status_lines(state)))
         return _EXIT_OK
+    if args.command == "check":
+        return _check(state, args.export_dir)
     if args.command == "init":
         store = state.history
         start = store.history_start if store is not None else None

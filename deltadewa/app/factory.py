@@ -93,6 +93,31 @@ def _history_payload(health: HistoryHealth) -> dict[str, Any]:
     }
 
 
+def _history_check(
+    cache: HistoryHealthCache,
+    state: ProgramState,
+    ips_config: IpsConfig | None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Return ``/health``'s ``history`` object and ``history_error``.
+
+    A finding that degrades joins ``degraded`` (the rule is in
+    ``health_checks.py``'s docstring); a raise in assessing is named in the
+    error, and degrades too. Both are ``None`` without a policy or a store.
+    """
+    if ips_config is None:
+        return None, None
+    try:
+        health = cache.read(
+            state,
+            ips_config,
+            today=program_trading_date(ips_config.program.timezone).date(),
+        )
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("History assessment failed for /health")
+        return None, f"{type(exc).__name__}: {exc}"
+    return (None if health is None else _history_payload(health)), None
+
+
 def _market_data_payload(environment: MarketEnvironment) -> dict[str, Any]:
     """Build ``/health``'s ``market_data`` object.
 
@@ -569,28 +594,15 @@ def create_app(
         # all-failing table, matching how market_data_payload/
         # pricing_payload stay None above.
         # 9d.3 (#445): the position history, guarded like the two blocks
-        # around it. A finding that degrades (the rule is in
-        # health_checks.py's docstring) joins "degraded"; a raise here is
-        # named, and degrades too.
-        history_payload: dict[str, Any] | None = None
-        history_error: str | None = None
-        history_degraded = False
-        if ips_config is not None:
-            try:
-                health = history_cache.read(
-                    state,
-                    ips_config,
-                    today=program_trading_date(
-                        ips_config.program.timezone,
-                    ).date(),
-                )
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                _logger.exception("History assessment failed for /health")
-                history_error = f"{type(exc).__name__}: {exc}"
-            else:
-                if health is not None:
-                    history_degraded = health.degraded
-                    history_payload = _history_payload(health)
+        # around it (the rule is in health_checks.py's docstring).
+        history_payload, history_error = _history_check(
+            history_cache,
+            state,
+            ips_config,
+        )
+        history_degraded = bool(
+            history_payload is not None and history_payload["degraded"],
+        )
 
         boot_wiring_error: str | None = None
         wiring_status = "degraded"

@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from deltadewa.portfolio.book_record import LegRecord
 
 __all__ = [
+    "DAMAGING",
     "DEGRADING",
     "HistoryCondition",
     "HistoryFinding",
@@ -75,6 +76,16 @@ DEGRADING: Final = frozenset(
         HistoryCondition.DUPLICATE,
         HistoryCondition.UNEXPLAINED,
         HistoryCondition.MARK_LATE,
+    },
+)
+
+#: The conditions under which the files themselves are not whole, so a
+#: backup taken now would replace the last good copy with a damaged one.
+DAMAGING: Final = frozenset(
+    {
+        HistoryCondition.UNREADABLE,
+        HistoryCondition.LOST,
+        HistoryCondition.DUPLICATE,
     },
 )
 
@@ -122,6 +133,11 @@ class HistoryHealth:
         """The findings that degrade, in order."""
         return tuple(f for f in self.findings if f.degrades)
 
+    @property
+    def damaged(self) -> bool:
+        """Whether a history file is not whole (see :data:`DAMAGING`)."""
+        return any(f.condition in DAMAGING for f in self.findings)
+
 
 def assess_history(
     loaded: HistoryLoad,
@@ -129,7 +145,7 @@ def assess_history(
     positions: Sequence[LegRecord],
     recorded: HistoryRecords | None,
     today: date,
-    mark_late_after_days: int,
+    mark_late_after_days: int | None,
 ) -> HistoryHealth:
     """Grade what reading the history found.
 
@@ -141,7 +157,11 @@ def assess_history(
             before counts were kept): records lost before then cannot be
             seen.
         today: The program date of the reading.
-        mark_late_after_days: ``history.mark_late_after_days``.
+        mark_late_after_days: ``history.mark_late_after_days``, or
+            ``None`` with no policy loaded: then whether a mark is late, or
+            two are too far apart, is not graded (the backup's check runs
+            without a policy, because a policy fault must not stop the
+            backup).
 
     Returns:
         Every finding, in the order: unreadable, lost, duplicate,
@@ -188,6 +208,8 @@ def assess_history(
                     "(history_cli init)",
                 ),
             )
+        return HistoryHealth(tuple(findings))
+    if mark_late_after_days is None:
         return HistoryHealth(tuple(findings))
     newest = marks[-1].mark_date
     age = (today - newest).days
