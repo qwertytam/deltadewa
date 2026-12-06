@@ -1,13 +1,13 @@
 """The required policy sections, for tests that build an IPS by hand.
 
 Since 2.0.0 (#527) ``market_environment``, ``sizing``, ``vega``,
-``maturity_buckets`` and ``maturity_selection`` have no code defaults, and
-3.0.0 adds ``review``, ``breach_escalation`` and ``pricing_feed``: an
-``IpsConfig`` needs them all. These are the values the sections
-defaulted to before, so a test written against those numbers keeps them. Vary
-one with ``dataclasses.replace``. A test that reads a file uses
-``config/ips.example.yaml``, whose values are the same except for its
-``data_ttl_minutes``.
+``maturity_buckets`` and ``maturity_selection`` have no code defaults,
+3.0.0 adds ``review``, ``breach_escalation`` and ``pricing_feed``, and
+4.0.0 adds ``history`` (#445): an ``IpsConfig`` needs them all. These are
+the values the sections defaulted to before, so a test written against
+those numbers keeps them. Vary one with ``dataclasses.replace``. A test
+that reads a file uses ``config/ips.example.yaml``, whose values are the
+same except for its ``data_ttl_minutes``.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Any
 
 from deltadewa.ips_config import (
     IpsBreachEscalation,
+    IpsHistory,
     IpsMarketEnvironment,
     IpsMaturityBuckets,
     IpsMaturitySelection,
@@ -52,6 +53,7 @@ BREACH_ESCALATION = IpsBreachEscalation(
     decision_needed_after_weeks=3,
     rearm_worsening_pct_of_edge=25.0,
 )
+HISTORY = IpsHistory(mark_late_after_days=10)
 PRICING_FEED = IpsPricingFeed(
     rate_series="DGS1",
     feed_down_after_sessions=3,
@@ -94,6 +96,7 @@ SECTIONS_YAML: dict[str, dict[str, Any]] = {
         "decision_needed_after_weeks": 3,
         "rearm_worsening_pct_of_edge": 25.0,
     },
+    "history": {"mark_late_after_days": 10},
     "pricing_feed": {
         "rate_series": "DGS1",
         "feed_down_after_sessions": 3,
@@ -123,6 +126,7 @@ def policy_sections(**overrides: object) -> dict[str, Any]:
         "vega": VEGA,
         "review": REVIEW,
         "breach_escalation": BREACH_ESCALATION,
+        "history": HISTORY,
         "pricing_feed": PRICING_FEED,
         "maturity_buckets": MATURITY_BUCKETS,
         "maturity_selection": MATURITY_SELECTION,

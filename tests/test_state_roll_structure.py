@@ -408,7 +408,7 @@ def test_a_rolled_spread_reconciles_against_the_book(
     """Opening mark plus the rolled spread's four fills explains the book."""
     long_leg, short_leg = _spread(state)
     history = _history(state)
-    assert take_mark(state, written_by="test").written
+    assert take_mark(state, written_by="test", opening=True).written
 
     state.roll_structure(
         _legs(long_leg, short_leg),

@@ -436,7 +436,8 @@ def parse_open(
     "price not captured", and a trade entered through this form is entered
     *as* a fill, so a blank fee is refused rather than recorded as zero. A
     lot already held, with no trade to record, comes in through the
-    importer, which starts the history at an opening mark.
+    importer, and enters the history at ``history_cli init``'s opening
+    mark.
 
     Returns:
         The order, and the trade date (``None`` for today's program date).

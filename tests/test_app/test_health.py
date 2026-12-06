@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 
 import pytest
@@ -509,3 +511,159 @@ class TestBootWiring:
 
         assert response.status_code == 200
         assert response.get_json()["status"] == "degraded"
+
+
+class TestHistory:
+    """9d.3 (#445): /health grades the position history."""
+
+    def _client(self, tmp_path: Path) -> object:
+        """Build the app as ``wsgi.py`` does: the state's own policy."""
+        _write_matching_manifest(tmp_path)
+        state = _fully_wired_state(tmp_path)
+        app = create_app(
+            state=state,
+            market_data=_fresh_provider(),
+            ips_config=state.ips_config,
+        )
+        return app.server.test_client()
+
+    def test_a_history_not_started_leaves_status_ok(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        client = self._client(tmp_path)
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "ok"
+        assert payload["history"]["degraded"] is False
+        assert [f["condition"] for f in payload["history"]["findings"]] == [
+            "NOT STARTED",
+        ]
+        assert payload["history_error"] is None
+
+    def test_an_unreadable_marks_file_degrades_status_and_names_it(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        client = self._client(tmp_path)
+        history = tmp_path / "history"
+        history.mkdir(exist_ok=True)
+        (history / "marks.jsonl").write_text("{not json\n", encoding="utf-8")
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "degraded"
+        assert payload["history"]["degraded"] is True
+        finding = payload["history"]["findings"][0]
+        assert finding["condition"] == "UNREADABLE"
+        assert finding["file"] == "marks.jsonl"
+        assert finding["degrades"] is True
+
+    def test_a_change_to_a_file_is_seen_on_the_next_request(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        client = self._client(tmp_path)
+        assert client.get("/health").get_json()["status"] == "ok"  # type: ignore[attr-defined]
+        history = tmp_path / "history"
+        history.mkdir(exist_ok=True)
+        (history / "marks.jsonl").write_text("{not json\n", encoding="utf-8")
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "degraded"
+
+    def test_a_snapshot_that_could_not_be_read_is_said_and_does_not_degrade(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        client = self._client(tmp_path)
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        (weekly / "snapshot-torn.json").write_text("{")
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "ok"
+        assert payload["history"]["degraded"] is False
+        skipped = [
+            f
+            for f in payload["history"]["findings"]
+            if f["condition"] == "SNAPSHOT SKIPPED"
+        ]
+        assert [f["file"] for f in skipped] == ["snapshot-torn.json"]
+        assert skipped[0]["degrades"] is False
+
+    def test_a_snapshot_damaged_in_place_is_seen_on_the_next_request(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """The directory's own time does not move when a file is rewritten."""
+        client = self._client(tmp_path)
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        path = weekly / "snapshot-w.json"
+        path.write_text("{}")
+        first = client.get("/health").get_json()  # type: ignore[attr-defined]
+        assert [f["condition"] for f in first["history"]["findings"]].count(
+            "SNAPSHOT SKIPPED",
+        ) == 1
+
+        path.write_text("{} " * 10)
+
+        again = client.get("/health").get_json()  # type: ignore[attr-defined]
+        assert again["history"]["findings"][-1]["file"] == "snapshot-w.json"
+
+    @pytest.mark.skipif(
+        os.geteuid() == 0,
+        reason="root reads a file whatever its mode",
+    )
+    def test_a_snapshot_made_unreadable_in_place_is_seen(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A chmod moves neither the file's size nor its modification time."""
+        from tests.test_reporting.test_weekly_snapshot import _snapshot
+
+        client = self._client(tmp_path)
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        path = weekly / "snapshot-w.json"
+        path.write_text(json.dumps(_snapshot().to_json_dict()))
+        first = client.get("/health").get_json()  # type: ignore[attr-defined]
+        assert not any(
+            f["condition"] == "SNAPSHOT SKIPPED"
+            for f in first["history"]["findings"]
+        )
+
+        path.chmod(0o000)
+        try:
+            again = client.get("/health").get_json()  # type: ignore[attr-defined]
+        finally:
+            path.chmod(0o600)
+
+        assert any(
+            f["condition"] == "SNAPSHOT SKIPPED"
+            for f in again["history"]["findings"]
+        )
+
+    def test_a_raise_in_the_assessment_is_named_and_degrades(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def _boom(*_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(
+            "deltadewa.reporting.history_check.assess_program_history",
+            _boom,
+        )
+        client = self._client(tmp_path)
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "degraded"
+        assert payload["history"] is None
+        assert payload["history_error"] == "RuntimeError: boom"

@@ -123,6 +123,7 @@ from deltadewa.analysis.roll_planner import (
     leg_reason,
     unplanned_note,
 )
+from deltadewa.analysis.runs import WEEK_DAYS
 from deltadewa.analysis.vocabulary import (
     legend_lines,
     roll_word,
@@ -141,6 +142,7 @@ from deltadewa.reporting.email_smtp import (
     send_email,
 )
 from deltadewa.reporting.headline_numbers import build_headline_numbers
+from deltadewa.reporting.history_check import recorded_counts
 from deltadewa.reporting.program_report import (
     HTML_STYLE,
     ProgramReport,
@@ -158,7 +160,7 @@ from deltadewa.reporting.weekly_snapshot import (
     SnapshotDiff,
     WeeklySnapshot,
     diff_snapshots,
-    load_snapshot_history,
+    read_snapshot_history,
     snapshot_dir,
     snapshot_from_report,
 )
@@ -169,6 +171,7 @@ if TYPE_CHECKING:
 
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
+    from deltadewa.history_store import HistoryRecords
     from deltadewa.ips_config import IpsConfig, IpsTriggers
     from deltadewa.reporting.headline_numbers import HeadlineNumber
 
@@ -485,6 +488,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
     realized: RealizedCarrySection | None = None,
     ips_triggers: IpsTriggers | None = None,
     numbers: Sequence[HeadlineNumber] = (),
+    history_records: HistoryRecords | None = None,
 ) -> WeeklyDigest:
     """Pure assembly: report + roll records + history -> a WeeklyDigest.
 
@@ -618,6 +622,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
             else _recorded_roll_now_keys(roll_records, ips_triggers, as_of)
         ),
         expired_leg_count=_expired_leg_count(roll_records),
+        history_records=history_records,
         rally_status=(
             rally.status.value
             if rally is not None
@@ -627,12 +632,10 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         carry_since=carry_since,
         cumulative_carry_cost=cumulative_carry_cost,
     )
-    diff = diff_snapshots(prior_snapshot, snapshot)
-
     return WeeklyDigest(
         report=enriched_report,
         snapshot=snapshot,
-        diff=diff,
+        diff=_diff_or_say(prior_snapshot, snapshot),
         queue=queue,
         roll_legs=roll_legs,
         weekly_carry_cost=weekly_carry_cost,
@@ -850,6 +853,77 @@ def _aged_line(digest: WeeklyDigest) -> str | None:
     return None if mark is None else f"These figures are read {mark}."
 
 
+def _history_counts(
+    state: ProgramState,
+    history: Sequence[WeeklySnapshot],
+) -> HistoryRecords | None:
+    """Count the history's records for this week's snapshot, never raising.
+
+    Counted after this week's mark, so next week's check compares against
+    what the files held once it was written, and never lower than the last
+    snapshot's: a loss is named every week until the file is restored, not
+    once (#445). A history directory the job cannot read costs the snapshot
+    its counts (``None``, "not recorded"), never the digest or its heartbeat.
+    """
+    if state.history is None:
+        return None
+    try:
+        return state.history.count_records().high_water(
+            recorded_counts(history),
+        )
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("weekly_report: counting the history FAILED")
+        return None
+
+
+def _diff_or_say(
+    prior: WeeklySnapshot | None,
+    current: WeeklySnapshot,
+) -> SnapshotDiff:
+    """Compare this week with the prior snapshot; a raise is said, not sent.
+
+    9d.3 (#548): a snapshot that loads but cannot be compared costs the
+    digest its "What changed" lines, never the digest, and is never read as
+    a quiet week.
+    """
+    try:
+        return diff_snapshots(prior, current)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("weekly_report: comparing snapshots FAILED")
+        return SnapshotDiff(
+            is_first_run=prior is None,
+            prior_as_of=None if prior is None else prior.as_of,
+            crossings=(),
+            material_moves=(),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+
+
+def _compared_against(diff: SnapshotDiff, as_of: date) -> str:
+    """Name the snapshot compared against, and how far back when not a week.
+
+    A missing week (a digest that did not run, or a snapshot that could not
+    be read) makes the comparison span more than one week; the reader is
+    told so rather than reading it as last week's change (9d.3, #548).
+    """
+    prior = diff.prior_as_of
+    if diff.error is not None:
+        return (
+            f"What changed since the snapshot from {prior} could not be "
+            f"worked out ({diff.error}), so no change is listed."
+        )
+    said = f"Compared against the snapshot from {prior}"
+    if prior is None:  # pragma: no cover - a first run says so instead
+        return f"{said}."
+    weeks = round((as_of - prior).days / WEEK_DAYS)
+    if weeks <= 1:
+        return f"{said}."
+    return (
+        f"{said}, {weeks} weeks back: no snapshot was recorded in between, "
+        "so these changes span all of them."
+    )
+
+
 def _quiet_week(digest: WeeklyDigest) -> str:
     """Say nothing changed, and on what: old prices cannot show a change."""
     mark = _stale_mark(digest)
@@ -933,7 +1007,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
             "",
         ]
     else:
-        lines.append(f"Compared against the snapshot from {diff.prior_as_of}.")
+        lines.append(_compared_against(diff, s.as_of))
         lines.append("")
         crossings_md = _changes_markdown(
             "Threshold crossings",
@@ -947,7 +1021,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
             lines.append(crossings_md)
         if moves_md:
             lines.append(moves_md)
-        if not diff.crossings and not diff.material_moves:
+        if not diff.crossings and not diff.material_moves and not diff.error:
             lines += [_quiet_week(digest), ""]
 
     lines += _roll_legs_markdown(digest.roll_legs)
@@ -1017,11 +1091,11 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
         )
         quiet_html = (
             f"<p>{escape(_quiet_week(digest))}</p>"
-            if not diff.crossings and not diff.material_moves
+            if not diff.crossings and not diff.material_moves and not diff.error
             else ""
         )
         change_html = (
-            f"<p>Compared against the snapshot from {diff.prior_as_of}.</p>"
+            f"<p>{escape(_compared_against(diff, s.as_of))}</p>"
             f"{crossings_html}{moves_html}{quiet_html}"
         )
 
@@ -1139,7 +1213,12 @@ def _take_weekly_mark(state: ProgramState, *, as_of: date) -> MarkOutcome:
     heartbeat.
     """
     try:
-        return take_mark(state, written_by=_WRITER_LABEL, as_of=as_of)
+        return take_mark(
+            state,
+            written_by=_WRITER_LABEL,
+            opening=False,
+            as_of=as_of,
+        )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("weekly_report: weekly mark FAILED")
         return MarkOutcome(
@@ -1316,7 +1395,8 @@ def build_and_render(
         monetization_plan=monetization_plan,
     )
 
-    history = load_snapshot_history(export_dir, before=as_of)
+    snapshots = read_snapshot_history(export_dir, before=as_of)
+    history = snapshots.snapshots
     # The queue the pages show, built by the same function, guarded the same
     # way: a raise in it becomes a line saying so (ACTION QUEUE NOT BUILT),
     # never an unbuilt digest or a missed heartbeat.
@@ -1327,6 +1407,7 @@ def build_and_render(
         as_of=as_of,
         now=now,
         history=history,
+        skipped_snapshots=snapshots.skipped,
         this_week=True,
     )
     report = replace(
@@ -1345,6 +1426,7 @@ def build_and_render(
         realized=_realized_section(state, mark_outcome),
         ips_triggers=ips_config.triggers,
         numbers=build_headline_numbers(state, ips_config, as_of=as_of),
+        history_records=_history_counts(state, history),
     )
 
     return _RenderedDigest(
@@ -1406,6 +1488,7 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
         sessions=None,
         session=None,
     )
+    snapshots = read_snapshot_history(export_dir, before=as_of)
     queue = assemble_queue(
         state,
         ips_config,
@@ -1422,7 +1505,8 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
         ),
         as_of=as_of,
         now=now,
-        history=load_snapshot_history(export_dir, before=as_of),
+        history=snapshots.snapshots,
+        skipped_snapshots=snapshots.skipped,
     )
     headline = queue.headline()
     facts: list[str] = []

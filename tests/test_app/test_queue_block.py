@@ -159,6 +159,35 @@ class TestEveryPageOpensWithTheQueue:
         assert "Nothing needs you" not in text
 
 
+@pytest.mark.parametrize("page", [monitor, design], ids=["monitor", "design"])
+class TestASnapshotThatCouldNotBeRead:
+    """9d.3 (#548): the queue says so beside its items, on both pages."""
+
+    def test_the_page_names_the_file(
+        self,
+        app: ProgramDashApp,
+        page: Any,
+    ) -> None:
+        weekly = app.program_state.state_path.parent / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        (weekly / "snapshot-torn.json").write_text("{")
+
+        text = _text(_block(page.render(app)))
+
+        assert (
+            "1 weekly snapshot could not be read (snapshot-torn.json)" in text
+        )
+
+    def test_a_good_history_says_nothing(
+        self,
+        app: ProgramDashApp,
+        page: Any,
+    ) -> None:
+        text = _text(_block(page.render(app)))
+
+        assert "could not be read" not in text
+
+
 class TestEveryAnchorAnItemLinksToExists:
     def test_each_where_is_a_real_design_anchor(
         self,

@@ -15,6 +15,7 @@ banded row fails, and the verdict itself stays the handbook's Part X.2 table.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Final
 
@@ -28,6 +29,7 @@ from deltadewa.analysis.crash_repricing import is_expiry_reached
 from deltadewa.analysis.decision_matrix import DecisionVerdict
 from deltadewa.analysis.health import NO_LONG_PUTS_CLIFF_DAYS
 from deltadewa.analysis.hedge_triggers import TriggerStatus
+from deltadewa.analysis.history_health import HistoryCondition
 from deltadewa.analysis.queue_items import (
     ActionItem,
     ItemSource,
@@ -46,9 +48,9 @@ from deltadewa.analysis.runs import (
     BREACH_MAY_BE_LONGER_NOTE,
     MAY_BE_LONGER_NOTE,
     breach_key,
+    describe_weeks,
     roll_key,
 )
-from deltadewa.formatters.values import format_ordinal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -58,6 +60,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.analysis.decision_matrix import DecisionResult
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
+    from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.analysis.quarterly_review import ReviewStatus
@@ -79,6 +82,7 @@ __all__ = [
     "dividend_items",
     "expiry_items",
     "feed_items",
+    "history_items",
     "lot_keys_by_item",
     "market_items",
     "override_items",
@@ -104,7 +108,9 @@ REFRESH_HOW: Final = (
 
 def _weeks(run: Run | None) -> str:
     """Say a run's length as ``" (3rd week)"``, or nothing without one."""
-    return "" if run is None else f" ({format_ordinal(run.weeks)} week)"
+    if run is None:
+        return ""
+    return f" ({describe_weeks(run.weeks, run.unrecorded_weeks)})"
 
 
 def describe_leg(position: OptionPosition) -> str:
@@ -125,16 +131,95 @@ def describe_leg(position: OptionPosition) -> str:
 def _longest(
     keys: Sequence[str],
     runs: Mapping[str, Run],
-) -> tuple[int | None, date | None]:
-    """Return the longest run's weeks and the earliest start among *keys*.
+) -> Run | None:
+    """Return the longest run among *keys*, starting at the earliest start.
 
     The longest, never the shortest: a standing breach beside a new one is
-    not new (#492). ``(None, None)`` when none of them has a run.
+    not new (#492). Its unrecorded weeks are the longest run's own. ``None``
+    when none of them has a run.
     """
     found = [runs[key] for key in keys if key in runs]
     if not found:
-        return None, None
-    return max(run.weeks for run in found), min(run.since for run in found)
+        return None
+    longest = max(found, key=lambda run: run.weeks)
+    return replace(longest, since=min(run.since for run in found))
+
+
+# ── The position history (9d.3, #445) ───────────────────────────────────
+
+#: What each degrading history condition asks: the item's verdict and how.
+_HISTORY_ASKS: Final[dict[HistoryCondition, tuple[str, str]]] = {
+    HistoryCondition.UNREADABLE: (
+        "Repair the position history",
+        (
+            "Restore the file from the offsite backup (docs/RUNBOOK.md "
+            "sections 7 and 12); do not edit it by hand. Record no trade "
+            "until it reads."
+        ),
+    ),
+    HistoryCondition.LOST: (
+        "Restore the position history",
+        (
+            "Restore the file from the offsite backup (docs/RUNBOOK.md section "
+            "7). Record no trade until it is back."
+        ),
+    ),
+    HistoryCondition.DUPLICATE: (
+        "Remove a record held twice in the position history",
+        (
+            "Restore the file from the offsite backup (docs/RUNBOOK.md "
+            "sections 7 and 12); do not edit it by hand. Record no trade "
+            "until python -m deltadewa.history_cli check reads clean."
+        ),
+    ),
+    HistoryCondition.UNEXPLAINED: (
+        "Record the trade the position history is missing",
+        (
+            "Record it on /design with the Close, Settle or Roll form; "
+            "python -m deltadewa.history_cli status lists every lot it cannot "
+            "explain."
+        ),
+    ),
+    HistoryCondition.MARK_LATE: (
+        "Take the weekly mark",
+        (
+            "Check that the weekly digest ran; python -m deltadewa.history_cli "
+            "mark takes today's mark (docs/RUNBOOK.md section 11)."
+        ),
+    ),
+}
+
+
+def history_items(health: HistoryHealth | None) -> list[ActionItem]:
+    """Return one Do this item per kind of fault in the position history.
+
+    The history is the one record that cannot be rebuilt, so every fault
+    that degrades ``/health`` is Do this, and the digest's subject carries
+    it while the digest still sends. A past gap and an unstarted history
+    ask nothing (see :mod:`deltadewa.analysis.history_health`).
+    """
+    if health is None:
+        return []
+    items: list[ActionItem] = []
+    for condition, (what, how) in _HISTORY_ASKS.items():
+        found = [f for f in health.findings if f.condition is condition]
+        if not found:
+            continue
+        items.append(
+            ActionItem(
+                key=f"history:{condition.name.lower()}",
+                level=Level.DO,
+                what=what,
+                why="; ".join(finding.detail for finding in found),
+                by=None,
+                since=None,
+                weeks=None,
+                how=how,
+                source=ItemSource.HISTORY,
+                where=Where.BOOK_CHANGES,
+            ),
+        )
+    return items
 
 
 # ── Feed, overrides, dividend, market readings ───────────────────────────
@@ -595,7 +680,7 @@ def _group_item(
     """
     rows = _oldest_first(rows, runs)
     keys = [breach_key(row.metric) for row in rows]
-    weeks, since = _longest(keys, runs)
+    longest = _longest(keys, runs)
     needed = _needs_decision(rows, standings)
     verb = (
         "Decision needed"
@@ -630,8 +715,9 @@ def _group_item(
             *beside,
         ),
         by=None,
-        since=since,
-        weeks=weeks,
+        since=None if longest is None else longest.since,
+        weeks=None if longest is None else longest.weeks,
+        unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
         how=_options(rows, act) if needed else act,
         source=ItemSource.BREACH,
         where=Where.REVIEW if needed else Where.COMPLIANCE,
@@ -656,7 +742,7 @@ def _conflict_item(
     """
     rows = _oldest_first(rows, runs)
     keys = [breach_key(row.metric) for row in rows]
-    weeks, since = _longest(keys, runs)
+    longest = _longest(keys, runs)
     wants = ", ".join(
         f"{row.metric} wants "
         f"{'more' if row.direction is HedgeDirection.ADD else 'less'} hedge"
@@ -676,8 +762,9 @@ def _conflict_item(
             *beside,
         ),
         by=None,
-        since=since,
-        weeks=weeks,
+        since=None if longest is None else longest.since,
+        weeks=None if longest is None else longest.weeks,
+        unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
         how=_sized(
             "Act on one band, restructure, or amend a band in ips.yaml with "
             "a written rationale; or accept one until the next quarterly "
@@ -758,6 +845,7 @@ def _held_item(
         by=by,
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
+        unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
         how=how,
         source=ItemSource.BREACH,
         where=Where.REVIEW,
@@ -797,6 +885,7 @@ def _no_direction_item(
         by=None,
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
+        unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
         how="Load the missing policy in ips.yaml, then restart the app.",
         source=ItemSource.BREACH,
         where=Where.COMPLIANCE,
@@ -1173,6 +1262,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
         by=by,
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
+        unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
         how=(
             "Open the Roll plan for the target strike and the cost of "
             "rolling, then place the roll on /design."

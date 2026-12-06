@@ -64,6 +64,9 @@
 # accidentally commit a raw, unencrypted file here again.
 #
 #
+# Exit 1 without archiving when the position history is damaged or could
+# not be checked (9d.3, #445; see require_whole_history below).
+#
 # Exit 0, quietly, when there is nothing new to commit — that is the
 # normal nightly state, not a "didn't run." Any git failure (init, add,
 # commit, push) is fatal via `set -e` and must be treated as a backup
@@ -77,6 +80,9 @@
 #   DELTADEWA_REPO_DIR — the app repo checkout (default below)
 #   DELTADEWA_BACKUP_ENV_FILE — path to the optional token-alternative
 #                   file described below (default below)
+#   BACKUP_HISTORY_CHECK — an executable to run instead of the history
+#                   check below (for tests only; the default runs
+#                   `history_cli check` in the jobs container)
 #   BACKUP_AGE_RECIPIENTS_FILE — path to the age recipients file (default
 #                   below). Its *content* (public keys, one per line —
 #                   age's own -R/--recipients-file format) is not
@@ -492,6 +498,53 @@ EOF
         printf '%s\n' "${new_sha256}" > "${CONTENT_SHA_MARKER}"
     fi
 }
+
+# 9d.3 (#445): exports/history/ is the one thing in exports/ that cannot be
+# rebuilt, so check it is whole before archiving it. `history_cli check`
+# grades it as /health does: exit 0 whole; 10 something to do, but every file
+# is whole (a late mark), so the backup still runs; 20 a file is unreadable,
+# lost records or holds one twice. Those three codes are distinct from every
+# way the check can fail to run (Python exits 1 on a crash, argparse 2 on an
+# image that predates `check`, Docker 125-127), so no failure passes for a
+# whole history. On 20, or when the check could not run at all, this keeps the last good archive (nothing is committed or pushed) and
+# does not ping, so the backup heartbeat is what reports the damage: a
+# backup that carried on would replace the last good copy with the damaged
+# one. The check runs in the jobs container because the program's Python
+# lives there, not on the host. Nothing of this script's own environment
+# (BACKUP_REMOTE, BACKUP_HEARTBEAT_URL) is passed into it: compose.yaml's
+# jobs service names its variables, and none of them is one of these.
+history_check() {
+    if [ -n "${BACKUP_HISTORY_CHECK:-}" ]; then
+        "${BACKUP_HISTORY_CHECK}"
+        return
+    fi
+    (
+        cd "${REPO_DIR}" \
+            && docker compose run --rm --no-deps -T jobs \
+                python -m deltadewa.history_cli check
+    )
+}
+
+require_whole_history() {
+    local status=0
+    history_check || status=$?
+    case "${status}" in
+        0 | 10)
+            return 0
+            ;;
+        20)
+            echo "backup-exports: the position history is damaged (see the history_cli lines above); keeping the last good archive, not pinging heartbeat — restore it as RUNBOOK §7 says" >&2
+            ;;
+        *)
+            echo "backup-exports: the position history could not be checked (exit ${status}); keeping the last good archive, not pinging heartbeat" >&2
+            ;;
+    esac
+    return 1
+}
+
+if ! require_whole_history; then
+    exit 1
+fi
 
 cd "${EXPORTS_DIR}"
 

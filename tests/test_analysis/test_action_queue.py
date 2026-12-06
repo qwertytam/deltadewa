@@ -21,6 +21,11 @@ from deltadewa.analysis.hedge_triggers import (
     HedgeTriggerReason,
     TriggerStatus,
 )
+from deltadewa.analysis.history_health import (
+    HistoryCondition,
+    HistoryFinding,
+    HistoryHealth,
+)
 from deltadewa.analysis.market_environment import DataQuality
 from deltadewa.analysis.pricing_resolution import OldQuotes
 from deltadewa.analysis.provenance import DividendReview, OverrideNote
@@ -31,12 +36,14 @@ from deltadewa.analysis.queue_items import (
     Level,
     QueueInputs,
     QueueUnavailable,
+    Where,
 )
 from deltadewa.analysis.queue_sources import CONFLICT_KEY, FEED_DOWN_KEY
 from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.analysis.runs import breach_key, roll_key
 from deltadewa.constants import ExerciseStyle
 from deltadewa.portfolio.position import OptionPosition
+from deltadewa.reporting.queue_render import item_facts
 from tests.queue_helpers import (
     AS_OF,
     CARRY,
@@ -916,6 +923,42 @@ class TestTheHeadline:
         assert "1st week" in queue.headline()  # the new one, named as itself
         assert queue.headline().index("10th") < queue.headline().index("1st")
 
+    def test_a_missing_week_is_counted_and_said(self) -> None:
+        """9d.3 (#548): a roll held on both sides of a missing digest."""
+        record = _roll_record(RollVerdict.ROLL)
+        key = roll_key(None, record.position.position_id)
+        history = [_Snap(_weeks_ago(n), roll_now_keys=(key,)) for n in (3, 1)]
+
+        queue = _q(records=[record], history=history)
+
+        (item,) = queue.items
+        assert (item.weeks, item.unrecorded_weeks) == (4, 1)
+        assert item.since == _weeks_ago(3)
+        assert "4th week, 1 not recorded" in queue.headline()
+        facts = item_facts(item, None)
+        assert (
+            f"Standing since {_weeks_ago(3)} (4th week, 1 not recorded)."
+            in facts
+        )
+
+    def test_a_grouped_breach_says_its_longest_runs_missing_weeks(
+        self,
+    ) -> None:
+        rows = [row(CONVEXITY, False, REDUCE), row(CARRY, False, REDUCE)]
+        history = [
+            _Snap(
+                _weeks_ago(n),
+                ips_compliance_rows=((CONVEXITY, False), (CARRY, True)),
+            )
+            for n in (4, 3, 1)
+        ]
+
+        queue = _q(rows=rows, history=history)
+
+        (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
+        assert (item.weeks, item.unrecorded_weeks) == (5, 1)
+        assert "5th week, 1 not recorded" in item.what
+
     def test_two_expiries_at_one_strike_keep_separate_runs(self) -> None:
         """The 9c.1 reduction: a label (type, strike) named both lots."""
         near = _roll_record(
@@ -973,3 +1016,77 @@ class TestAnUnpricedBook:
 
         assert _keys(built) == [FEED_DOWN_KEY]
         assert built.headline().startswith("PRICING FEED DOWN")
+
+
+class TestThePositionHistory:
+    """History health in the queue (9d.3, #445): one source, Do this."""
+
+    @staticmethod
+    def _health(*findings: HistoryFinding) -> HistoryHealth:
+        return HistoryHealth(findings)
+
+    @pytest.mark.parametrize(
+        ("condition", "what"),
+        [
+            (HistoryCondition.UNREADABLE, "Repair the position history"),
+            (HistoryCondition.LOST, "Restore the position history"),
+            (
+                HistoryCondition.DUPLICATE,
+                "Remove a record held twice in the position history",
+            ),
+            (
+                HistoryCondition.UNEXPLAINED,
+                "Record the trade the position history is missing",
+            ),
+            (HistoryCondition.MARK_LATE, "Take the weekly mark"),
+        ],
+    )
+    def test_each_degrading_condition_is_one_do_item(
+        self,
+        condition: HistoryCondition,
+        what: str,
+    ) -> None:
+        health = self._health(
+            HistoryFinding(condition, "first", "marks.jsonl"),
+            HistoryFinding(condition, "second", "marks.jsonl"),
+        )
+
+        (item,) = _q(history_health=health).items
+
+        assert item.level is Level.DO
+        assert item.what == what
+        assert item.why == "first; second"
+        assert item.source is ItemSource.HISTORY
+        assert item.where == Where.BOOK_CHANGES
+
+    @pytest.mark.parametrize(
+        "condition",
+        [HistoryCondition.GAP, HistoryCondition.NOT_STARTED],
+    )
+    def test_a_past_gap_or_an_unstarted_history_asks_nothing(
+        self,
+        condition: HistoryCondition,
+    ) -> None:
+        health = self._health(HistoryFinding(condition, "said"))
+
+        assert _q(history_health=health).items == ()
+
+    def test_no_history_kept_is_no_item(self) -> None:
+        assert _q(history_health=None).items == ()
+
+    def test_it_ranks_after_the_feed_and_before_a_breach(self) -> None:
+        health = self._health(
+            HistoryFinding(HistoryCondition.MARK_LATE, "late"),
+        )
+
+        queue = _q(
+            ledger_=ledger(alarm=feed_down()),
+            rows=[row(CARRY, passes=False, direction=REDUCE)],
+            history_health=health,
+        )
+
+        assert [item.source for item in queue.asking()][:3] == [
+            ItemSource.FEED,
+            ItemSource.HISTORY,
+            ItemSource.BREACH,
+        ]

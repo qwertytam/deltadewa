@@ -174,9 +174,22 @@ class TestSnapshots:
         assert converted["carry_since"] == before.isoformat()
 
     def test_a_converted_snapshot_is_left_alone(self) -> None:
-        data = {"as_of": "2026-11-16", "carry_since": "2026-11-02"}
+        data = {
+            "as_of": "2026-11-16",
+            "carry_since": "2026-11-02",
+            "history_records": {"marks": 3, "events": 1, "decisions": 0},
+        }
 
         assert convert_snapshot(data, []) == data
+
+    def test_a_snapshot_with_no_history_count_gains_none(self) -> None:
+        """No 3.x digest counted the history's records (#445)."""
+        converted = convert_snapshot(
+            {"as_of": "2026-11-16", "first_as_of": _FIRST.isoformat()},
+            [_FIRST],
+        )
+
+        assert converted["history_records"] is None
 
     def test_a_file_of_neither_form_is_refused(self) -> None:
         with pytest.raises(KeyError):

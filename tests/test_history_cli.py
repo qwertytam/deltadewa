@@ -7,8 +7,9 @@ on.
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -16,12 +17,13 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.history_cli import main, take_mark
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.history_builders import mark
 from tests.state_helpers import FlatFeedState, patch_flat_state
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 _IPS = "missing-ips.yaml"
+_EXAMPLE = str(
+    Path(__file__).parent.parent / "config" / "ips.example.yaml",
+)
 
 
 def _load(export_dir: Path) -> ProgramState:
@@ -65,11 +67,11 @@ def _cli(export_dir: Path, command: str) -> int:
 
 
 class TestTakeMark:
-    """One mark per program date; the first one opens the history."""
+    """One mark per program date; only an opening mark starts the history."""
 
     def test_first_mark_opens_the_history(self, state: ProgramState) -> None:
         """Nothing recorded yet: this mark is where the history starts."""
-        outcome = take_mark(state, written_by="test")
+        outcome = take_mark(state, written_by="test", opening=True)
         assert outcome.written
         assert outcome.mark is not None
         assert outcome.mark.is_opening
@@ -80,9 +82,9 @@ class TestTakeMark:
 
     def test_same_day_keeps_the_first(self, state: ProgramState) -> None:
         """A boundary is computed once and reused, not recomputed."""
-        first = take_mark(state, written_by="test")
+        first = take_mark(state, written_by="test", opening=True)
         state.set_market(spot_price=4000.0)
-        second = take_mark(state, written_by="test")
+        second = take_mark(state, written_by="test", opening=False)
         assert not second.written
         assert second.mark == first.mark
         assert "kept the" in second.message
@@ -96,6 +98,7 @@ class TestTakeMark:
         outcome = take_mark(
             state,
             written_by="test",
+            opening=True,
             as_of=book_date - timedelta(days=7),
         )
         assert outcome.mark is None
@@ -108,7 +111,36 @@ class TestTakeMark:
         """A state built without a store cannot be marked silently."""
         state._history = None  # simulate a directly-built state
         with pytest.raises(RuntimeError, match="no history store"):
-            take_mark(state, written_by="test")
+            take_mark(state, written_by="test", opening=True)
+
+    def test_a_routine_mark_never_starts_the_history(
+        self,
+        state: ProgramState,
+    ) -> None:
+        """9d.3 (#445): a lost marks file must not restart the history."""
+        outcome = take_mark(state, written_by="test", opening=False)
+
+        assert outcome.mark is None
+        assert not outcome.written
+        assert "has no marks" in outcome.message
+        assert "history_cli init" in outcome.message
+        assert "do not run init" in outcome.message
+        assert state.history is not None
+        assert not state.history.load().marks
+
+    def test_an_opening_mark_is_refused_once_started(
+        self,
+        state: ProgramState,
+    ) -> None:
+        """A second opening mark is refused, said, and writes nothing."""
+        first = take_mark(state, written_by="test", opening=True)
+        assert first.mark is not None
+
+        again = take_mark(state, written_by="test", opening=True)
+
+        assert again.mark is None
+        assert not again.written
+        assert f"already started on {first.mark.mark_date}" in again.message
 
 
 class TestCli:
@@ -164,10 +196,24 @@ class TestCli:
     ) -> None:
         """``mark`` twice on one day keeps one mark."""
         assert state.history is not None
+        assert _cli(tmp_path, "init") == 0
+        capsys.readouterr()
         assert _cli(tmp_path, "mark") == 0
         assert _cli(tmp_path, "mark") == 0
         assert "kept the" in capsys.readouterr().out
         assert len(state.history.load().marks) == 1
+
+    def test_mark_before_init_is_refused(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """``mark`` never starts the history; it says to run ``init``."""
+        assert state.history is not None
+        assert _cli(tmp_path, "mark") == 1
+        assert "history_cli init" in capsys.readouterr().out
+        assert not state.history.load().marks
 
 
 class TestStatusListsEveryReasonSinceInception:
@@ -204,3 +250,131 @@ class TestStatusListsEveryReasonSinceInception:
         assert "NOT reconcilable" in text  # the since-inception line
         assert "Since 2026-11-07: NOT reconcilable (1 reason(s))" in text
         assert "fees not captured" in text
+
+
+class TestCheck:
+    """``check`` (9d.3, #445): the backup reads its exit code."""
+
+    def test_a_whole_history_exits_zero(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        capsys.readouterr()
+
+        assert _cli(tmp_path, "check") == 0
+        out = capsys.readouterr().out
+        assert "whole and up to date" in out
+        assert "no policy loaded" in out
+
+    def test_an_unreadable_file_is_damage(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        assert state.history is not None
+        with state.history.marks_path.open("a", encoding="utf-8") as handle:
+            handle.write('{"kind": "MARK", "mark_d')
+        capsys.readouterr()
+
+        assert _cli(tmp_path, "check") == 20
+        out = capsys.readouterr().out
+        assert "UNREADABLE in marks.jsonl" in out
+        assert "restore it from the offsite backup" in out
+
+    def test_a_snapshot_that_could_not_be_read_is_said_and_exits_zero(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        (weekly / "snapshot-torn.json").write_text("{")
+        capsys.readouterr()
+
+        assert _cli(tmp_path, "check") == 0
+        assert "SNAPSHOT SKIPPED in snapshot-torn.json" in (
+            capsys.readouterr().out
+        )
+
+    def test_a_late_mark_degrades_but_is_no_damage(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The backup still runs: the files are whole."""
+        assert state.history is not None
+        state.history.append_mark(
+            mark(days_from_today(-30).date(), is_opening=True),
+        )
+
+        code = main(
+            ["check", "--export-dir", str(tmp_path), "--ips-path", _EXAMPLE],
+        )
+
+        assert code == 10
+        assert "MARK LATE" in capsys.readouterr().out
+
+
+class TestInitAfterTheMarksWereLost:
+    """9d.3 (#445): init must not start a second history."""
+
+    def test_init_is_refused_when_the_last_digest_counted_marks(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        snap = _written_snapshot(marks=3)
+        (weekly / "snapshot-w.json").write_text(json.dumps(snap))
+
+        assert _cli(tmp_path, "init") == 1
+
+        err = capsys.readouterr().err
+        assert "counted 3 marks" in err
+        assert "Restore it from the offsite backup" in err
+        assert state.history is not None
+        assert not state.history.load().marks
+
+    def test_init_still_starts_a_history_no_digest_has_counted(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        assert state.history is not None
+        assert len(state.history.load().marks) == 1
+
+    def test_a_snapshot_that_counted_no_marks_does_not_block_init(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+    ) -> None:
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        snap = _written_snapshot(marks=0)
+        (weekly / "snapshot-w.json").write_text(json.dumps(snap))
+
+        assert _cli(tmp_path, "init") == 0
+
+
+def _written_snapshot(*, marks: int) -> dict[str, object]:
+    """A weekly snapshot on disk that counted *marks* marks."""
+    from tests.test_reporting.test_weekly_snapshot import _snapshot
+
+    on_disk = _snapshot().to_json_dict()
+    on_disk["history_records"] = {
+        "marks": marks,
+        "events": 0,
+        "decisions": 0,
+    }
+    return on_disk

@@ -53,13 +53,24 @@ Reading never skips
     raises :class:`HistoryCorruptError` naming the file and line. Skipping
     it would drop a fill silently, and a dropped fill breaks the identity
     with no visible sign.
+
+Checking without raising (9d.3, #445)
+    :meth:`HistoryStore.inspect` reads all three files and reports what it
+    found, file by file, instead of raising: what ``/health``, the queue and
+    the backup check grade (:mod:`deltadewa.analysis.history_health`).
+    :meth:`HistoryStore.count_records` counts each file's records without
+    decoding them; the weekly snapshot keeps that count, so a file that
+    later holds fewer records (deleted, truncated, restored from an older
+    copy) is seen to have lost some.
 """
 
 from __future__ import annotations
 
 import json
 import os
+from collections import Counter
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, TypeVar
 
 from filelock import FileLock
@@ -104,6 +115,92 @@ HISTORY_DIRNAME: Final = "history"
 
 class HistoryCorruptError(ValueError):
     """A history file holds a line that cannot be read back."""
+
+
+@dataclass(frozen=True)
+class HistoryRecords:
+    """How many records each history file held: lines, not decoded.
+
+    Attributes:
+        marks: Records in ``marks.jsonl``; ``None`` if it could not be read.
+        events: Records in ``events.jsonl``; ``None`` likewise.
+        decisions: Records in ``decisions.jsonl``; ``None`` likewise.
+
+    """
+
+    marks: int | None
+    events: int | None
+    decisions: int | None
+
+    def high_water(self, previous: HistoryRecords | None) -> HistoryRecords:
+        """Return these counts, never lower than *previous* held.
+
+        What a weekly snapshot keeps. A snapshot written after a loss would
+        otherwise record the reduced counts, and the loss would be named
+        once and then become the baseline: the next week's check would
+        compare the damaged files with themselves (9d.3, #445). A count that
+        could not be read keeps the earlier one.
+        """
+        if previous is None:
+            return self
+        return HistoryRecords(
+            marks=_higher(self.marks, previous.marks),
+            events=_higher(self.events, previous.events),
+            decisions=_higher(self.decisions, previous.decisions),
+        )
+
+    def to_json(self) -> dict[str, int | None]:
+        """Return the counts as a JSON object."""
+        return {
+            "marks": self.marks,
+            "events": self.events,
+            "decisions": self.decisions,
+        }
+
+    @classmethod
+    def from_json(cls, data: object) -> HistoryRecords:
+        """Read the counts back.
+
+        Raises:
+            TypeError: If *data* is not an object of three counts.
+            KeyError: If a count is missing.
+            ValueError: If a count is negative.
+
+        """
+        if not isinstance(data, dict):
+            raise TypeError(f"history_records must be an object, got {data!r}")
+        counts = [data[name] for name in ("marks", "events", "decisions")]
+        for count in counts:
+            if count is None:
+                continue
+            if not isinstance(count, int) or isinstance(count, bool):
+                raise TypeError(f"a record count must be an integer: {count!r}")
+            if count < 0:
+                raise ValueError(f"a record count must be >= 0: {count}")
+        return cls(*counts)
+
+
+@dataclass(frozen=True)
+class HistoryLoad:
+    """What reading the three history files found, without raising.
+
+    Attributes:
+        history: The fills, edits and marks, or ``None`` if they could not
+            be read together.
+        reviews: The reviews and decisions, or ``None`` if they could not be
+            read.
+        errors: ``(file name, why)`` for each file that could not be read.
+        records: How many records each file holds.
+        duplicates: ``(file name, id)`` for each id recorded more than once:
+            an event id, a review or decision id, or a mark's date.
+
+    """
+
+    history: PositionHistory | None
+    reviews: ReviewLog | None
+    errors: tuple[tuple[str, str], ...]
+    records: HistoryRecords
+    duplicates: tuple[tuple[str, str], ...]
 
 
 class HistoryStore:
@@ -151,6 +248,60 @@ class HistoryStore:
         """Whether any history has been recorded here."""
         return self.events_path.exists() or self.marks_path.exists()
 
+    def count_records(self) -> HistoryRecords:
+        """Count each file's records without decoding them."""
+        return HistoryRecords(
+            marks=_count_lines(self.marks_path),
+            events=_count_lines(self.events_path),
+            decisions=_count_lines(self.decisions_path),
+        )
+
+    def inspect(self) -> HistoryLoad:
+        """Read every file, reporting what failed rather than raising.
+
+        Each file is read on its own, so a fault names the file it is in.
+        An id recorded twice is reported as a duplicate, and two marks for
+        one date are reported that way rather than as an unreadable file.
+        """
+        errors: list[tuple[str, str]] = []
+        if self.root.exists() and not self.root.is_dir():
+            errors.append((self.root.name, "is a file, not a directory"))
+        events = _read_or_note(self.events_path, _read_records, errors)
+        marks = _read_or_note(self.marks_path, _read_records, errors)
+        decisions = _read_or_note(
+            self.decisions_path,
+            lambda path: _read_lines(path, decision_record_from_json),
+            errors,
+        )
+        duplicates = _duplicates(events, marks, decisions)
+        history: PositionHistory | None = None
+        if events is not None and marks is not None:
+            dated_twice = any(name == MARKS_FILENAME for name, _ in duplicates)
+            if not dated_twice:
+                try:
+                    history = _history_from(self.root, events, marks)
+                except HistoryCorruptError as exc:
+                    errors.append((EVENTS_FILENAME, str(exc)))
+        reviews = (
+            None
+            if decisions is None
+            else ReviewLog(
+                reviews=tuple(
+                    r for r in decisions if isinstance(r, ReviewRecord)
+                ),
+                decisions=tuple(
+                    r for r in decisions if isinstance(r, BreachDecision)
+                ),
+            )
+        )
+        return HistoryLoad(
+            history=history,
+            reviews=reviews,
+            errors=tuple(errors),
+            records=self.count_records(),
+            duplicates=duplicates,
+        )
+
     def load(self) -> PositionHistory:
         """Read every record back, corrections resolved.
 
@@ -162,33 +313,11 @@ class HistoryStore:
                 the wrong file, or the records contradict each other.
 
         """
-        fills: list[Fill] = []
-        edits: list[BookEdit] = []
-        for record in _read_records(self.events_path):
-            if isinstance(record, Fill):
-                fills.append(record)
-            elif isinstance(record, BookEdit):
-                edits.append(record)
-            else:
-                raise HistoryCorruptError(
-                    f"{self.events_path}: a mark is stored with the events",
-                )
-        marks: list[BookMark] = []
-        for record in _read_records(self.marks_path):
-            if not isinstance(record, BookMark):
-                raise HistoryCorruptError(
-                    f"{self.marks_path}: a non-mark record is stored with "
-                    "the marks",
-                )
-            marks.append(record)
-        try:
-            return PositionHistory(
-                recorded_fills=tuple(fills),
-                edits=tuple(edits),
-                marks=tuple(marks),
-            )
-        except ValueError as exc:
-            raise HistoryCorruptError(f"{self.root}: {exc}") from exc
+        return _history_from(
+            self.root,
+            _read_records(self.events_path),
+            _read_records(self.marks_path),
+        )
 
     @property
     def history_start(self) -> date | None:
@@ -314,6 +443,100 @@ class HistoryStore:
                 )
             _append_lines(self.marks_path, [mark])
             return True
+
+
+def _history_from(
+    root: Path,
+    events: Sequence[HistoryRecord],
+    marks: Sequence[HistoryRecord],
+) -> PositionHistory:
+    """Assemble the history, refusing a record in the wrong file."""
+    fills: list[Fill] = []
+    edits: list[BookEdit] = []
+    for record in events:
+        if isinstance(record, Fill):
+            fills.append(record)
+        elif isinstance(record, BookEdit):
+            edits.append(record)
+        else:
+            raise HistoryCorruptError(
+                f"{root / EVENTS_FILENAME}: a mark is stored with the events",
+            )
+    kept: list[BookMark] = []
+    for record in marks:
+        if not isinstance(record, BookMark):
+            raise HistoryCorruptError(
+                f"{root / MARKS_FILENAME}: a non-mark record is stored with "
+                "the marks",
+            )
+        kept.append(record)
+    try:
+        return PositionHistory(
+            recorded_fills=tuple(fills),
+            edits=tuple(edits),
+            marks=tuple(kept),
+        )
+    except ValueError as exc:
+        raise HistoryCorruptError(f"{root}: {exc}") from exc
+
+
+def _read_or_note(
+    path: Path,
+    read: Callable[[Path], list[_Record]],
+    errors: list[tuple[str, str]],
+) -> list[_Record] | None:
+    """Read *path*, or note why not in *errors* and return ``None``."""
+    try:
+        return read(path)
+    except HistoryCorruptError as exc:
+        errors.append((path.name, str(exc)))
+        return None
+
+
+def _duplicates(
+    events: Sequence[HistoryRecord] | None,
+    marks: Sequence[HistoryRecord] | None,
+    decisions: Sequence[ReviewRecord | BreachDecision] | None,
+) -> tuple[tuple[str, str], ...]:
+    """Name each id a file records more than once, in file order."""
+    found: list[tuple[str, str]] = []
+    if events is not None:
+        ids = Counter(
+            r.event_id for r in events if isinstance(r, Fill | BookEdit)
+        )
+        found.extend((EVENTS_FILENAME, i) for i, n in ids.items() if n > 1)
+    if marks is not None:
+        dates = Counter(
+            r.mark_date.isoformat() for r in marks if isinstance(r, BookMark)
+        )
+        found.extend((MARKS_FILENAME, d) for d, n in dates.items() if n > 1)
+    if decisions is not None:
+        ids = Counter(
+            r.review_id if isinstance(r, ReviewRecord) else r.decision_id
+            for r in decisions
+        )
+        found.extend((DECISIONS_FILENAME, i) for i, n in ids.items() if n > 1)
+    return tuple(found)
+
+
+def _higher(now: int | None, before: int | None) -> int | None:
+    """Return the larger of two counts, the one known when only one is."""
+    if now is None:
+        return before
+    if before is None:
+        return now
+    return max(now, before)
+
+
+def _count_lines(path: Path) -> int | None:
+    """Count *path*'s non-blank lines: 0 if absent, ``None`` if unreadable."""
+    if not path.exists():
+        return 0
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return sum(1 for line in text.split("\n") if line.strip())
 
 
 def _append_lines(

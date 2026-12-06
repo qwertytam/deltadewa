@@ -2774,6 +2774,283 @@ partner's run here, in words and never as a figure from the book:
 
 ---
 
+## Batch 9d — what the program cost (proposed)
+
+**Status: 9d.3 built** (branch `feat/9d3-history-health`); **9d.4 to
+build.** Review #4 put 9d last on the path:
+the trade forms, then history health, then cost since inception. Part IX
+says that question decides whether a family keeps hedging. The trade forms
+shipped first, as "9d.1" (above). This batch's steps are 9d.1 orient (a
+session report, not tracked), 9d.2 this note, 9d.3 and 9d.4.
+
+The orient's code findings, so they are not re-derived: realized carry has one
+arithmetic (`realized_carry`), but `/monitor`, digest §1 and §4 each gate it
+differently. `since_inception` compares IV origins only at its two end marks,
+so a source change that flips and flips back inside the span is never named
+(N13, #566). The Book changes panel's "since the last mark" uses recorded
+time where the identity uses trade date. A missing `marks.jsonl` makes the
+weekly job write a fresh opening mark (`history_cli.take_mark`,
+`is_opening=not existing`): the history silently restarts. An absent
+`decisions.jsonl` re-arms every accepted breach with no cause named. A
+missing or unreadable snapshot shortens every week count with no word said.
+`calculate_hedge_success_pct` has no product caller.
+
+### The decisions
+
+1. **Cost since inception is gross realized carry, from the opening mark
+   to the latest, on model marks.** It is the handbook's identity
+   (`V0 + P − R_routine − V1`), mark-to-market at both ends, never a cash
+   sum. Gross is the figure because it is the premium the budget is
+   written against; net of monetization is said beside it whenever
+   monetization was received. It carries no live-book gate: it contains no
+   price read today, and is labelled as of its closing mark's date. Digest §1's
+   "not measured" while §4 prints the figure goes with that gate.
+   - **A re-pricing period counts in full, and is named.** A mark holds one
+     value per lot, under one IV source, so the re-pricing cannot be
+     separated from carry. Each source change at any period boundary in the
+     span is listed beside the figure: lot, from, to, which mark. A
+     re-pricing is not a reconciliation break. "Not reconciled" means a fill,
+     fee or lot is unexplained, so a reader can tell a re-pricing from a
+     missing fee without leaving the page.
+   - The test cases are invented: a hand-over to the feed, and one that
+     flips back. Before 9d.4 merges, a copy of a real history is checked in
+     the session for whether each source change it holds is a real change
+     or only a label.
+   - **A change of `MarkBasis` starts the span again.** The identity refuses
+     a cross-basis period, so the figure runs from the latest basis change
+     and says that the marks changed basis on that date.
+   - **One function computes it, and one function words it.**
+     `analysis/realized_carry.cost_since_inception` replaces
+     `since_inception`, which is deleted. It sums every period between
+     consecutive marks: on one basis that equals the end-to-end figure, and a
+     test asserts it. Its breaks and re-pricings are the union over all
+     periods. `reporting/program_cost.cost_lines` gives the figure and its
+     note to the `/monitor` headline, digest §1 and §4, and the gauge.
+
+2. **Hedge success (#447) is realized carry against the carry budget.**
+   Part IX judges a program on its budget, its convexity and keeping to its
+   rules, never on P&L. Convexity and the rules are already graded.
+   `calculate_hedge_success_pct` sets a modelled crash P&L against carry,
+   the framing Part IX rejects, so it is deleted.
+   - The reading is `gross_annual_pct` since inception beside
+     `budget.annual_carry_pct`, with the span in days.
+   - **Ungraded, and said so, until the span covers a year**, the budget's own
+     period. Annualising a few weeks is not a reading of an annual budget.
+     After a year it reads within or over budget.
+   - It is never a second compliance row and never a queue item. The theta
+     carry row stays the budget's one grade, and this is said beside it.
+
+3. **History health (#445).** `analysis/history_health.assess_history`
+   grades one condition per finding. `/health` reads a cached assessment,
+   re-run when a history file's size or modification time changes, so each
+   check is one `stat` and stays O(1).
+
+   | Condition | `/health` | Queue |
+   | --- | --- | --- |
+   | `UNREADABLE`: a history or decisions file does not parse (file and line named) | degraded | Do this |
+   | `LOST`: a file has fewer records than the newest snapshot recorded (missing or truncated) | degraded | Do this |
+   | `DUPLICATE`: one event id or mark date recorded twice | degraded | Do this |
+   | `UNEXPLAINED`: `reconcile_book` cannot explain a lot the book holds | degraded | Do this |
+   | `MARK_LATE`: the newest mark is older than `history.mark_late_after_days` | degraded | Do this |
+   | `GAP`: two consecutive marks further apart than that limit | said | none |
+   | `NOT_STARTED`: no opening mark and no fills | said | none |
+
+   **The rule** (in `health_checks.py`'s docstring, beside the feed's):
+   status degrades only on a present fault a person can mend now. A
+   history that cannot be read, has lost records, holds one twice, cannot
+   explain a lot, or has missed its mark degrades it. A past gap does not:
+   it cannot be mended, and a switch that stays degraded is ignored.
+   - `history.mark_late_after_days` is a new required IPS key with no code
+     default. **Breaking for a live `config/ips.yaml`.**
+   - The digest heartbeat still means "the digest arrived", and it is not
+     withheld. A degraded history reaches the digest's subject through the
+     queue, as every "do this" does.
+   - The backup job checks the history parses before archiving it. If it
+     does not, the job keeps the last good archive and does not ping, so a
+     heartbeat watches the one file that cannot be rebuilt.
+   - **Only `history_cli init` writes an opening mark.** The weekly job, with
+     no marks, refuses the mark and says so rather than restart the history.
+     An empty book still takes its mark (V1 = 0) before the digest refuses.
+   - `LOST` needs a count to compare against. The weekly snapshot gains
+     `history_records` (marks, events and decisions, as counted when the
+     digest ran). Older snapshots are converted once to `null`, meaning
+     not recorded.
+
+4. **A missing week (#548) is bridged and named.**
+   - A run carries over an unrecorded week when the snapshots on both
+     sides hold the condition. An unknown week is not a break, and a count
+     that restarts would read low on a headline.
+   - `Run` gains `unrecorded_weeks`. Every count with one says so ("5th
+     week, 1 not recorded"), on the pages, the queue and the digest.
+     `since` stays the first snapshot's date, so the count is weeks since
+     then.
+   - "What changed" names its comparison date, and how many weeks back it
+     is, when that is not last week.
+   - The snapshot loader validates field types, so a wrong-typed file is
+     skipped and named like an unreadable one, never fatal to the digest.
+     The digest's diff step is guarded too.
+
+5. **Digest §4 (#488, #555) states:**
+   - the figure and its note from `cost_lines`;
+   - the latest period;
+   - the re-pricings, every one;
+   - the reasons it is not reconciled, all of them, grouped by kind;
+   - `reconcile_book`'s lot findings against the saved record;
+   - the closing mark's `sessions_behind` when it is not zero. This
+     replaces #488's spot age, whose fields 9c.3 removed.
+   - **One positive line when the span is clean:** "Every recorded fill and
+     fee ties to the marks, and every lot held is explained."
+
+   The theta total stays a separate, labelled model figure dated as #555
+   fixed it, and the gauge from 2 sits under it.
+
+6. **In 9d:** #534. It is three lines in a store the book is priced from,
+   so it rides in 9d.3. **Out:** #448's sweep. It is unrelated to the
+   history and goes to a later cleanup batch, except
+   `calculate_hedge_success_pct`, which 9d.4 deletes and notes there.
+
+7. **Two PRs:** 9d.3 is history health: 3, 4, the opening-mark guard and
+   #534. 9d.4 is cost since inception: 1, 2 and 5. 9d.3 goes first,
+   because 9d.4's §4 reads its assessment for the lot findings.
+
+### As built (9d.3)
+
+Where the build differs from the decisions above:
+
+- **`NOT_STARTED` counts fills only.** An imported book is a book edit, so a
+  host that has imported and not yet run `init` reads NOT STARTED, not LOST.
+  Fills with no mark at all are LOST.
+- **The backup stops on damage, not on every degraded finding.**
+  `history_cli check` exits `0` (whole), `10` (degraded, every file whole: a
+  late mark or an unexplained lot) or `20` (`UNREADABLE`, `LOST` or
+  `DUPLICATE`, the `DAMAGING` set). The codes are `10` and `20`, not `1` and
+  `2`, because a crashed Python exits `1` and a docker failure `125`: any
+  code other than these three is "could not be checked", never "whole". The
+  backup keeps the last good archive and does not ping on `20` or when the
+  check cannot run; a late mark must not stop backups. The check runs in the `jobs` container and needs no policy:
+  without `ips.yaml` the late-mark grade alone is left out
+  (`mark_late_after_days=None`), since the backup script's own rule is that a
+  policy fault never trips its heartbeat.
+- **A skipped snapshot is said beside the queue** (`ActionQueue.notes`, from
+  `read_snapshot_history`'s skipped files), on both pages and in the digest,
+  and as a said-only `SNAPSHOT SKIPPED` finding on `/health` and in
+  `history_cli check`. It is not a queue item and does not degrade, because
+  nothing a person does tonight changes the week's count except a restore.
+  The digest's heartbeat is unchanged: it still means "the digest arrived".
+  `/health`'s cache keys on each snapshot file, since a file rewritten in
+  place leaves its directory's time alone.
+- **A loss is named every week, not once.** The snapshot's `history_records`
+  is a high-water mark (`HistoryRecords.high_water`): the digest writes the
+  larger of what it counts now and what the last snapshot held, so a file
+  that lost records is still short of the baseline next Monday. The count is
+  guarded: an unreadable directory leaves the field empty and the digest
+  still goes out.
+- **`init` cannot restart a lost history.** It refuses when `marks.jsonl`
+  holds a mark, and when the last weekly snapshot counted marks the file no
+  longer holds. A routine `mark` with no marks says marks were lost if the
+  history had started, and to run `init` if it never did.
+- **A gap rounds to whole weeks** (`round(days / 7) - 1` unrecorded), so a
+  digest a few days late is no missing week.
+- The empty-book mark already ran before the digest's refusal; it now needs a
+  started history like every routine mark.
+
+### Signatures
+
+```python
+# analysis/history_health.py (pure)
+class HistoryCondition(StrEnum): ...  # the seven above, words in vocabulary.py
+
+
+@dataclass(frozen=True)
+class HistoryFinding:
+    condition: HistoryCondition
+    detail: str
+    file: str | None
+
+
+@dataclass(frozen=True)
+class HistoryHealth:
+    findings: tuple[HistoryFinding, ...]
+
+    @property
+    def degraded(self) -> bool: ...
+
+
+def assess_history(
+    loaded: HistoryLoad,  # history_store.HistoryStore.inspect()
+    *,
+    positions: Sequence[LegRecord],
+    recorded: HistoryRecords | None,  # newest snapshot's history_records
+    today: date,
+    mark_late_after_days: int,
+) -> HistoryHealth: ...
+
+
+# analysis/queue_sources.py
+def history_items(health: HistoryHealth) -> list[ActionItem]: ...
+
+
+# analysis/runs.py: Run gains `unrecorded_weeks: int`
+
+
+# analysis/realized_carry.py
+@dataclass(frozen=True)
+class ProgramCost:
+    status: CostStatus  # NOT_STARTED, ONE_MARK, MEASURED, LEAVES_OUT_LOTS
+    carry: RealizedCarry | None
+    repricings: tuple[Repricing, ...]
+    basis_since: date | None
+
+
+def cost_since_inception(history: PositionHistory) -> ProgramCost: ...
+
+
+# reporting/program_cost.py
+@dataclass(frozen=True)
+class CostLines:
+    figure: str
+    note: str
+    budget: str  # the gauge sentence, graded or "ungraded until"
+    reasons: tuple[str, ...]
+
+
+def cost_lines(cost: ProgramCost, *, budget_pct: float) -> CostLines: ...
+```
+
+### Tests
+
+- **9d.3:** one test per condition and per level; the mark-late limit at
+  exactly the limit and one day over; a pin test that `/health` carries the
+  check; no opening mark from the weekly job; a bridged run and its words;
+  a wrong-typed snapshot skipped and named; the backup check's exit code;
+  #534 writing nothing for no rows.
+- **9d.4:** on invented histories:
+  - the period sum equals the end-to-end figure;
+  - a flip-and-back re-pricing is named;
+  - a source change on a lot opened mid-span is named (#566);
+  - a basis change restarts the span;
+  - the `/monitor` headline and §4 read the same `CostLines` (an agreement
+    test at one instant, the first there has been);
+  - the measured headline value is asserted;
+  - §4's clean line;
+  - the gauge before and after a year.
+
+  Then `false-green-auditor` and `agreement-auditor` run over §4 and the
+  headline.
+
+### Step order
+
+- **9d.3:** the rule and the IPS key; `HistoryStore.inspect` and duplicate
+  detection; `assess_history`; the snapshot key and its conversion;
+  `/health`; the queue source; the opening-mark guard and the empty-book
+  mark; the loader, `runs` and the digest's words for a missing week; the
+  backup check; #534; RUNBOOK §12, CHANGELOG, a field test in the PR body.
+- **9d.4:** `cost_since_inception`; `cost_lines`; the headline and §4
+  rewired; §4's additions; the gauge; delete `calculate_hedge_success_pct`;
+  `docs/part-x-coverage.md`, CHANGELOG, the two auditors.
+
+---
+
 ## Deferred — backlog, not in this plan
 
 Only the first is genuinely blocked. The 2026-08-06 re-audit reclassified

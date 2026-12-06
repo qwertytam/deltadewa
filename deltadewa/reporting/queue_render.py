@@ -14,9 +14,11 @@ from html import escape
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.queue_items import ActionQueue, Level
-from deltadewa.formatters.values import format_ordinal
+from deltadewa.analysis.runs import describe_weeks
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from deltadewa.analysis.queue_items import ActionItem, QueueOutcome
 
 __all__ = [
@@ -64,7 +66,7 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     if item.weeks is not None and item.since is not None:
         facts.append(
             f"Standing since {item.since.isoformat()} "
-            f"({format_ordinal(item.weeks)} week).",
+            f"({describe_weeks(item.weeks, item.unrecorded_weeks)}).",
         )
     elif item.since is not None:
         facts.append(f"Since {item.since.isoformat()}.")
@@ -86,22 +88,41 @@ def _stale_mark(outcome: QueueOutcome) -> str | None:
     return outcome.stale_mark if isinstance(outcome, ActionQueue) else None
 
 
-def _unavailable_markdown(reason: str) -> list[str]:
+def _notes_markdown(notes: Sequence[str]) -> list[str]:
+    """Return what is said beside the queue, one caveat line each."""
+    return [line for note in notes for line in (f"> ⚠ {note}", "")]
+
+
+def _notes_html(notes: Sequence[str]) -> list[str]:
+    """Return what is said beside the queue, one caveat block each."""
+    return [
+        f'<div class="caveat">&#9888;&#160;{escape(note)}</div>'
+        for note in notes
+    ]
+
+
+def _unavailable_markdown(reason: str, notes: Sequence[str] = ()) -> list[str]:
     """Say the queue could not be built: static text, which cannot raise."""
     return [
         "## The action queue",
         "",
         "> ⚠ " + _UNAVAILABLE_SENTENCE.format(reason=reason),
         "",
+        *_notes_markdown(notes),
     ]
 
 
-def _unavailable_html(reason: str) -> str:
+def _unavailable_html(reason: str, notes: Sequence[str] = ()) -> str:
     """Say the queue could not be built, as HTML: static, cannot raise."""
     sentence = _UNAVAILABLE_SENTENCE.format(reason=reason)
-    return (
-        '<h2>The action queue</h2>\n<div class="caveat">&#9888;&#160;'
-        f"<strong>{escape(sentence)}</strong></div>"
+    return "\n".join(
+        [
+            (
+                '<h2>The action queue</h2>\n<div class="caveat">&#9888;&#160;'
+                f"<strong>{escape(sentence)}</strong></div>"
+            ),
+            *_notes_html(notes),
+        ],
     )
 
 
@@ -109,7 +130,8 @@ def _markdown_items(outcome: QueueOutcome) -> list[str]:
     """Render the queue as markdown lines, headed "The action queue"."""
     lines = ["## The action queue", ""]
     if not isinstance(outcome, ActionQueue):
-        return _unavailable_markdown(outcome.reason)
+        return _unavailable_markdown(outcome.reason, outcome.notes)
+    lines += _notes_markdown(outcome.notes)
     if not outcome.items:
         return [*lines, _NOTHING_SENTENCE, ""]
     if not outcome.asking():
@@ -136,11 +158,12 @@ def _html_items(outcome: QueueOutcome) -> str:
     """Render the queue as HTML, headed "The action queue"."""
     head = "<h2>The action queue</h2>"
     if not isinstance(outcome, ActionQueue):
-        return _unavailable_html(outcome.reason)
+        return _unavailable_html(outcome.reason, outcome.notes)
+    parts = [head, *_notes_html(outcome.notes)]
     if not outcome.items:
-        return f"{head}\n<p>{escape(_NOTHING_SENTENCE)}</p>"
+        parts.append(f"<p>{escape(_NOTHING_SENTENCE)}</p>")
+        return "\n".join(parts)
     mark = _stale_mark(outcome)
-    parts = [head]
     if not outcome.asking():
         parts.append(f"<p>{escape(QUIET_SENTENCE)}</p>")
     for level in _ASKING:
@@ -175,7 +198,7 @@ def queue_markdown(outcome: QueueOutcome) -> list[str]:
         return _markdown_items(outcome)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("action queue: drawing it in the digest FAILED")
-        return _unavailable_markdown(type(exc).__name__)
+        return _unavailable_markdown(type(exc).__name__, outcome.notes)
 
 
 def queue_html(outcome: QueueOutcome) -> str:
@@ -187,4 +210,4 @@ def queue_html(outcome: QueueOutcome) -> str:
         return _html_items(outcome)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("action queue: drawing it in the digest FAILED")
-        return _unavailable_html(type(exc).__name__)
+        return _unavailable_html(type(exc).__name__, outcome.notes)

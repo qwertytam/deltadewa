@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from html import escape
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
@@ -68,6 +69,7 @@ from deltadewa.reporting.weekly_report import (
     render_weekly_digest_markdown,
 )
 from deltadewa.reporting.weekly_snapshot import (
+    SnapshotDiff,
     WeeklySnapshot,
     _worst_roll_crossing,
     load_snapshot_history,
@@ -1572,6 +1574,40 @@ class TestMainCli:
             second_digest_md
         )
 
+    def test_a_comparison_across_missing_weeks_says_how_far_back(
+        self,
+        seeded_export_dir: _MainFixture,
+    ) -> None:
+        """9d.3 (#548): changes since three weeks ago are not last week's."""
+        export_dir = seeded_export_dir.export_dir
+        for as_of in ("2026-08-05", "2026-08-26"):
+            assert (
+                main(
+                    [
+                        "--export-dir",
+                        str(export_dir),
+                        "--ips-path",
+                        str(_EXAMPLE_IPS_YAML),
+                        "--as-of",
+                        as_of,
+                    ],
+                )
+                == 0
+            )
+
+        weekly_dir = export_dir / "reports" / "weekly"
+        text = (weekly_dir / "digest-2026-08-26.md").read_text(
+            encoding="utf-8",
+        )
+        assert (
+            "Compared against the snapshot from 2026-08-05, 3 weeks back: "
+            "no snapshot was recorded in between" in text
+        )
+        html = (weekly_dir / "digest-2026-08-26.html").read_text(
+            encoding="utf-8",
+        )
+        assert "3 weeks back" in html
+
     def test_surfaces_a_backup_heartbeat_failure_marker(
         self,
         seeded_export_dir: _MainFixture,
@@ -2273,3 +2309,60 @@ class TestTheDigestGradesWhatTheStripGrades:
         assert digest_compliance.rows == strip.rows
         assert digest_compliance.standing is strip.standing
         assert digest_compliance.all_pass is strip.all_pass
+
+
+class TestWhatChangedIsGuarded:
+    """9d.3 (#548): a comparison that raises is said, never a quiet week."""
+
+    def test_a_raise_is_named_and_lists_no_change(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def _boom(*_args: object) -> None:
+            raise TypeError("a field of the wrong type")
+
+        monkeypatch.setattr(weekly_report_module, "diff_snapshots", _boom)
+        # Only the dates are read once the comparison itself is replaced.
+        prior = SimpleNamespace(as_of=date(2026, 7, 29))
+        current = SimpleNamespace(as_of=date(2026, 8, 5))
+
+        diff = weekly_report_module._diff_or_say(
+            prior,  # type: ignore[arg-type]
+            current,  # type: ignore[arg-type]
+        )
+
+        assert diff.error == "TypeError: a field of the wrong type"
+        assert diff.prior_as_of == date(2026, 7, 29)
+        said = weekly_report_module._compared_against(
+            diff,
+            date(2026, 8, 5),
+        )
+        assert said.startswith(
+            "What changed since the snapshot from 2026-07-29 could not be "
+            "worked out (TypeError: a field of the wrong type)",
+        )
+
+    @pytest.mark.parametrize(
+        ("days_back", "said"),
+        [
+            (7, "Compared against the snapshot from 2026-07-29."),
+            (10, "Compared against the snapshot from 2026-07-26."),
+            (14, "Compared against the snapshot from 2026-07-22, 2 weeks back"),
+        ],
+    )
+    def test_the_comparison_names_its_date_and_distance(
+        self,
+        days_back: int,
+        said: str,
+    ) -> None:
+        as_of = date(2026, 8, 5)
+        diff = SnapshotDiff(
+            is_first_run=False,
+            prior_as_of=as_of - timedelta(days=days_back),
+            crossings=(),
+            material_moves=(),
+        )
+
+        assert weekly_report_module._compared_against(diff, as_of).startswith(
+            said,
+        )

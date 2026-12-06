@@ -54,6 +54,7 @@ _SECTIONS_WITHOUT_CODE_DEFAULTS: Final[frozenset[str]] = frozenset(
         "vega",
         "review",
         "breach_escalation",
+        "history",
         "maturity_buckets",
         "maturity_selection",
     },
@@ -455,6 +456,19 @@ class IpsBreachEscalation:
     rearm_worsening_pct_of_edge: float
 
 
+@dataclass(frozen=True)
+class IpsHistory:
+    """When the position history is late (9d.3, #445).
+
+    The weekly job takes one boundary mark a week. A newest mark older than
+    ``mark_late_after_days`` is a missed mark, which degrades ``/health``
+    and is a "do this" item; two consecutive marks further apart than it
+    are a gap in the record, which is said but cannot be mended.
+    """
+
+    mark_late_after_days: int
+
+
 #: What the program grades fetched market data on when **no** ips.yaml loads:
 #: a broken deploy still shows its banner, and the refresh job still fetches
 #: the market readings. Never used to fill a key in a loaded file: the
@@ -696,6 +710,7 @@ class IpsConfig:
     maturity_buckets: IpsMaturityBuckets
     review: IpsReview
     breach_escalation: IpsBreachEscalation
+    history: IpsHistory
     maturity_selection: IpsMaturitySelection
     pricing_feed: IpsPricingFeed
     # 8c / N10: None when ips.yaml has no `liquidity:` section — recorded
@@ -1285,6 +1300,22 @@ def _parse_breach_escalation(config: dict[str, Any]) -> IpsBreachEscalation:
     )
 
 
+def _parse_history(config: dict[str, Any]) -> IpsHistory:
+    """Parse the required ``history`` section (9d.3)."""
+    section = _required_policy_section(
+        config,
+        "history",
+        tuple(f.name for f in dataclasses.fields(IpsHistory)),
+    )
+    days = section["mark_late_after_days"]
+    if not _is_int(days) or days < 1:
+        raise IpsConfigError(
+            "history.mark_late_after_days must be an integer >= 1, "
+            f"got {days!r}",
+        )
+    return IpsHistory(mark_late_after_days=days)
+
+
 def _is_int(value: object) -> bool:
     """Return whether *value* is an int and not a bool (YAML ``true``)."""
     return isinstance(value, int) and not isinstance(value, bool)
@@ -1646,6 +1677,7 @@ def load_ips_config(path: str | Path) -> IpsConfig:
         maturity_buckets=_parse_maturity_buckets(config),
         review=_parse_review(config),
         breach_escalation=_parse_breach_escalation(config),
+        history=_parse_history(config),
         maturity_selection=maturity_selection,
         liquidity=_parse_liquidity(config),
         strike_ladder=_parse_strike_ladder(

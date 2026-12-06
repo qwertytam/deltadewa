@@ -33,6 +33,7 @@ from deltadewa.analysis.convexity_band import (
 from deltadewa.analysis.decision_matrix import DecisionVerdict
 from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
 from deltadewa.analysis.hedge_triggers import TriggerStatus
+from deltadewa.analysis.history_health import HistoryCondition
 from deltadewa.analysis.liquidity import OpenInterestGrade, SpreadGrade
 from deltadewa.analysis.market_environment import (
     DataQuality,
@@ -393,6 +394,49 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "Thin", None, "open interest below the minimum"
         ),
         OpenInterestGrade.UNGRADED: Word("", None, "no open interest to check"),
+    },
+    HistoryCondition: {
+        HistoryCondition.UNREADABLE: Word(
+            "UNREADABLE",
+            _DO,
+            "a position-history file cannot be read",
+        ),
+        HistoryCondition.LOST: Word(
+            "LOST",
+            _DO,
+            "a position-history file holds fewer records than it did",
+        ),
+        HistoryCondition.DUPLICATE: Word(
+            "DUPLICATE",
+            _DO,
+            "one record is in the position history twice",
+        ),
+        HistoryCondition.UNEXPLAINED: Word(
+            "UNEXPLAINED",
+            _DO,
+            "the position history does not explain a lot the book holds",
+        ),
+        HistoryCondition.MARK_LATE: Word(
+            "MARK LATE",
+            _DO,
+            "the weekly mark is overdue",
+        ),
+        HistoryCondition.GAP: Word(
+            "GAP",
+            None,
+            "weeks with no mark, in the past: said, cannot be mended",
+        ),
+        HistoryCondition.SNAPSHOT_SKIPPED: Word(
+            "SNAPSHOT SKIPPED",
+            None,
+            "a weekly snapshot could not be read: its week counts as not "
+            "recorded",
+        ),
+        HistoryCondition.NOT_STARTED: Word(
+            "NOT STARTED",
+            _QUIET,
+            "the position history has not been started",
+        ),
     },
 }
 

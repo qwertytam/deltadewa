@@ -63,6 +63,7 @@ from deltadewa.ips_config import (
     IpsConfig,
     IpsConvexity,
     IpsDrawdown,
+    IpsHistory,
     IpsLiquidity,
     IpsMarketEnvironment,
     IpsMaturityBuckets,
@@ -151,6 +152,9 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     # asks again (9c.6, B6). They change what is asked, never a row's pass.
     "breach_escalation.decision_needed_after_weeks": BandKind.TRIGGER,
     "breach_escalation.rearm_worsening_pct_of_edge": BandKind.TRIGGER,
+    # How old the newest weekly mark may be (9d.3, #445). It grades the
+    # position history's upkeep, never the book.
+    "history.mark_late_after_days": BandKind.TRIGGER,
     # ── Labels, not verdicts ──────────────────────────────────────────
     # Derived from carry and convexity, both graded above — a compliance
     # row here would double-count them (#304's "cheap but too small" is
@@ -249,6 +253,7 @@ def _ips_section_types() -> dict[str, type]:
         "maturity_buckets": IpsMaturityBuckets,
         "review": IpsReview,
         "breach_escalation": IpsBreachEscalation,
+        "history": IpsHistory,
         "maturity_selection": IpsMaturitySelection,
         "liquidity": IpsLiquidity,
         "strike_ladder": IpsStrikeLadder,

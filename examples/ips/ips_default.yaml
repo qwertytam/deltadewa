@@ -18,7 +18,7 @@
 # Fields marked EXAMPLE VALUE are real policy choices with no code fallback
 # (deltadewa/ips_config.py has no default for them) — change every one of them
 # before running against a real book. Unmarked fields in market_environment,
-# sizing, vega, review, breach_escalation, maturity_buckets and
+# sizing, vega, review, breach_escalation, history, maturity_buckets and
 # maturity_selection, the three convexity.cliff_* keys and
 # triggers.roll_review_buffer are required too (#527, #474); unmarked fields
 # elsewhere equal the built-in default that module falls back to when the
@@ -173,6 +173,13 @@ breach_escalation:
   # An accepted breach asks again once the reading is this percent of the
   # band edge further outside than it was when accepted.
   rearm_worsening_pct_of_edge: 25.0  # EXAMPLE VALUE
+
+history:
+  # The weekly job takes one boundary mark a week. A newest mark older than
+  # this is a missed mark: /health reads degraded and the queue says "do
+  # this". Two marks further apart than this are a gap in the record, said
+  # but not graded (9d.3).
+  mark_late_after_days: 10  # EXAMPLE VALUE
 
 triggers:
   target_delta_ratio_pct: 90.0    # intended net-delta-to-equity ratio;

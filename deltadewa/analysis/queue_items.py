@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     )
     from deltadewa.analysis.decision_matrix import DecisionResult
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
+    from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.pricing_resolution import FeedAlarm
     from deltadewa.analysis.provenance import ProvenanceLedger
@@ -70,6 +71,7 @@ class ItemSource(StrEnum):
     """Where an item comes from, which also sets its rank within a level."""
 
     FEED = "feed"
+    HISTORY = "history"
     BREACH = "breach"
     MEASURE = "measure"
     ROLL = "roll"
@@ -100,6 +102,7 @@ class Where:
     MONETIZATION: Final = "section-monetization"
     TRADES: Final = "section-trades"
     REVIEW: Final = "section-quarterly-review"
+    BOOK_CHANGES: Final = "section-book-changes"
 
     ALL: Final = (
         COMPLIANCE,
@@ -112,6 +115,7 @@ class Where:
         MONETIZATION,
         TRADES,
         REVIEW,
+        BOOK_CHANGES,
     )
 
 
@@ -130,6 +134,9 @@ class ActionItem:
         weeks: Consecutive weekly snapshots it has stood: the longest run
             among the rows it covers, never the shortest (#492); ``None``
             when it has no run.
+        unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded,
+            bridged because the snapshots on both sides held the condition
+            (9d.3, #548). Said beside the count; ``0`` when none were.
         how: What doing it looks like, one sentence.
         source: Where it comes from.
         where: The ``/design`` anchor id it links to (see :class:`Where`).
@@ -155,6 +162,7 @@ class ActionItem:
     stale: bool = False
     needs_decision: bool = False
     deferred: bool = False
+    unrecorded_weeks: int = 0
 
 
 @dataclass(frozen=True)
@@ -181,6 +189,8 @@ class QueueInputs:
         review_log: The recorded reviews and breach decisions, or ``None``
             when this program keeps none or they cannot be read.
         review_log_error: Why they cannot be read, or ``None``.
+        history_health: What the position history's check found (9d.3),
+            or ``None`` when this program keeps no history.
 
     """
 
@@ -194,6 +204,7 @@ class QueueInputs:
     history: Sequence[SnapshotRecord] = ()
     review_log: ReviewLog | None = None
     review_log_error: str | None = None
+    history_health: HistoryHealth | None = None
 
 
 @dataclass(frozen=True)
@@ -215,6 +226,9 @@ class ActionQueue:
             review can be recorded here.
         compliance_rows: The rows the breaches were read from, so that the
             review form shows the figures the queue judged.
+        notes: What every surface says beside the queue that asks nothing:
+            a weekly snapshot that could not be read, and so what the week
+            counts rest on (9d.3, #548).
 
     """
 
@@ -224,6 +238,7 @@ class ActionQueue:
     breaches: tuple[BreachStanding, ...] = ()
     review: ReviewStatus | None = None
     compliance_rows: tuple[IpsComplianceRow, ...] = ()
+    notes: tuple[str, ...] = ()
 
     def asking(self) -> tuple[ActionItem, ...]:
         """Return the items that ask something: not the quiet lines."""
@@ -300,6 +315,7 @@ class QueueUnavailable:
     feed_alarm: FeedAlarm | None = None
 
     items: tuple[ActionItem, ...] = ()
+    notes: tuple[str, ...] = ()
 
     def accepted_on(self) -> dict[str, date]:
         """Nothing is called accepted when the queue was not built."""

@@ -26,6 +26,7 @@ from deltadewa.analysis.pricing_resolution import (
 )
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.spot_reading import check_spot
+from deltadewa.analysis.vocabulary import say
 from deltadewa.app import hash_scroll
 from deltadewa.app.chrome import (
     NAV_ID,
@@ -45,6 +46,7 @@ from deltadewa.marketdata.releases import (
     chain_sessions_behind,
     rate_sessions_behind,
 )
+from deltadewa.reporting.history_check import HistoryHealthCache
 
 if TYPE_CHECKING:
     from datetime import date, datetime
@@ -52,6 +54,7 @@ if TYPE_CHECKING:
     from dash.development.base_component import Component
     from flask import Flask, Response
 
+    from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.ips_config import IpsConfig
@@ -72,6 +75,47 @@ _NAV_ITEMS: Final[tuple[NavItem, ...]] = (
     NavItem("/monitor", "Monitor"),
     NavItem("/design", "Design"),
 )
+
+
+def _history_payload(health: HistoryHealth) -> dict[str, Any]:
+    """Return the position history's findings as ``/health`` reports them."""
+    return {
+        "degraded": health.degraded,
+        "findings": [
+            {
+                "condition": say(finding.condition),
+                "degrades": finding.degrades,
+                "file": finding.file,
+                "detail": finding.detail,
+            }
+            for finding in health.findings
+        ],
+    }
+
+
+def _history_check(
+    cache: HistoryHealthCache,
+    state: ProgramState,
+    ips_config: IpsConfig | None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Return ``/health``'s ``history`` object and ``history_error``.
+
+    A finding that degrades joins ``degraded`` (the rule is in
+    ``health_checks.py``'s docstring); a raise in assessing is named in the
+    error, and degrades too. Both are ``None`` without a policy or a store.
+    """
+    if ips_config is None:
+        return None, None
+    try:
+        health = cache.read(
+            state,
+            ips_config,
+            today=program_trading_date(ips_config.program.timezone).date(),
+        )
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("History assessment failed for /health")
+        return None, f"{type(exc).__name__}: {exc}"
+    return (None if health is None else _history_payload(health)), None
 
 
 def _market_data_payload(environment: MarketEnvironment) -> dict[str, Any]:
@@ -384,6 +428,9 @@ def create_app(
     # spot/vol grid, on vol_mapping + days_forward too), so sharing it is
     # what makes repeat EXPLORATION-zone dial moves free (M2.5 Prompt D).
     app.scenario_cache = ScenarioGridCache()
+    # 9d.3 (#445): /health stays O(1) per request; the history is
+    # re-assessed only when a file it read has changed.
+    history_cache = HistoryHealthCache()
 
     env_policy = (
         ips_config.market_environment if ips_config is not None else None
@@ -546,6 +593,17 @@ def create_app(
         # is consulted; boot_wiring stays None rather than a fabricated
         # all-failing table, matching how market_data_payload/
         # pricing_payload stay None above.
+        # 9d.3 (#445): the position history, guarded like the two blocks
+        # around it (the rule is in health_checks.py's docstring).
+        history_payload, history_error = _history_check(
+            history_cache,
+            state,
+            ips_config,
+        )
+        history_degraded = bool(
+            history_payload is not None and history_payload["degraded"],
+        )
+
         boot_wiring_error: str | None = None
         wiring_status = "degraded"
         boot_wiring: dict[str, dict[str, Any]] | None = None
@@ -575,6 +633,8 @@ def create_app(
                 or freshness_reason is not None
                 or state.resolution.error is not None
                 or state.resolution.surface_error is not None
+                or history_degraded
+                or history_error is not None
             )
             else "ok"
         )
@@ -627,6 +687,12 @@ def create_app(
                 # the fault — the same shape provenance_error carries for
                 # the assessment above it.
                 "boot_wiring_error": boot_wiring_error,
+                # 9d.3 (#445): the position history's findings, each with
+                # whether it degrades status; null without an IPS policy
+                # or a history store. history_error names a raise in
+                # assessing it.
+                "history": history_payload,
+                "history_error": history_error,
             },
         ), 200
 

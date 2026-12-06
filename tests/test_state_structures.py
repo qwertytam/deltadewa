@@ -98,7 +98,7 @@ class TestGrouping:
 
     def test_the_period_still_reconciles(self, state: ProgramState) -> None:
         long_leg, short_leg = _pair(state)
-        assert take_mark(state, written_by="test").written
+        assert take_mark(state, written_by="test", opening=True).written
         state.group_structure(_ids(long_leg, short_leg), _TAG, confirm=True)
         history = _history(state).load()
         start = history.marks[0]

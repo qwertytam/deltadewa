@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -144,6 +145,32 @@ class TestAppendDailyRecord:
 
         assert append_daily_record(snapshot, [_HELD], tmp_path) == 0
         assert (tmp_path / "SPX-2026.jsonl").read_text() == before
+
+    def test_a_session_with_no_rows_writes_nothing(
+        self,
+        snapshot,
+        tmp_path: Path,
+    ) -> None:
+        """#534: not an empty file, and never a lone newline."""
+        empty = replace(snapshot, quotes=())
+
+        assert append_daily_record(empty, None, tmp_path) == 0
+        assert append_daily_record(empty, None, tmp_path) == 0
+
+        assert not (tmp_path / "SPX-2026.jsonl").exists()
+
+    def test_an_empty_file_gets_no_leading_newline(
+        self,
+        snapshot,
+        tmp_path: Path,
+    ) -> None:
+        """An empty file is no torn row, so there is nothing to repair."""
+        path = tmp_path / "SPX-2026.jsonl"
+        path.write_text("")
+
+        append_daily_record(snapshot, [_HELD], tmp_path)
+
+        assert not path.read_text().startswith("\n")
 
     def test_a_new_session_appends(self, snapshot, tmp_path: Path) -> None:
         append_daily_record(snapshot, [_HELD], tmp_path)

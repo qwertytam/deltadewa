@@ -311,8 +311,13 @@ def _rate_row(
 
 
 def _append_rows(path: Path, rows: Sequence[dict[str, Any]]) -> None:
+    if not rows:
+        # Nothing to record writes nothing: not an empty file, and never
+        # the torn-row repair's lone newline (#534).
+        return
     payload = "".join(json.dumps(row) + "\n" for row in rows)
-    if path.exists() and not _read_text(path).endswith("\n"):
+    text = _read_text(path) if path.exists() else ""
+    if text and not text.endswith("\n"):
         # A torn final row (a crash mid-append): start on a fresh line so
         # the first new row is not glued onto the corrupt one.
         payload = "\n" + payload
