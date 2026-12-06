@@ -39,6 +39,7 @@ from deltadewa.history_store import HistoryCorruptError
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
 )
+from deltadewa.reporting.history_check import assess_program_history
 from deltadewa.reporting.program_report import (
     build_ips_compliance,
     decision_result,
@@ -97,12 +98,19 @@ def _inputs(
         now=now,
     )
     log, log_error = _reviews(state)
+    health = assess_program_history(
+        state,
+        ips_config,
+        today=as_of,
+        snapshots=history,
+    )
     if not state.priced:
         return QueueInputs(
             ledger=ledger,
             history=history,
             review_log=log,
             review_log_error=log_error,
+            history_health=health,
         )
     portfolio = state.portfolio
     cost, protection, vega, crash_loss = compliance_sections_at_ips_anchor(
@@ -135,6 +143,7 @@ def _inputs(
         history=history,
         review_log=log,
         review_log_error=log_error,
+        history_health=health,
     )
 
 

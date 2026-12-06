@@ -133,3 +133,30 @@ class TestTheHistoryLoaderSkipsWhatItCannotRead:
         )
 
         assert [snap.as_of for snap in history] == [date(2026, 7, 22)]
+
+
+class TestTheHistoryReachesTheQueue:
+    """Every surface's queue carries the history's health (9d.3, #445)."""
+
+    def test_an_unreadable_history_is_a_do_this_item(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path, make_provider())
+        assert state.history is not None
+        state.history.root.mkdir(parents=True, exist_ok=True)
+        state.history.marks_path.write_text("not json\n", encoding="utf-8")
+
+        queue = _assemble(state)
+
+        assert isinstance(queue, ActionQueue)
+        keys = [item.key for item in queue.asking()]
+        assert "history:unreadable" in keys
+
+    def test_an_unstarted_history_asks_nothing(self, tmp_path: Path) -> None:
+        state = _state(tmp_path, make_provider())
+
+        queue = _assemble(state)
+
+        assert isinstance(queue, ActionQueue)
+        assert not [i for i in queue.items if i.key.startswith("history:")]

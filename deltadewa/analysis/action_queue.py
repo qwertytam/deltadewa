@@ -53,6 +53,7 @@ from deltadewa.analysis.queue_sources import (
     dividend_items,
     expiry_items,
     feed_items,
+    history_items,
     lot_keys_by_item,
     market_items,
     override_items,
@@ -79,6 +80,7 @@ _SOURCE_ORDER: Final = {
     for position, source in enumerate(
         (
             ItemSource.FEED,
+            ItemSource.HISTORY,
             ItemSource.BREACH,
             ItemSource.MEASURE,
             ItemSource.ROLL,
@@ -228,6 +230,7 @@ def build_action_queue(
 
     gathered: list[ActionItem] = [
         *feed_items(ledger),
+        *history_items(inputs.history_health),
         *override_items(ledger),
         *dividend_items(ledger),
         *review_items(status, inputs.review_log_error),

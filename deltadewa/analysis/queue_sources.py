@@ -28,6 +28,7 @@ from deltadewa.analysis.crash_repricing import is_expiry_reached
 from deltadewa.analysis.decision_matrix import DecisionVerdict
 from deltadewa.analysis.health import NO_LONG_PUTS_CLIFF_DAYS
 from deltadewa.analysis.hedge_triggers import TriggerStatus
+from deltadewa.analysis.history_health import HistoryCondition
 from deltadewa.analysis.queue_items import (
     ActionItem,
     ItemSource,
@@ -58,6 +59,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.analysis.decision_matrix import DecisionResult
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
+    from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.analysis.quarterly_review import ReviewStatus
@@ -79,6 +81,7 @@ __all__ = [
     "dividend_items",
     "expiry_items",
     "feed_items",
+    "history_items",
     "lot_keys_by_item",
     "market_items",
     "override_items",
@@ -135,6 +138,82 @@ def _longest(
     if not found:
         return None, None
     return max(run.weeks for run in found), min(run.since for run in found)
+
+
+# ── The position history (9d.3, #445) ───────────────────────────────────
+
+#: What each degrading history condition asks: the item's verdict and how.
+_HISTORY_ASKS: Final[dict[HistoryCondition, tuple[str, str]]] = {
+    HistoryCondition.UNREADABLE: (
+        "Repair the position history",
+        (
+            "Restore the file from the offsite backup (docs/RUNBOOK.md "
+            "section 7), or remove a torn final line by hand once you know "
+            "what it was. Record no trade until it reads."
+        ),
+    ),
+    HistoryCondition.LOST: (
+        "Restore the position history",
+        (
+            "Restore the file from the offsite backup (docs/RUNBOOK.md section "
+            "7). Record no trade until it is back."
+        ),
+    ),
+    HistoryCondition.DUPLICATE: (
+        "Remove a record held twice in the position history",
+        (
+            "Delete the repeated line by hand, keeping the first, then run "
+            "python -m deltadewa.history_cli status."
+        ),
+    ),
+    HistoryCondition.UNEXPLAINED: (
+        "Record the trade the position history is missing",
+        (
+            "Record it on /design with the Close, Settle or Roll form; "
+            "python -m deltadewa.history_cli status lists every lot it cannot "
+            "explain."
+        ),
+    ),
+    HistoryCondition.MARK_LATE: (
+        "Take the weekly mark",
+        (
+            "Check that the weekly digest ran; python -m deltadewa.history_cli "
+            "mark takes today's mark (docs/RUNBOOK.md section 5.1)."
+        ),
+    ),
+}
+
+
+def history_items(health: HistoryHealth | None) -> list[ActionItem]:
+    """Return one Do this item per kind of fault in the position history.
+
+    The history is the one record that cannot be rebuilt, so every fault
+    that degrades ``/health`` is Do this, and the digest's subject carries
+    it while the digest still sends. A past gap and an unstarted history
+    ask nothing (see :mod:`deltadewa.analysis.history_health`).
+    """
+    if health is None:
+        return []
+    items: list[ActionItem] = []
+    for condition, (what, how) in _HISTORY_ASKS.items():
+        found = [f for f in health.findings if f.condition is condition]
+        if not found:
+            continue
+        items.append(
+            ActionItem(
+                key=f"history:{condition.name.lower()}",
+                level=Level.DO,
+                what=what,
+                why="; ".join(finding.detail for finding in found),
+                by=None,
+                since=None,
+                weeks=None,
+                how=how,
+                source=ItemSource.HISTORY,
+                where=Where.BOOK_CHANGES,
+            ),
+        )
+    return items
 
 
 # ── Feed, overrides, dividend, market readings ───────────────────────────
