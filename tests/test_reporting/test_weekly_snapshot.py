@@ -34,6 +34,7 @@ from deltadewa.reporting.weekly_snapshot import (
     WeeklySnapshot,
     diff_snapshots,
     load_snapshot_history,
+    read_snapshot_history,
     snapshot_from_report,
 )
 
@@ -265,6 +266,71 @@ class TestAWrongTypedSnapshotIsRefused:
         later = _snapshot().as_of + timedelta(days=1)
 
         assert load_snapshot_history(tmp_path, before=later) == ()
+
+
+class TestReadingNamesWhatItSkipped:
+    """9d.3 (#548): a file that cannot be read is named, never silent."""
+
+    def test_a_good_history_skips_nothing(self, tmp_path: Path) -> None:
+        weekly_dir = tmp_path / "reports" / "weekly"
+        weekly_dir.mkdir(parents=True)
+        snap = _snapshot()
+        (weekly_dir / "snapshot-ok.json").write_text(
+            json.dumps(snap.to_json_dict()),
+        )
+
+        read = read_snapshot_history(
+            tmp_path,
+            before=snap.as_of + timedelta(days=1),
+        )
+
+        assert read.snapshots == (snap,)
+        assert read.skipped == ()
+
+    def test_a_torn_and_a_wrong_typed_file_are_each_named(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        weekly_dir = tmp_path / "reports" / "weekly"
+        weekly_dir.mkdir(parents=True)
+        (weekly_dir / "snapshot-torn.json").write_text('{"as_of": "2026-')
+        wrong = _snapshot().to_json_dict()
+        wrong["convexity_pct"] = "high"
+        (weekly_dir / "snapshot-wrong.json").write_text(json.dumps(wrong))
+
+        read = read_snapshot_history(tmp_path, before=date.max)
+
+        assert read.snapshots == ()
+        assert [item.file for item in read.skipped] == [
+            "snapshot-torn.json",
+            "snapshot-wrong.json",
+        ]
+        assert all(item.why for item in read.skipped)
+
+    def test_a_file_is_named_whatever_the_cut_off(self, tmp_path: Path) -> None:
+        """Its date cannot be read, so the cut-off cannot excuse it."""
+        weekly_dir = tmp_path / "reports" / "weekly"
+        weekly_dir.mkdir(parents=True)
+        (weekly_dir / "snapshot-torn.json").write_text("{")
+
+        read = read_snapshot_history(tmp_path, before=date(2000, 1, 1))
+
+        assert [item.file for item in read.skipped] == ["snapshot-torn.json"]
+
+    def test_the_loader_returns_the_snapshots_alone(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        weekly_dir = tmp_path / "reports" / "weekly"
+        weekly_dir.mkdir(parents=True)
+        (weekly_dir / "snapshot-torn.json").write_text("{")
+
+        assert load_snapshot_history(tmp_path, before=date.max) == ()
+
+    def test_no_directory_skips_nothing(self, tmp_path: Path) -> None:
+        read = read_snapshot_history(tmp_path, before=date.max)
+
+        assert (read.snapshots, read.skipped) == ((), ())
 
 
 class TestTheWorstLegsActionIsCarriedNotDiffed:

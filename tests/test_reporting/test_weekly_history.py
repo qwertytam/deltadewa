@@ -150,6 +150,22 @@ def test_the_snapshot_counts_the_history_after_the_mark(
     )
 
 
+def test_a_snapshot_that_could_not_be_read_is_named_in_the_digest(
+    export_dir: Path,
+) -> None:
+    """9d.3 (#548): the digest says which file, and what it does to counts."""
+    weekly = export_dir / "reports" / "weekly"
+    weekly.mkdir(parents=True)
+    (weekly / "snapshot-torn.json").write_text("{")
+
+    assert _run(export_dir) == _EXIT_OK
+
+    text = _digest_text(export_dir)
+    assert "1 weekly snapshot could not be read (snapshot-torn.json)" in text
+    (html_path,) = weekly.glob("digest-*.html")
+    assert "snapshot-torn.json" in html_path.read_text(encoding="utf-8")
+
+
 def test_backdated_run_takes_no_mark(export_dir: Path) -> None:
     """A re-run for a past date cannot mark today's book as of then."""
     _started_last_week(export_dir)

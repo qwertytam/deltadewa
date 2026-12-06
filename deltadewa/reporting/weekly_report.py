@@ -159,7 +159,7 @@ from deltadewa.reporting.weekly_snapshot import (
     SnapshotDiff,
     WeeklySnapshot,
     diff_snapshots,
-    load_snapshot_history,
+    read_snapshot_history,
     snapshot_dir,
     snapshot_from_report,
 )
@@ -1371,7 +1371,8 @@ def build_and_render(
         monetization_plan=monetization_plan,
     )
 
-    history = load_snapshot_history(export_dir, before=as_of)
+    snapshots = read_snapshot_history(export_dir, before=as_of)
+    history = snapshots.snapshots
     # The queue the pages show, built by the same function, guarded the same
     # way: a raise in it becomes a line saying so (ACTION QUEUE NOT BUILT),
     # never an unbuilt digest or a missed heartbeat.
@@ -1382,6 +1383,7 @@ def build_and_render(
         as_of=as_of,
         now=now,
         history=history,
+        skipped_snapshots=snapshots.skipped,
         this_week=True,
     )
     report = replace(
@@ -1466,6 +1468,7 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
         sessions=None,
         session=None,
     )
+    snapshots = read_snapshot_history(export_dir, before=as_of)
     queue = assemble_queue(
         state,
         ips_config,
@@ -1482,7 +1485,8 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
         ),
         as_of=as_of,
         now=now,
-        history=load_snapshot_history(export_dir, before=as_of),
+        history=snapshots.snapshots,
+        skipped_snapshots=snapshots.skipped,
     )
     headline = queue.headline()
     facts: list[str] = []

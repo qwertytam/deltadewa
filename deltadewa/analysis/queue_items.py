@@ -226,6 +226,9 @@ class ActionQueue:
             review can be recorded here.
         compliance_rows: The rows the breaches were read from, so that the
             review form shows the figures the queue judged.
+        notes: What every surface says beside the queue that asks nothing:
+            a weekly snapshot that could not be read, and so what the week
+            counts rest on (9d.3, #548).
 
     """
 
@@ -235,6 +238,7 @@ class ActionQueue:
     breaches: tuple[BreachStanding, ...] = ()
     review: ReviewStatus | None = None
     compliance_rows: tuple[IpsComplianceRow, ...] = ()
+    notes: tuple[str, ...] = ()
 
     def asking(self) -> tuple[ActionItem, ...]:
         """Return the items that ask something: not the quiet lines."""
@@ -311,6 +315,7 @@ class QueueUnavailable:
     feed_alarm: FeedAlarm | None = None
 
     items: tuple[ActionItem, ...] = ()
+    notes: tuple[str, ...] = ()
 
     def accepted_on(self) -> dict[str, date]:
         """Nothing is called accepted when the queue was not built."""

@@ -284,6 +284,23 @@ class TestCheck:
         assert "UNREADABLE in marks.jsonl" in out
         assert "restore it from the offsite backup" in out
 
+    def test_a_snapshot_that_could_not_be_read_is_said_and_exits_zero(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        (weekly / "snapshot-torn.json").write_text("{")
+        capsys.readouterr()
+
+        assert _cli(tmp_path, "check") == 0
+        assert "SNAPSHOT SKIPPED in snapshot-torn.json" in (
+            capsys.readouterr().out
+        )
+
     def test_a_late_mark_degrades_but_is_no_damage(
         self,
         state: ProgramState,

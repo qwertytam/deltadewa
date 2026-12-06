@@ -63,7 +63,9 @@ needs no change.
 - **A missing week is counted and said** (#548): "5th week, 1 not
   recorded", where a skipped digest used to restart or shorten a count.
   "What changed" says how many weeks back it compares when that is more than
-  one.
+  one. A weekly snapshot that cannot be read is named beside the queue, on
+  both pages and in the digest, and in `/health` (said, not alarmed): before,
+  it was only a line in the log.
 - **A carry breach says how big a trim**: the theta a year above budget, and
   the equal cut to every option lot that would clear it; its effect on
   convexity, vega and net loss is said to be not worked out (#556).

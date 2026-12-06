@@ -12,9 +12,11 @@ import pytest
 
 from deltadewa.analysis.runs import (
     MAY_BE_LONGER_NOTE,
+    SkippedSnapshot,
     breach_key,
     breach_runs,
     current_week,
+    describe_skipped,
     describe_weeks,
     roll_key,
     roll_runs,
@@ -440,3 +442,31 @@ class TestAMissingWeekIsBridgedAndNamed:
     def test_the_words(self) -> None:
         assert describe_weeks(3, 0) == "3rd week"
         assert describe_weeks(5, 1) == "5th week, 1 not recorded"
+
+
+class TestSayingWhatCouldNotBeRead:
+    """9d.3 (#548): the words an unreadable snapshot gets, on every surface."""
+
+    def test_nothing_skipped_says_nothing(self) -> None:
+        assert describe_skipped(()) == ""
+
+    def test_one_file_is_named_and_its_week_counted_as_not_recorded(
+        self,
+    ) -> None:
+        said = describe_skipped([SkippedSnapshot("snapshot-x.json", "why")])
+
+        assert said.startswith("1 weekly snapshot could not be read")
+        assert "(snapshot-x.json)" in said
+        assert "that week is counted as not recorded" in said
+
+    def test_several_files_are_all_named(self) -> None:
+        said = describe_skipped(
+            [
+                SkippedSnapshot("snapshot-a.json", "x"),
+                SkippedSnapshot("snapshot-b.json", "y"),
+            ],
+        )
+
+        assert said.startswith("2 weekly snapshots could not be read")
+        assert "snapshot-a.json, snapshot-b.json" in said
+        assert "those weeks are counted as not recorded" in said

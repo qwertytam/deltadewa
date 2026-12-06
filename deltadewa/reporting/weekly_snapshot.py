@@ -22,6 +22,7 @@ from deltadewa.analysis.decision_matrix import DecisionVerdict
 from deltadewa.analysis.hedge_triggers import TriggerStatus
 from deltadewa.analysis.market_environment import describe_lookback
 from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.runs import SkippedSnapshot
 from deltadewa.analysis.vocabulary import say
 from deltadewa.history_store import HistoryRecords
 
@@ -365,10 +366,28 @@ _logger = logging.getLogger(__name__)
 
 _WEEKLY_DIR_NAME: Final[str] = "reports/weekly"
 
+#: How much of an error a skipped snapshot's reason keeps.
+_WHY_LIMIT: Final[int] = 160
+
 
 def snapshot_dir(export_dir: Path) -> Path:
     """Return where the weekly digests and snapshots live under *export_dir*."""
     return export_dir / _WEEKLY_DIR_NAME
+
+
+@dataclass(frozen=True)
+class SnapshotRead:
+    """What reading the weekly snapshots found (9d.3, #548).
+
+    Attributes:
+        snapshots: Every readable snapshot before the cut-off, oldest first.
+        skipped: Each file that could not be read, by name. Its date is
+            unknown, so it is listed whatever the cut-off.
+
+    """
+
+    snapshots: tuple[WeeklySnapshot, ...]
+    skipped: tuple[SkippedSnapshot, ...]
 
 
 def load_snapshot_history(
@@ -377,6 +396,19 @@ def load_snapshot_history(
     before: date,
 ) -> tuple[WeeklySnapshot, ...]:
     """Return every snapshot strictly before *before*, oldest first.
+
+    The snapshots alone; a surface that must say which files were skipped
+    calls :func:`read_snapshot_history`.
+    """
+    return read_snapshot_history(export_dir, before=before).snapshots
+
+
+def read_snapshot_history(
+    export_dir: Path,
+    *,
+    before: date,
+) -> SnapshotRead:
+    """Return every snapshot strictly before *before*, and the files skipped.
 
     Reads every snapshot file's own ``as_of`` field rather than trusting
     the filename, so a renamed or hand-copied file is still read
@@ -387,20 +419,30 @@ def load_snapshot_history(
     """
     weekly_dir = snapshot_dir(export_dir)
     if not weekly_dir.exists():
-        return ()
+        return SnapshotRead(snapshots=(), skipped=())
 
     candidates: list[WeeklySnapshot] = []
-    for path in weekly_dir.glob("snapshot-*.json"):
+    skipped: list[SkippedSnapshot] = []
+    for path in sorted(weekly_dir.glob("snapshot-*.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             snapshot = WeeklySnapshot.from_json_dict(data)
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
             _logger.warning("Skipping unreadable snapshot %s: %s", path, exc)
+            skipped.append(
+                SkippedSnapshot(
+                    file=path.name,
+                    why=f"{type(exc).__name__}: {exc}"[:_WHY_LIMIT],
+                ),
+            )
             continue
         if snapshot.as_of < before:
             candidates.append(snapshot)
 
-    return tuple(sorted(candidates, key=lambda snap: snap.as_of))
+    return SnapshotRead(
+        snapshots=tuple(sorted(candidates, key=lambda snap: snap.as_of)),
+        skipped=tuple(skipped),
+    )
 
 
 def breach_readings(

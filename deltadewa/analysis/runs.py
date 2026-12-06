@@ -49,10 +49,12 @@ __all__ = [
     "MAY_BE_LONGER_NOTE",
     "WEEK_DAYS",
     "Run",
+    "SkippedSnapshot",
     "SnapshotRecord",
     "breach_key",
     "breach_runs",
     "current_week",
+    "describe_skipped",
     "describe_weeks",
     "roll_key",
     "roll_runs",
@@ -138,6 +140,40 @@ class Run:
     since: date
     may_be_longer: bool = False
     unrecorded_weeks: int = 0
+
+
+@dataclass(frozen=True)
+class SkippedSnapshot:
+    """A weekly snapshot file that could not be read, and so counts no week.
+
+    Attributes:
+        file: The file's name (never its contents).
+        why: What was wrong with it, the error's type and message.
+
+    """
+
+    file: str
+    why: str
+
+
+def describe_skipped(skipped: Sequence[SkippedSnapshot]) -> str:
+    """Say which snapshots could not be read, and what that does to counts.
+
+    A week whose snapshot is unreadable is counted as not recorded, so the
+    reader of "5th week, 1 not recorded" can tell an unreadable file from a
+    digest that never ran (9d.3, #548). Empty when none was skipped.
+    """
+    if not skipped:
+        return ""
+    names = ", ".join(item.file for item in skipped)
+    count = len(skipped)
+    noun = "snapshot" if count == 1 else "snapshots"
+    return (
+        f"{count} weekly {noun} could not be read ({names}), so "
+        f"{'that week is' if count == 1 else 'those weeks are'} counted as "
+        "not recorded in every week count and the comparison with last "
+        "week. Restore from the backup (RUNBOOK section 7)."
+    )
 
 
 def describe_weeks(weeks: int, unrecorded: int) -> str:

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from deltadewa.analysis.history_health import HistoryHealth, assess_history
 from deltadewa.reporting.weekly_snapshot import (
     WeeklySnapshot,
-    load_snapshot_history,
+    read_snapshot_history,
     snapshot_dir,
 )
 
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from deltadewa.analysis.runs import SnapshotRecord
+    from deltadewa.analysis.runs import SkippedSnapshot, SnapshotRecord
     from deltadewa.history_store import HistoryRecords
     from deltadewa.ips_config import IpsConfig
     from deltadewa.state import ProgramState
@@ -63,6 +63,7 @@ def assess_program_history(
     *,
     today: date,
     snapshots: Sequence[SnapshotRecord],
+    skipped_snapshots: Sequence[SkippedSnapshot] = (),
 ) -> HistoryHealth | None:
     """Grade the program's position history.
 
@@ -72,6 +73,7 @@ def assess_program_history(
             one, a late mark is not graded and every other condition is.
         today: The program's day.
         snapshots: Every weekly snapshot written so far.
+        skipped_snapshots: The snapshot files that could not be read.
 
     Returns:
         The findings, or ``None`` when this program keeps no history.
@@ -85,6 +87,7 @@ def assess_program_history(
         positions=state.record.legs,
         recorded=recorded_counts(snapshots),
         today=today,
+        skipped_snapshots=skipped_snapshots,
         mark_late_after_days=(
             None
             if ips_config is None
@@ -102,13 +105,24 @@ def _stat(path: Path) -> tuple[int, int] | None:
     return stat.st_mtime_ns, stat.st_size
 
 
+def _snapshot_stats(
+    export_dir: Path,
+) -> tuple[tuple[str, tuple[int, int] | None], ...]:
+    """Return each weekly snapshot file's name, modification time and size."""
+    return tuple(
+        (path.name, _stat(path))
+        for path in sorted(snapshot_dir(export_dir).glob("snapshot-*.json"))
+    )
+
+
 class HistoryHealthCache:
     """One assessment of the history, kept until something it read changes.
 
-    Keyed on each history file's modification time and size, the weekly
-    snapshot directory's, the saved book (compared by its contents) and the
-    day, so a write by any process, or midnight, is seen on the next
-    request.
+    Keyed on each history file's modification time and size, each weekly
+    snapshot file's (a snapshot damaged in place leaves its directory's time
+    alone), the saved book (compared by its contents) and the day, so a
+    write by any process, or midnight, is seen on the next request. A year
+    of snapshots is about fifty ``stat`` calls.
     """
 
     def __init__(self) -> None:
@@ -138,18 +152,20 @@ class HistoryHealthCache:
             _stat(store.events_path),
             _stat(store.marks_path),
             _stat(store.decisions_path),
-            _stat(snapshot_dir(export_dir)),
+            _snapshot_stats(export_dir),
             state.record,
             today,
         )
         with self._lock:
             if key == self._key:
                 return self._value
+        read = read_snapshot_history(export_dir, before=date.max)
         value = assess_program_history(
             state,
             ips_config,
             today=today,
-            snapshots=load_snapshot_history(export_dir, before=date.max),
+            snapshots=read.snapshots,
+            skipped_snapshots=read.skipped,
         )
         with self._lock:
             self._key, self._value = key, value

@@ -35,6 +35,7 @@ from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.queue_items import QueueInputs, QueueUnavailable
 from deltadewa.analysis.queue_sources import roll_now_keys
 from deltadewa.analysis.roll_status import evaluate_roll_status
+from deltadewa.analysis.runs import describe_skipped
 from deltadewa.history_store import HistoryCorruptError
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
@@ -53,7 +54,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.pricing_resolution import FeedAlarm
     from deltadewa.analysis.queue_items import QueueOutcome
-    from deltadewa.analysis.runs import SnapshotRecord
+    from deltadewa.analysis.runs import SkippedSnapshot, SnapshotRecord
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.decisions import ReviewLog
     from deltadewa.state import ProgramState
@@ -87,6 +88,7 @@ def _inputs(
     as_of: date,
     now: datetime,
     history: Sequence[SnapshotRecord],
+    skipped_snapshots: Sequence[SkippedSnapshot],
 ) -> QueueInputs:
     """Read everything the queue needs from one loaded state."""
     ledger = build_provenance_ledger(
@@ -103,6 +105,7 @@ def _inputs(
         ips_config,
         today=as_of,
         snapshots=history,
+        skipped_snapshots=skipped_snapshots,
     )
     if not state.priced:
         return QueueInputs(
@@ -210,6 +213,7 @@ def assemble_queue(
     as_of: date,
     now: datetime,
     history: Sequence[SnapshotRecord],
+    skipped_snapshots: Sequence[SkippedSnapshot] = (),
     this_week: bool = False,
 ) -> QueueOutcome:
     """Return the action queue for *state*, or why there is none.
@@ -227,6 +231,9 @@ def assemble_queue(
         as_of: The program's day.
         now: The instant the feed's age is graded at.
         history: Every weekly snapshot written so far.
+        skipped_snapshots: The snapshot files that could not be read. Each
+            week one covers is counted as not recorded, and the queue says
+            so beside its items on every surface (9d.3, #548).
         this_week: ``True`` for the digest, whose live reading is the one
             this week's snapshot is about to record.
 
@@ -237,6 +244,9 @@ def assemble_queue(
 
     """
     alarm = _alarm(state, now)
+    # Plain words from plain records: said whether or not the queue builds.
+    said = describe_skipped(skipped_snapshots)
+    notes = (said,) if said else ()
     try:
         inputs = _inputs(
             state,
@@ -245,14 +255,20 @@ def assemble_queue(
             as_of=as_of,
             now=now,
             history=history,
+            skipped_snapshots=skipped_snapshots,
         )
         if this_week:
             inputs = _with_this_week(inputs, ips_config, as_of)
-        return build_action_queue(
+        built = build_action_queue(
             inputs,
             policy=ips_config,
             as_of=as_of,
         )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("action queue: building the queue FAILED")
-        return QueueUnavailable(reason=type(exc).__name__, feed_alarm=alarm)
+        return QueueUnavailable(
+            reason=type(exc).__name__,
+            feed_alarm=alarm,
+            notes=notes,
+        )
+    return replace(built, notes=notes)

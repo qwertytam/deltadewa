@@ -111,10 +111,13 @@ snapshot counted (LOST), records one thing twice (DUPLICATE), disagrees
 with the saved book (UNEXPLAINED), or the newest mark is older than
 ``history.mark_late_after_days`` (MARK LATE). A gap between two marks is
 said and stays quiet: it is history, and the next week cannot mend it. A
-history not started yet is quiet too. The findings are in ``history``;
-a fault in assessing them is ``history_error``, and degrades. The files
-are read only when one of them, the snapshot directory, the saved book or
-the day has changed since the last request
+history not started yet is quiet too, and so is a weekly snapshot that
+could not be read (``SNAPSHOT SKIPPED``): its week counts as not recorded,
+the queue says so beside its items, and a backup restores it. The
+findings are in ``history``; a fault in assessing them is
+``history_error``, and degrades. The files
+are read only when one of them, a weekly snapshot, the saved book or the
+day has changed since the last request
 (``reporting.history_check.HistoryHealthCache``); otherwise the check is
 a ``stat`` per file.
 

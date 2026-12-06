@@ -19,6 +19,7 @@ from deltadewa.analysis.history_health import (
     HistoryCondition,
     assess_history,
 )
+from deltadewa.analysis.runs import SkippedSnapshot
 from deltadewa.history_store import HistoryRecords, HistoryStore
 from deltadewa.portfolio.decisions import ReviewRecord
 from deltadewa.portfolio.history import EditKind, FillKind
@@ -281,6 +282,56 @@ class TestLateAndGap:
         assert health.findings == ()
 
 
+class TestASnapshotThatCouldNotBeRead:
+    """9d.3 (#548): said, never degraded; the week counts as not recorded."""
+
+    def test_each_skipped_file_is_said_and_none_degrades(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        health = assess_history(
+            store.inspect(),
+            positions=(_lot("A", 2),),  # type: ignore[arg-type]
+            recorded=None,
+            today=OPENED,
+            mark_late_after_days=LIMIT,
+            skipped_snapshots=(
+                SkippedSnapshot("snapshot-a.json", "ValueError: torn"),
+                SkippedSnapshot("snapshot-b.json", "TypeError: wrong"),
+            ),
+        )
+
+        assert _conditions(health) == [HistoryCondition.SNAPSHOT_SKIPPED] * 2
+        assert [f.file for f in health.findings] == [
+            "snapshot-a.json",
+            "snapshot-b.json",
+        ]
+        assert "counted as not recorded" in health.findings[0].detail
+        assert not health.degraded
+        assert not health.damaged
+
+    def test_it_is_said_beside_a_degrading_finding_too(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        health = assess_history(
+            store.inspect(),
+            positions=(_lot("A", 2),),  # type: ignore[arg-type]
+            recorded=None,
+            today=date(2026, 3, 13),
+            mark_late_after_days=LIMIT,
+            skipped_snapshots=(SkippedSnapshot("snapshot-a.json", "x"),),
+        )
+
+        assert _conditions(health) == [
+            HistoryCondition.MARK_LATE,
+            HistoryCondition.SNAPSHOT_SKIPPED,
+        ]
+        assert health.degraded
+
+
 class TestDamaged:
     """Whether a backup taken now would replace a good copy with a bad one."""
 
@@ -311,6 +362,7 @@ def test_the_damaging_set_is_the_documented_one() -> None:
 def test_the_degrading_set_is_the_documented_one() -> None:
     assert frozenset(HistoryCondition) - DEGRADING == {
         HistoryCondition.GAP,
+        HistoryCondition.SNAPSHOT_SKIPPED,
         HistoryCondition.NOT_STARTED,
     }
 

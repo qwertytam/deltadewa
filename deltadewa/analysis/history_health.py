@@ -20,8 +20,10 @@ can mend now:
 - ``MARK_LATE``: the newest mark is older than
   ``history.mark_late_after_days``.
 
-``GAP`` (two consecutive marks further apart than that limit) and
-``NOT_STARTED`` (no mark and no trade; an imported book is an edit, not a
+``GAP`` (two consecutive marks further apart than that limit),
+``SNAPSHOT_SKIPPED`` (a weekly snapshot could not be read, so its week is
+counted as not recorded; the pages and the digest say so beside the queue)
+and ``NOT_STARTED`` (no mark and no trade; an imported book is an edit, not a
 trade) are said, never degraded. A past gap cannot be mended, and a
 check that stays degraded for ever is one nobody reads: the false green
 arrives from the other side.
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import date
 
+    from deltadewa.analysis.runs import SkippedSnapshot
     from deltadewa.history_store import HistoryLoad, HistoryRecords
     from deltadewa.portfolio.book_record import LegRecord
 
@@ -65,6 +68,7 @@ class HistoryCondition(StrEnum):
     UNEXPLAINED = "UNEXPLAINED"
     MARK_LATE = "MARK LATE"
     GAP = "GAP"
+    SNAPSHOT_SKIPPED = "SNAPSHOT SKIPPED"
     NOT_STARTED = "NOT STARTED"
 
 
@@ -139,13 +143,14 @@ class HistoryHealth:
         return any(f.condition in DAMAGING for f in self.findings)
 
 
-def assess_history(
+def assess_history(  # pylint: disable=too-many-arguments  # one grade over every input the surfaces read
     loaded: HistoryLoad,
     *,
     positions: Sequence[LegRecord],
     recorded: HistoryRecords | None,
     today: date,
     mark_late_after_days: int | None,
+    skipped_snapshots: Sequence[SkippedSnapshot] = (),
 ) -> HistoryHealth:
     """Grade what reading the history found.
 
@@ -157,6 +162,8 @@ def assess_history(
             before counts were kept): records lost before then cannot be
             seen.
         today: The program date of the reading.
+        skipped_snapshots: The weekly snapshots that could not be read:
+            each is said, and none degrades.
         mark_late_after_days: ``history.mark_late_after_days``, or
             ``None`` with no policy loaded: then whether a mark is late, or
             two are too far apart, is not graded (the backup's check runs
@@ -168,6 +175,34 @@ def assess_history(
         unexplained, late, gap, not started.
 
     """
+    graded = _grade_files(
+        loaded,
+        positions=positions,
+        recorded=recorded,
+        today=today,
+        mark_late_after_days=mark_late_after_days,
+    )
+    skipped = tuple(
+        HistoryFinding(
+            HistoryCondition.SNAPSHOT_SKIPPED,
+            f"{item.file} could not be read ({item.why}); its week is "
+            "counted as not recorded",
+            item.file,
+        )
+        for item in skipped_snapshots
+    )
+    return HistoryHealth((*graded.findings, *skipped))
+
+
+def _grade_files(
+    loaded: HistoryLoad,
+    *,
+    positions: Sequence[LegRecord],
+    recorded: HistoryRecords | None,
+    today: date,
+    mark_late_after_days: int | None,
+) -> HistoryHealth:
+    """Grade the history files themselves (see :func:`assess_history`)."""
     findings: list[HistoryFinding] = [
         HistoryFinding(HistoryCondition.UNREADABLE, why, name)
         for name, why in loaded.errors

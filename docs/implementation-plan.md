@@ -2929,6 +2929,14 @@ Where the build differs from the decisions above:
   without `ips.yaml` the late-mark grade alone is left out
   (`mark_late_after_days=None`), since the backup script's own rule is that a
   policy fault never trips its heartbeat.
+- **A skipped snapshot is said beside the queue** (`ActionQueue.notes`, from
+  `read_snapshot_history`'s skipped files), on both pages and in the digest,
+  and as a said-only `SNAPSHOT SKIPPED` finding on `/health` and in
+  `history_cli check`. It is not a queue item and does not degrade, because
+  nothing a person does tonight changes the week's count except a restore.
+  The digest's heartbeat is unchanged: it still means "the digest arrived".
+  `/health`'s cache keys on each snapshot file, since a file rewritten in
+  place leaves its directory's time alone.
 - **A gap rounds to whole weeks** (`round(days / 7) - 1` unrecorded), so a
   digest a few days late is no missing week.
 - The empty-book mark already ran before the digest's refusal; it now needs a

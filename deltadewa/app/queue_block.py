@@ -33,7 +33,7 @@ from deltadewa.reporting.queue_render import (
     item_facts,
     quiet_line,
 )
-from deltadewa.reporting.weekly_snapshot import load_snapshot_history
+from deltadewa.reporting.weekly_snapshot import read_snapshot_history
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -100,6 +100,7 @@ def build_queue(
     """
     state = app.program_state
     timezone = ips_config.program.timezone
+    snapshots = read_snapshot_history(state.state_path.parent, before=date.max)
     return assemble_queue(
         state,
         ips_config,
@@ -113,7 +114,8 @@ def build_queue(
         ),
         as_of=program_trading_date(timezone).date(),
         now=program_now(timezone),
-        history=load_snapshot_history(state.state_path.parent, before=date.max),
+        history=snapshots.snapshots,
+        skipped_snapshots=snapshots.skipped,
     )
 
 
@@ -159,6 +161,11 @@ def _item(item: ActionItem, stale_mark: str | None) -> Component:
     )
 
 
+def _note(note: str) -> Component:
+    """Draw what is said beside the queue (a snapshot that was unreadable)."""
+    return html.P(f"⚠ {note}", className="queue-note")
+
+
 def render_queue(outcome: QueueOutcome) -> Component:
     """Draw a queue, or the named line saying there is none."""
     if not isinstance(outcome, ActionQueue):
@@ -166,9 +173,10 @@ def render_queue(outcome: QueueOutcome) -> Component:
             _UNAVAILABLE.format(reason=outcome.reason),
             kind=NoticeKind.ERROR,
             detail=_UNAVAILABLE_DETAIL,
+            body=[_note(note) for note in outcome.notes],
         )
     mark = outcome.stale_mark
-    groups: list[Component] = []
+    groups: list[Component] = [_note(note) for note in outcome.notes]
     for level in _ASKING:
         items = outcome.top(level)
         if items:

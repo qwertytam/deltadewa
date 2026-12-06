@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, NoReturn
 import pytest
 
 from deltadewa.analysis.queue_items import ActionQueue, QueueUnavailable
+from deltadewa.analysis.runs import SkippedSnapshot
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.marketdata import default_cache_dir, write_cache_manifest
 from deltadewa.reporting import queue_inputs
@@ -152,6 +153,50 @@ class TestTheHistoryReachesTheQueue:
         assert isinstance(queue, ActionQueue)
         keys = [item.key for item in queue.asking()]
         assert "history:unreadable" in keys
+
+    def test_a_snapshot_that_could_not_be_read_is_said_not_asked(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """9d.3 (#548): a note beside the queue; no item, no new headline."""
+        state = _state(tmp_path, make_provider())
+        plain = _assemble(state)
+
+        queue = _assemble(
+            state,
+            skipped_snapshots=[SkippedSnapshot("snapshot-x.json", "torn")],
+        )
+
+        assert isinstance(queue, ActionQueue)
+        assert len(queue.notes) == 1
+        assert "snapshot-x.json" in queue.notes[0]
+        assert queue.headline() == plain.headline()
+        assert [i.key for i in queue.items] == [i.key for i in plain.items]
+
+    def test_nothing_skipped_leaves_no_note(self, tmp_path: Path) -> None:
+        state = _state(tmp_path, make_provider())
+
+        queue = _assemble(state)
+
+        assert queue.notes == ()
+
+    def test_the_note_survives_a_queue_that_could_not_be_built(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state = _state(tmp_path, make_provider())
+
+        def _boom() -> object:
+            raise RuntimeError("deliberately broken for this test")
+
+        queue = _assemble(
+            state,
+            market_env=_boom,
+            skipped_snapshots=[SkippedSnapshot("snapshot-x.json", "torn")],
+        )
+
+        assert isinstance(queue, QueueUnavailable)
+        assert "snapshot-x.json" in queue.notes[0]
 
     def test_an_unstarted_history_asks_nothing(self, tmp_path: Path) -> None:
         state = _state(tmp_path, make_provider())

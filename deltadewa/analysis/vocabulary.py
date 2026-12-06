@@ -426,6 +426,12 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             None,
             "weeks with no mark, in the past: said, cannot be mended",
         ),
+        HistoryCondition.SNAPSHOT_SKIPPED: Word(
+            "SNAPSHOT SKIPPED",
+            None,
+            "a weekly snapshot could not be read: its week counts as not "
+            "recorded",
+        ),
         HistoryCondition.NOT_STARTED: Word(
             "NOT STARTED",
             _QUIET,

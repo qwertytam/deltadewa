@@ -1947,8 +1947,14 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   (one record twice), `UNEXPLAINED` (the history cannot explain a lot the
   book holds; run §5.1's `history_cli status` for which) and `MARK LATE`
   (the newest weekly mark is older than `history.mark_late_after_days`).
-  `GAP` (a past stretch with no mark) and `NOT STARTED` are said and leave
-  `status` alone. The queue holds the same findings as "do this" items, so
+  `GAP` (a past stretch with no mark), `SNAPSHOT SKIPPED` (a weekly snapshot
+  file could not be read) and `NOT STARTED` are said and leave `status`
+  alone. A skipped snapshot is also said beside the queue on `/monitor`,
+  `/design` and in the digest, which count its week as "not recorded" in
+  every week count: restore the named file from the backup (§7) and the count
+  closes up at once. A snapshot is only a week's summary, so losing one costs
+  that week's count, comparison and record count, never the position
+  history. The queue holds the same findings as "do this" items, so
   the digest's subject carries them. For the first three, **restore the file
   from the backup (§7)**; do not edit it or run `init` again. For a late
   mark, see why Monday's digest took none (§11, `logs/weekly_report.log`).

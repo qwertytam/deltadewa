@@ -54,7 +54,7 @@ from deltadewa.clock import program_now, program_trading_date
 from deltadewa.marketdata import read_only_provider_for
 from deltadewa.portfolio.history import BookMark, MarkInput, mark_book
 from deltadewa.reporting.history_check import assess_program_history
-from deltadewa.reporting.weekly_snapshot import load_snapshot_history
+from deltadewa.reporting.weekly_snapshot import read_snapshot_history
 from deltadewa.state import ProgramState
 
 if TYPE_CHECKING:
@@ -256,13 +256,15 @@ def _status_lines(state: ProgramState) -> list[str]:
 def _check(state: ProgramState, export_dir: Path) -> int:
     """Say every finding about the history; return the backup's exit code."""
     policy = state.ips_config
+    read = read_snapshot_history(export_dir, before=date.max)
     health = assess_program_history(
         state,
         policy,
         today=program_trading_date(
             policy.program.timezone if policy is not None else None,
         ).date(),
-        snapshots=load_snapshot_history(export_dir, before=date.max),
+        snapshots=read.snapshots,
+        skipped_snapshots=read.skipped,
     )
     if health is None:  # pragma: no cover - load() always attaches a store
         print("history_cli: no history store")
