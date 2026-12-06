@@ -6,25 +6,40 @@ history through :func:`assess_program_history`, so they cannot disagree.
 The grading itself is :mod:`deltadewa.analysis.history_health`'s; this
 module only gathers its inputs from a loaded program: the files, the saved
 book's lots, and the record counts the newest weekly snapshot kept.
+
+``/health`` must stay O(1) per request (``app/health_checks.py``), so it
+reads through :class:`HistoryHealthCache`, which keeps one assessment until
+a history file, the snapshot directory, the saved book or the day changes:
+a ``stat`` per file, and a fresh assessment only when one of them moved.
 """
 
 from __future__ import annotations
 
+import threading
+from datetime import date
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.history_health import HistoryHealth, assess_history
-from deltadewa.reporting.weekly_snapshot import WeeklySnapshot
+from deltadewa.reporting.weekly_snapshot import (
+    WeeklySnapshot,
+    load_snapshot_history,
+    snapshot_dir,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import date
+    from pathlib import Path
 
     from deltadewa.analysis.runs import SnapshotRecord
     from deltadewa.history_store import HistoryRecords
     from deltadewa.ips_config import IpsConfig
     from deltadewa.state import ProgramState
 
-__all__ = ["assess_program_history", "recorded_counts"]
+__all__ = [
+    "HistoryHealthCache",
+    "assess_program_history",
+    "recorded_counts",
+]
 
 
 def recorded_counts(
@@ -71,3 +86,66 @@ def assess_program_history(
         today=today,
         mark_late_after_days=ips_config.history.mark_late_after_days,
     )
+
+
+def _stat(path: Path) -> tuple[int, int] | None:
+    """Return a file's modification time and size, or ``None`` if absent."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+class HistoryHealthCache:
+    """One assessment of the history, kept until something it read changes.
+
+    Keyed on each history file's modification time and size, the weekly
+    snapshot directory's, the saved book (compared by its contents) and the
+    day, so a write by any process, or midnight, is seen on the next
+    request.
+    """
+
+    def __init__(self) -> None:
+        """Start empty: the first read assesses."""
+        self._lock = threading.Lock()
+        self._key: tuple[object, ...] | None = None
+        self._value: HistoryHealth | None = None
+
+    def read(
+        self,
+        state: ProgramState,
+        ips_config: IpsConfig,
+        *,
+        today: date,
+    ) -> HistoryHealth | None:
+        """Return the assessment, re-assessing only when its inputs moved.
+
+        Raises:
+            Exception: Whatever the assessment raises; the caller guards.
+
+        """
+        store = state.history
+        if store is None:
+            return None
+        export_dir = state.state_path.parent
+        key = (
+            _stat(store.events_path),
+            _stat(store.marks_path),
+            _stat(store.decisions_path),
+            _stat(snapshot_dir(export_dir)),
+            state.record,
+            today,
+        )
+        with self._lock:
+            if key == self._key:
+                return self._value
+        value = assess_program_history(
+            state,
+            ips_config,
+            today=today,
+            snapshots=load_snapshot_history(export_dir, before=date.max),
+        )
+        with self._lock:
+            self._key, self._value = key, value
+        return value

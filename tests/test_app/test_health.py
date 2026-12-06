@@ -509,3 +509,85 @@ class TestBootWiring:
 
         assert response.status_code == 200
         assert response.get_json()["status"] == "degraded"
+
+
+class TestHistory:
+    """9d.3 (#445): /health grades the position history."""
+
+    def _client(self, tmp_path: Path) -> object:
+        """Build the app as ``wsgi.py`` does: the state's own policy."""
+        _write_matching_manifest(tmp_path)
+        state = _fully_wired_state(tmp_path)
+        app = create_app(
+            state=state,
+            market_data=_fresh_provider(),
+            ips_config=state.ips_config,
+        )
+        return app.server.test_client()
+
+    def test_a_history_not_started_leaves_status_ok(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        client = self._client(tmp_path)
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "ok"
+        assert payload["history"]["degraded"] is False
+        assert [f["condition"] for f in payload["history"]["findings"]] == [
+            "NOT STARTED",
+        ]
+        assert payload["history_error"] is None
+
+    def test_an_unreadable_marks_file_degrades_status_and_names_it(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        client = self._client(tmp_path)
+        history = tmp_path / "history"
+        history.mkdir(exist_ok=True)
+        (history / "marks.jsonl").write_text("{not json\n", encoding="utf-8")
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "degraded"
+        assert payload["history"]["degraded"] is True
+        finding = payload["history"]["findings"][0]
+        assert finding["condition"] == "UNREADABLE"
+        assert finding["file"] == "marks.jsonl"
+        assert finding["degrades"] is True
+
+    def test_a_change_to_a_file_is_seen_on_the_next_request(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        client = self._client(tmp_path)
+        assert client.get("/health").get_json()["status"] == "ok"  # type: ignore[attr-defined]
+        history = tmp_path / "history"
+        history.mkdir(exist_ok=True)
+        (history / "marks.jsonl").write_text("{not json\n", encoding="utf-8")
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "degraded"
+
+    def test_a_raise_in_the_assessment_is_named_and_degrades(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def _boom(*_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(
+            "deltadewa.reporting.history_check.assess_program_history",
+            _boom,
+        )
+        client = self._client(tmp_path)
+
+        payload = client.get("/health").get_json()  # type: ignore[attr-defined]
+
+        assert payload["status"] == "degraded"
+        assert payload["history"] is None
+        assert payload["history_error"] == "RuntimeError: boom"

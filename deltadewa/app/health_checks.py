@@ -82,11 +82,12 @@ since this backs a dead-man's-switch ping, not a page render.
 What ``status`` degrades on, and what it stays quiet about
 ----------------------------------------------------------
 
-``status`` covers two things: the boot wiring above, and the pricing
-feed. For the feed there is **one rule** (A3, replacing #398's two
-channels): ``status`` degrades iff the feed alarm fires, graded at the
-time of the request by ``analysis.pricing_resolution.feed_alarm``, the
-rule the pages' header and the digest read. It fires when the priced
+``status`` covers three things: the boot wiring above, the pricing feed
+and the position history. For the feed there is **one rule** (A3,
+replacing #398's two channels): ``status`` degrades iff the feed alarm
+fires, graded at the time of the request by
+``analysis.pricing_resolution.feed_alarm``, the rule the pages' header
+and the digest read. It fires when the priced
 session is more than ``pricing_feed.feed_down_after_sessions`` behind,
 there is no chain close at all, or nothing is priced.
 
@@ -101,6 +102,21 @@ switch is a false green from the other side:
 - last good prices inside the limit;
 - one lot on a quote or fill past the limit while the other prices are
   newer: ``pricing.lots_on_old_quotes`` counts it.
+
+For the position history (9d.3, #445) the rule is
+``analysis.history_health``'s, the one the action queue reads:
+``status`` degrades iff a history finding degrades, that is, a history
+file cannot be read (UNREADABLE), holds fewer records than the last weekly
+snapshot counted (LOST), records one thing twice (DUPLICATE), disagrees
+with the saved book (UNEXPLAINED), or the newest mark is older than
+``history.mark_late_after_days`` (MARK LATE). A gap between two marks is
+said and stays quiet: it is history, and the next week cannot mend it. A
+history not started yet is quiet too. The findings are in ``history``;
+a fault in assessing them is ``history_error``, and degrades. The files
+are read only when one of them, the snapshot directory, the saved book or
+the day has changed since the last request
+(``reporting.history_check.HistoryHealthCache``); otherwise the check is
+a ``stat`` per file.
 
 A resolver fault and a candidate-surface fault degrade ``status`` through
 their own fields.
