@@ -110,7 +110,7 @@ def test_the_digest_never_starts_the_history(export_dir: Path) -> None:
     assert _run(export_dir) == _EXIT_OK
     assert _marks(export_dir) == 0
     text = _digest_text(export_dir)
-    assert "no mark taken: the position history has not started" in text
+    assert "no mark taken: the position history has no marks" in text
     assert "history_cli init" in text
     assert "PENDING" not in text
 
@@ -164,6 +164,48 @@ def test_a_snapshot_that_could_not_be_read_is_named_in_the_digest(
     assert "1 weekly snapshot could not be read (snapshot-torn.json)" in text
     (html_path,) = weekly.glob("digest-*.html")
     assert "snapshot-torn.json" in html_path.read_text(encoding="utf-8")
+
+
+def test_a_loss_is_named_in_every_later_digest_not_once(
+    export_dir: Path,
+) -> None:
+    """9d.3 (#445): a later digest must not take the damage as normal."""
+    _started_last_week(export_dir)
+    weeks = [days_from_today(-14).date(), days_from_today(-7).date()]
+    assert _run(export_dir, "--as-of", weeks[0].isoformat()) == _EXIT_OK
+    store = HistoryStore(export_dir / "history")
+    assert store.count_records().marks == 1
+
+    store.marks_path.unlink()
+    for as_of in (weeks[1], days_from_today(0).date()):
+        assert _run(export_dir, "--as-of", as_of.isoformat()) == _EXIT_OK
+        newest = max(
+            load_snapshot_history(export_dir, before=date.max),
+            key=lambda snap: snap.as_of,
+        )
+        assert newest.history_records is not None
+        assert newest.history_records.marks == 1, (
+            f"the baseline fell to the damage in the {as_of} snapshot"
+        )
+
+
+def test_a_history_the_job_cannot_count_costs_the_snapshot_its_counts_only(
+    export_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """9d.3 (#445): not the digest, its snapshot, or the heartbeat."""
+
+    def _boom(self: HistoryStore) -> None:
+        raise PermissionError("history is not readable by this account")
+
+    _started_last_week(export_dir)
+    monkeypatch.setattr(HistoryStore, "count_records", _boom)
+
+    assert _run(export_dir) == _EXIT_OK
+
+    (snapshot,) = load_snapshot_history(export_dir, before=date.max)
+    assert snapshot.history_records is None
+    assert _digest_text(export_dir)
 
 
 def test_backdated_run_takes_no_mark(export_dir: Path) -> None:

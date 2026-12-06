@@ -58,14 +58,18 @@ needs no change.
   seen. `history_cli check` grades it from the command line.
 - **The nightly backup checks the position history first** (#445). A
   damaged history, or a check that could not run, keeps the last good
-  archive and does not ping the backup heartbeat. Root's crontab line needs
-  no change; the check runs in the `jobs` container (RUNBOOK §13).
+  archive and does not ping the backup heartbeat. `history_cli check` exits
+  `0` whole, `10` whole but something is said, `20` damaged; any other code
+  counts as unchecked, so a crash never passes for whole. Root's crontab
+  line needs no change, but root's `PATH` must reach `docker`; the check runs
+  in the `jobs` container (RUNBOOK §9, §13).
 - **A missing week is counted and said** (#548): "5th week, 1 not
   recorded", where a skipped digest used to restart or shorten a count.
   "What changed" says how many weeks back it compares when that is more than
   one. A weekly snapshot that cannot be read is named beside the queue, on
   both pages and in the digest, and in `/health` (said, not alarmed): before,
-  it was only a line in the log.
+  it was only a line in the log. The snapshot's record counts are a
+  high-water mark, so a lost file is named every week and not once.
 - **A carry breach says how big a trim**: the theta a year above budget, and
   the equal cut to every option lot that would clear it; its effect on
   convexity, vega and net loss is said to be not worked out (#556).
@@ -153,6 +157,10 @@ needs no change.
   that fails is said, not read as a quiet week.
 - The daily chain record writes nothing for a session with no rows, where it
   could write a lone newline (#534).
+- `history_cli init` refuses when the last weekly snapshot counted marks that
+  `marks.jsonl` no longer holds, so a lost file cannot be restarted by
+  running it again (#445). A weekly digest whose history directory cannot be
+  read is still sent.
 
 - The refresh job no longer reports success, or pings its heartbeat, when
   `ips.yaml` did not load or the chain or rate was not fetched (exit `4`,

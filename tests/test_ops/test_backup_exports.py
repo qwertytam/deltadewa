@@ -455,7 +455,7 @@ class TestTheHistoryIsCheckedBeforeArchiving:
             remote,
             {
                 "BACKUP_HEARTBEAT_URL": url,
-                "BACKUP_HISTORY_CHECK": str(_history_check(1)),
+                "BACKUP_HISTORY_CHECK": str(_history_check(10)),
             },
         )
 
@@ -473,7 +473,15 @@ class TestTheHistoryIsCheckedBeforeArchiving:
 
     @pytest.mark.parametrize(
         ("exit_code", "said"),
-        [(2, "is damaged"), (125, "could not be checked (exit 125)")],
+        [
+            (20, "is damaged"),
+            # Every way the check can fail to run is "could not be
+            # checked", never "whole": a crash (1), an image with no
+            # `check` (argparse, 2), Docker itself (125).
+            (1, "could not be checked (exit 1)"),
+            (2, "could not be checked (exit 2)"),
+            (125, "could not be checked (exit 125)"),
+        ],
     )
     def test_damage_or_no_check_keeps_the_last_archive_and_does_not_ping(
         self,

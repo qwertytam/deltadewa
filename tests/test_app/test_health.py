@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 
 import pytest
@@ -612,6 +614,39 @@ class TestHistory:
 
         again = client.get("/health").get_json()  # type: ignore[attr-defined]
         assert again["history"]["findings"][-1]["file"] == "snapshot-w.json"
+
+    @pytest.mark.skipif(
+        os.geteuid() == 0,
+        reason="root reads a file whatever its mode",
+    )
+    def test_a_snapshot_made_unreadable_in_place_is_seen(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """A chmod moves neither the file's size nor its modification time."""
+        from tests.test_reporting.test_weekly_snapshot import _snapshot
+
+        client = self._client(tmp_path)
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        path = weekly / "snapshot-w.json"
+        path.write_text(json.dumps(_snapshot().to_json_dict()))
+        first = client.get("/health").get_json()  # type: ignore[attr-defined]
+        assert not any(
+            f["condition"] == "SNAPSHOT SKIPPED"
+            for f in first["history"]["findings"]
+        )
+
+        path.chmod(0o000)
+        try:
+            again = client.get("/health").get_json()  # type: ignore[attr-defined]
+        finally:
+            path.chmod(0o600)
+
+        assert any(
+            f["condition"] == "SNAPSHOT SKIPPED"
+            for f in again["history"]["findings"]
+        )
 
     def test_a_raise_in_the_assessment_is_named_and_degrades(
         self,

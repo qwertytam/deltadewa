@@ -563,14 +563,20 @@ docker compose run --rm --no-deps jobs python -m deltadewa.history_cli init
 That writes the **opening mark**: the book as it stands, priced once. Legs
 already held enter the history at their value in it; their earlier
 premiums are deliberately not reconstructed, and every surface says "No
-position history before <date>". `init` refuses a second time (exit 1).
+position history before <date>". `init` refuses (exit 1) when `marks.jsonl`
+already holds a mark, **and** when the last weekly snapshot counted marks
+that the file no longer holds, which is what a lost `marks.jsonl` looks like.
 **Only `init` starts the history** (9d.3, #445). Until it is run, the weekly
-digest and `history_cli mark` take no mark, and §4 says "the position history
-has not started; run `python -m deltadewa.history_cli init`". They used to
-start it themselves, so a lost `marks.jsonl` silently restarted the history
-on the next Monday. If `marks.jsonl` is ever missing or truncated, restore it
-from the backup (§7); do not run `init` again, which would start a new
-history from that day.
+digest and `history_cli mark` take no mark, and the digest's §4 says "the
+position history has not started; run `python -m deltadewa.history_cli
+init`". They used to start it themselves, so a lost `marks.jsonl` silently
+restarted the history on the next Monday. If `marks.jsonl` is ever missing or
+truncated, restore it from the backup (§7.1, step 5's older-revision
+extract, shows how to take one file from an earlier commit); do not run
+`init` again, which would start a new history from that day. A snapshot made
+before 4.0.0 holds no counts, so for that case `init`'s refusal is only as
+good as the next 4.0.0 digest: until one has run, check `history_cli status`
+yourself before running `init`.
 
 From then on, record trades through `/design`'s **Record a trade** block (§6
 and §6.1), so realized carry can tie to the statements. A close, a settlement
@@ -1339,7 +1345,11 @@ but sends no ping). Neither goes in `.env` or is hardcoded in the script
 `BACKUP_AGE_RECIPIENTS_FILE` (default
 `/etc/deltadewa/backup-age-recipients.txt`, §10) must exist with both
 recipients' public keys. The script fails rather than push unencrypted if
-either is missing (#320).
+either is missing (#320). Since 9d.3 it also runs `history_cli check` in the
+`jobs` container before archiving, so root's cron needs `docker` on its PATH
+(cron's is short: set `PATH=` at the top of root's crontab), a built `jobs`
+image (`docker compose build jobs`) and `.env`'s SMTP block. Without them
+the run reports "could not be checked" and pushes nothing (§13).
 
 **Set the two values in one of these two places.** You don't need both.
 
@@ -1441,16 +1451,22 @@ git fetch --tags
 git checkout <tag>
 
 # 1a. Add the history: section to config/ips.yaml (it is gitignored, so the
-#     checkout does not bring it). Copy it from config/ips.example.yaml and
-#     set mark_late_after_days: how many days old the newest weekly mark may
-#     be before /health reads degraded and the queue asks for it (9d.3).
-#     Leave room for a digest a few days late.
+#     checkout does not bring it, and the policy does not load without it).
+#     Print the example, then paste it at the top level of config/ips.yaml
+#     with your editor.
 grep -A6 '^history:' config/ips.example.yaml
+#     Set mark_late_after_days: how many days old the newest weekly mark
+#     may be before /health reads degraded and the queue asks for it
+#     (9d.3). Leave room for a digest a few days late. Then, still before
+#     step 2, confirm the file you edited is the one step 2 checks:
+grep -c '^history:' config/ips.yaml     # prints 1
 
 # 2. Build both, and check the baked policy before cutover.
 docker compose build app jobs
 docker compose run --rm app python -m deltadewa.ips_config \
     --check config/ips.yaml
+# STOP here if this exits non-zero or names a missing key: fix
+# config/ips.yaml and run it again. Do not go on to step 3.
 
 # 3. Stop the app, so nothing writes the files while they are converted.
 docker compose stop app
@@ -1494,11 +1510,18 @@ sudo sh -c 'grep -L carry_since exports/reports/weekly/snapshot-*.json'
    means the app started an empty book, which `status` does not show),
    `pricing.priced: true` and `boot_wiring.ips_loaded.ok: true`.
 2. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
-   status`: the same start date and the same counts as before. Then
-   `... history_cli check` exits `0` (or `1` for a mark already late, which
-   Monday's digest mends). From 4.0.0 only `history_cli init` starts a
-   history: if `status` says it has not started, run §5.1's `init` now,
-   because the weekly digest will not.
+   status`: the same start date and the same counts as before. Then run
+   `... history_cli check` and read its exit code (§13's backup entry has the codes):
+   `0` whole; `10` whole but something is said (a late mark, which Monday's
+   digest mends, or a gap); `20` damaged, so restore the file named above
+   it (§7) and do not go on; any other code means the check did not run.
+   `jobs` reads the policy baked into its image at step 2. If `check`
+   prints "no policy loaded", the late-mark check did not run: the image
+   was built before step 1a, or `config/ips.yaml` did not load, so run
+   step 2 again. From 4.0.0 only `history_cli init` starts a history. Decide whether to run it from `check`, not from
+   `status` alone: run §5.1's `init` only if `check` says the history has
+   **not started**. If it says marks were lost, restore (§7); `init`
+   would refuse, and must not be forced.
 3. Step 6's `grep` printed nothing. (With no weekly digest ever run it
    reports no such file, which is also right.)
 4. **Restore both crontabs.**
@@ -1750,6 +1773,9 @@ sudo /home/deploy/deltadewa/ops/backup-exports.sh
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli init
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli mark
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
+# Read-only health check; the exit code is 0 whole, 10 whole but something
+# is said, 20 damaged (§13), and it prints each finding first
+docker compose run --rm --no-deps jobs python -m deltadewa.history_cli check
 ```
 
 **The pricing feed.** A refresh run fetches eight series: the six
@@ -1955,9 +1981,21 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   closes up at once. A snapshot is only a week's summary, so losing one costs
   that week's count, comparison and record count, never the position
   history. The queue holds the same findings as "do this" items, so
-  the digest's subject carries them. For the first three, **restore the file
-  from the backup (§7)**; do not edit it or run `init` again. For a late
-  mark, see why Monday's digest took none (§11, `logs/weekly_report.log`).
+  the digest's subject carries them. What to do, by condition:
+  - `UNREADABLE`, `LOST`, `DUPLICATE`: **restore the one file from the
+    backup (§7; §7.1 step 5 shows taking a single file from an earlier
+    commit)**. Do not edit it by hand, and do not run `init` again.
+  - `UNEXPLAINED`: the history does not account for a lot the book holds.
+    Run §5.1's `history_cli status` for which lot, then record the missing
+    trade through `/design` (§6.1), or group or correct the lot there.
+  - `MARK LATE`: see why Monday's digest took none (`logs/weekly_report.log`,
+    §13), mend that, then take the mark by hand with §11's `history_cli
+    mark`. At most one mark is taken per date.
+  - `GAP`: a stretch with no mark is in the past and cannot be filled. It is
+    said so the record is honest; nothing to do unless the file was lost
+    (then restore it).
+  - `SNAPSHOT SKIPPED`: restore the named `snapshot-*.json` from the backup
+    (§7); the week count closes up at once.
   `history` is `null` without a policy; `history_error` names a raise while
   assessing it, and degrades `status`.
 - **`resolution_error` is non-null when resolving the pricing inputs
@@ -2061,9 +2099,14 @@ also runs nightly, at 03:30).
   a history file is unreadable, lost records or holds one twice: the last
   good archive is kept and nothing is pushed, so restore the file from it
   (§7) rather than let tonight's copy replace it; the `history_cli` lines
-  just above say which file. `could not be checked` means the container did
-  not run (docker, the image, or `.env`'s SMTP block, which `jobs` needs).
-  A late mark alone does not stop the backup.
+  just above say which file. `could not be checked` means the check did not
+  run to an answer: `history_cli check` exits `0` (whole), `10` (whole, but a
+  finding is said, such as a late mark) or `20` (damaged), and **any other
+  code, a crash or a container that never started, is treated as unchecked,
+  never as whole**. Look for docker on root's PATH (cron's is short), a built
+  `jobs` image (`docker compose build jobs`), and `.env`'s SMTP block, which
+  `jobs` needs. Neither a stopped nor an unchecked run pings. A late mark
+  alone (exit `10`) does not stop the backup.
 
 **A failed heartbeat ping is not itself a backup failure (#252)** —
 `ping_heartbeat()` stays exit-0 on a ping failure (a curl error or a

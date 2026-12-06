@@ -153,8 +153,8 @@ _HISTORY_ASKS: Final[dict[HistoryCondition, tuple[str, str]]] = {
         "Repair the position history",
         (
             "Restore the file from the offsite backup (docs/RUNBOOK.md "
-            "section 7), or remove a torn final line by hand once you know "
-            "what it was. Record no trade until it reads."
+            "sections 7 and 12); do not edit it by hand. Record no trade "
+            "until it reads."
         ),
     ),
     HistoryCondition.LOST: (
@@ -167,8 +167,9 @@ _HISTORY_ASKS: Final[dict[HistoryCondition, tuple[str, str]]] = {
     HistoryCondition.DUPLICATE: (
         "Remove a record held twice in the position history",
         (
-            "Delete the repeated line by hand, keeping the first, then run "
-            "python -m deltadewa.history_cli status."
+            "Restore the file from the offsite backup (docs/RUNBOOK.md "
+            "sections 7 and 12); do not edit it by hand. Record no trade "
+            "until python -m deltadewa.history_cli check reads clean."
         ),
     ),
     HistoryCondition.UNEXPLAINED: (
@@ -183,7 +184,7 @@ _HISTORY_ASKS: Final[dict[HistoryCondition, tuple[str, str]]] = {
         "Take the weekly mark",
         (
             "Check that the weekly digest ran; python -m deltadewa.history_cli "
-            "mark takes today's mark (docs/RUNBOOK.md section 5.1)."
+            "mark takes today's mark (docs/RUNBOOK.md section 11)."
         ),
     ),
 }

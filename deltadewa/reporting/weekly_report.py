@@ -142,6 +142,7 @@ from deltadewa.reporting.email_smtp import (
     send_email,
 )
 from deltadewa.reporting.headline_numbers import build_headline_numbers
+from deltadewa.reporting.history_check import recorded_counts
 from deltadewa.reporting.program_report import (
     HTML_STYLE,
     ProgramReport,
@@ -852,6 +853,29 @@ def _aged_line(digest: WeeklyDigest) -> str | None:
     return None if mark is None else f"These figures are read {mark}."
 
 
+def _history_counts(
+    state: ProgramState,
+    history: Sequence[WeeklySnapshot],
+) -> HistoryRecords | None:
+    """Count the history's records for this week's snapshot, never raising.
+
+    Counted after this week's mark, so next week's check compares against
+    what the files held once it was written, and never lower than the last
+    snapshot's: a loss is named every week until the file is restored, not
+    once (#445). A history directory the job cannot read costs the snapshot
+    its counts (``None``, "not recorded"), never the digest or its heartbeat.
+    """
+    if state.history is None:
+        return None
+    try:
+        return state.history.count_records().high_water(
+            recorded_counts(history),
+        )
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("weekly_report: counting the history FAILED")
+        return None
+
+
 def _diff_or_say(
     prior: WeeklySnapshot | None,
     current: WeeklySnapshot,
@@ -1402,11 +1426,7 @@ def build_and_render(
         realized=_realized_section(state, mark_outcome),
         ips_triggers=ips_config.triggers,
         numbers=build_headline_numbers(state, ips_config, as_of=as_of),
-        # Counted after this week's mark, so next week's health check
-        # compares against what the files held once it was written (#445).
-        history_records=(
-            None if state.history is None else state.history.count_records()
-        ),
+        history_records=_history_counts(state, history),
     )
 
     return _RenderedDigest(

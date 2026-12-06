@@ -132,6 +132,23 @@ class HistoryRecords:
     events: int | None
     decisions: int | None
 
+    def high_water(self, previous: HistoryRecords | None) -> HistoryRecords:
+        """Return these counts, never lower than *previous* held.
+
+        What a weekly snapshot keeps. A snapshot written after a loss would
+        otherwise record the reduced counts, and the loss would be named
+        once and then become the baseline: the next week's check would
+        compare the damaged files with themselves (9d.3, #445). A count that
+        could not be read keeps the earlier one.
+        """
+        if previous is None:
+            return self
+        return HistoryRecords(
+            marks=_higher(self.marks, previous.marks),
+            events=_higher(self.events, previous.events),
+            decisions=_higher(self.decisions, previous.decisions),
+        )
+
     def to_json(self) -> dict[str, int | None]:
         """Return the counts as a JSON object."""
         return {
@@ -247,6 +264,8 @@ class HistoryStore:
         one date are reported that way rather than as an unreadable file.
         """
         errors: list[tuple[str, str]] = []
+        if self.root.exists() and not self.root.is_dir():
+            errors.append((self.root.name, "is a file, not a directory"))
         events = _read_or_note(self.events_path, _read_records, errors)
         marks = _read_or_note(self.marks_path, _read_records, errors)
         decisions = _read_or_note(
@@ -498,6 +517,15 @@ def _duplicates(
         )
         found.extend((DECISIONS_FILENAME, i) for i, n in ids.items() if n > 1)
     return tuple(found)
+
+
+def _higher(now: int | None, before: int | None) -> int | None:
+    """Return the larger of two counts, the one known when only one is."""
+    if now is None:
+        return before
+    if before is None:
+        return now
+    return max(now, before)
 
 
 def _count_lines(path: Path) -> int | None:

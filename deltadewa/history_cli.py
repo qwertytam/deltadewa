@@ -25,10 +25,13 @@ computed once and reused, never recomputed.
 ``check`` grades the history as ``/health`` does
 (:mod:`deltadewa.analysis.history_health`) and says each finding. Its exit
 code is what the nightly backup reads (``ops/backup-exports.sh``): ``0``
-nothing degrades; ``1`` something degrades but every file is whole (a late
-mark, a lot the history does not explain), so the backup still runs; ``2`` a
+nothing degrades; ``10`` something degrades but every file is whole (a late
+mark, a lot the history does not explain), so the backup still runs; ``20`` a
 file is unreadable, lost records or holds one twice, so the backup keeps the
-last good archive rather than replace it with this one. It needs no policy:
+last good archive rather than replace it with this one. **Any other code
+means the check did not run**: Python exits ``1`` on a crash, argparse ``2``
+on a command an old image does not have, Docker ``125``-``127``, so none of
+them can pass for "whole". It needs no policy:
 without ``ips.yaml`` only the late-mark grade is left out, because a policy
 fault must not stop the backup.
 """
@@ -53,8 +56,14 @@ from deltadewa.analysis.vocabulary import say
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.marketdata import read_only_provider_for
 from deltadewa.portfolio.history import BookMark, MarkInput, mark_book
-from deltadewa.reporting.history_check import assess_program_history
-from deltadewa.reporting.weekly_snapshot import read_snapshot_history
+from deltadewa.reporting.history_check import (
+    assess_program_history,
+    recorded_counts,
+)
+from deltadewa.reporting.weekly_snapshot import (
+    load_snapshot_history,
+    read_snapshot_history,
+)
 from deltadewa.state import ProgramState
 
 if TYPE_CHECKING:
@@ -67,8 +76,8 @@ _INIT_COMMAND: Final = "python -m deltadewa.history_cli init"
 
 _EXIT_OK: Final = 0
 _EXIT_REFUSED: Final = 1
-_EXIT_DEGRADED: Final = 1
-_EXIT_DAMAGED: Final = 2
+_EXIT_DEGRADED: Final = 10
+_EXIT_DAMAGED: Final = 20
 
 
 @dataclass(frozen=True)
@@ -137,8 +146,10 @@ def take_mark(
             mark=None,
             written=False,
             message=(
-                "no mark taken: the position history has not started; run "
-                f"`{_INIT_COMMAND}` (RUNBOOK §5.1)"
+                "no mark taken: the position history has no marks. If it was "
+                f"never started, run `{_INIT_COMMAND}`; if it was, "
+                "marks.jsonl was lost: restore it, and do not run init "
+                "(RUNBOOK §5.1)"
             ),
         )
     # Read together, once: the portfolio is the priced book the resolution
@@ -319,7 +330,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         ``0`` on success; ``1`` when ``init`` is refused because the
         history has already started, or no mark could be taken. ``check``
-        returns ``0``, ``1`` or ``2`` as the module docstring says.
+        returns ``0``, ``10`` or ``20`` as the module docstring says.
 
     """
     logging.basicConfig(level=logging.INFO)
@@ -341,6 +352,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(
                 f"history_cli: the position history already started on "
                 f"{start}; it has one opening mark.",
+                file=sys.stderr,
+            )
+            return _EXIT_REFUSED
+        kept = recorded_counts(
+            load_snapshot_history(args.export_dir, before=date.max),
+        )
+        if kept is not None and kept.marks:
+            print(
+                f"history_cli: the last weekly digest counted {kept.marks} "
+                "marks, so marks.jsonl was lost, not never started. Restore "
+                "it from the offsite backup (RUNBOOK section 7); init would "
+                "start a second history from today.",
                 file=sys.stderr,
             )
             return _EXIT_REFUSED

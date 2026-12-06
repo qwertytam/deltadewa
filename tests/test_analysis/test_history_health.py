@@ -400,3 +400,39 @@ class TestCountRecords:
             HistoryRecords.from_json(
                 {"marks": -1, "events": 0, "decisions": 0},
             )
+
+
+class TestHighWater:
+    """A loss is named every week, not once (#445)."""
+
+    def test_counts_never_fall_below_the_last_snapshots(self) -> None:
+        before = HistoryRecords(marks=5, events=9, decisions=2)
+        now = HistoryRecords(marks=3, events=12, decisions=0)
+
+        kept = now.high_water(before)
+
+        assert kept == HistoryRecords(marks=5, events=12, decisions=2)
+
+    def test_a_count_that_could_not_be_read_keeps_the_earlier(self) -> None:
+        before = HistoryRecords(marks=5, events=None, decisions=2)
+        now = HistoryRecords(marks=None, events=4, decisions=None)
+
+        kept = now.high_water(before)
+
+        assert kept == HistoryRecords(marks=5, events=4, decisions=2)
+
+    def test_with_no_earlier_snapshot_the_counts_stand(self) -> None:
+        now = HistoryRecords(marks=1, events=0, decisions=0)
+
+        assert now.high_water(None) == now
+
+    def test_a_directory_replaced_by_a_file_is_unreadable(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "history"
+        root.write_text("not a directory")
+        health = _assess(HistoryStore(root), today=OPENED, lots=())
+
+        assert HistoryCondition.UNREADABLE in _conditions(health)
+        assert health.damaged

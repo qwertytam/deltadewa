@@ -2921,11 +2921,13 @@ Where the build differs from the decisions above:
   host that has imported and not yet run `init` reads NOT STARTED, not LOST.
   Fills with no mark at all are LOST.
 - **The backup stops on damage, not on every degraded finding.**
-  `history_cli check` exits `0` (whole), `1` (degraded, every file whole: a
-  late mark or an unexplained lot) or `2` (`UNREADABLE`, `LOST` or
-  `DUPLICATE`, the `DAMAGING` set). The backup keeps the last good archive
-  and does not ping on `2` or when the check cannot run; a late mark must not
-  stop backups. The check runs in the `jobs` container and needs no policy:
+  `history_cli check` exits `0` (whole), `10` (degraded, every file whole: a
+  late mark or an unexplained lot) or `20` (`UNREADABLE`, `LOST` or
+  `DUPLICATE`, the `DAMAGING` set). The codes are `10` and `20`, not `1` and
+  `2`, because a crashed Python exits `1` and a docker failure `125`: any
+  code other than these three is "could not be checked", never "whole". The
+  backup keeps the last good archive and does not ping on `20` or when the
+  check cannot run; a late mark must not stop backups. The check runs in the `jobs` container and needs no policy:
   without `ips.yaml` the late-mark grade alone is left out
   (`mark_late_after_days=None`), since the backup script's own rule is that a
   policy fault never trips its heartbeat.
@@ -2937,6 +2939,16 @@ Where the build differs from the decisions above:
   The digest's heartbeat is unchanged: it still means "the digest arrived".
   `/health`'s cache keys on each snapshot file, since a file rewritten in
   place leaves its directory's time alone.
+- **A loss is named every week, not once.** The snapshot's `history_records`
+  is a high-water mark (`HistoryRecords.high_water`): the digest writes the
+  larger of what it counts now and what the last snapshot held, so a file
+  that lost records is still short of the baseline next Monday. The count is
+  guarded: an unreadable directory leaves the field empty and the digest
+  still goes out.
+- **`init` cannot restart a lost history.** It refuses when `marks.jsonl`
+  holds a mark, and when the last weekly snapshot counted marks the file no
+  longer holds. A routine `mark` with no marks says marks were lost if the
+  history had started, and to run `init` if it never did.
 - **A gap rounds to whole weeks** (`round(days / 7) - 1` unrecorded), so a
   digest a few days late is no missing week.
 - The empty-book mark already ran before the digest's refusal; it now needs a
@@ -2947,18 +2959,25 @@ Where the build differs from the decisions above:
 ```python
 # analysis/history_health.py (pure)
 class HistoryCondition(StrEnum): ...  # the seven above, words in vocabulary.py
+
+
 @dataclass(frozen=True)
 class HistoryFinding:
     condition: HistoryCondition
     detail: str
     file: str | None
+
+
 @dataclass(frozen=True)
 class HistoryHealth:
     findings: tuple[HistoryFinding, ...]
+
     @property
     def degraded(self) -> bool: ...
+
+
 def assess_history(
-    loaded: HistoryLoad,           # history_store.HistoryStore.inspect()
+    loaded: HistoryLoad,  # history_store.HistoryStore.inspect()
     *,
     positions: Sequence[LegRecord],
     recorded: HistoryRecords | None,  # newest snapshot's history_records
@@ -2966,27 +2985,35 @@ def assess_history(
     mark_late_after_days: int,
 ) -> HistoryHealth: ...
 
+
 # analysis/queue_sources.py
 def history_items(health: HistoryHealth) -> list[ActionItem]: ...
 
+
 # analysis/runs.py: Run gains `unrecorded_weeks: int`
+
 
 # analysis/realized_carry.py
 @dataclass(frozen=True)
 class ProgramCost:
-    status: CostStatus     # NOT_STARTED, ONE_MARK, MEASURED, LEAVES_OUT_LOTS
+    status: CostStatus  # NOT_STARTED, ONE_MARK, MEASURED, LEAVES_OUT_LOTS
     carry: RealizedCarry | None
     repricings: tuple[Repricing, ...]
     basis_since: date | None
+
+
 def cost_since_inception(history: PositionHistory) -> ProgramCost: ...
+
 
 # reporting/program_cost.py
 @dataclass(frozen=True)
 class CostLines:
     figure: str
     note: str
-    budget: str            # the gauge sentence, graded or "ungraded until"
+    budget: str  # the gauge sentence, graded or "ungraded until"
     reasons: tuple[str, ...]
+
+
 def cost_lines(cost: ProgramCost, *, budget_pct: float) -> CostLines: ...
 ```
 

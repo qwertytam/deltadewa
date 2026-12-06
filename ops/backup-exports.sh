@@ -501,10 +501,12 @@ EOF
 
 # 9d.3 (#445): exports/history/ is the one thing in exports/ that cannot be
 # rebuilt, so check it is whole before archiving it. `history_cli check`
-# grades it as /health does: exit 0 whole; 1 something to do, but every file
-# is whole (a late mark), so the backup still runs; 2 a file is unreadable,
-# lost records or holds one twice. On 2, or when the check could not run at
-# all, this keeps the last good archive (nothing is committed or pushed) and
+# grades it as /health does: exit 0 whole; 10 something to do, but every file
+# is whole (a late mark), so the backup still runs; 20 a file is unreadable,
+# lost records or holds one twice. Those three codes are distinct from every
+# way the check can fail to run (Python exits 1 on a crash, argparse 2 on an
+# image that predates `check`, Docker 125-127), so no failure passes for a
+# whole history. On 20, or when the check could not run at all, this keeps the last good archive (nothing is committed or pushed) and
 # does not ping, so the backup heartbeat is what reports the damage: a
 # backup that carried on would replace the last good copy with the damaged
 # one. The check runs in the jobs container because the program's Python
@@ -527,10 +529,10 @@ require_whole_history() {
     local status=0
     history_check || status=$?
     case "${status}" in
-        0 | 1)
+        0 | 10)
             return 0
             ;;
-        2)
+        20)
             echo "backup-exports: the position history is damaged (see the history_cli lines above); keeping the last good archive, not pinging heartbeat — restore it as RUNBOOK §7 says" >&2
             ;;
         *)

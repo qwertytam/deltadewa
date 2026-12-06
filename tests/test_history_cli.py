@@ -7,6 +7,7 @@ on.
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from pathlib import Path
 
@@ -121,8 +122,9 @@ class TestTakeMark:
 
         assert outcome.mark is None
         assert not outcome.written
-        assert "has not started" in outcome.message
+        assert "has no marks" in outcome.message
         assert "history_cli init" in outcome.message
+        assert "do not run init" in outcome.message
         assert state.history is not None
         assert not state.history.load().marks
 
@@ -279,7 +281,7 @@ class TestCheck:
             handle.write('{"kind": "MARK", "mark_d')
         capsys.readouterr()
 
-        assert _cli(tmp_path, "check") == 2
+        assert _cli(tmp_path, "check") == 20
         out = capsys.readouterr().out
         assert "UNREADABLE in marks.jsonl" in out
         assert "restore it from the offsite backup" in out
@@ -317,5 +319,62 @@ class TestCheck:
             ["check", "--export-dir", str(tmp_path), "--ips-path", _EXAMPLE],
         )
 
-        assert code == 1
+        assert code == 10
         assert "MARK LATE" in capsys.readouterr().out
+
+
+class TestInitAfterTheMarksWereLost:
+    """9d.3 (#445): init must not start a second history."""
+
+    def test_init_is_refused_when_the_last_digest_counted_marks(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        snap = _written_snapshot(marks=3)
+        (weekly / "snapshot-w.json").write_text(json.dumps(snap))
+
+        assert _cli(tmp_path, "init") == 1
+
+        err = capsys.readouterr().err
+        assert "counted 3 marks" in err
+        assert "Restore it from the offsite backup" in err
+        assert state.history is not None
+        assert not state.history.load().marks
+
+    def test_init_still_starts_a_history_no_digest_has_counted(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        assert state.history is not None
+        assert len(state.history.load().marks) == 1
+
+    def test_a_snapshot_that_counted_no_marks_does_not_block_init(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+    ) -> None:
+        weekly = tmp_path / "reports" / "weekly"
+        weekly.mkdir(parents=True)
+        snap = _written_snapshot(marks=0)
+        (weekly / "snapshot-w.json").write_text(json.dumps(snap))
+
+        assert _cli(tmp_path, "init") == 0
+
+
+def _written_snapshot(*, marks: int) -> dict[str, object]:
+    """A weekly snapshot on disk that counted *marks* marks."""
+    from tests.test_reporting.test_weekly_snapshot import _snapshot
+
+    on_disk = _snapshot().to_json_dict()
+    on_disk["history_records"] = {
+        "marks": marks,
+        "events": 0,
+        "decisions": 0,
+    }
+    return on_disk

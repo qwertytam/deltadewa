@@ -96,18 +96,22 @@ def assess_program_history(
     )
 
 
-def _stat(path: Path) -> tuple[int, int] | None:
-    """Return a file's modification time and size, or ``None`` if absent."""
+def _stat(path: Path) -> tuple[int, int, int] | None:
+    """Return a file's change time, modification time and size, or ``None``.
+
+    The change time moves with a ``chmod`` or a rename, which leave the
+    other two alone, so a file made unreadable is seen on the next request.
+    """
     try:
         stat = path.stat()
     except OSError:
         return None
-    return stat.st_mtime_ns, stat.st_size
+    return stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size
 
 
 def _snapshot_stats(
     export_dir: Path,
-) -> tuple[tuple[str, tuple[int, int] | None], ...]:
+) -> tuple[tuple[str, tuple[int, int, int] | None], ...]:
     """Return each weekly snapshot file's name, modification time and size."""
     return tuple(
         (path.name, _stat(path))
