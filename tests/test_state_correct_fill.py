@@ -193,7 +193,7 @@ class TestTheContract:
 
     def test_refused_once_a_mark_was_taken(self, state: ProgramState) -> None:
         _lot, wrong = _opened(state)
-        assert take_mark(state, written_by="test").written
+        assert take_mark(state, written_by="test", opening=True).written
         before = state.record
 
         with pytest.raises(ValueError, match="a weekly mark"):
@@ -211,7 +211,7 @@ class TestTheContract:
         state: ProgramState,
     ) -> None:
         _lot, wrong = _opened(state)
-        assert take_mark(state, written_by="test").written
+        assert take_mark(state, written_by="test", opening=True).written
 
         state.correct_fill(
             wrong.event_id,
@@ -407,7 +407,7 @@ class TestTheForm:
         before = ce.correction_form(state, wrong.event_id)
         assert before.contract_refusal is None
 
-        assert take_mark(state, written_by="test").written
+        assert take_mark(state, written_by="test", opening=True).written
 
         refusal = ce.correction_form(state, wrong.event_id).contract_refusal
         assert refusal is not None
@@ -419,7 +419,7 @@ class TestTheForm:
     ) -> None:
         """One mark is no period, so there is nothing to warn about."""
         _lot, wrong = _opened(state)
-        assert take_mark(state, written_by="test").written
+        assert take_mark(state, written_by="test", opening=True).written
         entry = ce.parse_correction(
             self._raw(wrong, price=55.0),
             today=te.program_today(state),

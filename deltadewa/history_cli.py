@@ -9,10 +9,11 @@ Run inside the ``jobs`` container, like the other cron entry points::
 ``init`` writes the **opening mark**: the book as it stands, priced once,
 which every later period is measured from. Nothing before it is known, and
 nothing is reconstructed: legs already held come in at their value in this
-mark, never as synthetic opening trades. Run it once, at deploy. If it is
-never run, the weekly digest's own mark step starts the history the first
-time it runs, so a forgotten step costs a few days of history, not all of
-it.
+mark, never as synthetic opening trades. Run it once, at deploy. **Only
+``init`` writes an opening mark** (9d.3, #445): ``mark`` and the weekly
+digest refuse to mark a history that has not started, and say to run
+``init``. Before, they started it themselves, so a lost ``marks.jsonl``
+silently restarted the history on the next Monday.
 
 ``mark`` is what the weekly digest does every Monday (see
 :func:`take_mark`); running it by hand is for a boundary the operator
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
 _DEFAULT_EXPORT_DIR: Final = Path("exports")
 _DEFAULT_IPS_PATH: Final = Path("config/ips.yaml")
 _WRITER_LABEL: Final = "history_cli"
+_INIT_COMMAND: Final = "python -m deltadewa.history_cli init"
 
 _EXIT_OK: Final = 0
 _EXIT_REFUSED: Final = 1
@@ -74,17 +76,21 @@ def take_mark(
     state: ProgramState,
     *,
     written_by: str,
+    opening: bool,
     as_of: date | None = None,
 ) -> MarkOutcome:
     """Mark the live book once for its program date.
 
-    The first mark ever taken is the opening mark that starts the
-    history. A book nothing prices gets no mark; a priced book with some
-    lots unpriced is marked, with those lots marked at nothing.
+    Only an *opening* mark starts the history, and only a history with no
+    marks takes one: a history that has not started is never started by a
+    routine mark, and one that has is never started again. A book nothing
+    prices gets no mark; a priced book with some lots unpriced is marked,
+    with those lots marked at nothing.
 
     Args:
         state: The loaded program state.
         written_by: The calling process, stamped on the mark (#355).
+        opening: Whether this is ``history_cli init``'s opening mark.
         as_of: The date the caller is reporting for. The book is priced
             on its own valuation date, so a caller reporting for any
             other day (a back-dated digest re-run) gets no mark rather
@@ -100,6 +106,25 @@ def take_mark(
     store = state.history
     if store is None:
         raise RuntimeError("this ProgramState has no history store")
+    existing = store.load().marks
+    if opening and existing:
+        return MarkOutcome(
+            mark=None,
+            written=False,
+            message=(
+                "no mark taken: the position history already started on "
+                f"{existing[0].mark_date}"
+            ),
+        )
+    if not opening and not existing:
+        return MarkOutcome(
+            mark=None,
+            written=False,
+            message=(
+                "no mark taken: the position history has not started; run "
+                f"`{_INIT_COMMAND}` (RUNBOOK §5.1)"
+            ),
+        )
     # Read together, once: the portfolio is the priced book the resolution
     # describes, so the mark's volatilities and their origins cannot come
     # from two different rebuilds.
@@ -122,14 +147,13 @@ def take_mark(
                 f"report date {as_of}"
             ),
         )
-    existing = store.load().marks
     tz = state.ips_config.program.timezone if state.ips_config else None
     now = program_now(tz)
     mark = mark_book(
         portfolio,
         marked_at=now,
         written_by=written_by,
-        is_opening=not existing,
+        is_opening=opening,
         inputs={
             position_id: MarkInput(leg.origin.value, leg.session)
             for position_id, leg in resolution.legs.items()
@@ -170,10 +194,7 @@ def _status_lines(state: ProgramState) -> list[str]:
     history = store.load()
     if history.history_start is None:
         return [
-            (
-                "The position history has not started. Run "
-                "`python -m deltadewa.history_cli init`."
-            ),
+            (f"The position history has not started. Run `{_INIT_COMMAND}`."),
         ]
     lines = [
         f"No position history before {history.history_start}.",
@@ -264,7 +285,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return _EXIT_REFUSED
-    outcome = take_mark(state, written_by=_WRITER_LABEL)
+    outcome = take_mark(
+        state,
+        written_by=_WRITER_LABEL,
+        opening=args.command == "init",
+    )
     print(f"history_cli: {outcome.message}")
     return _EXIT_OK if outcome.mark is not None else _EXIT_REFUSED
 

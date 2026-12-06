@@ -7,15 +7,20 @@ the digest send, saying why §4 has no new figure.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from deltadewa.app.import_portfolio import main as import_portfolio_main
+from deltadewa.history_cli import main as history_cli_main
 from deltadewa.history_store import HistoryStore
 from deltadewa.reporting import weekly_report as weekly_report_module
 from deltadewa.reporting.weekly_report import main
+from deltadewa.reporting.weekly_snapshot import load_snapshot_history
+from tests.clock_helpers import days_from_today
+from tests.history_builders import mark
 from tests.state_helpers import patch_flat_state
 
 if TYPE_CHECKING:
@@ -77,8 +82,45 @@ def _marks(export_dir: Path) -> int:
     return len(HistoryStore(export_dir / "history").load().marks)
 
 
-def test_first_run_opens_the_history(export_dir: Path) -> None:
-    """The first digest takes the opening mark and says what it means."""
+def _init(export_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start the history as RUNBOOK §5.1 does: ``history_cli init``."""
+    patch_flat_state(
+        monkeypatch,
+        "deltadewa.history_cli",
+        spot=6600.0,
+        rate=0.045,
+    )
+    assert (
+        history_cli_main(
+            ["init", "--export-dir", str(export_dir), "--ips-path", str(_IPS)],
+        )
+        == 0
+    )
+
+
+def _started_last_week(export_dir: Path) -> None:
+    """An opening mark a week back, so this week's mark is a second one."""
+    HistoryStore(export_dir / "history").append_mark(
+        mark(days_from_today(-7).date(), is_opening=True),
+    )
+
+
+def test_the_digest_never_starts_the_history(export_dir: Path) -> None:
+    """9d.3 (#445): with no marks the weekly job refuses and says why."""
+    assert _run(export_dir) == _EXIT_OK
+    assert _marks(export_dir) == 0
+    text = _digest_text(export_dir)
+    assert "no mark taken: the position history has not started" in text
+    assert "history_cli init" in text
+    assert "PENDING" not in text
+
+
+def test_a_run_after_init_reads_the_history(
+    export_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After ``init`` the digest keeps that day's mark and reads it."""
+    _init(export_dir, monkeypatch)
     assert _run(export_dir) == _EXIT_OK
     assert _marks(export_dir) == 1
     text = _digest_text(export_dir)
@@ -92,10 +134,27 @@ def test_first_run_opens_the_history(export_dir: Path) -> None:
     assert "PENDING" not in html
 
 
+def test_the_snapshot_counts_the_history_after_the_mark(
+    export_dir: Path,
+) -> None:
+    """The count LOST compares against includes this week's own mark."""
+    _started_last_week(export_dir)
+    assert _run(export_dir) == _EXIT_OK
+
+    (snapshot,) = load_snapshot_history(export_dir, before=date.max)
+
+    assert snapshot.history_records is not None
+    assert snapshot.history_records.marks == 2
+    assert snapshot.history_records == (
+        HistoryStore(export_dir / "history").count_records()
+    )
+
+
 def test_backdated_run_takes_no_mark(export_dir: Path) -> None:
     """A re-run for a past date cannot mark today's book as of then."""
+    _started_last_week(export_dir)
     assert _run(export_dir, "--as-of", "2026-08-05") == _EXIT_OK
-    assert _marks(export_dir) == 0
+    assert _marks(export_dir) == 1
     assert "no mark taken: the book is priced on" in _digest_text(export_dir)
 
 
@@ -108,9 +167,10 @@ def test_failed_build_still_leaves_the_mark(
     def _boom(**_kwargs: object) -> None:
         raise RuntimeError("simulated build failure")
 
+    _started_last_week(export_dir)
     monkeypatch.setattr(weekly_report_module, "build_and_render", _boom)
     assert _run(export_dir) == _EXIT_BUILD_FAILED
-    assert _marks(export_dir) == 1
+    assert _marks(export_dir) == 2
 
 
 def test_failed_mark_does_not_stop_the_digest(
@@ -153,10 +213,11 @@ def test_empty_book_is_refused_but_still_marked(
         "deltadewa.reporting.weekly_report",
         spot=5000.0,
     )
+    _started_last_week(tmp_path)
     assert _run(tmp_path) == _EXIT_REFUSED
     marks = HistoryStore(tmp_path / "history").load().marks
-    assert len(marks) == 1
-    assert marks[0].hedge_value == pytest.approx(0.0)
+    assert len(marks) == 2
+    assert marks[-1].hedge_value == pytest.approx(0.0)
 
 
 def test_non_utf8_history_degrades_section_four_not_the_digest(

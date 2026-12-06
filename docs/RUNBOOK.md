@@ -564,8 +564,13 @@ That writes the **opening mark**: the book as it stands, priced once. Legs
 already held enter the history at their value in it; their earlier
 premiums are deliberately not reconstructed, and every surface says "No
 position history before <date>". `init` refuses a second time (exit 1).
-If it is never run, Monday's weekly digest starts the history itself,
-so a missed step costs a few days of history, not all of it.
+**Only `init` starts the history** (9d.3, #445). Until it is run, the weekly
+digest and `history_cli mark` take no mark, and §4 says "the position history
+has not started; run `python -m deltadewa.history_cli init`". They used to
+start it themselves, so a lost `marks.jsonl` silently restarted the history
+on the next Monday. If `marks.jsonl` is ever missing or truncated, restore it
+from the backup (§7); do not run `init` again, which would start a new
+history from that day.
 
 From then on, record trades through `/design`'s **Record a trade** block (§6
 and §6.1), so realized carry can tie to the statements. A close, a settlement

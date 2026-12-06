@@ -266,7 +266,12 @@ def build(root: Path, name: str) -> Built:
                     reason="the close is wrong",
                 )
             assert state.ips_config is not None
-            take_mark(state, written_by="cold-read", as_of=monday)
+            take_mark(
+                state,
+                written_by="cold-read",
+                opening=week == 0,
+                as_of=monday,
+            )
             rendered = build_and_render(
                 state=state,
                 ips_config=state.ips_config,

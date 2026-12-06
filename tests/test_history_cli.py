@@ -65,11 +65,11 @@ def _cli(export_dir: Path, command: str) -> int:
 
 
 class TestTakeMark:
-    """One mark per program date; the first one opens the history."""
+    """One mark per program date; only an opening mark starts the history."""
 
     def test_first_mark_opens_the_history(self, state: ProgramState) -> None:
         """Nothing recorded yet: this mark is where the history starts."""
-        outcome = take_mark(state, written_by="test")
+        outcome = take_mark(state, written_by="test", opening=True)
         assert outcome.written
         assert outcome.mark is not None
         assert outcome.mark.is_opening
@@ -80,9 +80,9 @@ class TestTakeMark:
 
     def test_same_day_keeps_the_first(self, state: ProgramState) -> None:
         """A boundary is computed once and reused, not recomputed."""
-        first = take_mark(state, written_by="test")
+        first = take_mark(state, written_by="test", opening=True)
         state.set_market(spot_price=4000.0)
-        second = take_mark(state, written_by="test")
+        second = take_mark(state, written_by="test", opening=False)
         assert not second.written
         assert second.mark == first.mark
         assert "kept the" in second.message
@@ -96,6 +96,7 @@ class TestTakeMark:
         outcome = take_mark(
             state,
             written_by="test",
+            opening=True,
             as_of=book_date - timedelta(days=7),
         )
         assert outcome.mark is None
@@ -108,7 +109,35 @@ class TestTakeMark:
         """A state built without a store cannot be marked silently."""
         state._history = None  # simulate a directly-built state
         with pytest.raises(RuntimeError, match="no history store"):
-            take_mark(state, written_by="test")
+            take_mark(state, written_by="test", opening=True)
+
+    def test_a_routine_mark_never_starts_the_history(
+        self,
+        state: ProgramState,
+    ) -> None:
+        """9d.3 (#445): a lost marks file must not restart the history."""
+        outcome = take_mark(state, written_by="test", opening=False)
+
+        assert outcome.mark is None
+        assert not outcome.written
+        assert "has not started" in outcome.message
+        assert "history_cli init" in outcome.message
+        assert state.history is not None
+        assert not state.history.load().marks
+
+    def test_an_opening_mark_is_refused_once_started(
+        self,
+        state: ProgramState,
+    ) -> None:
+        """A second opening mark is refused, said, and writes nothing."""
+        first = take_mark(state, written_by="test", opening=True)
+        assert first.mark is not None
+
+        again = take_mark(state, written_by="test", opening=True)
+
+        assert again.mark is None
+        assert not again.written
+        assert f"already started on {first.mark.mark_date}" in again.message
 
 
 class TestCli:
@@ -164,10 +193,24 @@ class TestCli:
     ) -> None:
         """``mark`` twice on one day keeps one mark."""
         assert state.history is not None
+        assert _cli(tmp_path, "init") == 0
+        capsys.readouterr()
         assert _cli(tmp_path, "mark") == 0
         assert _cli(tmp_path, "mark") == 0
         assert "kept the" in capsys.readouterr().out
         assert len(state.history.load().marks) == 1
+
+    def test_mark_before_init_is_refused(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """``mark`` never starts the history; it says to run ``init``."""
+        assert state.history is not None
+        assert _cli(tmp_path, "mark") == 1
+        assert "history_cli init" in capsys.readouterr().out
+        assert not state.history.load().marks
 
 
 class TestStatusListsEveryReasonSinceInception:

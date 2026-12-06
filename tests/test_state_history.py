@@ -353,7 +353,7 @@ def test_trades_alone_reconcile_against_the_book(
     """Opening mark plus every journaled trade explains the live book."""
     history = _history(state)
     first = state.open_position(_order(10))
-    assert take_mark(state, written_by="test").written
+    assert take_mark(state, written_by="test", opening=True).written
     # After the opening mark: every change goes through a journaled path.
     state.close_position(
         first.position_id,

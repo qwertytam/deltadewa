@@ -20,8 +20,8 @@ from deltadewa.analysis.history_health import (
 )
 from deltadewa.history_store import HistoryRecords, HistoryStore
 from deltadewa.portfolio.decisions import ReviewRecord
-from deltadewa.portfolio.history import FillKind
-from tests.history_builders import at, fill, leg, mark
+from deltadewa.portfolio.history import EditKind, FillKind
+from tests.history_builders import at, edit, fill, leg, mark
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -86,6 +86,16 @@ class TestWholeAndKeptUp:
         store: HistoryStore,
     ) -> None:
         health = _assess(store, today=OPENED, lots=())
+        assert _conditions(health) == [HistoryCondition.NOT_STARTED]
+        assert not health.degraded
+
+    def test_a_book_imported_before_init_is_not_started(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        """An import is an edit, not a trade: nothing has been lost."""
+        store.append_events([edit(EditKind.REPLACE, None, day=OPENED)])
+        health = _assess(store, today=OPENED)
         assert _conditions(health) == [HistoryCondition.NOT_STARTED]
         assert not health.degraded
 

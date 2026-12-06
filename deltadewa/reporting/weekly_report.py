@@ -1142,7 +1142,12 @@ def _take_weekly_mark(state: ProgramState, *, as_of: date) -> MarkOutcome:
     heartbeat.
     """
     try:
-        return take_mark(state, written_by=_WRITER_LABEL, as_of=as_of)
+        return take_mark(
+            state,
+            written_by=_WRITER_LABEL,
+            opening=False,
+            as_of=as_of,
+        )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("weekly_report: weekly mark FAILED")
         return MarkOutcome(

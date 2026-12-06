@@ -707,7 +707,7 @@ class TestWeeklyMarks:
         self,
         state: ProgramState,
     ) -> None:
-        outcome = take_mark(state, written_by="test")
+        outcome = take_mark(state, written_by="test", opening=True)
 
         assert outcome.mark is not None
         assert outcome.mark.spot == pytest.approx(SPOT)
@@ -730,7 +730,7 @@ class TestWeeklyMarks:
             reason="the close is wrong",
         )
 
-        outcome = take_mark(state, written_by="test")
+        outcome = take_mark(state, written_by="test", opening=True)
 
         assert outcome.mark is not None
         origins = {
@@ -745,7 +745,7 @@ class TestWeeklyMarks:
         write_book(tmp_path, book_record((STRIKES[0], _UNLISTED)))
         state = load_state(tmp_path, feed_ips(tmp_path), make_provider())
 
-        outcome = take_mark(state, written_by="test")
+        outcome = take_mark(state, written_by="test", opening=True)
 
         assert outcome.mark is not None
         (unpriced,) = outcome.mark.unpriced_legs
@@ -758,7 +758,7 @@ class TestWeeklyMarks:
         write_book(tmp_path)
         state = load_state(tmp_path, feed_ips(tmp_path), _empty_provider())
 
-        outcome = take_mark(state, written_by="test")
+        outcome = take_mark(state, written_by="test", opening=True)
 
         assert outcome.mark is None
         assert outcome.written is False

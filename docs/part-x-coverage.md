@@ -1365,7 +1365,8 @@ settlement or a roll as fills with their cash.
 - **Unknown is not zero**, again. A blank fee, price or settlement value is
   refused; `0` is accepted. Add position now records a trade: premium and fees
   are both required and it goes through `open_position`. A lot already held
-  comes in through the importer, which starts the history at an opening mark.
+  comes in through the importer, and enters the history at `history_cli init`'s
+  opening mark.
 - **Dates** come from `clock.py`: blank is today's program date, a future date
   is refused, and a date on or before the latest boundary mark is allowed with
   a warning that the marks around it were taken without the trade, so realized

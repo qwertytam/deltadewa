@@ -13,7 +13,7 @@ can mend now:
 - ``UNREADABLE``: a file does not parse;
 - ``LOST``: a file holds fewer records than the newest weekly snapshot
   counted, so records were deleted, truncated or restored from an older
-  copy;
+  copy; or trades are recorded and there is no mark at all;
 - ``DUPLICATE``: one id, or one mark date, recorded twice;
 - ``UNEXPLAINED``: the history cannot explain a lot the book holds
   (:func:`~deltadewa.analysis.realized_carry.reconcile_book`);
@@ -21,7 +21,8 @@ can mend now:
   ``history.mark_late_after_days``.
 
 ``GAP`` (two consecutive marks further apart than that limit) and
-``NOT_STARTED`` are said, never degraded. A past gap cannot be mended, and a
+``NOT_STARTED`` (no mark and no trade; an imported book is an edit, not a
+trade) are said, never degraded. A past gap cannot be mended, and a
 check that stays degraded for ever is one nobody reads: the false green
 arrives from the other side.
 
@@ -169,7 +170,7 @@ def assess_history(
     )
     marks = history.marks
     if not marks:
-        if history.recorded_fills or history.edits:
+        if history.recorded_fills:
             findings.append(
                 HistoryFinding(
                     HistoryCondition.LOST,
