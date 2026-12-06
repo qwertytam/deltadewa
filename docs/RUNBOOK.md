@@ -1412,7 +1412,8 @@ the first week it covers. It keeps no reader for the old form of either, so
 saved books and weekly snapshots are converted once. The converter backs up
 every file it changes and checks that each one loads. It prints file names
 and counts, never a value. A `PROBLEM:` line also names the kind of error.
-`ips.yaml` and the position history need no change.
+The position history needs no change. **`ips.yaml` needs one new section by
+hand**, `history:` (step 1a below): the policy does not load without it.
 
 A host on 2.x goes to `v3.0.0` first, by that tag's own copy of this section.
 
@@ -1438,6 +1439,13 @@ cd ~/deltadewa
 # 1. The tag to deploy.
 git fetch --tags
 git checkout <tag>
+
+# 1a. Add the history: section to config/ips.yaml (it is gitignored, so the
+#     checkout does not bring it). Copy it from config/ips.example.yaml and
+#     set mark_late_after_days: how many days old the newest weekly mark may
+#     be before /health reads degraded and the queue asks for it (9d.3).
+#     Leave room for a digest a few days late.
+grep -A6 '^history:' config/ips.example.yaml
 
 # 2. Build both, and check the baked policy before cutover.
 docker compose build app jobs
@@ -1486,7 +1494,11 @@ sudo sh -c 'grep -L carry_since exports/reports/weekly/snapshot-*.json'
    means the app started an empty book, which `status` does not show),
    `pricing.priced: true` and `boot_wiring.ips_loaded.ok: true`.
 2. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
-   status`: the same start date and the same counts as before.
+   status`: the same start date and the same counts as before. Then
+   `... history_cli check` exits `0` (or `1` for a mark already late, which
+   Monday's digest mends). From 4.0.0 only `history_cli init` starts a
+   history: if `status` says it has not started, run §5.1's `init` now,
+   because the weekly digest will not.
 3. Step 6's `grep` printed nothing. (With no weekly digest ever run it
    reports no such file, which is also right.)
 4. **Restore both crontabs.**
@@ -1497,7 +1509,9 @@ That is a change, so it ends the no-change way back below.
 
 **Expect in the first digest:** a fourth compliance row, the book's net loss
 in the IPS crash against `drawdown.max_tolerance_pct`, and it can add a
-breach to decide at the next review. "Cumulative carry cost since" moves
+breach to decide at the next review. `/health` and the queue now grade the
+position history (§12); converted snapshots hold no record counts yet, so a
+lost record can be seen only from the first 4.0.0 digest's snapshot on. "Cumulative carry cost since" moves
 about a week earlier, with the same total.
 
 **Going back** is safe only before the first change under 4.0.0 (a trade, an
@@ -1875,12 +1889,13 @@ two panels rendered dead. `boot_wiring` is the fix — six explicit,
 post-boot assertions on the objects the app actually built (see
 `deltadewa/app/health_checks.py` for the full list and why these six):
 
-`status` covers two things (#393): the boot wiring below, **and** the one
-feed alarm (§4.1). It is still only ever `"ok"` or `"degraded"`. Which one is
-at fault is in the sibling fields, all `null` when there is nothing to say:
-`provenance_error` and `boot_wiring_error` name a *fault while assessing*
-(#381/#395), `resolution_error` and `surface_error` a fault while pricing,
-and `freshness_reason` the feed alarm.
+`status` covers three things (#393, #445): the boot wiring below, the one
+feed alarm (§4.1), **and** the position history. It is still only ever
+`"ok"` or `"degraded"`. Which one is at fault is in the sibling fields, all
+`null` when there is nothing to say: `provenance_error`, `boot_wiring_error`
+and `history_error` name a *fault while assessing* (#381/#395),
+`resolution_error` and `surface_error` a fault while pricing,
+`freshness_reason` the feed alarm, and `history` the history's findings.
 
 An excerpt. The response also carries `state_loaded`, `state`,
 `market_data` (the VIX-family readings, with `market_data.feed` for the
@@ -1924,6 +1939,21 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   `oldest_quote_sessions_behind`, the age of the oldest quote or fill pricing
   a lot; and `lots_on_old_quotes`, how many are past the limit while the
   other prices are newer. Neither moves `status`.
+- **`history.findings` lists what is wrong with the position history**
+  (9d.3), each with its `condition`, the `file`, a `detail` sentence and
+  whether it `degrades` `status`. These degrade it: `UNREADABLE` (a file
+  does not parse), `LOST` (a file holds fewer records than the last weekly
+  snapshot counted, or trades are recorded and there is no mark), `DUPLICATE`
+  (one record twice), `UNEXPLAINED` (the history cannot explain a lot the
+  book holds; run §5.1's `history_cli status` for which) and `MARK LATE`
+  (the newest weekly mark is older than `history.mark_late_after_days`).
+  `GAP` (a past stretch with no mark) and `NOT STARTED` are said and leave
+  `status` alone. The queue holds the same findings as "do this" items, so
+  the digest's subject carries them. For the first three, **restore the file
+  from the backup (§7)**; do not edit it or run `init` again. For a late
+  mark, see why Monday's digest took none (§11, `logs/weekly_report.log`).
+  `history` is `null` without a policy; `history_error` names a raise while
+  assessing it, and degrades `status`.
 - **`resolution_error` is non-null when resolving the pricing inputs
   failed.** The book is then priced on the recorded history alone, or not at
   all; `status` reads `"degraded"`, and the app still boots and the weekly
@@ -2019,7 +2049,15 @@ also runs nightly, at 03:30).
   silently didn't land) both fail the run and skip the ping, rather than
   reporting green on an unchanged local tree alone. Look for `does not
   match local HEAD` or `could not reach origin` in the log for that
-  failure mode specifically.
+  failure mode specifically. **The backup also stops on a damaged position
+  history (9d.3, #445):** before archiving, it runs `history_cli check` in
+  the `jobs` container. `the position history is damaged` in the log means
+  a history file is unreadable, lost records or holds one twice: the last
+  good archive is kept and nothing is pushed, so restore the file from it
+  (§7) rather than let tonight's copy replace it; the `history_cli` lines
+  just above say which file. `could not be checked` means the container did
+  not run (docker, the image, or `.env`'s SMTP block, which `jobs` needs).
+  A late mark alone does not stop the backup.
 
 **A failed heartbeat ping is not itself a backup failure (#252)** —
 `ping_heartbeat()` stays exit-0 on a ping failure (a curl error or a

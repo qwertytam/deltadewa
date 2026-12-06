@@ -74,10 +74,13 @@ The package is layered. Put logic in the lower layers; keep the UI dumb.
 - Position history (#313) — `portfolio/history.py` (records: `Fill`,
   `BookEdit`, `BookMark`; pure), `history_store.py` (append-only
   `exports/history/*.jsonl`), `analysis/realized_carry.py` (the identity),
-  `history_cli.py` (`init`/`mark`/`status`). Every `ProgramState` mutator
-  that changes what is held journals to it; **a new one must too**.
+  `history_cli.py` (`init`/`mark`/`status`/`check`). Every `ProgramState`
+  mutator that changes what is held journals to it; **a new one must too**.
   Overrides and the dividend yield move the marks, not the book, and are
-  not journaled.
+  not journaled. **Only `init` writes an opening mark** (9d.3): a routine
+  mark with no marks refuses, so a lost file never restarts the history.
+  Its health is `analysis/history_health.py`'s alone, read by `/health`,
+  the queue and the backup's `check`.
 - Action queue (9c.4) — `analysis/queue_items.py` (types and the headline),
   `queue_sources.py` (one function per source, and B2's `combine_verdict`),
   `action_queue.py` (`build_action_queue`: dedup, rank) and `runs.py` (how

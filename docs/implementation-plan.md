@@ -2776,7 +2776,8 @@ partner's run here, in words and never as a figure from the book:
 
 ## Batch 9d — what the program cost (proposed)
 
-**Status: proposed, for approval.** Review #4 put 9d last on the path:
+**Status: 9d.3 built** (branch `feat/9d3-history-health`); **9d.4 to
+build.** Review #4 put 9d last on the path:
 the trade forms, then history health, then cost since inception. Part IX
 says that question decides whether a family keeps hedging. The trade forms
 shipped first, as "9d.1" (above). This batch's steps are 9d.1 orient (a
@@ -2911,6 +2912,27 @@ missing or unreadable snapshot shortens every week count with no word said.
 7. **Two PRs:** 9d.3 is history health: 3, 4, the opening-mark guard and
    #534. 9d.4 is cost since inception: 1, 2 and 5. 9d.3 goes first,
    because 9d.4's §4 reads its assessment for the lot findings.
+
+### As built (9d.3)
+
+Where the build differs from the decisions above:
+
+- **`NOT_STARTED` counts fills only.** An imported book is a book edit, so a
+  host that has imported and not yet run `init` reads NOT STARTED, not LOST.
+  Fills with no mark at all are LOST.
+- **The backup stops on damage, not on every degraded finding.**
+  `history_cli check` exits `0` (whole), `1` (degraded, every file whole: a
+  late mark or an unexplained lot) or `2` (`UNREADABLE`, `LOST` or
+  `DUPLICATE`, the `DAMAGING` set). The backup keeps the last good archive
+  and does not ping on `2` or when the check cannot run; a late mark must not
+  stop backups. The check runs in the `jobs` container and needs no policy:
+  without `ips.yaml` the late-mark grade alone is left out
+  (`mark_late_after_days=None`), since the backup script's own rule is that a
+  policy fault never trips its heartbeat.
+- **A gap rounds to whole weeks** (`round(days / 7) - 1` unrecorded), so a
+  digest a few days late is no missing week.
+- The empty-book mark already ran before the digest's refusal; it now needs a
+  started history like every routine mark.
 
 ### Signatures
 

@@ -22,7 +22,9 @@ mistyped trade can be fixed.
 
 **Breaking: saved books and weekly snapshots are converted once**, with
 `python -m deltadewa.upgrade_to_4` (RUNBOOK §9, "Upgrading 3.x to 4.0.0"),
-before the first digest. `ips.yaml` needs no change. **Going back to 3.0.0**
+before the first digest. **`ips.yaml` needs a new `history:` section** with
+`mark_late_after_days` (RUNBOOK §9, step 1a); it does not load without it.
+**Going back to 3.0.0**
 is in the same section; it also cannot read a position history that holds a
 grouping, or a correction of a strike, expiry or quantity.
 
@@ -48,6 +50,20 @@ needs no change.
   loss times beta, less the hedge's gain, as a share of the book. It is on the
   strip, in the digest, the queue, the breach ladder and the review. A book
   over it is asked to add to the hedge. No new policy key (#547).
+- **The position history is graded** (#445). `/health`, the action queue
+  and so the digest's subject say when a history file is unreadable, has
+  lost records, holds one twice, cannot explain a lot, or has missed its
+  weekly mark; a past gap and a history not yet started are said and do not
+  alarm. The weekly snapshot counts the records it saw, so a lost record is
+  seen. `history_cli check` grades it from the command line.
+- **The nightly backup checks the position history first** (#445). A
+  damaged history, or a check that could not run, keeps the last good
+  archive and does not ping the backup heartbeat. Root's crontab line needs
+  no change; the check runs in the `jobs` container (RUNBOOK §13).
+- **A missing week is counted and said** (#548): "5th week, 1 not
+  recorded", where a skipped digest used to restart or shorten a count.
+  "What changed" says how many weeks back it compares when that is more than
+  one.
 - **A carry breach says how big a trim**: the theta a year above budget, and
   the equal cut to every option lot that would clear it; its effect on
   convexity, vega and net loss is said to be not worked out (#556).
@@ -65,6 +81,12 @@ needs no change.
 
 ### Changed
 
+- **Breaking: a new required policy key, `history.mark_late_after_days`**:
+  how old the newest weekly mark may be before it is late (#445).
+- **Only `history_cli init` starts the position history** (#445). The
+  weekly digest and `history_cli mark` used to start one when they found no
+  marks, so a lost `marks.jsonl` silently restarted the history; they now
+  take no mark and say to run `init`.
 - **Breaking: an override needs a reason.** The `/design` form asks for it,
   and the header, Market data row, digest and Quarterly review say it.
   `/health` does not. An override saved before gets "not recorded".
@@ -124,6 +146,11 @@ needs no change.
   (#552). The Decisions bars' labels no longer overlap, now checked in a
   browser (#546).
 - The clock-shift probe no longer fails inside a daylight-saving window (#528).
+- A weekly snapshot with a field of the wrong type is skipped, as an
+  unreadable one is, instead of failing the digest (#548); a comparison
+  that fails is said, not read as a quiet week.
+- The daily chain record writes nothing for a session with no rows, where it
+  could write a lone newline (#534).
 
 - The refresh job no longer reports success, or pings its heartbeat, when
   `ips.yaml` did not load or the chain or rate was not fetched (exit `4`,
