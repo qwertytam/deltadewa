@@ -515,6 +515,8 @@ class SnapshotDiff:
             pass/fail flips — always listed, first, in the digest.
         material_moves: Numeric moves past a noise floor that didn't
             cross a threshold — listed, but not as loudly as a crossing.
+        error: Why the comparison could not be made, when it raised
+            (9d.3, #548); the digest says so rather than a quiet week.
 
     """
 
@@ -522,6 +524,7 @@ class SnapshotDiff:
     prior_as_of: date | None
     crossings: tuple[SnapshotChange, ...]
     material_moves: tuple[SnapshotChange, ...]
+    error: str | None = None
 
 
 def _row_word(passes: bool | None) -> str:

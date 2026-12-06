@@ -15,9 +15,15 @@ never share a count. Before 9c.4 a roll run was keyed by a leg's label (its
 type and strike), which two expiries at one strike share: the later one
 inherited the earlier one's weeks.
 
-**Weeks are snapshots, not calendar weeks**, so a skipped cron week
-undercounts, and ``since`` says when the run really began. Snapshots under a
-week apart are one week.
+**A missing week is bridged and named** (9d.3, #548). Snapshots under a
+week apart are one week. When the run continues across a gap of more than a
+week (a digest that did not run, or a snapshot that could not be read), the
+weeks no snapshot recorded are counted, because the snapshots on both sides
+held the condition, and :attr:`Run.unrecorded_weeks` says how many there
+were: "5th week, 1 not recorded". An unknown week is not a break: a count
+that restarted there would read low on a headline. ``since`` stays the first
+snapshot's day, so the count is weeks since then. A gap is in whole weeks,
+rounded, so a digest a few days late is no unrecorded week.
 
 **Where the live reading sits.** The digest writes one snapshot per week and
 a page may be read any day. A live reading is counted as part of the digest
@@ -32,6 +38,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
+from deltadewa.formatters.values import format_ordinal
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import date
@@ -45,6 +53,7 @@ __all__ = [
     "breach_key",
     "breach_runs",
     "current_week",
+    "describe_weeks",
     "roll_key",
     "roll_runs",
 ]
@@ -118,6 +127,9 @@ class Run:
             leg was at ROLL or REVIEW. The run may be longer than counted,
             which is said rather than guessed at: a count is never stretched
             across a week that cannot be attributed to this item.
+        unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded:
+            weeks bridged because the snapshots on both sides held the
+            condition.
 
     """
 
@@ -125,6 +137,22 @@ class Run:
     weeks: int
     since: date
     may_be_longer: bool = False
+    unrecorded_weeks: int = 0
+
+
+def describe_weeks(weeks: int, unrecorded: int) -> str:
+    """Say a run's length: ``"3rd week"``, ``"5th week, 1 not recorded"``."""
+    said = f"{format_ordinal(weeks)} week"
+    return f"{said}, {unrecorded} not recorded" if unrecorded else said
+
+
+def _unrecorded_between(later: date, earlier: date) -> int:
+    """Return the whole weeks between two counted weeks that nothing recorded.
+
+    A gap is rounded to whole weeks, so a digest run a few days late is no
+    missing week, and two snapshots a fortnight apart have one between.
+    """
+    return max(0, round((later - earlier).days / WEEK_DAYS) - 1)
 
 
 def breach_key(metric: str) -> str:
@@ -222,6 +250,7 @@ def breach_runs(
         weeks = 1
         since = counted_at
         may_be_longer = False
+        unrecorded = 0
         for snap in ordered:
             seen = dict(snap.ips_compliance_rows).get(metric, _ABSENT)
             if seen is not False:
@@ -230,7 +259,9 @@ def breach_runs(
                 # stand, so the run may be longer than counted.
                 may_be_longer = seen is not True or bool(snap.unpriced_lots)
                 break
-            weeks += 1
+            gap = _unrecorded_between(since, snap.as_of)
+            weeks += 1 + gap
+            unrecorded += gap
             since = snap.as_of
         key = breach_key(metric)
         runs[key] = Run(
@@ -238,6 +269,7 @@ def breach_runs(
             weeks=weeks,
             since=since,
             may_be_longer=may_be_longer,
+            unrecorded_weeks=unrecorded,
         )
     return runs
 
@@ -306,17 +338,21 @@ def roll_runs(
         weeks = 1
         since = counted_at
         may_be_longer = False
+        unrecorded = 0
         names = (key, *(aliases or {}).get(key, ()))
         for snap in ordered:
             if not any(_was_rolling(snap, name) for name in names):
                 may_be_longer = _hides_roll(snap)
                 break
-            weeks += 1
+            gap = _unrecorded_between(since, snap.as_of)
+            weeks += 1 + gap
+            unrecorded += gap
             since = snap.as_of
         runs[key] = Run(
             key=key,
             weeks=weeks,
             since=since,
             may_be_longer=may_be_longer,
+            unrecorded_weeks=unrecorded,
         )
     return runs

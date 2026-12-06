@@ -15,6 +15,7 @@ from deltadewa.analysis.runs import (
     breach_key,
     breach_runs,
     current_week,
+    describe_weeks,
     roll_key,
     roll_runs,
 )
@@ -372,3 +373,70 @@ class TestTwoSnapshotsInOneWeekAreOneWeek:
 
         assert page == digest
         assert page[breach_key(_CARRY)].weeks == 2
+
+
+class TestAMissingWeekIsBridgedAndNamed:
+    """9d.3 (#548): a week no snapshot recorded is counted, and said."""
+
+    def test_a_breach_on_both_sides_of_a_missing_week_carries_over(
+        self,
+    ) -> None:
+        history = [
+            _Snap(_weeks_before(n), ((_CARRY, False),)) for n in (4, 3, 1)
+        ]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert (run.weeks, run.unrecorded_weeks) == (5, 1)
+        assert run.since == _weeks_before(4)
+        assert not run.may_be_longer
+
+    def test_a_roll_on_both_sides_of_two_missing_weeks_carries_over(
+        self,
+    ) -> None:
+        key = roll_key(None, "lot-a")
+        history = [_Snap(_weeks_before(n), roll_now_keys=(key,)) for n in (3,)]
+
+        run = roll_runs(history, [key], today=_DAY)[key]
+
+        assert (run.weeks, run.unrecorded_weeks) == (4, 2)
+        assert run.since == _weeks_before(3)
+
+    def test_a_gap_before_a_pass_is_no_part_of_the_run(self) -> None:
+        """The bridge needs the condition on both sides of the gap."""
+        history = [
+            _Snap(_weeks_before(3), ((_CARRY, True),)),
+            _Snap(_weeks_before(1), ((_CARRY, False),)),
+        ]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert (run.weeks, run.unrecorded_weeks) == (2, 0)
+
+    @pytest.mark.parametrize(
+        ("days_apart", "unrecorded"),
+        [(7, 0), (10, 0), (11, 1), (14, 1), (17, 1), (18, 2), (21, 2)],
+    )
+    def test_a_gap_is_rounded_to_whole_weeks(
+        self,
+        days_apart: int,
+        unrecorded: int,
+    ) -> None:
+        """A digest a few days late is no missing week."""
+        history = [
+            _Snap(_DAY - timedelta(days=days_apart), ((_CARRY, False),)),
+        ]
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert run.unrecorded_weeks == unrecorded
+        assert run.weeks == 2 + unrecorded
+
+    def test_the_words(self) -> None:
+        assert describe_weeks(3, 0) == "3rd week"
+        assert describe_weeks(5, 1) == "5th week, 1 not recorded"

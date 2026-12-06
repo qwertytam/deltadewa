@@ -15,6 +15,7 @@ banded row fails, and the verdict itself stays the handbook's Part X.2 table.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Final
 
@@ -47,9 +48,9 @@ from deltadewa.analysis.runs import (
     BREACH_MAY_BE_LONGER_NOTE,
     MAY_BE_LONGER_NOTE,
     breach_key,
+    describe_weeks,
     roll_key,
 )
-from deltadewa.formatters.values import format_ordinal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -107,7 +108,9 @@ REFRESH_HOW: Final = (
 
 def _weeks(run: Run | None) -> str:
     """Say a run's length as ``" (3rd week)"``, or nothing without one."""
-    return "" if run is None else f" ({format_ordinal(run.weeks)} week)"
+    if run is None:
+        return ""
+    return f" ({describe_weeks(run.weeks, run.unrecorded_weeks)})"
 
 
 def describe_leg(position: OptionPosition) -> str:
@@ -128,16 +131,18 @@ def describe_leg(position: OptionPosition) -> str:
 def _longest(
     keys: Sequence[str],
     runs: Mapping[str, Run],
-) -> tuple[int | None, date | None]:
-    """Return the longest run's weeks and the earliest start among *keys*.
+) -> Run | None:
+    """Return the longest run among *keys*, starting at the earliest start.
 
     The longest, never the shortest: a standing breach beside a new one is
-    not new (#492). ``(None, None)`` when none of them has a run.
+    not new (#492). Its unrecorded weeks are the longest run's own. ``None``
+    when none of them has a run.
     """
     found = [runs[key] for key in keys if key in runs]
     if not found:
-        return None, None
-    return max(run.weeks for run in found), min(run.since for run in found)
+        return None
+    longest = max(found, key=lambda run: run.weeks)
+    return replace(longest, since=min(run.since for run in found))
 
 
 # ── The position history (9d.3, #445) ───────────────────────────────────
@@ -674,7 +679,7 @@ def _group_item(
     """
     rows = _oldest_first(rows, runs)
     keys = [breach_key(row.metric) for row in rows]
-    weeks, since = _longest(keys, runs)
+    longest = _longest(keys, runs)
     needed = _needs_decision(rows, standings)
     verb = (
         "Decision needed"
@@ -709,8 +714,9 @@ def _group_item(
             *beside,
         ),
         by=None,
-        since=since,
-        weeks=weeks,
+        since=None if longest is None else longest.since,
+        weeks=None if longest is None else longest.weeks,
+        unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
         how=_options(rows, act) if needed else act,
         source=ItemSource.BREACH,
         where=Where.REVIEW if needed else Where.COMPLIANCE,
@@ -735,7 +741,7 @@ def _conflict_item(
     """
     rows = _oldest_first(rows, runs)
     keys = [breach_key(row.metric) for row in rows]
-    weeks, since = _longest(keys, runs)
+    longest = _longest(keys, runs)
     wants = ", ".join(
         f"{row.metric} wants "
         f"{'more' if row.direction is HedgeDirection.ADD else 'less'} hedge"
@@ -755,8 +761,9 @@ def _conflict_item(
             *beside,
         ),
         by=None,
-        since=since,
-        weeks=weeks,
+        since=None if longest is None else longest.since,
+        weeks=None if longest is None else longest.weeks,
+        unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
         how=_sized(
             "Act on one band, restructure, or amend a band in ips.yaml with "
             "a written rationale; or accept one until the next quarterly "
@@ -837,6 +844,7 @@ def _held_item(
         by=by,
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
+        unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
         how=how,
         source=ItemSource.BREACH,
         where=Where.REVIEW,
@@ -876,6 +884,7 @@ def _no_direction_item(
         by=None,
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
+        unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
         how="Load the missing policy in ips.yaml, then restart the app.",
         source=ItemSource.BREACH,
         where=Where.COMPLIANCE,
@@ -1252,6 +1261,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
         by=by,
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
+        unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
         how=(
             "Open the Roll plan for the target strike and the cost of "
             "rolling, then place the roll on /design."

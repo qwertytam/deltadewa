@@ -14,7 +14,7 @@ from html import escape
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.queue_items import ActionQueue, Level
-from deltadewa.formatters.values import format_ordinal
+from deltadewa.analysis.runs import describe_weeks
 
 if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import ActionItem, QueueOutcome
@@ -64,7 +64,7 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     if item.weeks is not None and item.since is not None:
         facts.append(
             f"Standing since {item.since.isoformat()} "
-            f"({format_ordinal(item.weeks)} week).",
+            f"({describe_weeks(item.weeks, item.unrecorded_weeks)}).",
         )
     elif item.since is not None:
         facts.append(f"Since {item.since.isoformat()}.")

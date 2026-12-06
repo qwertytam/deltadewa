@@ -43,6 +43,7 @@ from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.analysis.runs import breach_key, roll_key
 from deltadewa.constants import ExerciseStyle
 from deltadewa.portfolio.position import OptionPosition
+from deltadewa.reporting.queue_render import item_facts
 from tests.queue_helpers import (
     AS_OF,
     CARRY,
@@ -921,6 +922,42 @@ class TestTheHeadline:
         assert "10th week" in queue.headline()
         assert "1st week" in queue.headline()  # the new one, named as itself
         assert queue.headline().index("10th") < queue.headline().index("1st")
+
+    def test_a_missing_week_is_counted_and_said(self) -> None:
+        """9d.3 (#548): a roll held on both sides of a missing digest."""
+        record = _roll_record(RollVerdict.ROLL)
+        key = roll_key(None, record.position.position_id)
+        history = [_Snap(_weeks_ago(n), roll_now_keys=(key,)) for n in (3, 1)]
+
+        queue = _q(records=[record], history=history)
+
+        (item,) = queue.items
+        assert (item.weeks, item.unrecorded_weeks) == (4, 1)
+        assert item.since == _weeks_ago(3)
+        assert "4th week, 1 not recorded" in queue.headline()
+        facts = item_facts(item, None)
+        assert (
+            f"Standing since {_weeks_ago(3)} (4th week, 1 not recorded)."
+            in facts
+        )
+
+    def test_a_grouped_breach_says_its_longest_runs_missing_weeks(
+        self,
+    ) -> None:
+        rows = [row(CONVEXITY, False, REDUCE), row(CARRY, False, REDUCE)]
+        history = [
+            _Snap(
+                _weeks_ago(n),
+                ips_compliance_rows=((CONVEXITY, False), (CARRY, True)),
+            )
+            for n in (4, 3, 1)
+        ]
+
+        queue = _q(rows=rows, history=history)
+
+        (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
+        assert (item.weeks, item.unrecorded_weeks) == (5, 1)
+        assert "5th week, 1 not recorded" in item.what
 
     def test_two_expiries_at_one_strike_keep_separate_runs(self) -> None:
         """The 9c.1 reduction: a label (type, strike) named both lots."""

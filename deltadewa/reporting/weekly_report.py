@@ -123,6 +123,7 @@ from deltadewa.analysis.roll_planner import (
     leg_reason,
     unplanned_note,
 )
+from deltadewa.analysis.runs import WEEK_DAYS
 from deltadewa.analysis.vocabulary import (
     legend_lines,
     roll_word,
@@ -630,7 +631,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         carry_since=carry_since,
         cumulative_carry_cost=cumulative_carry_cost,
     )
-    diff = diff_snapshots(prior_snapshot, snapshot)
+    diff = _diff_or_say(prior_snapshot, snapshot)
 
     return WeeklyDigest(
         report=enriched_report,
@@ -853,6 +854,54 @@ def _aged_line(digest: WeeklyDigest) -> str | None:
     return None if mark is None else f"These figures are read {mark}."
 
 
+def _diff_or_say(
+    prior: WeeklySnapshot | None,
+    current: WeeklySnapshot,
+) -> SnapshotDiff:
+    """Compare this week with the prior snapshot; a raise is said, not sent.
+
+    9d.3 (#548): a snapshot that loads but cannot be compared costs the
+    digest its "What changed" lines, never the digest, and is never read as
+    a quiet week.
+    """
+    try:
+        return diff_snapshots(prior, current)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("weekly_report: comparing snapshots FAILED")
+        return SnapshotDiff(
+            is_first_run=prior is None,
+            prior_as_of=None if prior is None else prior.as_of,
+            crossings=(),
+            material_moves=(),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+
+
+def _compared_against(diff: SnapshotDiff, as_of: date) -> str:
+    """Name the snapshot compared against, and how far back when not a week.
+
+    A missing week (a digest that did not run, or a snapshot that could not
+    be read) makes the comparison span more than one week; the reader is
+    told so rather than reading it as last week's change (9d.3, #548).
+    """
+    prior = diff.prior_as_of
+    if diff.error is not None:
+        return (
+            f"What changed since the snapshot from {prior} could not be "
+            f"worked out ({diff.error}), so no change is listed."
+        )
+    said = f"Compared against the snapshot from {prior}"
+    if prior is None:  # pragma: no cover - a first run says so instead
+        return f"{said}."
+    weeks = round((as_of - prior).days / WEEK_DAYS)
+    if weeks <= 1:
+        return f"{said}."
+    return (
+        f"{said}, {weeks} weeks back: no snapshot was recorded in between, "
+        "so these changes span all of them."
+    )
+
+
 def _quiet_week(digest: WeeklyDigest) -> str:
     """Say nothing changed, and on what: old prices cannot show a change."""
     mark = _stale_mark(digest)
@@ -936,7 +985,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
             "",
         ]
     else:
-        lines.append(f"Compared against the snapshot from {diff.prior_as_of}.")
+        lines.append(_compared_against(diff, s.as_of))
         lines.append("")
         crossings_md = _changes_markdown(
             "Threshold crossings",
@@ -950,7 +999,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
             lines.append(crossings_md)
         if moves_md:
             lines.append(moves_md)
-        if not diff.crossings and not diff.material_moves:
+        if not diff.crossings and not diff.material_moves and not diff.error:
             lines += [_quiet_week(digest), ""]
 
     lines += _roll_legs_markdown(digest.roll_legs)
@@ -1020,11 +1069,11 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
         )
         quiet_html = (
             f"<p>{escape(_quiet_week(digest))}</p>"
-            if not diff.crossings and not diff.material_moves
+            if not diff.crossings and not diff.material_moves and not diff.error
             else ""
         )
         change_html = (
-            f"<p>Compared against the snapshot from {diff.prior_as_of}.</p>"
+            f"<p>{escape(_compared_against(diff, s.as_of))}</p>"
             f"{crossings_html}{moves_html}{quiet_html}"
         )
 

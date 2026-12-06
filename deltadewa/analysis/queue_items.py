@@ -134,6 +134,9 @@ class ActionItem:
         weeks: Consecutive weekly snapshots it has stood: the longest run
             among the rows it covers, never the shortest (#492); ``None``
             when it has no run.
+        unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded,
+            bridged because the snapshots on both sides held the condition
+            (9d.3, #548). Said beside the count; ``0`` when none were.
         how: What doing it looks like, one sentence.
         source: Where it comes from.
         where: The ``/design`` anchor id it links to (see :class:`Where`).
@@ -159,6 +162,7 @@ class ActionItem:
     stale: bool = False
     needs_decision: bool = False
     deferred: bool = False
+    unrecorded_weeks: int = 0
 
 
 @dataclass(frozen=True)
