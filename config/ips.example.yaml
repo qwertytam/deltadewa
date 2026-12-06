@@ -17,7 +17,7 @@
 #     shown is a reasoned starting point, not your policy. So are
 #     convexity.cliff_threshold_days, cliff_review_days, cliff_urgent_days,
 #     triggers.roll_review_buffer and the whole review and breach_escalation
-#     sections (3.0.0, #474).
+#     sections (3.0.0, #474), and the history section (4.0.0, #445).
 #   - unmarked elsewhere — identical to the built-in default
 #     deltadewa/ips_config.py falls back to if the field is omitted. Shown
 #     explicitly so the template is a complete, working file. Still yours to
@@ -179,6 +179,13 @@ breach_escalation:
   # An accepted breach asks again once the reading is this percent of the
   # band edge further outside than it was when accepted.
   rearm_worsening_pct_of_edge: 25.0  # EXAMPLE VALUE
+
+history:
+  # The weekly job takes one boundary mark a week. A newest mark older than
+  # this is a missed mark: /health reads degraded and the queue says "do
+  # this". Two marks further apart than this are a gap in the record, said
+  # but not graded (9d.3).
+  mark_late_after_days: 10  # EXAMPLE VALUE
 
 triggers:
   target_delta_ratio_pct: 90.0    # intended net-delta-to-equity ratio;
