@@ -1336,6 +1336,7 @@ _REQUIRED = (
     "pricing_feed",
     "maturity_buckets",
     "maturity_selection",
+    "history",
 )
 
 
@@ -1393,6 +1394,27 @@ class TestRequiredPolicySections:
 
         for section in _REQUIRED:
             assert set(raw[section]) == set(SECTIONS_YAML[section])
+
+    @pytest.mark.parametrize("days", [0, -3, 10.5, "10", True, None])
+    def test_a_bad_mark_late_window_does_not_load(
+        self,
+        tmp_path: Path,
+        days: object,
+    ) -> None:
+        """The late-mark window is an integer day count >= 1 (9d.3)."""
+        config = deepcopy(_VALID_CONFIG)
+        config["history"]["mark_late_after_days"] = days
+
+        with pytest.raises(IpsConfigError, match="integer >= 1"):
+            load_ips_config(_write_yaml(tmp_path, config))
+
+    def test_the_mark_late_window_is_read(self, tmp_path: Path) -> None:
+        config = deepcopy(_VALID_CONFIG)
+        config["history"]["mark_late_after_days"] = 9
+
+        loaded = load_ips_config(_write_yaml(tmp_path, config))
+
+        assert loaded.history.mark_late_after_days == 9
 
 
 class TestRallyBands:
