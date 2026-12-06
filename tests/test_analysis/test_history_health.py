@@ -1,0 +1,297 @@
+"""History health (9d.3, #445): one test per condition and per level.
+
+Every history here is invented, on pinned dates, and written through the
+real store to a temporary directory, so the inspection and the grade are
+tested together.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+
+import pytest
+
+from deltadewa.analysis.history_health import (
+    DEGRADING,
+    HistoryCondition,
+    assess_history,
+)
+from deltadewa.history_store import HistoryRecords, HistoryStore
+from deltadewa.portfolio.decisions import ReviewRecord
+from deltadewa.portfolio.history import FillKind
+from tests.history_builders import at, fill, leg, mark
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from deltadewa.analysis.history_health import HistoryHealth
+
+OPENED = date(2026, 3, 2)
+LIMIT = 10
+
+
+def _lot(position_id: str, quantity: int) -> SimpleNamespace:
+    """A saved lot as ``reconcile_book`` reads it."""
+    return SimpleNamespace(position_id=position_id, quantity=quantity)
+
+
+def _started(store: HistoryStore, *days: date) -> None:
+    """Start the history with one lot held, marked on each of *days*."""
+    for index, day in enumerate(days):
+        store.append_mark(
+            mark(day, (leg("A", 2, 50.0),), is_opening=index == 0),
+        )
+
+
+def _assess(
+    store: HistoryStore,
+    *,
+    today: date,
+    lots: tuple[SimpleNamespace, ...] = (_lot("A", 2),),
+    recorded: HistoryRecords | None = None,
+) -> HistoryHealth:
+    return assess_history(
+        store.inspect(),
+        positions=lots,  # type: ignore[arg-type]  # the two fields read
+        recorded=recorded,
+        today=today,
+        mark_late_after_days=LIMIT,
+    )
+
+
+def _conditions(health: HistoryHealth) -> list[HistoryCondition]:
+    return [finding.condition for finding in health.findings]
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> HistoryStore:
+    """An empty store in a temporary directory."""
+    return HistoryStore(tmp_path / "history")
+
+
+class TestWholeAndKeptUp:
+    def test_a_history_marked_weekly_has_no_finding(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED, date(2026, 3, 9))
+        health = _assess(store, today=date(2026, 3, 12))
+        assert health.findings == ()
+        assert not health.degraded
+
+    def test_a_history_not_started_is_said_and_does_not_degrade(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        health = _assess(store, today=OPENED, lots=())
+        assert _conditions(health) == [HistoryCondition.NOT_STARTED]
+        assert not health.degraded
+
+
+class TestUnreadable:
+    def test_a_torn_line_names_its_file_and_degrades(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        with store.marks_path.open("a", encoding="utf-8") as handle:
+            handle.write('{"kind": "MARK", "mark_d')
+        health = _assess(store, today=OPENED)
+        assert _conditions(health) == [HistoryCondition.UNREADABLE]
+        assert health.findings[0].file == "marks.jsonl"
+        assert health.degraded
+
+    def test_an_unreadable_decisions_file_degrades(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        store.decisions_path.write_text("not json\n", encoding="utf-8")
+        health = _assess(store, today=OPENED)
+        assert _conditions(health) == [HistoryCondition.UNREADABLE]
+        assert health.findings[0].file == "decisions.jsonl"
+
+
+class TestLost:
+    def test_fewer_records_than_the_snapshot_counted_degrades(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED, date(2026, 3, 9))
+        recorded = HistoryRecords(marks=3, events=0, decisions=0)
+        health = _assess(store, today=date(2026, 3, 12), recorded=recorded)
+        assert _conditions(health) == [HistoryCondition.LOST]
+        assert health.findings[0].file == "marks.jsonl"
+        assert health.degraded
+
+    def test_a_missing_decisions_file_the_snapshot_counted_is_lost(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        recorded = HistoryRecords(marks=1, events=0, decisions=2)
+        health = _assess(store, today=OPENED, recorded=recorded)
+        assert _conditions(health) == [HistoryCondition.LOST]
+        assert health.findings[0].file == "decisions.jsonl"
+
+    def test_no_snapshot_count_cannot_see_a_loss(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        assert _assess(store, today=OPENED, recorded=None).findings == ()
+
+    def test_a_count_not_recorded_is_not_compared(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        recorded = HistoryRecords(marks=None, events=None, decisions=None)
+        assert _assess(store, today=OPENED, recorded=recorded).findings == ()
+
+    def test_trades_with_no_mark_are_lost_marks(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        store.append_events(
+            [fill(FillKind.OPEN, "A", 2, 50.0, day=OPENED)],
+        )
+        health = _assess(store, today=OPENED)
+        assert HistoryCondition.LOST in _conditions(health)
+        assert health.degraded
+
+
+class TestDuplicate:
+    def test_one_event_recorded_twice_degrades(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        opened = fill(FillKind.OPEN, "B", 1, 40.0, day=OPENED, event_id="e1")
+        store.append_events([opened])
+        line = store.events_path.read_text(encoding="utf-8")
+        store.events_path.write_text(line * 2, encoding="utf-8")
+        health = _assess(store, today=OPENED)
+        assert HistoryCondition.DUPLICATE in _conditions(health)
+        found = next(
+            f
+            for f in health.findings
+            if f.condition is HistoryCondition.DUPLICATE
+        )
+        assert found.file == "events.jsonl"
+        assert "e1" in found.detail
+        assert health.degraded
+
+    def test_two_marks_on_one_date_are_a_duplicate_not_unreadable(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        line = store.marks_path.read_text(encoding="utf-8")
+        store.marks_path.write_text(line * 2, encoding="utf-8")
+        health = _assess(store, today=OPENED)
+        assert _conditions(health) == [HistoryCondition.DUPLICATE]
+        assert health.findings[0].file == "marks.jsonl"
+
+    def test_one_review_recorded_twice_degrades(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        review = ReviewRecord(
+            review_id="r1",
+            reviewed_at=at(OPENED),
+            written_by="test",
+            dividend_before=0.015,
+            dividend_after=0.015,
+        )
+        store.append_review(review)
+        line = store.decisions_path.read_text(encoding="utf-8")
+        store.decisions_path.write_text(line * 2, encoding="utf-8")
+        health = _assess(store, today=OPENED)
+        assert _conditions(health) == [HistoryCondition.DUPLICATE]
+        assert health.findings[0].file == "decisions.jsonl"
+
+
+class TestUnexplained:
+    def test_a_lot_the_history_does_not_explain_degrades(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        health = _assess(store, today=OPENED, lots=(_lot("A", 3),))
+        assert _conditions(health) == [HistoryCondition.UNEXPLAINED]
+        assert health.degraded
+
+
+class TestLateAndGap:
+    def test_a_mark_exactly_at_the_limit_is_not_late(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        today = date(2026, 3, 12)  # 10 days
+        assert _assess(store, today=today).findings == ()
+
+    def test_one_day_past_the_limit_is_late_and_degrades(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED)
+        health = _assess(store, today=date(2026, 3, 13))  # 11 days
+        assert _conditions(health) == [HistoryCondition.MARK_LATE]
+        assert health.degraded
+
+    def test_a_past_gap_is_said_and_does_not_degrade(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED, date(2026, 3, 23), date(2026, 3, 30))
+        health = _assess(store, today=date(2026, 3, 31))
+        assert _conditions(health) == [HistoryCondition.GAP]
+        assert "2026-03-02" in health.findings[0].detail
+        assert not health.degraded
+
+
+def test_the_degrading_set_is_the_documented_one() -> None:
+    assert frozenset(HistoryCondition) - DEGRADING == {
+        HistoryCondition.GAP,
+        HistoryCondition.NOT_STARTED,
+    }
+
+
+class TestCountRecords:
+    def test_absent_files_count_zero(self, store: HistoryStore) -> None:
+        assert store.count_records() == HistoryRecords(0, 0, 0)
+
+    def test_counts_each_files_records(self, store: HistoryStore) -> None:
+        _started(store, OPENED, date(2026, 3, 9))
+        store.append_events(
+            [fill(FillKind.OPEN, "B", 1, 40.0, day=date(2026, 3, 10))],
+        )
+        assert store.count_records() == HistoryRecords(2, 1, 0)
+
+    def test_counts_round_trip_through_json(self) -> None:
+        counts = HistoryRecords(marks=4, events=None, decisions=0)
+        assert HistoryRecords.from_json(counts.to_json()) == counts
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            [1, 2, 3],
+            {"marks": 1, "events": 2},
+            {"marks": "1", "events": 0, "decisions": 0},
+            {"marks": True, "events": 0, "decisions": 0},
+        ],
+    )
+    def test_a_malformed_count_is_refused(self, data: object) -> None:
+        with pytest.raises((TypeError, KeyError)):
+            HistoryRecords.from_json(data)
+
+    def test_a_negative_count_is_refused(self) -> None:
+        with pytest.raises(ValueError, match=">= 0"):
+            HistoryRecords.from_json(
+                {"marks": -1, "events": 0, "decisions": 0},
+            )
