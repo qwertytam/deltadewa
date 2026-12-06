@@ -169,6 +169,7 @@ if TYPE_CHECKING:
 
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
+    from deltadewa.history_store import HistoryRecords
     from deltadewa.ips_config import IpsConfig, IpsTriggers
     from deltadewa.reporting.headline_numbers import HeadlineNumber
 
@@ -485,6 +486,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
     realized: RealizedCarrySection | None = None,
     ips_triggers: IpsTriggers | None = None,
     numbers: Sequence[HeadlineNumber] = (),
+    history_records: HistoryRecords | None = None,
 ) -> WeeklyDigest:
     """Pure assembly: report + roll records + history -> a WeeklyDigest.
 
@@ -618,6 +620,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
             else _recorded_roll_now_keys(roll_records, ips_triggers, as_of)
         ),
         expired_leg_count=_expired_leg_count(roll_records),
+        history_records=history_records,
         rally_status=(
             rally.status.value
             if rally is not None
@@ -1345,6 +1348,11 @@ def build_and_render(
         realized=_realized_section(state, mark_outcome),
         ips_triggers=ips_config.triggers,
         numbers=build_headline_numbers(state, ips_config, as_of=as_of),
+        # Counted after this week's mark, so next week's health check
+        # compares against what the files held once it was written (#445).
+        history_records=(
+            None if state.history is None else state.history.count_records()
+        ),
     )
 
     return _RenderedDigest(

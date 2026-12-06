@@ -23,6 +23,7 @@ from deltadewa.analysis.hedge_triggers import TriggerStatus
 from deltadewa.analysis.market_environment import describe_lookback
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.vocabulary import say
+from deltadewa.history_store import HistoryRecords
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -137,6 +138,10 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
         cumulative_carry_cost: Running dollar total of carry (theta) cost
             consumed since ``carry_since`` — a genuine flow, integrated
             week over week from ``CostSection.total_theta_annual``.
+        history_records: How many records each position-history file held
+            when the digest ran (9d.3, #445), so a file that later holds
+            fewer is seen to have lost some. ``None`` when there was no
+            history to count, or in a snapshot written before 4.0.0.
 
     """
 
@@ -169,6 +174,7 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
     roll_now_keys: tuple[str, ...] | None
     unpriced_lots: int
     breach_readings: tuple[tuple[str, str, float], ...] = ()
+    history_records: HistoryRecords | None = None
 
     def to_json_dict(self) -> dict[str, Any]:
         """Serialize to a JSON-safe dict (dates as ISO strings).
@@ -209,6 +215,11 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             ),
             "unpriced_lots": self.unpriced_lots,
             "breach_readings": [list(row) for row in self.breach_readings],
+            "history_records": (
+                None
+                if self.history_records is None
+                else self.history_records.to_json()
+            ),
         }
 
     @classmethod
@@ -216,9 +227,15 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
         """Deserialize from ``to_json_dict``'s output.
 
         Every key is required: a file missing one raises ``KeyError``.
-        There is no reader for a file 1.x saved.
+        There is no reader for a file 1.x saved. Every value is checked
+        against its field's type (#548), so a file that parses but holds,
+        say, ``null`` where a number belongs raises ``TypeError`` here and
+        is skipped and named by the loader, rather than reaching the
+        digest's comparison.
         """
+        _check_types(data)
         roll_now_keys = data["roll_now_keys"]
+        records = data["history_records"]
         return cls(
             as_of=date.fromisoformat(data["as_of"]),
             carry_since=date.fromisoformat(data["carry_since"]),
@@ -256,7 +273,92 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
                 (row[0], row[1], float(row[2]))
                 for row in data["breach_readings"]
             ),
+            history_records=(
+                None if records is None else HistoryRecords.from_json(records)
+            ),
         )
+
+
+_NUMBER: Final = (int, float)
+_STR: Final = (str,)
+_BOOL: Final = (bool,)
+_INT: Final = (int,)
+_LIST: Final = (list,)
+
+#: Each scalar field's accepted JSON types, and whether ``null`` is allowed.
+_FIELD_TYPES: Final[dict[str, tuple[tuple[type, ...], bool]]] = {
+    "as_of": (_STR, False),
+    "carry_since": (_STR, False),
+    "market_readings_quality": (_STR, True),
+    "feed_alarm": (_BOOL, True),
+    "carry_pct_of_notional": (_NUMBER, False),
+    "within_budget": (_BOOL, True),
+    "convexity_pct": (_NUMBER, True),
+    "payoff_vs_premium": (_NUMBER, True),
+    "meets_target": (_BOOL, True),
+    "vix": (_NUMBER, True),
+    "skew_percentile": (_NUMBER, True),
+    "regime_label": (_STR, True),
+    "hedge_cost_verdict": (_STR, True),
+    "decision_verdict": (_STR, False),
+    "worst_roll_verdict": (_STR, False),
+    "worst_roll_leg": (_STR, True),
+    "worst_roll_reason": (_STR, True),
+    "expired_leg_count": (_INT, False),
+    "rally_status": (_STR, False),
+    "worst_rally_pct": (_NUMBER, True),
+    "ips_compliance_all_pass": (_BOOL, False),
+    "ips_compliance_rows": (_LIST, False),
+    "premium_paid_point_in_time": (_NUMBER, False),
+    "cumulative_carry_cost": (_NUMBER, False),
+    "skew_lookback_days": (_INT, True),
+    "worst_roll_action": (_STR, True),
+    "roll_now_keys": (_LIST, True),
+    "unpriced_lots": (_INT, False),
+    "breach_readings": (_LIST, False),
+}
+
+
+def _check_types(data: dict[str, Any]) -> None:
+    """Refuse a snapshot whose values are not its fields' types (#548).
+
+    Raises:
+        KeyError: A field is missing.
+        TypeError: A value has the wrong type. ``True`` is not a number
+            here, though Python counts it as one.
+
+    """
+    for key, (kinds, nullable) in _FIELD_TYPES.items():
+        value = data[key]
+        if value is None and nullable:
+            continue
+        is_bool = isinstance(value, bool)
+        if not isinstance(value, kinds) or (is_bool and bool not in kinds):
+            raise TypeError(
+                f"snapshot field {key!r} holds {value!r}, not a "
+                f"{' or '.join(kind.__name__ for kind in kinds)}",
+            )
+    for row in data["ips_compliance_rows"]:
+        if not (
+            isinstance(row, list)
+            and len(row) == 2  # (metric, passes)
+            and isinstance(row[0], str)
+            and (row[1] is None or isinstance(row[1], bool))
+        ):
+            raise TypeError(f"a compliance row is malformed: {row!r}")
+    for row in data["breach_readings"]:
+        if not (
+            isinstance(row, list)
+            and len(row) == 3  # (metric, side, reading)
+            and isinstance(row[0], str)
+            and isinstance(row[1], str)
+            and isinstance(row[2], int | float)
+            and not isinstance(row[2], bool)
+        ):
+            raise TypeError(f"a breach reading is malformed: {row!r}")
+    keys = data["roll_now_keys"]
+    if keys is not None and not all(isinstance(k, str) for k in keys):
+        raise TypeError(f"roll_now_keys must be strings: {keys!r}")
 
 
 _logger = logging.getLogger(__name__)
@@ -328,6 +430,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
     cumulative_carry_cost: float,
     worst_roll_action: str | None = None,
     roll_now_keys: tuple[str, ...] | None = None,
+    history_records: HistoryRecords | None = None,
 ) -> WeeklySnapshot:
     """Build a ``WeeklySnapshot`` from a ``ProgramReport`` plus verdicts.
 
@@ -386,6 +489,7 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
         roll_now_keys=roll_now_keys,
         unpriced_lots=c.unpriced_lots,
         breach_readings=breach_readings(ic.rows),
+        history_records=history_records,
     )
 
 

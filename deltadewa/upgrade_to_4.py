@@ -24,10 +24,13 @@ gets ``"not recorded"``. A book with no override is not touched.
 becomes ``carry_since`` (#555), the day the carry total starts. The old key
 named the run that started the total; the total covers the days before that
 run too, back to the snapshot before it, or seven days back when there is
-none.
+none. Each gains ``history_records`` (#445) as ``null``: no 3.x digest
+counted the position history's records, so a loss before the first 4.0.0
+digest cannot be seen.
 
 A 2.x file is converted first with the script in tag ``v3.0.0``. The
-position history and ``ips.yaml`` need no change.
+position history needs no change. ``ips.yaml`` needs a ``history:``
+section, by hand (RUNBOOK §9).
 
 Delete this module once the host is converted: nothing else imports it.
 """
@@ -155,14 +158,17 @@ def convert_snapshot(
         ValueError: Its ``first_as_of`` is not a date.
 
     """
-    if "carry_since" in data:
-        return dict(data)
     converted = dict(data)
-    started = date.fromisoformat(converted.pop("first_as_of"))
-    earlier = [week for week in weeks if week < started]
-    converted["carry_since"] = (
-        max(earlier) if earlier else started - timedelta(days=_FIRST_RUN_DAYS)
-    ).isoformat()
+    if "carry_since" not in converted:
+        started = date.fromisoformat(converted.pop("first_as_of"))
+        earlier = [week for week in weeks if week < started]
+        converted["carry_since"] = (
+            max(earlier)
+            if earlier
+            else started - timedelta(days=_FIRST_RUN_DAYS)
+        ).isoformat()
+    # 9d.3 (#445): no 3.x snapshot counted the history's records.
+    converted.setdefault("history_records", None)
     return converted
 
 

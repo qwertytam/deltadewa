@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -17,6 +19,7 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrading,
 )
 from deltadewa.analysis.pricing_resolution import FeedAlarm
+from deltadewa.history_store import HistoryRecords
 from deltadewa.reporting.program_report import (
     CostSection,
     MarketContextSection,
@@ -30,8 +33,12 @@ from deltadewa.reporting.program_report import (
 from deltadewa.reporting.weekly_snapshot import (
     WeeklySnapshot,
     diff_snapshots,
+    load_snapshot_history,
     snapshot_from_report,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _AS_OF = date(2026, 8, 5)
 
@@ -208,6 +215,56 @@ class TestSnapshotJsonRoundTrip:
         assert set(_snapshot().to_json_dict()) == {
             f.name for f in dataclasses.fields(WeeklySnapshot)
         }
+
+    def test_the_history_count_round_trips(self) -> None:
+        """The count a later digest compares against (#445)."""
+        counts = HistoryRecords(marks=6, events=4, decisions=None)
+        snap = replace(_snapshot(), history_records=counts)
+
+        restored = WeeklySnapshot.from_json_dict(snap.to_json_dict())
+
+        assert restored.history_records == counts
+
+
+class TestAWrongTypedSnapshotIsRefused:
+    """A file that parses but holds a wrong-typed value never loads (#548).
+
+    Before, ``null`` in a number field loaded silently and raised in the
+    digest's comparison, failing the whole digest.
+    """
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("carry_pct_of_notional", None),
+            ("carry_pct_of_notional", "1.0"),
+            ("cumulative_carry_cost", True),
+            ("unpriced_lots", 1.5),
+            ("decision_verdict", None),
+            ("within_budget", 1),
+            ("ips_compliance_rows", [["Carry", "yes"]]),
+            ("breach_readings", [["Carry", "ABOVE", None]]),
+            ("roll_now_keys", [1]),
+            ("history_records", {"marks": "3", "events": 0, "decisions": 0}),
+        ],
+    )
+    def test_is_refused_on_read(self, key: str, value: object) -> None:
+        on_disk = _snapshot().to_json_dict()
+        on_disk[key] = value
+
+        with pytest.raises(TypeError):
+            WeeklySnapshot.from_json_dict(on_disk)
+
+    def test_is_skipped_by_the_loader(self, tmp_path: Path) -> None:
+        weekly_dir = tmp_path / "reports" / "weekly"
+        weekly_dir.mkdir(parents=True)
+        bad = _snapshot().to_json_dict()
+        bad["convexity_pct"] = "high"
+        (weekly_dir / "snapshot-bad.json").write_text(json.dumps(bad))
+
+        later = _snapshot().as_of + timedelta(days=1)
+
+        assert load_snapshot_history(tmp_path, before=later) == ()
 
 
 class TestTheWorstLegsActionIsCarriedNotDiffed:
