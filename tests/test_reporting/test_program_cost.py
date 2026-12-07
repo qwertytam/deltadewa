@@ -264,3 +264,21 @@ class TestTheGaugeIsHonestAboutWhatItGrades:
             "within it. It includes 1 re-pricing(s), which are not carry."
             in (lines.budget)
         )
+
+
+class TestTheRepricingCaveat:
+    def test_the_list_says_part_of_the_figure_is_not_carry(self) -> None:
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0, origin="FILL"),), is_opening=True),
+                mark(D1, (leg("a", 10, 9.0, origin="FETCHED"),)),
+            ),
+        )
+
+        lines = _lines(history)
+
+        lead = next(
+            d for d in lines.detail if "re-pricing(s) in this span" in d
+        )
+        assert "Part of the figure is that, not carry" in lead
+        assert "not a break in the reconciliation" in lead
