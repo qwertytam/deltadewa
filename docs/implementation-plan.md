@@ -2776,8 +2776,8 @@ partner's run here, in words and never as a figure from the book:
 
 ## Batch 9d — what the program cost (proposed)
 
-**Status: 9d.3 built** (branch `feat/9d3-history-health`); **9d.4 to
-build.** Review #4 put 9d last on the path:
+**Status: 9d.3 and 9d.4 built** (branches `feat/9d3-history-health`,
+`feat/cost-since-inception`). Review #4 put 9d last on the path:
 the trade forms, then history health, then cost since inception. Part IX
 says that question decides whether a family keeps hedging. The trade forms
 shipped first, as "9d.1" (above). This batch's steps are 9d.1 orient (a
@@ -2954,6 +2954,58 @@ Where the build differs from the decisions above:
 - The empty-book mark already ran before the digest's refusal; it now needs a
   started history like every routine mark.
 
+### As built (9d.4)
+
+Where the build differs from the decisions above:
+
+- **`CostLines` has more than four fields.** `figure`, `net_figure`,
+  `annualised`, `net_annualised`, `note`, `budget`, `repricings` and
+  `measured`, and a `detail` property (the gauge sentence, then every
+  re-pricing) that `/monitor` prints under the figure. `HeadlineNumber`
+  gains `detail` for it; the digest's §1 prints the value and note only and
+  leaves the list to §4.
+- **Breaks are typed.** `RealizedCarry.breaks` is `tuple[Break, ...]`, a
+  `BreakKind` and its sentence, so §4 can group every reason by kind instead of
+  listing five and counting the rest.
+- **A re-pricing is not a break.** `RealizedCarry.repricings` holds them and
+  `reconcilable` ignores them. `since_inception` is deleted;
+  `cost_since_inception` sums the periods.
+- **Which reasons are the union.** A reason read off a fill or an edit is
+  the union over the periods; one read off a mark (expired unsettled, not
+  priced, priced from a corrected opening price) is read once over the marks,
+  so a mark shared by two periods says it once and two lots on one contract
+  say it twice. A fill on the wrong side of a mark is read at the span's two
+  ends instead: a re-dated fill moves its lot and its cash across an inner
+  mark, and the span still ties, so the span is not called unreconcilable for
+  it. Each period that has a reason the span lacks is named in §4
+  (`ProgramCost.periods`), and the clean line is not printed while one does.
+- **The gauge.** Within or over budget needs the span to cover 365 days
+  (the budget's own period, `BUDGET_PERIOD_DAYS`, not a policy threshold) and
+  to be reconciled and one book (`ProgramCost.holding_changed`: the
+  underlying holding the same at every mark); otherwise it is ungraded and
+  says why. A graded sentence says how many re-pricings it includes. The
+  denominator is the portfolio's value at the span's start, said in the
+  sentence, since the theta row uses book notional. The rate prints with
+  `display_carry`, so a hair over the budget never reads equal to it.
+- **Where it sits.** `/monitor`: under the five numbers in "Where the program
+  stands", not in the crash scenario's cost panel, which is inside a
+  section that needs every lot priced and moves with the dials. Digest §4:
+  the sentence under the theta rows.
+- **§4 reads the history check.** The digest runs the same
+  `assess_program_history` the queue does and §4 lists its `UNEXPLAINED`
+  findings. With no check (it raised) §4 says the lots were not checked, and
+  the clean line is printed only when the check ran, found no damage and no
+  unexplained lot, and the span has no break.
+- **The closing mark's age.** §4 says a close from an earlier session is
+  that many sessions old whenever it is not zero; past
+  `feed_down_after_sessions` the stronger line stays.
+- **§1 has no live-book gate** for the realized cost: a lot unpriced now does
+  not hide a figure that reads no price today. A lot a *mark* could not price
+  still reads "not measured".
+- **#555 was already fixed** (CU-5): the carry total's date is the start of
+  its first integrated week. 9d.4 left it alone.
+- `history_cli status` lists the re-pricings too.
+
 ### Signatures
 
 ```python
@@ -2995,11 +3047,29 @@ def history_items(health: HistoryHealth) -> list[ActionItem]: ...
 
 # analysis/realized_carry.py
 @dataclass(frozen=True)
+class Break:
+    kind: BreakKind
+    text: str
+
+
+@dataclass(frozen=True)
+class Repricing:
+    position_id: str
+    lot: str
+    was: str
+    now: str
+    earlier_mark: date
+    mark: date
+
+
+@dataclass(frozen=True)
 class ProgramCost:
     status: CostStatus  # NOT_STARTED, ONE_MARK, MEASURED, LEAVES_OUT_LOTS
     carry: RealizedCarry | None
     repricings: tuple[Repricing, ...]
     basis_since: date | None
+    start_mark: BookMark | None
+    end_mark: BookMark | None
 
 
 def cost_since_inception(history: PositionHistory) -> ProgramCost: ...
@@ -3009,12 +3079,16 @@ def cost_since_inception(history: PositionHistory) -> ProgramCost: ...
 @dataclass(frozen=True)
 class CostLines:
     figure: str
+    net_figure: str | None
+    annualised: str | None
+    net_annualised: str | None
     note: str
-    budget: str  # the gauge sentence, graded or "ungraded until"
-    reasons: tuple[str, ...]
+    budget: str | None  # the gauge sentence
+    repricings: tuple[str, ...]
+    measured: bool
 
 
-def cost_lines(cost: ProgramCost, *, budget_pct: float) -> CostLines: ...
+def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 ```
 
 ### Tests

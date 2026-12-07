@@ -426,7 +426,9 @@ kept it.
 **Realized carry.** A lot whose IV changed source between two weekly marks
 (from its fill to the feed, an override set or cleared, or the first week
 after the 3.0.0 upgrade) was re-priced with no trade. Digest section 4 names
-it and says part of the figure is a re-pricing, not carry. `FETCHED` and
+it and says part of the figure is a re-pricing, not carry; it is not a break
+in the reconciliation. `/monitor`'s realized cost and section 4 list every
+one in the span, not only one at the span's two ends. `FETCHED` and
 `LAST_GOOD` are the same source. A period whose end mark was taken on prices
 past the limit says so too.
 
@@ -584,8 +586,8 @@ and a roll are recorded as fills with their price and fees. **Remove** is not
 a trade: it is journaled as a **book edit with no fill**, and the digest's §4
 (realized carry) lists the period it falls in as not reconcilable. That is
 correct, not a bug. To see the latest period's breaks, and any lot the
-history does not explain (the digest names the first five breaks since
-inception and counts the rest):
+history does not explain (the digest lists every break since inception,
+grouped by kind, and every change of pricing source):
 
 ```bash
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status

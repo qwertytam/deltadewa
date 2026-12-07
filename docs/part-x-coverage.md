@@ -291,15 +291,20 @@ tested**, with no production consumer — kept rather than restored, and kept
 rather than deleted, because the digest's payoff-vs-premium figure
 descends from the same code path.
 
-**The hedge-success gauge — omitted, per M2.4 finding M2.** A permanently
-neutral gauge is worse than no gauge. *Rationale:* it needs realized-carry
-tracking, which needs the position-history layer
-[#70](https://github.com/qwertytam/deltadewa/issues/70) owned; until then any
-value it shows is a proxy. `analysis/health.py` records this at the function.
-**8e.1 built that layer** (#313, which absorbed #70; see "The position
-history (8e.1)" below), so this retirement is now lifted *in principle*.
-The gauge is #313's named follow-on, rebuilt on realized carry. Do
-not re-add the old crash-payoff proxy.
+**The hedge-success gauge — omitted, per M2.4 finding M2; rebuilt on realized
+carry in 9d.4 (#447).** A permanently neutral gauge is worse than no gauge. It
+needed realized-carry tracking, which the position history built (8e.1, #313,
+which absorbed #70). 9d.4 decided what it is: **realized carry since inception
+beside the carry budget**, `gross_annual_pct` against `budget.annual_carry_pct`
+with the span in days. Part IX judges a program on its budget, its convexity
+and its rules, never on P&L, so the old crash-payoff proxy
+(`calculate_hedge_success_pct`, which set a modelled crash P&L against carry)
+is **deleted**; do not re-add it. The reading is **ungraded, and says so,
+until the span covers a year**, the budget's own period; an unreconciled year
+is ungraded too. It is never a second compliance row and never a queue item:
+the theta carry row stays the budget's one grade, and the sentence says so. It
+sits under the five headline numbers on `/monitor` and under the theta rows in
+digest §4 (`reporting/program_cost.py`).
 
 **`/monitor` is not a gauge wall.** The principle behind every
 `/design`-first placement in M2.7: `/monitor` answers three questions (what
@@ -394,7 +399,7 @@ which the app instantiates, so the module is on a shipping path:
 | `calculate_delta_drift_pct` | `calculate_health_metrics` (retired, #435) → nothing; the underlying `delta_drift_from_target` also backs `/design`'s hedge-trigger delta row — **live** |
 | `calculate_net_carry_pct` | **nothing** — `calculate_health_metrics` only |
 | `calculate_convexity_cliff_days` | `/design` convexity cliff panel — **live** |
-| `calculate_hedge_success_pct` | **nothing** — `calculate_health_metrics` only (deliberate — M2.4 finding **M2**) |
+| `calculate_hedge_success_pct` | **deleted in 9d.4** (#447) — its framing, a modelled crash P&L against carry, is the one Part IX rejects |
 
 Stage 4.3 took the last consumer of that entry point rather than merely
 un-gating it, and all three orphaned methods were **kept deliberately** — see
@@ -743,7 +748,7 @@ declined. All 47 keys were checked, per gauge block:
 | `crash_convexity` | `IpsConvexity.target_min_pct` / `_max_pct` |
 | `delta_drift` | `IpsTriggers.delta_ratio_deviation_warn_pct` / `_action_pct` (renamed from `delta_drift_warn_pct`/`_action_pct` in 4.2, #335) |
 | `net_carry` | `IpsBudget.annual_carry_pct` |
-| `hedge_success` | none, and none needed — `health.calculate_hedge_success_pct` is a computed percentage the handbook gives no band, and it is already surfaced |
+| `hedge_success` | none: the handbook gives it no band. Rebuilt in 9d.4 as realized carry beside `IpsBudget.annual_carry_pct`, ungraded until a year (`reporting/program_cost.py`); `calculate_hedge_success_pct` is deleted |
 
 This resolves Open question #2 below, including its second defect (the presets
 misrepresenting `delta_drift` as a signed symmetric axis): the presets are
@@ -767,7 +772,7 @@ numbers" would have found it and trusted it (it reported a crash convexity of
 stay, annotated at the function as having no product consumer; so do the
 methods only it called (`calculate_delta_ratio_deviation_pct`,
 `calculate_vol_regime_percentile`, which 9c.3 later retired, and
-`calculate_hedge_success_pct`). The tests
+`calculate_hedge_success_pct`, which 9d.4 deleted). The tests
 that exercised the dict now call those methods directly; the live convexity
 gauge is `calculate_crash_convexity_pct`, which roll status, `/monitor`,
 `/design` and the digest all call.
@@ -1291,7 +1296,8 @@ quarters-sum-to-the-year and reconciliation.
 
 **Surfaces.**
 - Digest §4: realized carry since inception (gross and net), the latest
-  period, before/after-hedge return, and breaks (five listed, the rest
+  period, before/after-hedge return, and every reason it cannot be
+  reconciled, grouped by kind (9d.4; it was five listed and the rest
   counted). The theta rows are relabelled "theta … (model)" whenever realized
   rows sit beside them.
 - `python -m deltadewa.history_cli init|mark|status`.
@@ -1300,9 +1306,10 @@ quarters-sum-to-the-year and reconciliation.
 **Built since (9d.1, #446).** The `/design` Close, Settle and Roll forms, the
 unsettled-expiry prompt, and fees on Add: see "The trade forms (9d.1)" below.
 
-**Not built (follow-ons to #313).**
-- Program cost since inception on `/monitor`. (#447)
-- The hedge-success gauge. (#447)
+**Built since (9d.4, #447, #488, #566).** Program cost since inception on
+`/monitor`, in digest §1 and in §4, from one function and one wording, with
+every change of pricing source named beside it and the hedge-success gauge
+rebuilt on it (above). See `docs/implementation-plan.md`, "As built (9d.4)".
 
 **Failure isolation, as audited.** A blast-radius audit of the history code
 (a read-only agent over every surface it touches) found three real defects,

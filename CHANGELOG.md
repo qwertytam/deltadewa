@@ -70,6 +70,23 @@ needs no change.
   both pages and in the digest, and in `/health` (said, not alarmed): before,
   it was only a line in the log. The snapshot's record counts are a
   high-water mark, so a lost file is named every week and not once.
+- **What the program has cost since inception, said once** (#447, #566).
+  `/monitor`'s "Realized cost since inception", digest section 1 and
+  section 4 read one function: gross realized carry from the opening mark to
+  the latest, on model marks, which reads no price today, so a lot unpriced
+  now no longer hides it. Every change of pricing source anywhere in the
+  span is named beside the figure (lot, from, to, which mark), including a
+  flip and back and a lot opened mid-span, where before only the two end
+  marks were compared. A change of mark basis starts the figure again from
+  that date and says so. Under it, `/monitor` and the digest print the figure
+  against the carry budget: ungraded, and saying so, until the record covers a
+  year; never a second compliance row or a queue item.
+- **Digest section 4 says what the history knows** (#488). Every reason a
+  span cannot be reconciled is listed, grouped by kind, where five were
+  listed and the rest counted. A lot the history cannot explain against the
+  saved book is named, from the same check as `/health`. A closing mark on a
+  close from an earlier session says how old. A span that ties says so, once,
+  and only when the check ran and found nothing.
 - **A carry breach says how big a trim**: the theta a year above budget, and
   the equal cut to every option lot that would clear it; its effect on
   convexity, vega and net loss is said to be not worked out (#556).
@@ -89,6 +106,12 @@ needs no change.
 
 - **Breaking: a new required policy key, `history.mark_late_after_days`**:
   how old the newest weekly mark may be before it is late (#445).
+- **A change of pricing source is not a reconciliation break.** A lot priced
+  from its fill price at one mark and from the feed at the next is named as a
+  re-pricing, with part of the figure being that and not carry, but the period
+  still reads as reconciled when every fill and fee ties. It was counted as a
+  reason it "cannot be reconciled", which a reader could not tell from a
+  missing fee (#566).
 - **Only `history_cli init` starts the position history** (#445). The
   weekly digest and `history_cli mark` used to start one when they found no
   marks, so a lost `marks.jsonl` silently restarted the history; they now
@@ -174,6 +197,10 @@ needs no change.
 
 ### Removed
 
+- **`calculate_hedge_success_pct`**, the crash-payoff proxy for the hedge-success
+  gauge, which nothing used. Part IX judges a program on its budget, its
+  convexity and its rules, never on a modelled crash P&L against carry; the
+  realized figure against the carry budget replaces it (#447).
 - **The one-time 2.x converter, `deltadewa.upgrade_to_3`.** The host is
   converted. The `v3.0.0` tag holds it; a 2.x backup is converted with that
   tag first (RUNBOOK §9).
