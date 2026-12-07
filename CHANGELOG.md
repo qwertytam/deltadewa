@@ -17,16 +17,23 @@ history for that record instead.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [4.0.0] - 2026-12-06
+
 Roll readiness: a spread already held can be recorded as a spread, and a
 mistyped trade can be fixed.
 
 **Breaking: saved books and weekly snapshots are converted once**, with
-`python -m deltadewa.upgrade_to_4` (RUNBOOK §9, "Upgrading 3.x to 4.0.0"),
-before the first digest. **`ips.yaml` needs a new `history:` section** with
+`python -m deltadewa.upgrade_to_4 --write` (RUNBOOK §9, "Upgrading 3.x to
+4.0.0"; without `--write` it is a dry run that changes nothing), before the
+first digest. **`ips.yaml` needs a new `history:` section** with
 `mark_late_after_days` (RUNBOOK §9, step 1a); it does not load without it.
 **Going back to 3.0.0**
-is in the same section; it also cannot read a position history that holds a
-grouping, or a correction of a strike, expiry or quantity.
+is in the same section, and is safe only before the first change under 4.0.0
+(a trade, an override, a grouping or correction, a review or a weekly mark):
+3.0.0 cannot read a position history that holds a grouping, or a correction
+of a strike, expiry or quantity.
 
 A convexity shortfall is one thing to do, and the refresh job fails when it
 brought no usable prices.
@@ -41,7 +48,9 @@ row, which can add a breach to decide at the next review.
 green. A night with no chain or no rate, a missing `MARKETDATA_TOKEN`, or an
 `ips.yaml` that does not load exits `4` without a ping, and a chain listing
 none of the held contracts exits `5` (RUNBOOK §11, §13). The crontab line
-needs no change.
+needs no change, but root's crontab must set `PATH` so that it reaches
+`docker`: the nightly backup now runs its history check in the `jobs`
+container (RUNBOOK §9, §13).
 
 ### Added
 
@@ -118,7 +127,9 @@ needs no change.
   take no mark and say to run `init`.
 - **Breaking: an override needs a reason.** The `/design` form asks for it,
   and the header, Market data row, digest and Quarterly review say it.
-  `/health` does not. An override saved before gets "not recorded".
+  `/health` does not. An override saved before gets "not recorded"; a YAML
+  export that holds an override is not converted and will not import until you
+  add a `reason:` line to it by hand (RUNBOOK §9).
 - **Breaking: the weekly snapshot's `first_as_of` is now `carry_since`**, the
   day the carry total starts. The digest's "Cumulative carry cost since" date
   was the first run's, although the total covered the days before it (#555).
@@ -1543,7 +1554,8 @@ Phase 1 close-out and the start of Phase 2, tagged together:
 - **M2.2 — Dash skeleton + shared layer** (#212) — the two-page app
   scaffold and `state.ProgramState`. Observation provenance (#213).
 
-[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/qwertytam/deltadewa/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/qwertytam/deltadewa/compare/v2.0.1...v3.0.0
 [2.0.1]: https://github.com/qwertytam/deltadewa/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/qwertytam/deltadewa/compare/v1.0.0...v2.0.0
