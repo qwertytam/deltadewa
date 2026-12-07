@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from deltadewa.clock import program_now
+from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE, program_now
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import (
     MarketDataUnavailableError,
@@ -93,6 +93,40 @@ def earlier_session_day() -> datetime:
             return day
     msg = "no earlier session within a week"
     raise AssertionError(msg)
+
+
+def instant_past_the_feed_limit(
+    *,
+    limit: int = 3,
+    now: datetime | None = None,
+) -> datetime:
+    """Return a later instant at which today's fed chain is past *limit*.
+
+    Counts trading days, not calendar days: a fixed "10 days on" is not
+    past a three-session limit when a market holiday falls inside it, which
+    failed two tests on some dates and not others (#574).
+
+    ``limit + 3`` trading days on: a session is released at 09:30 on the
+    trading day after it, so early on the day returned the newest release is
+    two sessions back, and that is still ``limit + 1`` past today's chain.
+
+    Args:
+        limit: ``pricing_feed.feed_down_after_sessions``; the default is
+            :func:`feed_ips`'s.
+        now: The instant to count from, for pinned tests. Defaults to the
+            current time.
+
+    Returns:
+        The same wall-clock time, that many trading days later.
+
+    """
+    later = (now or program_now()).astimezone(DEFAULT_PROGRAM_TIMEZONE)
+    sessions = 0
+    while sessions < limit + 3:
+        later += timedelta(days=1)
+        if is_trading_day(later.date()):
+            sessions += 1
+    return later
 
 
 def fed_chain(

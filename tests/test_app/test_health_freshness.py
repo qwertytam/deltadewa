@@ -36,6 +36,7 @@ from tests.feed_fixtures import (
     earlier_session_day,
     fed_chain,
     feed_ips,
+    instant_past_the_feed_limit,
     leg_expiry,
     load_state,
     make_provider,
@@ -168,7 +169,7 @@ class TestOnlyTheFeedAlarmDegrades:
         app = _app(tmp_path, make_provider())
         assert _health(app)["status"] == "ok"
 
-        later = program_now() + timedelta(days=10)
+        later = instant_past_the_feed_limit()
         monkeypatch.setattr(
             "deltadewa.app.factory.program_now",
             lambda *_args: later,
