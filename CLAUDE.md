@@ -873,6 +873,20 @@ don't fix):
   book: it reports in the session only. Run after recording or correcting a
   trade, after a conversion or restore, and before changing how realized
   carry is computed.
+- **issue-triager** — given issue numbers, reads each body and checks `main` for
+  the cited symbol, file or behaviour, reporting one line per issue: STILL-PRESENT
+  (file:line) / FIXED-BY (commit or PR) / DUPLICATE-OF (#) / PARTLY-DONE / CAN'T-TELL.
+  Use it before triage, before closing a batch, and when an issue names code that
+  may have moved. Read-only on GitHub: it never comments, closes, edits or
+  reopens; the operator decides what to close, on the evidence it reports. Read
+  `main`, not the checkout, since the checkout may be on a feature branch.
+- **format-auditor** — inventories every date, number and unit a reader meets on a
+  rendering path (pages, panels, the digest, `/health` text) and reports each site
+  THROUGH-FUNCTION / BYPASS / UNITLESS / AMBIGUOUS with file:line. Use it before
+  adding a panel or digest line that shows a date or a figure, after changing a
+  formatter, and when a reader cannot tell what a figure is a percentage of or as
+  of when. Nearest sibling is `vocabulary-auditor`: that grades the words; this
+  grades the units and the dates under them.
 
 Since #349, `.gitignore` excludes `.claude/*` but un-ignores `!.claude/agents/`,
 so the agent *definition files* are tracked and public — only `agent-memory/`
