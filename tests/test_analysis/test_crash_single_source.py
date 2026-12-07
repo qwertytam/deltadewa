@@ -130,32 +130,23 @@ class TestCrashScenarioSingleSource:
 
         assert shallow != deep
 
-    def test_gauge_and_hedge_success_move_together(self) -> None:
-        """crash_convexity_pct AND hedge_success_pct track the scenario.
+    def test_the_gauge_tracks_the_scenario(self) -> None:
+        """crash_convexity_pct moves with the IPS crash scenario.
 
         Repointed (#435) from the retired ``calculate_health_metrics`` dict
-        to the two methods it called, which are the live ones: the gauge is
-        what roll status, ``/monitor`` and the digest read.
+        to the method it called, which is the live one: the gauge is what
+        roll status, ``/monitor`` and the digest read. The hedge-success
+        proxy it was paired with is gone (9d.4, #447).
         """
         analyzer = PortfolioAnalyzer(_make_hedged_book())
 
-        def _read(crash_scenario_pct: float) -> tuple[float | None, float]:
+        def _read(crash_scenario_pct: float) -> float | None:
             ips = _make_ips(crash_scenario_pct).convexity
-            return (
-                analyzer.calculate_crash_convexity_pct(
-                    CrashShock.from_ips(ips)
-                ),
-                analyzer.calculate_hedge_success_pct(
-                    1_000.0,
-                    ips.crash_scenario_pct,
-                ),
+            return analyzer.calculate_crash_convexity_pct(
+                CrashShock.from_ips(ips),
             )
 
-        shallow_gauge, shallow_success = _read(_SHALLOW_PCT)
-        deep_gauge, deep_success = _read(_DEEP_PCT)
-
-        assert shallow_gauge != deep_gauge
-        assert shallow_success != deep_success
+        assert _read(_SHALLOW_PCT) != _read(_DEEP_PCT)
 
     def test_gauge_applies_the_bundled_vol_shock(self) -> None:
         """The bundled crash vol shock reaches the gauge (never zeroed).
@@ -243,8 +234,6 @@ class TestCrashScenarioSingleSource:
         # The old -20% multiplier default and its parameter name are gone.
         assert "0.80" not in source
         assert "crash_pct" not in source
-        # Scenario is taken from a parameter, not a literal.
-        assert "crash_scenario_pct" in source
 
 
 class TestRollMatchesGauge:

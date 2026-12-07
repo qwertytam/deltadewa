@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time
 
+from deltadewa.analysis.realized_carry import RealizedCarry
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.history import (
     BookEdit,
@@ -152,3 +153,8 @@ def edit(
         quantity_after=quantity_after,
         detail=f"{kind.value} in a test",
     )
+
+
+def texts(carry: RealizedCarry) -> tuple[str, ...]:
+    """Return the sentences of a period's breaks, in order."""
+    return tuple(b.text for b in carry.breaks)

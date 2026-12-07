@@ -371,49 +371,6 @@ class HealthMixin:
 
         return min_days
 
-    def calculate_hedge_success_pct(
-        self,
-        cumulative_carry_paid: float,
-        crash_scenario_pct: float,
-    ) -> float:
-        """Calculate hedge success: Hedge P&L vs cumulative carry paid.
-
-        Shows whether the hedge protection value exceeds the carry cost.
-        Positive = hedge is "worth it", Negative = paying more than protecting.
-
-        Args:
-            cumulative_carry_paid: Total carry paid for the hedge
-            crash_scenario_pct: Signed crash move as a percent of current spot
-                (e.g. ``-25.0`` for a 25% decline). Single-sourced from
-                ``IpsConvexity.crash_scenario_pct``.
-
-        Returns:
-            Ratio of hedge P&L to carry paid as percentage.
-            Returns 0 if no carry has been paid.
-
-        """
-        if abs(cumulative_carry_paid) < 0.01:
-            return 0.0
-
-        # A proxy: the crash payoff stands in for hedge P&L. M2.4 did not
-        # wire this to realized tracking; it omitted the gauge from
-        # /monitor instead (#165), since a permanently neutral gauge is
-        # worse than none. The realized history now exists (#313,
-        # analysis/realized_carry.py), and rebuilding the gauge on it is
-        # #313's named follow-on. Until then this has no product
-        # consumer. NOTE (M1.2/Mo1): only the crash *scenario* is
-        # single-sourced here; the include_underlying basis is unchanged.
-        current_spot = self.portfolio.spot_price
-        crash_spot = current_spot * (1 + crash_scenario_pct / 100)
-        hedge_pnl = self.portfolio.calculate_pnl_at_expiry(
-            crash_spot,
-            include_underlying=True,
-        )
-
-        # Compare crash protection to carry paid
-        # Positive if hedge protection > carry cost
-        return (hedge_pnl / abs(cumulative_carry_paid)) * 100
-
     def calculate_overall_health_score(
         self,
         metrics: dict[str, Any],

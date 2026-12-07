@@ -1596,9 +1596,9 @@ class TestSkewReferenceDeltaReachesBookSurfaces:
 class TestNoLegacyBasisInConvexityPaths:
     """§7.5 grep guard — the equity-netted expiry basis is gone (scoped).
 
-    Scoped to the convexity code paths, not whole files: hedge_success
-    (M2.4/#70) and the summary net "P&L @ -20%" indicator legitimately retain
-    ``include_underlying`` and are out of this milestone's scope.
+    Scoped to the convexity code paths, not whole files: the summary net
+    "P&L @ -20%" indicator legitimately retains ``include_underlying`` and is
+    out of this milestone's scope.
     """
 
     def test_health_gauge_source_is_repriced(self) -> None:

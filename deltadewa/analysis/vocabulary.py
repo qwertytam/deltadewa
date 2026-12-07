@@ -444,7 +444,9 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
 #: either here or in :data:`VOCABULARY`.
 NOT_STATUS: Final[dict[str, str]] = {
     "BreachDirection": "internal: the row prints its reading and its band",
+    "BreakKind": "internal: the heading a group of reasons is printed under",
     "CloseReason": "recorded by the operator on a trade",
+    "CostStatus": "internal: printed as sentences by cost_lines",
     "EditKind": "what a book edit was",
     "EntryKind": "which form an entry came from",
     "ExerciseStyle": "a contract's terms",

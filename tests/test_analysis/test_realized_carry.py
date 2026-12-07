@@ -18,11 +18,11 @@ from deltadewa.analysis.realized_carry import (
     CorrectionEffect,
     RealizedCarry,
     correction_effect,
+    cost_since_inception,
     hedged_return,
     latest_period,
     realized_carry,
     reconcile_book,
-    since_inception,
 )
 from deltadewa.portfolio.history import (
     BookMark,
@@ -32,7 +32,7 @@ from deltadewa.portfolio.history import (
     LegMark,
     PositionHistory,
 )
-from tests.history_builders import at, edit, fill, leg, mark, terms
+from tests.history_builders import at, edit, fill, leg, mark, terms, texts
 
 D0 = date(2026, 11, 7)
 D1 = date(2026, 11, 14)
@@ -219,7 +219,7 @@ class TestPeriods:
         )
         first = realized_carry(history, start=m0, end=m1)
         second = realized_carry(history, start=m1, end=m2)
-        whole = since_inception(history)
+        whole = cost_since_inception(history).carry
         assert whole is not None
         assert first.gross + second.gross == pytest.approx(whole.gross)
         assert first.net + second.net == pytest.approx(whole.net)
@@ -228,7 +228,7 @@ class TestPeriods:
     def test_one_mark_is_not_a_measurement(self) -> None:
         """A single mark yields nothing, not zero."""
         history = PositionHistory(marks=(mark(D0, is_opening=True),))
-        assert since_inception(history) is None
+        assert cost_since_inception(history).carry is None
         assert latest_period(history) is None
 
     def test_end_must_follow_start(self) -> None:
@@ -286,7 +286,7 @@ class TestBreaks:
         )
         result = realized_carry(history, start=mark(D0), end=mark(D1))
         assert not result.reconcilable
-        assert result.breaks == (
+        assert texts(result) == (
             "book edited without a fill on 2026-11-14 (AMEND): AMEND in a test",
         )
 
@@ -299,7 +299,7 @@ class TestBreaks:
             end=mark(D1, (leg("a", 10, 10.0),)),
         )
         assert result.paid == pytest.approx(10_000.0)
-        assert result.breaks == (
+        assert texts(result) == (
             "OPEN PUT 4150 2027-08-13 on 2026-11-14: fees not captured",
         )
 
@@ -311,7 +311,7 @@ class TestBreaks:
             start=mark(D0),
             end=mark(D1),
         )
-        assert result.breaks == (
+        assert texts(result) == (
             (
                 "OPEN PUT 4150 2027-08-13 on 2026-11-14: price and fees not "
                 "captured"
@@ -326,7 +326,7 @@ class TestBreaks:
             end=mark(D1, (leg("a", 10, 0.0, expired_unsettled=True),)),
         )
         assert len(result.breaks) == 1
-        assert "no settlement recorded" in result.breaks[0]
+        assert "no settlement recorded" in result.breaks[0].text
 
     def test_fill_recorded_after_the_end_mark(self) -> None:
         """Cash here, lot missing from V1."""
@@ -343,7 +343,7 @@ class TestBreaks:
             start=mark(D0),
             end=mark(D1),
         )
-        assert result.breaks == (
+        assert texts(result) == (
             (
                 "OPEN PUT 4150 2027-08-13 dated 2026-11-13 was recorded "
                 "after the 2026-11-14 mark was taken, so that mark does not "
@@ -364,7 +364,7 @@ class TestBreaks:
         history = PositionHistory(recorded_fills=(backdated,))
         result = realized_carry(history, start=mark(D0), end=mark(D1))
         assert len(result.breaks) == 1
-        assert "2026-11-07 mark" in result.breaks[0]
+        assert "2026-11-07 mark" in result.breaks[0].text
 
     def test_fill_recorded_after_both_marks_is_not_this_period(self) -> None:
         """Its cash and its lot are both outside this period."""
@@ -425,9 +425,9 @@ class TestAReDatedFill:
         second = realized_carry(history, start=mark(D1), end=mark(D2))
 
         assert len(first.breaks) == 1
-        assert "dated after the 2026-11-14 mark" in first.breaks[0]
+        assert "dated after the 2026-11-14 mark" in first.breaks[0].text
         assert len(second.breaks) == 1
-        assert "2026-11-14 mark" in second.breaks[0]
+        assert "2026-11-14 mark" in second.breaks[0].text
 
     def test_moved_earlier_breaks_both_periods(self) -> None:
         history = self._history(
@@ -484,11 +484,13 @@ class TestAPriceCorrectedAfterAMarkReadIt:
             recorded_at=at(corrected_on),
             supersedes=original.event_id,
         )
-        return realized_carry(
-            PositionHistory(recorded_fills=(original, fixed)),
-            start=mark(D0),
-            end=mark(D1, (leg("a", 1, 10.0, origin=origin),)),
-        ).breaks
+        return texts(
+            realized_carry(
+                PositionHistory(recorded_fills=(original, fixed)),
+                start=mark(D0),
+                end=mark(D1, (leg("a", 1, 10.0, origin=origin),)),
+            ),
+        )
 
     def test_the_mark_that_used_the_wrong_price_is_named(self) -> None:
         breaks = self._carry(
@@ -698,7 +700,7 @@ class TestTradesOnAMarksOwnDate:
 
         assert before.reconcilable
         assert not after.reconcilable
-        assert any("DELETE" in reason for reason in after.breaks)
+        assert any("DELETE" in reason for reason in texts(after))
 
     def test_a_trade_recorded_before_the_mark_is_in_the_period_it_ends(
         self,
@@ -728,7 +730,7 @@ class TestTradesOnAMarksOwnDate:
         assert before.paid == pytest.approx(62_000.0)
         assert after.paid == pytest.approx(0.0)
         # The two periods still add to the whole.
-        whole = since_inception(history)
+        whole = cost_since_inception(history).carry
         assert whole is not None
         assert before.gross + after.gross == pytest.approx(whole.gross)
 

@@ -34,6 +34,13 @@ Breaks, not guesses
     ``False``. The figure is never silently patched, and an uncaptured
     fee is never treated as zero.
 
+Re-pricings are not breaks
+    A lot priced from its fill price at one mark and from the feed at the
+    next was re-priced with no trade, and the identity books that as
+    carry. It is named in :attr:`RealizedCarry.repricings`, because a
+    reader must tell it from a missing fee, but every fill and fee can
+    still tie to the marks, so the period stays reconcilable.
+
 UI-free: renderers decide how to show a break, this module only names it.
 """
 
@@ -41,6 +48,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from itertools import pairwise
 from math import isclose
 from typing import TYPE_CHECKING, Final
@@ -67,6 +75,67 @@ if TYPE_CHECKING:
 _DAYS_PER_YEAR: Final = 365
 
 
+class BreakKind(StrEnum):
+    """What kind of thing stops a period tying to a statement.
+
+    The value is the phrase a surface groups the reasons under.
+    """
+
+    UNCAPTURED = "a price or fee not captured"
+    BOOK_EDIT = "the book edited without a fill"
+    EXPIRED_UNSETTLED = "a lot past expiry with no settlement recorded"
+    LATE_FILL = "a fill on the wrong side of a mark"
+    STALE_PRICE = "a mark priced from an opening price since corrected"
+    UNPRICED = "a lot a mark could not price"
+
+
+@dataclass(frozen=True)
+class Break:
+    """One reason a period cannot be reconciled against a statement.
+
+    Attributes:
+        kind: Which sort of reason, for grouping.
+        text: The operator-readable sentence.
+
+    """
+
+    kind: BreakKind
+    text: str
+
+
+@dataclass(frozen=True)
+class Repricing:
+    """A lot priced one way at one mark and another way at the next.
+
+    The lot was re-priced with no trade, so part of the period's figure is
+    that, not carry. It is not a reconciliation break: every fill and fee
+    can still tie to the marks.
+
+    Attributes:
+        position_id: The lot.
+        lot: The contract, as a reader names it.
+        was: Where its IV came from at the earlier mark.
+        now: Where it came from at the later one.
+        earlier_mark: The earlier mark's date.
+        mark: The later mark's date, the one that re-priced it.
+
+    """
+
+    position_id: str
+    lot: str
+    was: str
+    now: str
+    earlier_mark: date
+    mark: date
+
+    def describe(self) -> str:
+        """Say it as one sentence."""
+        return (
+            f"{self.lot}: its IV changed source from {self.was} to {self.now} "
+            f"between the {self.earlier_mark} mark and the {self.mark} mark"
+        )
+
+
 @dataclass(frozen=True)
 class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the identity's terms, each shown
     """One period's realized carry, with every term of the identity.
@@ -86,8 +155,9 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
         received_monetization: Monetization R. Cash from closes recorded
             as ``MONETIZATION``, net of fees.
         gross: ``v0 + paid - received_routine - v1``. The insurance
-            premium, which is the figure the carry budget is measured
-            against. Positive is a cost.
+            premium, which the realized-cost gauge sets beside the carry
+            budget (the theta carry row is still the budget's one grade).
+            Positive is a cost.
         net: ``gross - received_monetization``: the economic outcome.
         portfolio_value: The hedged portfolio's value at ``start``.
         gross_annual_pct: ``gross`` as an annualised percent of
@@ -95,8 +165,10 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
         net_annual_pct: The same for ``net``.
         end_sessions_behind: How many sessions old the close the end mark
             was priced on was, or ``None`` on a mark taken before 9c.3.
-        breaks: One operator-readable sentence per reason this period
-            cannot be reconciled against a statement.
+        breaks: One reason per cause this period cannot be reconciled
+            against a statement.
+        repricings: Each lot whose IV changed source between the two marks.
+            Not a break: see :class:`Repricing`.
 
     """
 
@@ -115,10 +187,11 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
     gross_annual_pct: float | None
     net_annual_pct: float | None
     end_sessions_behind: int | None
-    breaks: tuple[str, ...]
+    breaks: tuple[Break, ...]
     #: Whether the mark at either end could not price a lot, so every amount
     #: here is over part of the book.
     leaves_out_lots: bool = False
+    repricings: tuple[Repricing, ...] = ()
 
     @property
     def reconcilable(self) -> bool:
@@ -149,7 +222,7 @@ class HedgedReturn:
     unavailable_reason: str | None
 
 
-def _fill_cash_parts(fill: Fill) -> tuple[float, list[str]]:
+def _fill_cash_parts(fill: Fill) -> tuple[float, list[Break]]:
     """Return the fill's known cash and a break for each unknown part."""
     missing: list[str] = []
     cash = 0.0
@@ -164,9 +237,10 @@ def _fill_cash_parts(fill: Fill) -> tuple[float, list[str]]:
     if not missing:
         return cash, []
     return cash, [
-        (
+        Break(
+            BreakKind.UNCAPTURED,
             f"{fill.kind.value} {fill.terms.describe()} on "
-            f"{fill.trade_date}: {' and '.join(missing)} not captured"
+            f"{fill.trade_date}: {' and '.join(missing)} not captured",
         ),
     ]
 
@@ -185,7 +259,7 @@ def _late_fill_breaks(
     history: PositionHistory,
     start: BookMark,
     end: BookMark,
-) -> list[str]:
+) -> list[Break]:
     """Name fills whose cash and whose lot fall on different sides of a mark.
 
     A mark includes a lot's change when the trade was recorded by the time
@@ -203,7 +277,7 @@ def _late_fill_breaks(
     A fill recorded after *both* marks with its cash in an earlier period
     changes neither between them: it is that earlier period's break.
     """
-    breaks: list[str] = []
+    breaks: list[Break] = []
     for fill in history.fills:
         booked = history.booked_at(fill)
         lot_in = [booked <= m.marked_at for m in (start, end)]
@@ -221,11 +295,14 @@ def _late_fill_breaks(
             f"{fill.kind.value} {fill.terms.describe()} dated {fill.trade_date}"
         )
         breaks.append(
-            f"{named} is dated after the {wrong.mark_date} mark, which "
-            "already includes it"
-            if lot_there
-            else f"{named} was recorded after the {wrong.mark_date} mark was "
-            "taken, so that mark does not include it",
+            Break(
+                BreakKind.LATE_FILL,
+                f"{named} is dated after the {wrong.mark_date} mark, which "
+                "already includes it"
+                if lot_there
+                else f"{named} was recorded after the {wrong.mark_date} mark "
+                "was taken, so that mark does not include it",
+            ),
         )
     return breaks
 
@@ -233,7 +310,7 @@ def _late_fill_breaks(
 def _stale_fill_price_breaks(
     history: PositionHistory,
     marks: Iterable[BookMark],
-) -> list[str]:
+) -> list[Break]:
     """Name marks that priced a lot from an opening price since corrected.
 
     A lot the chain has not quoted is marked at the IV its opening fill
@@ -245,7 +322,7 @@ def _stale_fill_price_breaks(
         for f in history.fills
         if f.kind is FillKind.OPEN and f.supersedes is not None
     }
-    breaks: list[str] = []
+    breaks: list[Break] = []
     for mark in marks:
         for leg in mark.legs:
             now = corrected.get(leg.position_id)
@@ -265,28 +342,37 @@ def _stale_fill_price_breaks(
                 now.trade_date,
             ):
                 breaks.append(
-                    f"{leg.terms.describe()}: the {mark.mark_date} mark priced "
-                    "it from an opening price or date since corrected, so "
-                    "that mark's value is wrong",
+                    Break(
+                        BreakKind.STALE_PRICE,
+                        f"{leg.terms.describe()}: the {mark.mark_date} mark "
+                        "priced it from an opening price or date since "
+                        "corrected, so that mark's value is wrong",
+                    ),
                 )
     return breaks
 
 
-def _edit_breaks(edits: Iterable[BookEdit]) -> list[str]:
+def _edit_breaks(edits: Iterable[BookEdit]) -> list[Break]:
     # A GROUP edit changes which lots roll together, not what is held.
     return [
-        f"book edited without a fill on {edit.effective_date} "
-        f"({edit.kind.value}): {edit.detail}"
+        Break(
+            BreakKind.BOOK_EDIT,
+            f"book edited without a fill on {edit.effective_date} "
+            f"({edit.kind.value}): {edit.detail}",
+        )
         for edit in edits
         if edit.kind is not EditKind.GROUP
     ]
 
 
-def _expired_breaks(marks: Iterable[BookMark]) -> list[str]:
+def _expired_breaks(marks: Iterable[BookMark]) -> list[Break]:
     return [
-        f"{leg.terms.describe()} was past expiry at the {mark.mark_date} "
-        "mark with no settlement recorded — the model marks it at its "
-        "intrinsic value at the mark's spot, not its settlement value"
+        Break(
+            BreakKind.EXPIRED_UNSETTLED,
+            f"{leg.terms.describe()} was past expiry at the {mark.mark_date} "
+            "mark with no settlement recorded — the model marks it at its "
+            "intrinsic value at the mark's spot, not its settlement value",
+        )
         for mark in marks
         for leg in mark.expired_unsettled_legs
     ]
@@ -310,7 +396,7 @@ def _origin_class(origin: str) -> str:
     return _ORIGIN_CLASS.get(origin, origin)
 
 
-def _origin_breaks(start: BookMark, end: BookMark) -> list[str]:
+def _repricings(start: BookMark, end: BookMark) -> list[Repricing]:
     """Name each lot whose IV changed source between the two marks (9b, D11).
 
     A lot priced one way at one mark and another at the other (it handed
@@ -322,7 +408,7 @@ def _origin_breaks(start: BookMark, end: BookMark) -> list[str]:
     named by :func:`_unpriced_breaks`.
     """
     started = {leg.position_id: leg for leg in start.legs if leg.priced}
-    breaks: list[str] = []
+    found: list[Repricing] = []
     for leg in end.legs:
         before = started.get(leg.position_id)
         if before is None or not leg.priced:
@@ -330,19 +416,26 @@ def _origin_breaks(start: BookMark, end: BookMark) -> list[str]:
         was = _origin_class(before.volatility_origin)
         now = _origin_class(leg.volatility_origin)
         if was != now:
-            breaks.append(
-                f"{leg.terms.describe()}: its IV changed source between the "
-                f"{start.mark_date} mark ({was}) and the {end.mark_date} "
-                f"mark ({now}), so part of this figure is a re-pricing, not "
-                "carry",
+            found.append(
+                Repricing(
+                    position_id=leg.position_id,
+                    lot=leg.terms.describe(),
+                    was=was,
+                    now=now,
+                    earlier_mark=start.mark_date,
+                    mark=end.mark_date,
+                ),
             )
-    return breaks
+    return found
 
 
-def _unpriced_breaks(marks: Iterable[BookMark]) -> list[str]:
+def _unpriced_breaks(marks: Iterable[BookMark]) -> list[Break]:
     return [
-        f"{leg.terms.describe()} not priced at the {mark.mark_date} mark, so "
-        "that mark leaves its value out"
+        Break(
+            BreakKind.UNPRICED,
+            f"{leg.terms.describe()} not priced at the {mark.mark_date} mark, "
+            "so that mark leaves its value out",
+        )
         for mark in marks
         for leg in mark.unpriced_legs
     ]
@@ -396,7 +489,7 @@ def realized_carry(
     paid = 0.0
     received_routine = 0.0
     received_monetization = 0.0
-    breaks: list[str] = []
+    breaks: list[Break] = []
     for fill in fills:
         cash, missing = _fill_cash_parts(fill)
         breaks.extend(missing)
@@ -413,7 +506,7 @@ def realized_carry(
     breaks.extend(_expired_breaks((start, end)))
     breaks.extend(_late_fill_breaks(history, start, end))
     breaks.extend(_stale_fill_price_breaks(history, (start, end)))
-    breaks.extend(_origin_breaks(start, end))
+    repricings = _repricings(start, end)
     unpriced = _unpriced_breaks((start, end))
     breaks.extend(unpriced)
 
@@ -441,6 +534,7 @@ def realized_carry(
         end_sessions_behind=end.sessions_behind,
         breaks=tuple(breaks),
         leaves_out_lots=bool(unpriced),
+        repricings=tuple(repricings),
     )
 
 
@@ -513,27 +607,154 @@ def correction_effect(
     return CorrectionEffect(tuple(broken), tuple(restated), next_broken)
 
 
-def since_inception(history: PositionHistory) -> RealizedCarry | None:
-    """Realized carry from the first mark to the latest.
+class CostStatus(StrEnum):
+    """How far the history has got towards a cost since inception."""
 
-    Returns:
-        ``None`` until there are two marks. One mark is a starting point,
-        not a measurement, and the caller must say so rather than show a
-        zero.
+    NOT_STARTED = "NOT_STARTED"
+    ONE_MARK = "ONE_MARK"
+    MEASURED = "MEASURED"
+    LEAVES_OUT_LOTS = "LEAVES_OUT_LOTS"
+
+
+@dataclass(frozen=True)
+class ProgramCost:
+    """What the program has cost, from the opening mark to the latest.
+
+    Attributes:
+        status: Whether there is a figure, and whether it is the whole book.
+        carry: The span's realized carry. ``None`` until the marks on one
+            basis number two. With ``LEAVES_OUT_LOTS`` it is still set, over
+            part of the book, and a surface must not print its amounts.
+        repricings: Every source change at any period boundary in the span.
+        periods: Each period in the span, for the reasons one of them has
+            that the span, read at its two ends, does not.
+        holding_changed: Whether the underlying holding differs at any mark
+            in the span, so the span's rate has no one book to be a share of.
+        basis_since: The date the marks last changed basis, when they did.
+            The span starts there: the identity refuses a cross-basis period.
+        start_mark: The mark the span starts at, when there is a span.
+        end_mark: The mark it ends at, when there is a span.
 
     """
-    if len(history.marks) < 2:  # a period needs two ends
-        return None
-    return realized_carry(
-        history,
-        start=history.marks[0],
-        end=history.marks[-1],
+
+    status: CostStatus
+    carry: RealizedCarry | None = None
+    repricings: tuple[Repricing, ...] = ()
+    basis_since: date | None = None
+    start_mark: BookMark | None = None
+    end_mark: BookMark | None = None
+    periods: tuple[RealizedCarry, ...] = ()
+    holding_changed: bool = False
+
+
+#: The reasons read off a fill or an edit, which one period owns.
+_PERIOD_KINDS: Final = frozenset({BreakKind.UNCAPTURED, BreakKind.BOOK_EDIT})
+
+
+def _whole_span(
+    history: PositionHistory,
+    run: Sequence[BookMark],
+    periods: Sequence[RealizedCarry],
+) -> RealizedCarry:
+    """Add the periods of one run of marks into the span's carry.
+
+    The marks between share their values, so ``v0 - v1`` telescopes and the
+    sum is the end-to-end identity. The reasons are the union over the
+    periods, except a fill on the wrong side of a mark: that is a fact of
+    the span's two ends (a re-dated fill moves its lot and its cash across
+    an inner mark and the span still ties), so it is read there.
+    """
+    first, last = run[0], run[-1]
+    gross = sum(p.gross for p in periods)
+    net = sum(p.net for p in periods)
+    days = (last.mark_date - first.mark_date).days
+    # What a fill or an edit says belongs to one period. What a mark says is
+    # read once over the run, however many periods share that mark.
+    breaks = (
+        *(b for p in periods for b in p.breaks if b.kind in _PERIOD_KINDS),
+        *_expired_breaks(run),
+        *_stale_fill_price_breaks(history, run),
+        *_unpriced_breaks(run),
+        *_late_fill_breaks(history, first, last),
+    )
+    return RealizedCarry(
+        start=first.mark_date,
+        end=last.mark_date,
+        days=days,
+        basis=first.basis,
+        v0=periods[0].v0,
+        v1=periods[-1].v1,
+        paid=sum(p.paid for p in periods),
+        received_routine=sum(p.received_routine for p in periods),
+        received_monetization=sum(p.received_monetization for p in periods),
+        gross=gross,
+        net=net,
+        portfolio_value=first.portfolio_value,
+        gross_annual_pct=_annualised_pct(gross, first.portfolio_value, days),
+        net_annual_pct=_annualised_pct(net, first.portfolio_value, days),
+        end_sessions_behind=last.sessions_behind,
+        breaks=breaks,
+        leaves_out_lots=any(p.leaves_out_lots for p in periods),
+        repricings=tuple(r for p in periods for r in p.repricings),
+    )
+
+
+def cost_since_inception(history: PositionHistory) -> ProgramCost:
+    """Work out what the program has cost, from the first mark to the latest.
+
+    The one function for the figure. It adds every period between
+    consecutive marks, so a source change at any boundary is named, not
+    only one at the two ends (#566), and on one basis the sum equals the
+    end-to-end identity. A change of :class:`MarkBasis` starts the span
+    again: it runs from the latest change, and ``basis_since`` says when.
+
+    Returns:
+        The span, or why there is none yet. One mark is a starting point,
+        not a measurement: the caller says so rather than show a zero.
+
+    """
+    marks = history.marks
+    if not marks:
+        return ProgramCost(CostStatus.NOT_STARTED)
+    began = len(marks) - 1
+    while began > 0 and marks[began - 1].basis is marks[-1].basis:
+        began -= 1
+    basis_since = marks[began].mark_date if began else None
+    run = marks[began:]
+    if len(run) < 2:  # a period needs two ends
+        return ProgramCost(CostStatus.ONE_MARK, basis_since=basis_since)
+    periods = [
+        realized_carry(history, start=a, end=b) for a, b in pairwise(run)
+    ]
+    carry = _whole_span(history, run, periods)
+    return ProgramCost(
+        status=(
+            CostStatus.LEAVES_OUT_LOTS
+            if carry.leaves_out_lots
+            else CostStatus.MEASURED
+        ),
+        carry=carry,
+        repricings=carry.repricings,
+        basis_since=basis_since,
+        start_mark=run[0],
+        end_mark=run[-1],
+        periods=tuple(periods),
+        holding_changed=any(
+            m.underlying_quantity != run[0].underlying_quantity for m in run
+        ),
     )
 
 
 def latest_period(history: PositionHistory) -> RealizedCarry | None:
-    """Realized carry between the two most recent marks, or ``None``."""
+    """Realized carry between the two most recent marks, or ``None``.
+
+    ``None`` too when the two were priced on different bases: the identity
+    refuses such a period, and a surface that asks for the latest one must
+    not fail for it.
+    """
     if len(history.marks) < 2:  # a period needs two ends
+        return None
+    if history.marks[-2].basis is not history.marks[-1].basis:
         return None
     return realized_carry(
         history,
