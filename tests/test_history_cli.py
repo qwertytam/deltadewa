@@ -252,6 +252,77 @@ class TestStatusListsEveryReasonSinceInception:
         assert "fees not captured" in text
 
 
+class TestStatusSaysWhatTheSurfacesSay:
+    """9d.4: ``status`` withholds what the headline withholds, and lists the
+    re-pricings the figure includes."""
+
+    @staticmethod
+    def _text(history: object) -> str:
+        from types import SimpleNamespace
+
+        from deltadewa.history_cli import _status_lines
+
+        state = SimpleNamespace(
+            history=SimpleNamespace(load=lambda: history),
+            record=SimpleNamespace(legs=()),
+        )
+        return "\n".join(_status_lines(state))  # type: ignore[arg-type]
+
+    def test_a_mark_that_left_a_lot_out_prints_no_amount(self) -> None:
+        import dataclasses
+        from datetime import date
+
+        from deltadewa.portfolio.history import PositionHistory
+        from tests.history_builders import leg, mark
+
+        unpriced = dataclasses.replace(
+            leg("b", 5, 4.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        history = PositionHistory(
+            marks=(
+                mark(date(2026, 11, 7), (leg("b", 5, 4.0),), is_opening=True),
+                mark(date(2026, 11, 14), (unpriced,)),
+            ),
+        )
+
+        text = self._text(history)
+
+        assert "not measured (a lot was unpriced at a mark)" in text
+        assert "gross" not in text
+
+    def test_the_repricings_in_the_span_are_listed(self) -> None:
+        from datetime import date
+
+        from deltadewa.portfolio.history import PositionHistory
+        from tests.history_builders import leg, mark
+
+        history = PositionHistory(
+            marks=(
+                mark(
+                    date(2026, 11, 7),
+                    (leg("a", 10, 10.0, origin="FILL"),),
+                    is_opening=True,
+                ),
+                mark(
+                    date(2026, 11, 14),
+                    (leg("a", 10, 9.0, origin="FETCHED"),),
+                ),
+                mark(
+                    date(2026, 11, 21),
+                    (leg("a", 10, 8.0, origin="FETCHED"),),
+                ),
+            ),
+        )
+
+        text = self._text(history)
+
+        assert "Re-pricings in the span since inception" in text
+        assert "its IV changed source from its fill price to the feed" in text
+
+
 class TestCheck:
     """``check`` (9d.3, #445): the backup reads its exit code."""
 

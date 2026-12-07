@@ -46,11 +46,12 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.pricing_resolution import sessions_behind
 from deltadewa.analysis.realized_carry import (
+    cost_since_inception,
     latest_period,
     reconcile_book,
-    since_inception,
 )
 from deltadewa.analysis.vocabulary import say
 from deltadewa.clock import program_now, program_trading_date
@@ -234,26 +235,36 @@ def _status_lines(state: ProgramState) -> list[str]:
     if period is None:
         lines.append("Realized carry: not yet measurable (one mark).")
     else:
+        amounts = (
+            f"{NOT_MEASURED} (a lot was unpriced at a mark)"
+            if period.leaves_out_lots
+            else f"gross {period.gross:,.2f}, net {period.net:,.2f}"
+        )
         lines.append(
-            f"Latest period {period.start} to {period.end}: gross "
-            f"{period.gross:,.2f}, net {period.net:,.2f}"
+            f"Latest period {period.start} to {period.end}: {amounts}"
             + ("" if period.reconcilable else " — NOT reconcilable:"),
         )
-        lines.extend(f"  - {reason}" for reason in period.breaks)
-        # The digest names the first few since-inception reasons and points
-        # here for the rest, so this lists them all, not only the latest
-        # period's.
-        inception = since_inception(history)
+        lines.extend(f"  - {reason.text}" for reason in period.breaks)
+        # The digest names every reason since inception, grouped; this lists
+        # them too, not only the latest period's.
+        cost = cost_since_inception(history)
+        inception = cost.carry
         if (
             inception is not None
-            and inception != period
+            and (inception.start, inception.end) != (period.start, period.end)
             and not inception.reconcilable
         ):
             lines.append(
                 f"Since {inception.start}: NOT reconcilable "
                 f"({len(inception.breaks)} reason(s)):",
             )
-            lines.extend(f"  - {reason}" for reason in inception.breaks)
+            lines.extend(f"  - {reason.text}" for reason in inception.breaks)
+        if cost.repricings:
+            lines.append(
+                "Re-pricings in the span since inception (a change of pricing "
+                "source with no trade; not a break):",
+            )
+            lines.extend(f"  - {r.describe()}" for r in cost.repricings)
     findings = reconcile_book(history, state.record.legs)
     lines.append(
         "Lots reconcile with the history."

@@ -7,19 +7,21 @@ the figures the strip does not carry:
 1. hedge gain at the IPS crash shock,
 2. offset ratio at the same shock,
 3. annual carry in dollars,
-4. realized cost since the position history began,
+4. realized cost since the position history began (from
+   :mod:`deltadewa.reporting.program_cost`, which section 4 reads too),
 5. days to the next roll date.
 
 Each is read on its own: one that raises, or that nothing can measure, says so
-and the other four stand. With any held lot unpriced the first four are not
-measured, since each is a figure for the whole book.
+and the other four stand. With any held lot unpriced the first three are not
+measured, since each is a figure for the whole book. The fourth reads no price
+today, so it stands.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.monitor_scenario import (
@@ -27,7 +29,7 @@ from deltadewa.analysis.monitor_scenario import (
     ips_anchor_dials,
 )
 from deltadewa.analysis.priced_book import lots_not_priced
-from deltadewa.analysis.realized_carry import since_inception
+from deltadewa.analysis.realized_carry import cost_since_inception
 from deltadewa.analysis.roll_planner import (
     RollAction,
     leg_action,
@@ -41,6 +43,7 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.formatters.values import format_currency
+from deltadewa.reporting.program_cost import cost_lines
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,7 +57,8 @@ __all__ = ["HeadlineNumber", "build_headline_numbers"]
 
 _logger = logging.getLogger(__name__)
 
-_NOT_YET: Final = "not yet measurable"
+#: Sentences printed under a figure on ``/monitor``.
+Detail = tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,8 @@ class HeadlineNumber:
         label: What the number is.
         value: The figure, or why there is none.
         note: A clause that qualifies it, or ``None``.
+        detail: Sentences ``/monitor`` prints under the figure and the digest
+            leaves to its own section, or none.
 
     """
 
@@ -73,6 +79,7 @@ class HeadlineNumber:
     label: str
     value: str
     note: str | None = None
+    detail: tuple[str, ...] = ()
 
 
 def _money(value: float, *, signed: bool = False) -> str:
@@ -89,15 +96,26 @@ def _unmeasured(why: str) -> tuple[str, str]:
 def _guarded(
     key: str,
     label: str,
-    build: Callable[[], tuple[str, str | None]],
+    build: Callable[
+        [], tuple[str, str | None] | tuple[str, str | None, Detail]
+    ],
 ) -> HeadlineNumber:
     """Build one number without letting it cost the other four."""
+    detail: Detail = ()
     try:
-        value, note = build()
+        value, note, *rest = build()
+        if rest:
+            detail = rest[0]
     except Exception:  # pylint: disable=broad-exception-caught
         _logger.exception("headline numbers: reading %s FAILED", key)
         value, note = _unmeasured("it could not be read; see the server log")
-    return HeadlineNumber(key=key, label=label, value=value, note=note)
+    return HeadlineNumber(
+        key=key,
+        label=label,
+        value=value,
+        note=note,
+        detail=detail,
+    )
 
 
 def _scenario(state: ProgramState, ips_config: IpsConfig) -> ScenarioResult:
@@ -157,29 +175,22 @@ def _annual_carry(
     return f"{_money(theta)} a year", "the book earns rather than pays"
 
 
-def _realized_cost(state: ProgramState) -> tuple[str, str | None]:
+def _realized_cost(
+    state: ProgramState,
+    ips_config: IpsConfig,
+) -> tuple[str, str | None] | tuple[str, str | None, Detail]:
+    """Word the cost since inception: one function, shared with section 4.
+
+    It reads no price today, so a lot unpriced now does not unmeasure it.
+    """
     store = state.history
     if store is None:
         return _unmeasured("there is no position history here")
-    history = store.load()
-    carry = since_inception(history)
-    if carry is None:
-        return _NOT_YET, (
-            "one weekly mark so far; it takes two"
-            if history.marks
-            else "the position history has not started; this needs two "
-            "weekly marks"
-        )
-    if carry.leaves_out_lots:
-        return _unmeasured("a lot was unpriced at one of the marks")
-    notes = [f"since {carry.start}, before monetization"]
-    if carry.received_monetization:
-        notes.append(f"{_money(carry.net)} after it")
-    if not carry.reconcilable:
-        count = len(carry.breaks)
-        reasons = "reason" if count == 1 else "reasons"
-        notes.append(f"not reconciled: {count} {reasons}, see the digest")
-    return _money(carry.gross), "; ".join(notes)
+    lines = cost_lines(
+        cost_since_inception(store.load()),
+        budget_pct=ips_config.budget.annual_carry_pct,
+    )
+    return lines.figure, lines.note, lines.detail
 
 
 def _next_roll(
@@ -273,7 +284,7 @@ def build_headline_numbers(
         _guarded(
             "realized-cost",
             "Realized cost since inception",
-            lambda: _whole_book(state, lambda: _realized_cost(state)),
+            lambda: _realized_cost(state, ips_config),
         ),
         _guarded(
             "next-roll",

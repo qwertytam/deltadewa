@@ -46,15 +46,19 @@ from deltadewa.analysis.decision_matrix import (
     decision_matrix,
     entry_timing_tree,
 )
+from deltadewa.analysis.history_health import DAMAGING, HistoryCondition
 from deltadewa.analysis.market_environment import describe_skew_percentile
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import stale_verdict_mark
 from deltadewa.analysis.realized_carry import (
+    Break,
+    CostStatus,
     HedgedReturn,
+    ProgramCost,
     RealizedCarry,
+    cost_since_inception,
     hedged_return,
     latest_period,
-    since_inception,
 )
 from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
@@ -65,6 +69,14 @@ from deltadewa.marketdata.releases import (
     previous_trading_day,
 )
 from deltadewa.portfolio.decisions import BreachDirection
+from deltadewa.reporting.program_cost import (
+    CLEAN_SPAN,
+    CostLines,
+    cost_lines,
+    grouped_reasons,
+    money,
+    repricing_lead,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -73,6 +85,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.convexity_band import ConvexityGrading
     from deltadewa.analysis.crash_payoff import CrashConvexityResult
     from deltadewa.analysis.drawdown import CrashLossGrading
+    from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.pricing_resolution import FeedAlarm, OldQuotes
@@ -312,14 +325,22 @@ class RealizedCarrySection:  # pylint: disable=too-many-instance-attributes  # o
         opening_value: The hedge book's value at that first mark, the
             value the book held before the history enters at.
         basis: The marks' pricing basis, stated with every figure.
-        inception: Realized carry from the first mark to the latest.
+        cost: The cost since inception, from the one function that works
+            it out. ``None`` before the history starts or when it cannot
+            be read.
+        lines: ``cost`` as every surface words it.
         inception_return: Before/after-hedge return over the same span.
         latest: Realized carry between the two most recent marks, when
-            that is a shorter span than ``inception``.
+            that is a shorter span than the one since inception.
         mark_note: Why this week has no new mark, when it has none.
         error: Why the history could not be read, when it could not.
         feed_down_after_sessions: The policy limit, so §4 can say when the
             end mark was priced on prices past it. ``None`` without an IPS.
+        lot_findings: The lots the history cannot explain, from the history
+            check (9d.3). ``None`` when the check did not run, so §4 never
+            says a lot is explained that nothing checked.
+        history_whole: Whether the check found no damage: nothing
+            unreadable, lost or recorded twice.
 
     """
 
@@ -327,7 +348,8 @@ class RealizedCarrySection:  # pylint: disable=too-many-instance-attributes  # o
     history_start: datetime.date | None = None
     opening_value: float | None = None
     basis: str | None = None
-    inception: RealizedCarry | None = None
+    cost: ProgramCost | None = None
+    lines: CostLines | None = None
     inception_return: HedgedReturn | None = None
     latest: RealizedCarry | None = None
     mark_note: str | None = None
@@ -335,6 +357,13 @@ class RealizedCarrySection:  # pylint: disable=too-many-instance-attributes  # o
     feed_down_after_sessions: int | None = None
     #: The history's opening mark could not price a lot.
     opening_leaves_out: bool = False
+    lot_findings: tuple[str, ...] | None = None
+    history_whole: bool = False
+
+    @property
+    def inception(self) -> RealizedCarry | None:
+        """The span since inception, or ``None`` before it has two ends."""
+        return None if self.cost is None else self.cost.carry
 
 
 def build_realized_carry_section(
@@ -342,6 +371,8 @@ def build_realized_carry_section(
     *,
     feed_down_after_sessions: int | None,
     mark_note: str | None = None,
+    budget_pct: float | None = None,
+    health: HistoryHealth | None = None,
 ) -> RealizedCarrySection:
     """Assemble §4's realized-carry figures from the position history.
 
@@ -355,6 +386,9 @@ def build_realized_carry_section(
         feed_down_after_sessions: ``pricing_feed``'s limit, or ``None``
             without an IPS.
         mark_note: The weekly mark step's message when it took no mark.
+        budget_pct: ``budget.annual_carry_pct``, or ``None`` without an IPS.
+        health: The history check's findings. Its unexplained lots are said,
+            and the span is called clean only when it ran and found nothing.
 
     Returns:
         The section, with ``status`` saying whether anything is measured.
@@ -366,27 +400,50 @@ def build_realized_carry_section(
             mark_note=mark_note,
         )
     first = history.marks[0]
-    inception = since_inception(history)
+    cost = cost_since_inception(history)
     latest = latest_period(history)
+    inception = cost.carry
+    spans = inception is not None and (
+        latest is None
+        or (latest.start, latest.end) != (inception.start, inception.end)
+    )
     return RealizedCarrySection(
         status=(
             RealizedStatus.ONE_MARK
-            if inception is None
+            if cost.status is CostStatus.ONE_MARK
             else RealizedStatus.MEASURED
         ),
         history_start=first.mark_date,
         opening_value=first.hedge_value,
         opening_leaves_out=bool(first.unpriced_legs),
         basis=first.basis.value,
-        inception=inception,
+        cost=cost,
+        lines=cost_lines(cost, budget_pct=budget_pct),
         inception_return=(
-            hedged_return(inception, start=first, end=history.marks[-1])
+            hedged_return(
+                inception,
+                start=cost.start_mark,
+                end=cost.end_mark,
+            )
             if inception is not None
+            and cost.start_mark is not None
+            and cost.end_mark is not None
             else None
         ),
-        latest=latest if latest is not None and latest != inception else None,
+        latest=latest if spans else None,
         mark_note=mark_note,
         feed_down_after_sessions=feed_down_after_sessions,
+        lot_findings=(
+            None
+            if health is None
+            else tuple(
+                f.detail
+                for f in health.findings
+                if f.condition is HistoryCondition.UNEXPLAINED
+            )
+        ),
+        history_whole=health is not None
+        and not any(f.condition in DAMAGING for f in health.findings),
     )
 
 
@@ -1405,13 +1462,6 @@ def _budget_text(cost: CostSection) -> str:
     return f"{format_band_edge(cost.budget_annual_pct, min_places=2)}%"
 
 
-#: How many reasons a period is unreconcilable are listed before the rest
-#: are counted. Every reason since inception stays listed in full by
-#: ``python -m deltadewa.history_cli status``; the digest names the
-#: first few and says how many more there are, rather than growing a page
-#: a week.
-_MAX_LISTED_BREAKS: Final = 5
-
 _REALIZED_VS_THETA_NOTE: Final = (
     "Realized carry is measured from recorded fills and marks; theta "
     "carry is a forward model estimate of the current book. They answer "
@@ -1424,14 +1474,8 @@ def _signed_pct(value: float) -> str:
     return f"{value:+.2f}%"
 
 
-def _carry_cell(carry: RealizedCarry, *, net: bool) -> str:
-    if carry.leaves_out_lots:
-        return NOT_MEASURED
-    amount = carry.net if net else carry.gross
-    annual = carry.net_annual_pct if net else carry.gross_annual_pct
-    if annual is None:
-        return _fmt_money(amount)
-    return f"{_fmt_money(amount)} ({_signed_pct(annual)} annualised)"
+def _figure_cell(figure: str, annualised: str | None) -> str:
+    return figure if annualised is None else f"{figure} ({annualised})"
 
 
 def _return_cell(result: HedgedReturn | None, *, after: bool) -> str:
@@ -1479,89 +1523,158 @@ def _theta_rows(rf: ReturnFramingSection) -> list[tuple[str, str]]:
     ]
 
 
+def _reason_notes(
+    breaks: tuple[Break, ...],
+    *,
+    lead: str,
+    count_word: str = "reason(s)",
+) -> list[str]:
+    """List every reason, grouped by kind: none is counted away."""
+    notes = [f"{lead} ({len(breaks)} {count_word}):"]
+    for heading, texts in grouped_reasons(breaks):
+        notes.append(f"{heading[0].upper()}{heading[1:]} ({len(texts)}):")
+        notes.extend(f"- {text}" for text in texts)
+    return notes
+
+
 def _break_notes(carry: RealizedCarry) -> list[str]:
     if carry.reconcilable:
         return []
-    listed = carry.breaks[:_MAX_LISTED_BREAKS]
-    notes = [
-        (
-            f"Since {carry.start}, realized carry cannot be reconciled against "
-            f"statements ({len(carry.breaks)} reason(s)):"
+    return _reason_notes(
+        carry.breaks,
+        lead=(
+            f"Since {carry.start}, realized carry cannot be reconciled "
+            "against statements"
         ),
-        *(f"- {reason}" for reason in listed),
-    ]
-    hidden = len(carry.breaks) - len(listed)
-    if hidden:
-        notes.append(
-            f"- …and {hidden} more; `python -m deltadewa.history_cli "
-            "status` lists them all.",
-        )
-    return notes
+    )
 
 
-def _latest_break_notes(
-    latest: RealizedCarry | None,
+def _period_break_notes(
+    cost: ProgramCost,
     inception: RealizedCarry,
 ) -> list[str]:
-    """Name the reasons the latest period cannot be reconciled.
+    """Name the reasons a period inside the span has that the span lacks.
 
-    The span since inception can be exact while its latest period is not: a
-    trade dated in an earlier period but recorded after that period's mark
-    breaks the later period's lot rule only (``_late_fill_breaks``), and the
-    two spans' break lists differ. Without this the latest row would print
-    clean beside a ``history_cli status`` that says otherwise. Reasons the
-    inception notes already list are not repeated.
+    The span can be exact while one of its periods is not: a trade dated in
+    one period but recorded after that period's mark breaks that period's
+    lot rule only (``_late_fill_breaks``), and its lot and its cash both fall
+    inside the span's two ends. Without this the period would read clean
+    beside a ``history_cli status`` that says otherwise. Reasons the span's
+    own notes already list are not repeated.
     """
-    if latest is None or latest.reconcilable:
-        return []
-    new = [reason for reason in latest.breaks if reason not in inception.breaks]
-    if not new:
-        return []
-    listed = new[:_MAX_LISTED_BREAKS]
-    notes = [
-        (
-            f"From {latest.start} to {latest.end}, realized carry cannot be "
-            f"reconciled against statements ({len(new)} further reason(s)):"
-        ),
-        *(f"- {reason}" for reason in listed),
-    ]
-    hidden = len(new) - len(listed)
-    if hidden:
-        notes.append(
-            f"- …and {hidden} more; `python -m deltadewa.history_cli "
-            "status` lists them all.",
-        )
+    notes: list[str] = []
+    for period in cost.periods:
+        new = tuple(b for b in period.breaks if b not in inception.breaks)
+        if new:
+            notes += _reason_notes(
+                new,
+                lead=(
+                    f"From {period.start} to {period.end}, realized carry "
+                    "cannot be reconciled against statements"
+                ),
+                count_word="further reason(s)",
+            )
     return notes
+
+
+def _repricing_notes(lines: CostLines) -> list[str]:
+    """Name every change of pricing source in the span (#566)."""
+    if not lines.repricings:
+        return []
+    return [
+        repricing_lead(len(lines.repricings)),
+        *(f"- {line}" for line in lines.repricings),
+    ]
 
 
 def _stale_end_mark_notes(
     period: RealizedCarry,
     limit: int | None,
 ) -> list[str]:
-    """Say when the period's end mark was priced on stale prices (A6)."""
+    """Say how old the close the end mark was priced on was, when it was."""
     behind = period.end_sessions_behind
-    if limit is None or behind is None or behind <= limit:
+    if behind is None or behind <= 0:
+        return []
+    if limit is not None and behind > limit:
+        return [
+            (
+                f"On {period.end} the book was marked on prices {behind} "
+                "sessions old."
+            ),
+        ]
+    unit = "session" if behind == 1 else "sessions"
+    return [f"The {period.end} mark was priced on a close {behind} {unit} old."]
+
+
+def _basis_notes(section: RealizedCarrySection) -> list[str]:
+    """Say when the figures start again because the marks changed basis."""
+    if section.cost is None or section.cost.basis_since is None:
         return []
     return [
-        f"On {period.end} the book was marked on prices {behind} sessions old.",
+        (
+            f"The marks changed basis on {section.cost.basis_since}, so the "
+            "figures above start there."
+        ),
     ]
+
+
+def _lot_notes(section: RealizedCarrySection) -> list[str]:
+    """Say what the history check found about the lots held."""
+    if section.lot_findings is None:
+        return ["The lots held were not checked against the history."]
+    damage = (
+        []
+        if section.history_whole
+        else [
+            (
+                "The history check found damage to the history files; the "
+                "action queue says what."
+            ),
+        ]
+    )
+    if not section.lot_findings:
+        return damage
+    return [
+        *damage,
+        "The history does not explain these lots against the saved book:",
+        *(f"- {finding}" for finding in section.lot_findings),
+    ]
+
+
+def _clean_notes(section: RealizedCarrySection) -> list[str]:
+    """Say so, once, when everything checked ties."""
+    carry = section.inception
+    if (
+        carry is None
+        or section.cost is None
+        or section.cost.status is not CostStatus.MEASURED
+        or not carry.reconcilable
+        or section.lot_findings != ()
+        or not section.history_whole
+        or any(not period.reconcilable for period in section.cost.periods)
+    ):
+        return []
+    return [CLEAN_SPAN]
 
 
 def _measured_rows(
     section: RealizedCarrySection,
 ) -> tuple[list[tuple[str, str]], list[str]]:
     inception = section.inception
-    if inception is None:  # pragma: no cover - MEASURED implies inception
+    lines = section.lines
+    if inception is None or lines is None:  # pragma: no cover - MEASURED
         return [], []
-    start = section.history_start
+    start = inception.start
     rows = [
         (
             f"Realized carry since {start}, gross",
-            _carry_cell(inception, net=False),
+            _figure_cell(lines.figure, lines.annualised),
         ),
         (
             f"Realized carry since {start}, net of monetization",
-            _carry_cell(inception, net=True),
+            _figure_cell(
+                lines.net_figure or NOT_MEASURED, lines.net_annualised
+            ),
         ),
     ]
     if section.latest is not None:
@@ -1571,7 +1684,15 @@ def _measured_rows(
                     f"Realized carry {section.latest.start} to "
                     f"{section.latest.end}, gross"
                 ),
-                _carry_cell(section.latest, net=False),
+                NOT_MEASURED
+                if section.latest.leaves_out_lots
+                else money(section.latest.gross)
+                + (
+                    ""
+                    if section.latest.gross_annual_pct is None
+                    else f" ({_signed_pct(section.latest.gross_annual_pct)} "
+                    "annualised)"
+                ),
             ),
         )
     rows += [
@@ -1589,9 +1710,18 @@ def _measured_rows(
     ]
     notes = [
         _REALIZED_VS_THETA_NOTE,
+        *([lines.budget] if lines.budget else []),
+        *_basis_notes(section),
         *_stale_end_mark_notes(inception, section.feed_down_after_sessions),
+        *_repricing_notes(lines),
         *_break_notes(inception),
-        *_latest_break_notes(section.latest, inception),
+        *(
+            _period_break_notes(section.cost, inception)
+            if section.cost is not None
+            else []
+        ),
+        *_lot_notes(section),
+        *_clean_notes(section),
     ]
     reason = (
         section.inception_return.unavailable_reason
@@ -1629,8 +1759,7 @@ def realized_framing_rows(
         rows.append(("Realized carry", "not started"))
         notes.append(
             "The position history has not started. Run `python -m "
-            "deltadewa.history_cli init`, or it starts with the next "
-            "weekly mark.",
+            "deltadewa.history_cli init`.",
         )
     else:
         carried_in = (

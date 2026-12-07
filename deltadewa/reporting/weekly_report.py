@@ -142,7 +142,10 @@ from deltadewa.reporting.email_smtp import (
     send_email,
 )
 from deltadewa.reporting.headline_numbers import build_headline_numbers
-from deltadewa.reporting.history_check import recorded_counts
+from deltadewa.reporting.history_check import (
+    assess_program_history,
+    recorded_counts,
+)
 from deltadewa.reporting.program_report import (
     HTML_STYLE,
     ProgramReport,
@@ -169,11 +172,13 @@ from deltadewa.state import ProgramState
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.history_store import HistoryRecords
     from deltadewa.ips_config import IpsConfig, IpsTriggers
     from deltadewa.reporting.headline_numbers import HeadlineNumber
+    from deltadewa.reporting.weekly_snapshot import SnapshotRead
 
 _logger = logging.getLogger(__name__)
 
@@ -1228,9 +1233,38 @@ def _take_weekly_mark(state: ProgramState, *, as_of: date) -> MarkOutcome:
         )
 
 
+def _section_health(
+    state: ProgramState,
+    ips_config: IpsConfig,
+    as_of: date,
+    snapshots: SnapshotRead,
+) -> HistoryHealth | None:
+    """Run the history check for §4, or ``None`` when it could not run.
+
+    The same function the queue's history item and ``/health`` read, on the
+    same inputs, so §4 says nothing the check does not. A raise leaves §4
+    saying the lots were not checked rather than costing the digest.
+    """
+    try:
+        return assess_program_history(
+            state,
+            ips_config,
+            today=as_of,
+            snapshots=snapshots.snapshots,
+            skipped_snapshots=snapshots.skipped,
+        )
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("weekly_report: the history check failed")
+        return None
+
+
 def _realized_section(
     state: ProgramState,
     mark_outcome: MarkOutcome | None,
+    *,
+    ips_config: IpsConfig,
+    as_of: date,
+    snapshots: SnapshotRead,
 ) -> RealizedCarrySection:
     """Read the history for §4, degrading to a stated error, never raising.
 
@@ -1250,16 +1284,15 @@ def _realized_section(
             error="this run has no position-history store",
             mark_note=mark_note,
         )
-    policy = state.ips_config
     try:
         return build_realized_carry_section(
             store.load(),
             feed_down_after_sessions=(
-                None
-                if policy is None
-                else policy.pricing_feed.feed_down_after_sessions
+                ips_config.pricing_feed.feed_down_after_sessions
             ),
             mark_note=mark_note,
+            budget_pct=ips_config.budget.annual_carry_pct,
+            health=_section_health(state, ips_config, as_of, snapshots),
         )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # Broad on purpose, and not just HistoryCorruptError (which the
@@ -1423,7 +1456,13 @@ def build_and_render(
         history=history,
         as_of=as_of,
         backup_heartbeat_warning=_read_backup_heartbeat_warning(export_dir),
-        realized=_realized_section(state, mark_outcome),
+        realized=_realized_section(
+            state,
+            mark_outcome,
+            ips_config=ips_config,
+            as_of=as_of,
+            snapshots=snapshots,
+        ),
         ips_triggers=ips_config.triggers,
         numbers=build_headline_numbers(state, ips_config, as_of=as_of),
         history_records=_history_counts(state, history),

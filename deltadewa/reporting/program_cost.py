@@ -1,0 +1,290 @@
+"""Say what the program has cost since inception, once (9d.4, #447, #566).
+
+:func:`~deltadewa.analysis.realized_carry.cost_since_inception` works the
+figure out; :func:`cost_lines` words it. The ``/monitor`` headline and block,
+digest §1 and §4 all read the :class:`CostLines` this returns, so one figure
+cannot be said two ways. (§4's row for the latest period, a different span,
+prints its own amount, through the same :func:`money`.)
+
+The figure is gross realized carry on model marks, from the opening mark to
+the latest. It reads no price today, so it carries no live-book gate: a lot
+unpriced *now* does not unmeasure it. A lot a *mark* could not price does.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from deltadewa.analysis.carry import display_carry
+from deltadewa.analysis.convexity_band import NOT_MEASURED, format_band_edge
+from deltadewa.analysis.realized_carry import BreakKind, CostStatus
+from deltadewa.formatters.values import format_currency
+
+if TYPE_CHECKING:
+    from datetime import date
+
+    from deltadewa.analysis.realized_carry import (
+        Break,
+        ProgramCost,
+        RealizedCarry,
+        Repricing,
+    )
+
+__all__ = [
+    "BUDGET_PERIOD_DAYS",
+    "CLEAN_SPAN",
+    "NOT_YET",
+    "CostLines",
+    "cost_lines",
+    "grouped_reasons",
+    "money",
+    "repricing_lead",
+]
+
+#: The words for a span with fewer than two marks.
+NOT_YET: Final = "not yet measurable"
+
+#: The carry budget is written for a year, so a shorter record is not read
+#: against it. This is the budget's own period, not a policy threshold.
+BUDGET_PERIOD_DAYS: Final = 365
+
+#: One positive line for a span that reconciles.
+CLEAN_SPAN: Final = (
+    "Every recorded fill and fee ties to the marks, and every lot held is "
+    "explained."
+)
+
+#: The theta row is the budget's one grade; this reading only sits beside it.
+_ONE_GRADE: Final = "The theta carry row stays the budget's one grade."
+
+
+@dataclass(frozen=True)
+class CostLines:
+    """The figure, and every sentence a surface says about it.
+
+    Attributes:
+        figure: Gross realized carry in whole dollars, or why there is none
+            (``not measured``, ``not yet measurable``).
+        net_figure: The same net of monetization (equal to ``figure`` when
+            none was received), or ``None`` with no figure.
+        annualised: The gross figure as an annualised percent of the
+            portfolio at the span's start, or ``None``.
+        net_annualised: The same for the net figure.
+        note: The clause beside the figure: since when, what a re-pricing or
+            a basis change did to it, and whether it is reconciled.
+        budget: The gauge sentence: the figure against the carry budget, or
+            that it is ungraded and why. ``None`` where there is nothing to
+            set against it.
+        repricings: Every source change in the span, one sentence each.
+        measured: Whether ``figure`` is a dollar amount.
+
+    """
+
+    figure: str
+    net_figure: str | None
+    annualised: str | None
+    net_annualised: str | None
+    note: str
+    budget: str | None
+    repricings: tuple[str, ...]
+    measured: bool
+
+    @property
+    def detail(self) -> tuple[str, ...]:
+        """What ``/monitor`` says under the figure: the gauge, the changes."""
+        listed = (
+            (repricing_lead(len(self.repricings)), *self.repricings)
+            if self.repricings
+            else ()
+        )
+        return (*((self.budget,) if self.budget else ()), *listed)
+
+
+def repricing_lead(count: int) -> str:
+    """Introduce the list of re-pricings, wherever it is printed."""
+    return (
+        f"{count} re-pricing(s) in this span: a lot priced one way at one "
+        "mark and another way at the next, with no trade. Part of the figure "
+        "is that, not carry. It is not a break in the reconciliation:"
+    )
+
+
+def money(value: float) -> str:
+    """Print whole dollars with the sign ahead of the symbol."""
+    rounded = round(value)
+    return ("-" if rounded < 0 else "") + format_currency(
+        abs(rounded),
+        precision=0,
+    )
+
+
+def _short(repricing: Repricing) -> str:
+    return (
+        f"{repricing.lot}, {repricing.was} to {repricing.now}, at the "
+        f"{repricing.mark} mark"
+    )
+
+
+def _annualised(percent: float | None) -> str | None:
+    return None if percent is None else f"{percent:+.2f}% annualised"
+
+
+def _repricing_clause(repricings: tuple[Repricing, ...]) -> str | None:
+    if not repricings:
+        return None
+    if len(repricings) == 1:
+        return f"includes a re-pricing: {_short(repricings[0])}"
+    return (
+        f"includes {len(repricings)} re-pricings, the first: "
+        f"{_short(repricings[0])}"
+    )
+
+
+def _since(carry: RealizedCarry, basis_since: date | None) -> str:
+    to = f"to the {carry.end} mark"
+    if basis_since is None:
+        return f"since {carry.start}, {to}, before monetization"
+    return (
+        f"since {carry.start}, when the marks changed basis, {to}, before "
+        "monetization"
+    )
+
+
+def _note(cost: ProgramCost, carry: RealizedCarry) -> str:
+    parts = [_since(carry, cost.basis_since)]
+    if carry.received_monetization:
+        parts.append(f"{money(carry.net)} after it")
+    clause = _repricing_clause(cost.repricings)
+    if clause:
+        parts.append(clause)
+    if not carry.reconcilable:
+        count = len(carry.breaks)
+        reasons = "reason" if count == 1 else "reasons"
+        parts.append(f"not reconciled: {count} {reasons}, see the digest")
+    return "; ".join(parts)
+
+
+def _budget_sentence(
+    cost: ProgramCost, carry: RealizedCarry, budget_pct: float
+) -> str:
+    budget = f"{format_band_edge(budget_pct, min_places=2)}%"
+    head = f"Against the {budget} annual carry budget: "
+    if carry.days < BUDGET_PERIOD_DAYS:
+        return (
+            f"{head}not graded yet. This record covers {carry.days} days and "
+            f"the budget is for a year. {_ONE_GRADE}"
+        )
+    if not carry.reconcilable:
+        return (
+            f"{head}not graded, because the figure is not reconciled. "
+            f"{_ONE_GRADE}"
+        )
+    if cost.holding_changed:
+        return (
+            f"{head}not graded: the underlying holding changed during the "
+            "span, so a share of the starting portfolio is not a rate on one "
+            f"book. {_ONE_GRADE}"
+        )
+    if carry.gross_annual_pct is None:
+        return (
+            f"{head}not graded: no positive portfolio value was recorded on "
+            f"{carry.start}, so there is no rate. {_ONE_GRADE}"
+        )
+    verdict = "within" if carry.gross_annual_pct <= budget_pct else "over"
+    qualifier = (
+        f" It includes {len(cost.repricings)} re-pricing(s), which are not "
+        "carry."
+        if cost.repricings
+        else ""
+    )
+    return (
+        f"{head}{display_carry(carry.gross_annual_pct, budget_pct)} a year of "
+        f"the portfolio's value on {carry.start}, over {carry.days} days: "
+        f"{verdict} it.{qualifier} {_ONE_GRADE}"
+    )
+
+
+def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines:
+    """Word the cost since inception for every surface that shows it.
+
+    Args:
+        cost: The result of ``cost_since_inception``.
+        budget_pct: ``budget.annual_carry_pct``, or ``None`` with no policy
+            loaded (the gauge sentence is then left out).
+
+    Returns:
+        The figure and its sentences. Nothing here reads a price today.
+
+    """
+    if cost.status is CostStatus.NOT_STARTED:
+        return CostLines(
+            NOT_YET,
+            None,
+            None,
+            None,
+            "the position history has not started; run history_cli init",
+            None,
+            (),
+            measured=False,
+        )
+    carry = cost.carry
+    if cost.status is CostStatus.ONE_MARK or carry is None:
+        since = (
+            f"; the marks changed basis on {cost.basis_since}, so the span "
+            "starts again there"
+            if cost.basis_since is not None
+            else ""
+        )
+        return CostLines(
+            NOT_YET,
+            None,
+            None,
+            None,
+            f"one mark so far; the next weekly mark makes a span{since}",
+            None,
+            (),
+            measured=False,
+        )
+    lines = tuple(r.describe() for r in cost.repricings)
+    if cost.status is CostStatus.LEAVES_OUT_LOTS:
+        return CostLines(
+            NOT_MEASURED,
+            None,
+            None,
+            None,
+            "a lot was unpriced at one of the marks",
+            None,
+            lines,
+            measured=False,
+        )
+    return CostLines(
+        figure=money(carry.gross),
+        net_figure=money(carry.net),
+        annualised=_annualised(carry.gross_annual_pct),
+        net_annualised=_annualised(carry.net_annual_pct),
+        note=_note(cost, carry),
+        budget=(
+            None
+            if budget_pct is None
+            else _budget_sentence(cost, carry, budget_pct)
+        ),
+        repricings=lines,
+        measured=True,
+    )
+
+
+def grouped_reasons(
+    breaks: tuple[Break, ...],
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Group reconciliation breaks by kind, in the kinds' own order.
+
+    Returns:
+        ``(heading, sentences)`` for each kind that has any.
+
+    """
+    return tuple(
+        (kind.value, tuple(b.text for b in breaks if b.kind is kind))
+        for kind in BreakKind
+        if any(b.kind is kind for b in breaks)
+    )
