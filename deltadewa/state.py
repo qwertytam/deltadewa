@@ -272,6 +272,18 @@ def _read_feed_once(
     return provider, FeedInputs(history=history), error
 
 
+@dataclass(frozen=True)
+class FailedWrite:
+    """A change the book holds that was not saved (#573).
+
+    Attributes:
+        in_history: Whether the position history records it.
+
+    """
+
+    in_history: bool
+
+
 class ProgramState:  # pylint: disable=too-many-public-methods
     # A lock-wrapped facade over the saved record: one public method per
     # change an operator can make, so the count tracks the book's own
@@ -323,6 +335,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         self._serializer = serializer
         self._default_exercise_style = default_exercise_style
         self._dirty = False
+        self._failed_write: FailedWrite | None = None
         # RLock, not Lock: the mutators nest into _mutate_and_save() ->
         # save_if_dirty(), and import_portfolio() nests into both, so a
         # non-reentrant lock would deadlock on the first mutation (#299).
@@ -710,6 +723,15 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             return True
         return current_mtime != self._own_mtime
 
+    @property
+    def failed_write(self) -> FailedWrite | None:
+        """The latest change left unsaved by a failed write, if any.
+
+        A new object per failure, so a caller compares it with what it read
+        before its own write.
+        """
+        return self._failed_write
+
     def save_if_dirty(self) -> bool:
         """Atomically persist to ``exports/program_state.json`` if dirty.
 
@@ -1022,11 +1044,25 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             try:
                 self._history.append_events(records)
             except Exception:
-                self._revert_unjournaled_change(previous)
+                if not self._revert_unjournaled_change(previous):
+                    self._failed_write = FailedWrite(in_history=False)
                 raise
-        self._mutate_and_save()
+        # The change is applied and unsaved until the save clears this, so
+        # nothing that raises below can read as saved.
+        self._dirty = True
+        try:
+            self._mutate_and_save()
+        except Exception:
+            if not self._dirty:
+                # The file was written: only the bookkeeping after it failed.
+                _logger.exception("The book was saved, then an error followed")
+                return
+            self._failed_write = FailedWrite(
+                in_history=self._history is not None,
+            )
+            raise
 
-    def _revert_unjournaled_change(self, previous: BookRecord) -> None:
+    def _revert_unjournaled_change(self, previous: BookRecord) -> bool:
         """Put the book back to its last save after a failed journal write.
 
         Only when the state file on disk is exactly what this instance
@@ -1039,6 +1075,10 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         raise here would replace the journal error the operator needs to see
         — and skip the ``dirty`` flag below, leaving ``/health`` reporting
         "no unsaved changes" over a book that holds one.
+
+        Returns:
+            Whether the change was undone.
+
         """
         try:
             on_disk: float | None = self._state_path.stat().st_mtime
@@ -1055,7 +1095,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 "Position history write failed; the book was reverted to "
                 "its last save so the two still agree",
             )
-            return
+            return True
         self._dirty = True
         self._rebuild_view()
         _logger.error(
@@ -1063,6 +1103,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             "reverted safely; the change is unsaved and the history does "
             "not record it",
         )
+        return False
 
     def _edit(  # pylint: disable=too-many-arguments
         self,

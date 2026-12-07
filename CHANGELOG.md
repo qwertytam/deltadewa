@@ -41,6 +41,10 @@ history for that record instead.
 - **"Do any legs need rolling?" is never "No." with crash convexity
   unmeasured** (#577). With no underlying holding recorded, `/monitor` and the
   Roll plan say convexity was not measured, and why.
+- **A trade form whose save fails redraws and says what was written** (#573).
+  Close, Settle, Roll, Group, Ungroup and Correct show the book as it now
+  stands, and say the change was not saved and whether the history records it,
+  so it is not entered twice.
 
 ## [4.0.0] - 2026-12-06
 

@@ -24,6 +24,7 @@ from deltadewa.analysis.realized_carry import reconcile_book
 from deltadewa.app import trade_entry as te
 from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import design
+from deltadewa.app.pages.design import trades
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
 from deltadewa.portfolio.history import FillKind
@@ -547,32 +548,6 @@ class TestTheCallbacksFailSafely:
         assert "no longer in the book" in status.children
         assert "went wrong" not in status.children
 
-    def test_a_write_that_went_in_unsaved_says_not_to_enter_it_again(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The journal took the fill and the save failed: a re-entry doubles."""
-        state = _app(tmp_path).program_state
-        position = state.open_position(_order(10))
-
-        def _saved_nothing(*_args: object, **_kwargs: object) -> None:
-            state._dirty = True  # as _mutate_and_save leaves it on failure
-            raise OSError("No space left on device")
-
-        monkeypatch.setattr(state, "close_position", _saved_nothing)
-
-        _version, status, recorded = design.confirm_trade(
-            design.CLOSE,
-            _close_raw(position),
-            3,
-            state,
-        )
-
-        assert recorded is False
-        assert "not saved" in status.children
-        assert "check Book changes" in status.children
-
     def test_a_plain_refusal_does_not_claim_unsaved_changes(
         self,
         tmp_path: Path,
@@ -589,7 +564,7 @@ class TestTheCallbacksFailSafely:
 
         assert recorded is False
         assert "Cannot close 4" in status.children
-        assert "not saved" not in status.children
+        assert "not saved" not in status.children.lower()
 
 
 class TestAConfirmRecordsTheDateThatWasReviewed:
@@ -1063,3 +1038,151 @@ class TestDigestSectionFourReconciles:
         assert section.inception is not None
         assert not section.inception.reconcilable
         assert any("DELETE" in b.text for b in section.inception.breaks)
+
+
+def _fail_the_save(
+    state: ProgramState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _full_disk(*_args: object, **_kwargs: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(state._serializer, "export_to_json", _full_disk)
+
+
+class TestASaveThatFailsAfterTheHistoryWrite:
+    """#573: the page redraws and says what was and was not written."""
+
+    @pytest.mark.parametrize("already_unsaved", [False, True])
+    def test_it_redraws_and_says_the_history_holds_it(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        already_unsaved: bool,
+    ) -> None:
+        state = _app(tmp_path).program_state
+        position = state.open_position(_order(10))
+        _fail_the_save(state, monkeypatch)
+        if already_unsaved:
+            with pytest.raises(OSError, match="No space"):
+                state.set_underlying_quantity(2_000)
+
+        version, status, pending, hidden, disabled, fields = (
+            design.confirm_outputs(
+                design.CLOSE,
+                _close_raw(position),
+                3,
+                state,
+                lambda: "rebuilt",
+            )
+        )
+
+        assert version == 4
+        assert status.children.startswith("Not saved: ")
+        assert "It is written to the history." in status.children
+        assert "Do not enter it again" in status.children
+        assert (pending, hidden, disabled, fields) == (
+            None,
+            True,
+            False,
+            "rebuilt",
+        )
+        assert _history(state).load().fills[-1].kind is FillKind.CLOSE
+        assert int(state.record.legs[0].quantity) == 6
+        assert state.dirty
+
+    def test_the_message_outlives_the_fields_being_rebuilt(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        state = _app(tmp_path).program_state
+        position = state.open_position(_order(10))
+        _fail_the_save(state, monkeypatch)
+
+        _version, status, _changed = design.confirm_trade(
+            design.CLOSE,
+            _close_raw(position),
+            3,
+            state,
+        )
+        shown = {"props": {"children": status.children}}
+
+        assert trades.status_after_edit(shown) is no_update
+
+    def test_with_no_history_write_either_it_says_so(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        state = _app(tmp_path).program_state
+        position = state.open_position(_order(10))
+        _fail_the_save(state, monkeypatch)
+        # Already unsaved, so a failed history write cannot be undone.
+        with pytest.raises(OSError, match="No space"):
+            state.set_underlying_quantity(2_000)
+
+        def _no_history(*_args: object, **_kwargs: object) -> None:
+            raise OSError("history is read-only")
+
+        monkeypatch.setattr(state.history, "append_events", _no_history)
+
+        version, status, changed = design.confirm_trade(
+            design.CLOSE,
+            _close_raw(position),
+            3,
+            state,
+        )
+
+        assert (version, changed) == (4, True)
+        assert "was not written to the history either" in status.children
+
+    def test_a_failure_after_the_file_is_written_is_recorded(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Saying "could not be saved" of a saved book would be false."""
+        state = _app(tmp_path).program_state
+        position = state.open_position(_order(10))
+        save = state.save_if_dirty
+
+        def _saved_then_failed() -> bool:
+            save()
+            raise OSError("stat failed")
+
+        monkeypatch.setattr(state, "save_if_dirty", _saved_then_failed)
+
+        version, status, changed = design.confirm_trade(
+            design.CLOSE,
+            _close_raw(position),
+            3,
+            state,
+        )
+
+        assert (version, changed) == (4, True)
+        assert status.children.startswith("Recorded: ")
+
+    def test_a_change_that_was_undone_is_only_an_error(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        state = _app(tmp_path).program_state
+        position = state.open_position(_order(10))
+
+        def _no_history(*_args: object, **_kwargs: object) -> None:
+            raise OSError("history is read-only")
+
+        monkeypatch.setattr(state.history, "append_events", _no_history)
+
+        version, status, changed = design.confirm_trade(
+            design.CLOSE,
+            _close_raw(position),
+            3,
+            state,
+        )
+
+        assert (version is no_update, changed) == (True, False)
+        assert not status.children.startswith("Not saved")
+        assert int(state.record.legs[0].quantity) == 10

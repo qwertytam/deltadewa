@@ -136,6 +136,7 @@ ROLL: Final = TradeForm(
 
 _UNEXPECTED = "Something went wrong — see the server log."
 _RECORDED = "Recorded: "
+_NOT_SAVED = "Not saved: "
 
 
 def _review_children(review: te.Review) -> Component:
@@ -192,6 +193,21 @@ def review_trade(
     )
 
 
+def _unsaved(in_history: bool, summary: str) -> str:
+    """Say that a change the book now holds was not saved (#573)."""
+    history = (
+        "It is written to the history"
+        if in_history
+        else "It was not written to the history either"
+    )
+    return (
+        f"{_NOT_SAVED}the book on screen holds this change, but the book file "
+        f"could not be saved. {history}. Do not enter it again: check "
+        f"Positions and Book changes, and the server log. The change: "
+        f"{summary}"
+    )
+
+
 def confirm_trade(
     form: TradeForm,
     pending: Mapping[str, Any] | None,
@@ -201,8 +217,10 @@ def confirm_trade(
     """Record the reviewed trade.
 
     Returns:
-        ``(book_version, status, recorded)``. The version is ``no_update``
-        unless the trade was recorded: a refused write never bumps it.
+        ``(book_version, status, changed)``. The version is ``no_update``
+        unless the book changed: a refused write never bumps it. A write that
+        changed the book and could not be saved does (#573), so the tables
+        show what is held.
 
     """
     if not pending:
@@ -233,16 +251,13 @@ def confirm_trade(
                 "removed since the review). Review it again.",
             ) from exc
 
-    was_dirty = state.dirty
+    before = state.failed_write
     error = _guarded_mutation(_record)
     if error is not None:
-        if state.dirty and not was_dirty:
-            # The write went in and the save did not: the book holds the
-            # trade unsaved, and entering it again would record it twice.
-            error += (
-                " The book now holds changes that were not saved: check "
-                "Book changes before entering this trade again."
-            )
+        failed = state.failed_write
+        if failed is not None and failed is not before:
+            unsaved = _unsaved(failed.in_history, said[0])
+            return version + 1, _status(unsaved, error=True), True
         return no_update, _status(error, error=True), False
     return version + 1, _status(f"{_RECORDED}{said[0]}", error=False), True
 
@@ -280,9 +295,9 @@ def confirm_outputs(
     that raises must not strand the form with no version bump and no status:
     the fields are simply left as they were.
     """
-    new_version, status, recorded = confirm_trade(form, pending, version, state)
+    new_version, status, changed = confirm_trade(form, pending, version, state)
     keep: object = no_update
-    fields = _guarded(rebuild, keep) if recorded else keep
+    fields = _guarded(rebuild, keep) if changed else keep
     return (new_version, status, None, True, False, fields)
 
 
@@ -375,13 +390,14 @@ def status_after_edit(shown: object) -> object:
     """Return a form's status line after one of its fields changes.
 
     A refusal or a review prompt is about values since changed, so it is
-    cleared. "Recorded: ..." stays: confirming rebuilds the fields, which
-    counts as a change, and the operator must still see what was recorded.
+    cleared. "Recorded: ..." and "Not saved: ..." stay: confirming rebuilds
+    the fields, which counts as a change, and the operator must still see
+    what happened.
     *shown* is the status as the browser holds it.
     """
     props = shown.get("props", {}) if isinstance(shown, dict) else {}
     said = str(props.get("children", ""))
-    return no_update if said.startswith(_RECORDED) else None
+    return no_update if said.startswith((_RECORDED, _NOT_SAVED)) else None
 
 
 def _guarded(build: Callable[[], _T], fallback: _T) -> _T:
