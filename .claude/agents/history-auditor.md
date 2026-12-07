@@ -71,7 +71,7 @@ from itertools import pairwise
 from pathlib import Path
 
 from deltadewa.analysis.realized_carry import (
-    _origin_breaks,
+    cost_since_inception,
     realized_carry,
     reconcile_book,
 )
@@ -189,11 +189,12 @@ for a, b in pairwise(history.marks):
         flags += ["BASIS-CHANGE", "NOT"]
         notes.append(str(exc))
     else:
-        if _origin_breaks(a, b):
+        if carry.repricings:
             flags.append("BASIS-CHANGE")
+            notes += [r.describe() for r in carry.repricings]
         if carry.breaks:
             flags.append("NOT")
-            notes += carry.breaks
+            notes += [b.text for b in carry.breaks]
         if abs(mine - carry.net) > 0.005:
             flags.append("REPLAY DISAGREES")
             notes.append(f"replay {mine:.2f}, realized_carry {carry.net:.2f}")
@@ -216,6 +217,13 @@ for a, b in pairwise(history.marks):
         print(f"    {note}")
 if len(history.marks) < 2:
     print("fewer than two marks: no period to check")
+else:
+    cost = cost_since_inception(history)
+    print(
+        f"since inception ({cost.status.value}): "
+        f"gross {cost.carry.gross:,.2f}, net {cost.carry.net:,.2f}, "
+        f"{cost.carry.days} days, {len(cost.repricings)} re-pricing(s)"
+    )
 
 print("\n== WEEKLY SNAPSHOTS")
 snapshots = []

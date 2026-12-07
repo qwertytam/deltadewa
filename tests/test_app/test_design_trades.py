@@ -1062,4 +1062,4 @@ class TestDigestSectionFourReconciles:
 
         assert section.inception is not None
         assert not section.inception.reconcilable
-        assert any("DELETE" in reason for reason in section.inception.breaks)
+        assert any("DELETE" in b.text for b in section.inception.breaks)

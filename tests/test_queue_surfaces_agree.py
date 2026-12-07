@@ -13,7 +13,7 @@ surface starts building its own, or reading the history differently.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -45,10 +45,10 @@ from tests.feed_fixtures import (
     make_provider,
     write_book,
 )
+from tests.history_builders import leg, mark
 from tests.layout_helpers import collect_text
 
 if TYPE_CHECKING:
-    from datetime import date
     from pathlib import Path
 
     from dash.development.base_component import Component
@@ -241,6 +241,56 @@ class TestTheFiveNumbersAgree:
 
         assert sentence.startswith("IPS compliance")
         assert sentence in seen.digest
+
+
+def _page_details(page: Component) -> dict[str, list[str]]:
+    """Return the sentences a page printed under a headline number."""
+    found: dict[str, list[str]] = {}
+    for node in _walk(page):
+        props = getattr(node, "to_plotly_json", dict)().get("props", {})
+        if "data-detail" in props:
+            _label, *lines = node.children
+            found[props["data-detail"]] = [line.children for line in lines]
+    return found
+
+
+class TestTheRealizedCostAgrees:
+    """9d.4: one figure on /monitor, in the digest's section 1 and section 4."""
+
+    def test_every_surface_prints_the_one_reading(self, tmp_path: Path) -> None:
+        write_book(tmp_path)
+        store = load_state(
+            tmp_path,
+            feed_ips(tmp_path),
+            make_provider(),
+        ).history
+        assert store is not None
+        store.append_mark(
+            mark(
+                date(2026, 11, 7),
+                (leg("a", 10, 10.0, origin="FILL"),),
+                is_opening=True,
+            ),
+        )
+        store.append_mark(
+            mark(date(2026, 11, 14), (leg("a", 10, 8.0, origin="FETCHED"),)),
+        )
+
+        seen = _Seen(tmp_path, make_provider())
+        number = next(n for n in seen.numbers if n.key == "realized-cost")
+
+        assert number.value == "$2,000"
+        assert _page_numbers(seen.monitor)["realized-cost"] == number.value
+        assert _page_details(seen.monitor)["realized-cost"] == list(
+            number.detail,
+        )
+        assert number.detail
+        assert f"| {number.label} | {number.value} |" in seen.digest
+        assert f"Realized carry since 2026-11-07, gross | {number.value}" in (
+            seen.digest
+        )
+        for line in number.detail:
+            assert line in seen.digest
 
 
 class TestAFeedDown:

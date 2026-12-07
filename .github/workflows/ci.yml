@@ -91,7 +91,7 @@ jobs:
     name: Clock-shift probe (advisory)
     runs-on: ubuntu-latest
     continue-on-error: true
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v6

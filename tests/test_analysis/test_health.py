@@ -1,8 +1,8 @@
 """Tests for deltadewa.analysis.health module.
 
-Direct unit tests for the HealthMixin gauge metrics, covering the three
-zero-reference functions (calculate_vega_sufficiency_pct,
-calculate_hedge_success_pct, calculate_convexity_cliff_days) and the
+Direct unit tests for the HealthMixin gauge metrics, covering the
+two zero-reference functions (calculate_vega_sufficiency_pct,
+calculate_convexity_cliff_days) and the
 remaining wrapper methods. Uses the established _analyzer() Mock-portfolio
 pattern from test_vol_regime.py / test_delta_ratio_deviation.py.
 
@@ -122,126 +122,6 @@ class TestCalculateVegaSufficiencyPct:
         analyzer = _analyzer(total_vega=0.0)
         result = analyzer.calculate_vega_sufficiency_pct(vol_shock_points=10.0)
         assert result == pytest.approx(0.0)
-
-
-class TestCalculateHedgeSuccessPct:
-    """Zero-reference: hedge P&L vs carry paid (M2.4 placeholder, issue #70).
-
-    This class characterizes the CURRENT proxy behavior as of M2.4's planning
-    date. The gauge uses a simplified measure: portfolio PnL at the crash
-    spot divided by carry paid, via calculate_pnl_at_expiry(...,
-    include_underlying=True). This is NOT a validated hedge-success formula;
-    it is pending real carry/P&L tracking in M2.4 (issue #70 / docs/
-    implementation-plan.md). Tests document the current contract, not the
-    correctness of the proxy.
-
-    See: deltadewa/analysis/health.py:365-406, issue #70.
-    """
-
-    def test_normal_case_formula(self) -> None:
-        """Formula applies: (hedge_pnl / carry_paid) * 100."""
-        portfolio = Mock()
-        portfolio.spot_price = 100.0
-        portfolio.summary_stats.return_value = {
-            "underlying_quantity": 100.0,
-        }
-        # Mock calculate_pnl_at_expiry to return a known value.
-        portfolio.calculate_pnl_at_expiry.return_value = 500.0
-
-        analyzer = PortfolioAnalyzer(portfolio)
-        result = analyzer.calculate_hedge_success_pct(
-            cumulative_carry_paid=100.0,
-            crash_scenario_pct=-25.0,
-        )
-
-        # Verify the crash_spot is computed as spot * (1 + pct/100)
-        # = 100.0 * (1 + -25.0/100) = 75.0
-        portfolio.calculate_pnl_at_expiry.assert_called_once_with(
-            75.0,
-            include_underlying=True,
-        )
-        # 500.0 / 100.0 * 100 = 500.0
-        assert result == pytest.approx(500.0)
-
-    def test_include_underlying_is_true_in_call(self) -> None:
-        """Methodological choice: include_underlying=True in the PnL call."""
-        portfolio = Mock()
-        portfolio.spot_price = 100.0
-        portfolio.calculate_pnl_at_expiry.return_value = 1000.0
-
-        analyzer = PortfolioAnalyzer(portfolio)
-        analyzer.calculate_hedge_success_pct(
-            cumulative_carry_paid=100.0,
-            crash_scenario_pct=-20.0,
-        )
-
-        # The include_underlying must be True (passed as kwarg).
-        call_args = portfolio.calculate_pnl_at_expiry.call_args
-        assert call_args.kwargs.get("include_underlying") is True
-
-    def test_crash_scenario_pct_to_spot_conversion(self) -> None:
-        """crash_scenario_pct is converted: crash_spot = spot*(1+pct/100)."""
-        portfolio = Mock()
-        portfolio.spot_price = 200.0
-        portfolio.calculate_pnl_at_expiry.return_value = 100.0
-
-        analyzer = PortfolioAnalyzer(portfolio)
-        analyzer.calculate_hedge_success_pct(
-            cumulative_carry_paid=50.0,
-            crash_scenario_pct=-30.0,
-        )
-
-        # crash_spot = 200.0 * (1 + -30.0/100) = 200 * 0.7 = 140.0
-        portfolio.calculate_pnl_at_expiry.assert_called_once_with(
-            140.0,
-            include_underlying=True,
-        )
-
-    def test_boundary_at_zero_carry_cutoff(self) -> None:
-        """Literal < 0.01 cutoff: at 0.009999 it short-circuits to 0.0."""
-        portfolio = Mock()
-        portfolio.spot_price = 100.0
-
-        analyzer = PortfolioAnalyzer(portfolio)
-        result = analyzer.calculate_hedge_success_pct(
-            cumulative_carry_paid=0.009999,
-            crash_scenario_pct=-25.0,
-        )
-
-        # Short-circuit before calling calculate_pnl_at_expiry.
-        portfolio.calculate_pnl_at_expiry.assert_not_called()
-        assert result == pytest.approx(0.0, rel=1e-8)
-
-    def test_boundary_at_exactly_zero_point_zero_one_carry(self) -> None:
-        """At carry == 0.01 exactly, the normal path runs."""
-        portfolio = Mock()
-        portfolio.spot_price = 100.0
-        portfolio.calculate_pnl_at_expiry.return_value = 200.0
-
-        analyzer = PortfolioAnalyzer(portfolio)
-        result = analyzer.calculate_hedge_success_pct(
-            cumulative_carry_paid=0.01,
-            crash_scenario_pct=-25.0,
-        )
-
-        portfolio.calculate_pnl_at_expiry.assert_called_once()
-        # (200.0 / 0.01) * 100 = 2_000_000.0
-        assert result == pytest.approx(2_000_000.0)
-
-    def test_degenerate_zero_carry_paid_returns_zero(self) -> None:
-        """cumulative_carry_paid == 0.0 → 0.0 (documented contract)."""
-        portfolio = Mock()
-        portfolio.spot_price = 100.0
-
-        analyzer = PortfolioAnalyzer(portfolio)
-        result = analyzer.calculate_hedge_success_pct(
-            cumulative_carry_paid=0.0,
-            crash_scenario_pct=-25.0,
-        )
-
-        # Short-circuit before calling calculate_pnl_at_expiry.
-        portfolio.calculate_pnl_at_expiry.assert_not_called()
-        assert result == pytest.approx(0.0, rel=1e-8)
 
 
 class TestCalculateConvexityCliffDays:

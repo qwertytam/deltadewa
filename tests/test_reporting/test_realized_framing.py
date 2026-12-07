@@ -8,15 +8,21 @@ support (no figure from one mark, no start date it does not have).
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
+from deltadewa.analysis.history_health import (
+    HistoryCondition,
+    HistoryFinding,
+    HistoryHealth,
+)
 from deltadewa.portfolio.history import (
     CloseReason,
     FillKind,
     PositionHistory,
 )
+from deltadewa.reporting.program_cost import CLEAN_SPAN
 from deltadewa.reporting.program_report import (
     RealizedCarrySection,
     RealizedStatus,
@@ -249,8 +255,8 @@ class TestRows:
         assert gross.startswith("$10,500 (")
         assert rows["Before-hedge return since 2026-11-07"] == "-10.00%"
 
-    def test_breaks_are_listed_then_counted(self) -> None:
-        """More than five reasons: five named, the rest counted."""
+    def test_every_reason_is_listed_grouped_by_kind(self) -> None:
+        """Seven reasons: all seven named under one heading, none counted."""
         opens = tuple(
             fill(FillKind.OPEN, f"x{i}", 1, 1.0, day=D1, fees=None)
             for i in range(7)
@@ -270,8 +276,9 @@ class TestRows:
             ),
         )
         assert any("(7 reason(s))" in note for note in notes)
-        assert sum(note.startswith("- OPEN") for note in notes) == 5
-        assert any("and 2 more" in note for note in notes)
+        assert "A price or fee not captured (7):" in notes
+        assert sum(note.startswith("- OPEN") for note in notes) == 7
+        assert not any("more" in note for note in notes)
 
     def test_a_break_only_the_latest_period_has_is_named(self) -> None:
         """Found auditing the trade forms (#446): the digest read clean.
@@ -369,3 +376,235 @@ class TestRows:
             "The position history could not be read: events.jsonl:3: malformed",
             "This week: no mark taken — the mark step failed: boom.",
         ]
+
+
+def _section_notes(
+    history: PositionHistory,
+    *,
+    health: HistoryHealth | None = None,
+    budget_pct: float | None = 1.0,
+) -> tuple[dict[str, str], list[str]]:
+    section = build_realized_carry_section(
+        history,
+        feed_down_after_sessions=3,
+        budget_pct=budget_pct,
+        health=health,
+    )
+    rows, notes = realized_framing_rows(_framing(section))
+    return dict(rows), notes
+
+
+def _two_marks(
+    *,
+    sessions_behind: int | None = None,
+    start_origin: str = "FETCHED",
+    end_origin: str = "FETCHED",
+    end: date = D1,
+) -> PositionHistory:
+    return PositionHistory(
+        marks=(
+            mark(
+                D0,
+                (leg("a", 10, 10.0, origin=start_origin),),
+                is_opening=True,
+            ),
+            mark(
+                end,
+                (leg("a", 10, 9.5, origin=end_origin),),
+                sessions_behind=sessions_behind,
+            ),
+        ),
+    )
+
+
+class TestAClosingMarkThatIsNotFromToday:
+    """The closing mark's age is said whenever it is not zero (#488)."""
+
+    def test_one_session_old_is_said_inside_the_limit(self) -> None:
+        _, notes = _section_notes(_two_marks(sessions_behind=2))
+
+        assert f"The {D1} mark was priced on a close 2 sessions old." in notes
+
+    def test_a_close_from_the_session_itself_says_nothing(self) -> None:
+        _, notes = _section_notes(_two_marks(sessions_behind=0))
+
+        assert not any("priced on a close" in n for n in notes)
+
+
+class TestTheCleanLine:
+    """#488: a span that ties says so, and only when it was checked."""
+
+    def test_it_is_said_when_the_history_was_checked_and_ties(self) -> None:
+        _, notes = _section_notes(
+            _two_marks(),
+            health=HistoryHealth(findings=()),
+        )
+
+        assert CLEAN_SPAN in notes
+
+    def test_it_is_not_said_when_the_lots_were_not_checked(self) -> None:
+        _, notes = _section_notes(_two_marks(), health=None)
+
+        assert CLEAN_SPAN not in notes
+        assert "The lots held were not checked against the history." in notes
+
+    def test_a_lot_the_history_cannot_explain_is_listed_not_cleaned(
+        self,
+    ) -> None:
+        """A kept-and-flagged change is a §4 problem, not reconcilable."""
+        finding = HistoryFinding(
+            HistoryCondition.UNEXPLAINED,
+            "2026-11-14 mark: lot x1 — the history implies 0 contracts",
+        )
+
+        _, notes = _section_notes(
+            _two_marks(),
+            health=HistoryHealth(findings=(finding,)),
+        )
+
+        assert CLEAN_SPAN not in notes
+        assert any(finding.detail in n for n in notes)
+
+    @pytest.mark.parametrize(
+        "condition",
+        [
+            HistoryCondition.LOST,
+            HistoryCondition.UNREADABLE,
+            HistoryCondition.DUPLICATE,
+        ],
+    )
+    def test_a_damaged_history_is_not_called_clean(
+        self,
+        condition: HistoryCondition,
+    ) -> None:
+        health = HistoryHealth(findings=(HistoryFinding(condition, "x"),))
+
+        _, notes = _section_notes(_two_marks(), health=health)
+
+        assert CLEAN_SPAN not in notes
+
+    def test_a_break_in_the_span_is_not_called_clean(self) -> None:
+        _, notes = _section_notes(
+            _three_marks(fees=None),
+            health=HistoryHealth(findings=()),
+        )
+
+        assert CLEAN_SPAN not in notes
+
+    def test_a_repricing_does_not_stop_it_and_is_named_beside_it(self) -> None:
+        _, notes = _section_notes(
+            _two_marks(start_origin="FILL", end_origin="FETCHED"),
+            health=HistoryHealth(findings=()),
+        )
+
+        assert CLEAN_SPAN in notes
+        assert any("1 re-pricing(s) in this span" in n for n in notes)
+        assert any("its IV changed source" in n for n in notes)
+
+
+class TestTheGaugeBeforeAndAfterAYear:
+    """#447: realized carry beside the budget, ungraded until a year."""
+
+    def test_a_few_weeks_are_not_read_against_an_annual_budget(self) -> None:
+        _, notes = _section_notes(_two_marks())
+
+        (gauge,) = [n for n in notes if n.startswith("Against the")]
+        assert "not graded yet" in gauge
+        assert "7 days" in gauge
+        assert "the budget's one grade" in gauge
+
+    def test_after_a_year_it_reads_within_or_over(self) -> None:
+        year = D0 + timedelta(days=365)
+
+        _, within = _section_notes(_two_marks(end=year), budget_pct=1.0)
+        _, over = _section_notes(_two_marks(end=year), budget_pct=0.001)
+
+        assert any(n.startswith("Against the 1.00% annual") for n in within)
+        assert any(": within it." in n for n in within)
+        assert any(": over it." in n for n in over)
+
+    def test_an_unreconciled_year_is_not_graded(self) -> None:
+        year = D0 + timedelta(days=365)
+        history = PositionHistory(
+            recorded_fills=(
+                fill(FillKind.OPEN, "b", 1, 1.0, day=D1, fees=None),
+            ),
+            marks=(
+                mark(D0, (leg("a", 10, 10.0),), is_opening=True),
+                mark(year, (leg("a", 10, 9.5), leg("b", 1, 1.0))),
+            ),
+        )
+
+        _, notes = _section_notes(history)
+
+        assert any(
+            "not graded, because the figure is not reconciled" in n
+            for n in notes
+        )
+
+    def test_without_a_policy_there_is_no_gauge_sentence(self) -> None:
+        _, notes = _section_notes(_two_marks(), budget_pct=None)
+
+        assert not any(n.startswith("Against the") for n in notes)
+
+
+class TestEveryRepricingIsListed:
+    def test_a_flip_and_back_is_two_lines_beside_the_figure(self) -> None:
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0, origin="FILL"),), is_opening=True),
+                mark(D1, (leg("a", 10, 9.0, origin="FETCHED"),)),
+                mark(D2, (leg("a", 10, 8.0, origin="FILL"),)),
+            ),
+        )
+
+        _, notes = _section_notes(history)
+
+        assert any("2 re-pricing(s) in this span" in n for n in notes)
+        assert sum("its IV changed source" in n for n in notes) == 2
+
+
+class TestAPeriodInsideTheSpan:
+    """A re-dated fill leaves the span tied and one of its periods not."""
+
+    @staticmethod
+    def _history() -> PositionHistory:
+        late = fill(
+            FillKind.OPEN,
+            "b",
+            5,
+            4.0,
+            day=date(2026, 11, 10),
+            fees=0.0,
+            recorded_at=at(date(2026, 11, 15), 6),
+        )
+        d3 = D2 + timedelta(days=7)
+        return PositionHistory(
+            recorded_fills=(late,),
+            marks=(
+                mark(D0, is_opening=True),
+                mark(D1, (leg("b", 5, 4.0),)),
+                mark(D2, (leg("b", 5, 3.5),)),
+                mark(d3, (leg("b", 5, 3.0),)),
+            ),
+        )
+
+    def test_it_is_named_and_the_clean_line_is_not_said(self) -> None:
+        _, notes = _section_notes(
+            self._history(),
+            health=HistoryHealth(findings=()),
+        )
+
+        assert any(n.startswith("From 2026-11-07 to 2026-11-14") for n in notes)
+        assert CLEAN_SPAN not in notes
+
+
+class TestADamagedHistory:
+    def test_it_is_said_and_pointed_at_the_queue(self) -> None:
+        health = HistoryHealth(
+            findings=(HistoryFinding(HistoryCondition.LOST, "x"),),
+        )
+
+        _, notes = _section_notes(_two_marks(), health=health)
+
+        assert any("found damage to the history files" in n for n in notes)

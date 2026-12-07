@@ -1514,6 +1514,19 @@ fieldset.trade-leg {
   color: #555;
 }
 
+/* What a number goes on to say: its gauge sentence, its re-pricings (9d.4). */
+.headline-detail {
+  margin-top: 12px;
+  break-inside: avoid;
+}
+
+.headline-detail__label {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #555;
+}
+
 /* A printout shows every section, closed or not (9c.5): collapsed panels
  * would otherwise print as headings alone. ::details-content is the part of
  * a disclosure that is hidden while it is closed. */

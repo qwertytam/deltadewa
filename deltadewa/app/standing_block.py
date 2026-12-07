@@ -18,9 +18,13 @@ if TYPE_CHECKING:
 __all__ = ["five_numbers"]
 
 
-def _data_key(number: HeadlineNumber) -> dict[str, Any]:
+def _data_key(
+    number: HeadlineNumber,
+    *,
+    name: str = "data-number",
+) -> dict[str, Any]:
     """Name the figure in the markup, for a test to read it by."""
-    return {"data-number": number.key}
+    return {name: number.key}
 
 
 def five_numbers(
@@ -29,6 +33,9 @@ def five_numbers(
     stale_mark: str | None = None,
 ) -> html.Div:
     """Return the five figures, each with what it is and what qualifies it.
+
+    A number that goes on to say more (the realized cost's gauge sentence and
+    its re-pricings) has those sentences under the grid, headed by its label.
 
     With *stale_mark*, the line the strip and the queue carry stands over the
     figures too: they are read on the same old prices.
@@ -51,14 +58,28 @@ def five_numbers(
         ],
         className="headline-numbers",
     )
+    details = [
+        html.Div(
+            [html.P(number.label, className="headline-detail__label")]
+            + [
+                html.P(line, className="plain-language")
+                for line in number.detail
+            ],
+            className="headline-detail",
+            **_data_key(number, name="data-detail"),
+        )
+        for number in numbers
+        if number.detail
+    ]
+    body = html.Div([grid, *details])
     if stale_mark is None:
-        return grid
+        return body
     return html.Div(
         [
             html.P(
                 f"These figures are read {stale_mark}.",
                 className="env-verdict env-verdict--warn",
             ),
-            grid,
+            body,
         ],
     )
