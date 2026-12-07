@@ -2774,14 +2774,14 @@ partner's run here, in words and never as a figure from the book:
 
 ---
 
-## Batch 9d — what the program cost (proposed)
+## Batch 9d — what the program cost
 
-**Status: 9d.3 and 9d.4 built** (branches `feat/9d3-history-health`,
-`feat/cost-since-inception`). Review #4 put 9d last on the path:
-the trade forms, then history health, then cost since inception. Part IX
-says that question decides whether a family keeps hedging. The trade forms
-shipped first, as "9d.1" (above). This batch's steps are 9d.1 orient (a
-session report, not tracked), 9d.2 this note, 9d.3 and 9d.4.
+**Status: done.** 9d.3 (history health, #601) and 9d.4 (cost since inception,
+#604) are merged, and both shipped in 4.0.0 (#611). Review #4 put 9d last on
+the path: the trade forms, then history health, then cost since inception.
+Part IX says that question decides whether a family keeps hedging. The trade
+forms shipped first, as "9d.1" (above). This batch's steps are 9d.1 orient
+(a session report, not tracked), 9d.2 this note, 9d.3 and 9d.4.
 
 The orient's code findings, so they are not re-derived: realized carry has one
 arithmetic (`realized_carry`), but `/monitor`, digest §1 and §4 each gate it
@@ -3122,6 +3122,30 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 - **9d.4:** `cost_since_inception`; `cost_lines`; the headline and §4
   rewired; §4's additions; the gauge; delete `calculate_hedge_success_pct`;
   `docs/part-x-coverage.md`, CHANGELOG, the two auditors.
+
+---
+
+## Batch 9e — the cold-read bar (proposed)
+
+**Status: proposed, not started.** Its target is #558: the quarterly operator
+design's cold-read bar (B10) is not met. The CU-5 re-read ("Cold read (CU-5)",
+under Batch 9c) still had guessed and stuck readings, and the fixes made after
+it have not been re-read.
+
+The issues it covers, all about what a reader is told:
+
+- **#583:** two urgencies for one reading.
+- **#584:** figures with no units or basis.
+- **#585:** no figures for the later expiry a time-triggered roll needs.
+- **#592:** ON BREACH does not say what the roll waits on.
+- **#593:** the action queue says each breach more than once.
+- **#594:** one date format, through one function.
+
+Also open under #558: the dividend-yield check needs a figure published outside
+the program, so either the checklist changes or B10 is amended; and the partner
+test has not been run.
+
+Steps are not yet split. **9e.6 is after the roll.**
 
 ---
 

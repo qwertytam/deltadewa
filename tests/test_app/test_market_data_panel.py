@@ -7,7 +7,6 @@ a figure the book is not priced on.
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
@@ -30,6 +29,7 @@ from tests.feed_fixtures import (
     book_record,
     fed_chain,
     feed_ips,
+    instant_past_the_feed_limit,
     leg_expiry,
     load_state,
     make_provider,
@@ -195,7 +195,7 @@ class TestAProcessNotRestarted:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         state = _state(tmp_path)
-        later = program_now() + timedelta(days=10)
+        later = instant_past_the_feed_limit()
         monkeypatch.setattr(
             "tests.test_app.test_market_data_panel.program_now",
             lambda *_args: later,
