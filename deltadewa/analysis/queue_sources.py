@@ -54,6 +54,7 @@ from deltadewa.analysis.runs import (
     describe_weeks,
     roll_key,
 )
+from deltadewa.constants import OptionType
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.breach_escalation import BreachStanding
     from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.analysis.decision_matrix import DecisionResult
+    from deltadewa.analysis.health import ConvexityCliff
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
     from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.monetization import MonetizationPlan
@@ -1423,8 +1425,17 @@ def expiry_items(
 # ── Cliff and triggers ───────────────────────────────────────────────────
 
 
+def cliff_keys(cliff: ConvexityCliff | None) -> frozenset[str]:
+    """Return the roll items the runway is measured from."""
+    if cliff is None:
+        return frozenset()
+    return frozenset(
+        roll_key(leg.structure_id, leg.position_id) for leg in cliff.nearest
+    )
+
+
 def cliff_items(
-    days: int | None,
+    cliff: ConvexityCliff | None,
     convexity: IpsConvexity,
     *,
     as_of: date,
@@ -1437,11 +1448,16 @@ def cliff_items(
     the date the runway ends.
     """
     if (
-        days is None
-        or days == NO_LONG_PUTS_CLIFF_DAYS
-        or days > convexity.cliff_review_days
+        cliff is None
+        or cliff.days == NO_LONG_PUTS_CLIFF_DAYS
+        or cliff.days > convexity.cliff_review_days
     ):
         return []
+    days = cliff.days
+    names = " and ".join(
+        leg_name(leg.quantity, OptionType.PUT, leg.strike, leg.expiry)
+        for leg in cliff.nearest
+    )
     if days == 0:
         # The reading clamps at zero once a long put is inside the window, so
         # zero means "already there", not "arrives today".
@@ -1450,12 +1466,13 @@ def cliff_items(
                 key="cliff:runway",
                 level=Level.LOOK,
                 what=(
-                    "Plan the roll: the nearest long put is already inside "
-                    "its high-gamma window"
+                    f"Plan the roll: the {names} is already inside its "
+                    "high-gamma window"
                 ),
                 why=(
-                    "Inside that window its convexity decays quickly, so "
-                    "every day held costs more of it."
+                    "It is the nearest long put. Inside that window its "
+                    "convexity decays quickly, so every day held costs more "
+                    "of it."
                 ),
                 by=None,
                 since=None,
@@ -1468,17 +1485,18 @@ def cliff_items(
                 where=Where.CONVEXITY_CLIFF,
             ),
         ]
-    cliff = as_of + timedelta(days=days)
+    entry = as_of + timedelta(days=days)
     return [
         ActionItem(
             key="cliff:runway",
             level=Level.LOOK,
             what=f"Plan the roll before the cliff: runway {days} days",
             why=(
-                f"The nearest long put enters its high-gamma window on "
-                f"{cliff.isoformat()}, where its convexity decays quickly."
+                f"The {names}, the nearest long put, enters its high-gamma "
+                f"window on {entry.isoformat()}, where its convexity decays "
+                "quickly."
             ),
-            by=cliff,
+            by=entry,
             since=None,
             weeks=None,
             how=(

@@ -19,6 +19,7 @@ from deltadewa.analysis.compliance import (
     IpsComplianceRow,
     IpsComplianceSection,
 )
+from deltadewa.analysis.health import CliffLeg, ConvexityCliff
 from deltadewa.analysis.market_environment import DataQuality
 from deltadewa.analysis.pricing_resolution import FeedAlarm
 from deltadewa.analysis.provenance import ProvenanceLedger
@@ -87,6 +88,23 @@ def compliance(*rows: IpsComplianceRow) -> IpsComplianceSection:
     return IpsComplianceSection(
         rows=rows,
         all_pass=all(r.passes is True for r in rows),
+    )
+
+
+def cliff_of(days: int, *position_ids: str) -> ConvexityCliff:
+    """A convexity runway measured from the named (invented) long puts."""
+    return ConvexityCliff(
+        days=days,
+        nearest=tuple(
+            CliffLeg(
+                position_id=position_id,
+                structure_id=None,
+                quantity=10,
+                strike=4000.0,
+                expiry=date(2027, 1, 15),
+            )
+            for position_id in position_ids or ("far-from-any-roll",)
+        ),
     )
 
 

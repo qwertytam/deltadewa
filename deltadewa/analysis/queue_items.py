@@ -29,6 +29,7 @@ if TYPE_CHECKING:
         IpsComplianceSection,
     )
     from deltadewa.analysis.decision_matrix import DecisionResult
+    from deltadewa.analysis.health import ConvexityCliff
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
     from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.monetization import MonetizationPlan
@@ -184,8 +185,7 @@ class QueueInputs:
         roll_records: One roll status per priced leg.
         triggers: The hedge rebalance triggers, or ``None`` if unpriced.
         monetization: The advisory monetization plan, or ``None``.
-        cliff_days: Days until the nearest long put enters its high-gamma
-            window, or ``None`` when the book holds no long put.
+        cliff: The convexity runway and the long puts it is measured from.
         history: Every weekly snapshot written so far.
         review_log: The recorded reviews and breach decisions, or ``None``
             when this program keeps none or they cannot be read.
@@ -203,7 +203,7 @@ class QueueInputs:
     roll_records: Sequence[RollStatusRecord] = ()
     triggers: HedgeTriggerSet | None = None
     monetization: MonetizationPlan | None = None
-    cliff_days: int | None = None
+    cliff: ConvexityCliff | None = None
     history: Sequence[SnapshotRecord] = ()
     review_log: ReviewLog | None = None
     review_log_error: str | None = None

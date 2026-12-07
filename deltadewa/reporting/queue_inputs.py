@@ -160,8 +160,9 @@ def _inputs(
             HedgeTriggerThresholds.from_ips(ips_config.triggers),
         ),
         monetization=plan,
-        cliff_days=PortfolioAnalyzer(portfolio).calculate_convexity_cliff_days(
+        cliff=PortfolioAnalyzer(portfolio).calculate_convexity_cliff(
             ips_config.convexity.cliff_threshold_days,
+            as_of=as_of,
         ),
         history=history,
         review_log=log,

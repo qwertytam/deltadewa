@@ -34,6 +34,10 @@ history for that record instead.
   expired leg is neither the one the roll is built around nor part of the cost,
   and the Roll plan says to settle it first. Each long leg's row shows its own
   target strike.
+- **The queue's convexity runway belongs to a named put** (#576). It folds
+  into a roll item only when that item holds the put it was measured from, and
+  otherwise stands alone and names it. A put that has expired and not been
+  settled is no longer measured from.
 
 ## [4.0.0] - 2026-12-06
 

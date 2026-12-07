@@ -49,6 +49,7 @@ from tests.queue_helpers import (
     CARRY,
     CONVEXITY,
     VEGA,
+    cliff_of,
     feed_down,
     ledger,
     queue_of,
@@ -281,7 +282,7 @@ class TestEachSource:
         assert item.since == date(2026, 8, 2)
 
     def test_a_short_cliff_runway_is_worth_a_look_with_its_date(self) -> None:
-        queue = _q(cliff_days=60)
+        queue = _q(cliff=cliff_of(60))
 
         item = _by_key(queue)["cliff:runway"]
         assert item.level is Level.LOOK
@@ -296,7 +297,9 @@ class TestEachSource:
         ],
     )
     def test_no_runway_to_speak_of_has_no_item(self, days: int | None) -> None:
-        assert _q(cliff_days=days).items == ()
+        cliff = None if days is None else cliff_of(days)
+
+        assert _q(cliff=cliff).items == ()
 
     def test_a_delta_or_gamma_action_is_worth_a_look(self) -> None:
         reading = HedgeTriggerReason("Gamma drift", TriggerStatus.ACTION, "why")
@@ -386,14 +389,34 @@ class TestDedup:
     def test_a_cliff_already_covered_by_a_due_roll_becomes_its_reason(
         self,
     ) -> None:
-        queue = _q(records=[_roll_record(RollVerdict.ROLL)], cliff_days=10)
+        record = _roll_record(RollVerdict.ROLL)
+
+        queue = _q(
+            records=[record],
+            cliff=cliff_of(10, record.position.position_id),
+        )
 
         assert "cliff:runway" not in _keys(queue)
         (item,) = [i for i in queue.items if i.source is ItemSource.ROLL]
         assert "convexity cliff" in item.why or "runway 10 days" in item.why
 
+    def test_another_legs_roll_does_not_take_the_cliff(self) -> None:
+        """#576: the runway belongs to the leg it was measured from."""
+        queue = _q(
+            records=[_roll_record(RollVerdict.ROLL)],
+            cliff=cliff_of(10, "some-other-leg"),
+        )
+
+        assert "cliff:runway" in _keys(queue)
+        (item,) = [i for i in queue.items if i.source is ItemSource.ROLL]
+        assert "runway" not in item.why
+
     def test_a_cliff_with_no_roll_due_stays(self) -> None:
-        queue = _q(records=[_roll_record(RollVerdict.HOLD)], cliff_days=10)
+        record = _roll_record(RollVerdict.HOLD)
+        queue = _q(
+            records=[record],
+            cliff=cliff_of(10, record.position.position_id),
+        )
 
         assert "cliff:runway" in _keys(queue)
 
@@ -539,7 +562,7 @@ class TestWhatTheAuditsFound:
     def test_a_cliff_inside_the_window_says_already_not_runway_zero(
         self,
     ) -> None:
-        item = _by_key(_q(cliff_days=0))["cliff:runway"]
+        item = _by_key(_q(cliff=cliff_of(0)))["cliff:runway"]
 
         assert "already inside" in item.what
         assert "runway" not in item.what
@@ -561,7 +584,7 @@ class TestWhatTheAuditsFound:
 
         from deltadewa.analysis.action_queue import _fold_cliff
 
-        _fold_cliff(merged)
+        _fold_cliff(merged, frozenset({"roll:a"}))
 
         assert "cliff:runway" in merged
         assert merged["roll:a"] == deferred
@@ -583,7 +606,7 @@ class TestWhatTheAuditsFound:
 
         from deltadewa.analysis.action_queue import _fold_cliff
 
-        _fold_cliff(merged)
+        _fold_cliff(merged, frozenset({"roll:a"}))
 
         assert "cliff:runway" not in merged
         assert "cliff" in merged["roll:a"].why.lower() or "runway" in (
