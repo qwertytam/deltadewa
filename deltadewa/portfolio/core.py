@@ -16,8 +16,10 @@ from deltadewa.portfolio.vol_quote import NoSurfaceError
 from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from datetime import date
 
+    from deltadewa.analysis.pricing_resolution import InputOrigin
     from deltadewa.portfolio._protocols import _PortfolioProtocol
     from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.vol_quote import VolQuote, VolSource
@@ -143,6 +145,9 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
         # ``positions``, so every book-level graded figure must say it is
         # unmeasured while this is non-empty.
         self.unpriced_legs: tuple[LegRecord, ...] = ()
+        # Where each held lot's price came from, by position id. Set with the
+        # prices; empty for a book built by hand.
+        self.leg_origins: Mapping[str, InputOrigin] = {}
         self._monte_carlo_results: dict[str, Any] | None = None
 
         # Monte Carlo staleness tracking
@@ -634,6 +639,24 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
             maturity=day,
             option_type=option_type,
         )
+
+    def standard_expiries(self) -> tuple["date", ...]:
+        """Return the standard expiries the fetched chain lists.
+
+        Raises:
+            NoSurfaceError: No chain is cached.
+
+        """
+        if self.vol_source is None:
+            raise NoSurfaceError
+        return self.vol_source.standard_expiries()
+
+    @property
+    def chain_session(self) -> "date | None":
+        """The close candidates are priced from, ``None`` with no chain."""
+        if self.vol_source is None:
+            return None
+        return self.vol_source.session_date
 
     def clear_positions(self) -> None:
         """Clear all positions from the portfolio."""

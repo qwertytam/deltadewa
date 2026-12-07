@@ -99,4 +99,8 @@ def price_book(
         position.entry_date = leg.entry_date
         position.entry_premium = leg.entry_premium
     portfolio.unpriced_legs = tuple(unpriced)
+    portfolio.leg_origins = {
+        position_id: value.origin
+        for position_id, value in resolved.legs.items()
+    }
     return portfolio

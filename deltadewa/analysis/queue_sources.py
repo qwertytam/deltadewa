@@ -44,6 +44,8 @@ from deltadewa.analysis.roll_planner import (
     rally_review_unchecked,
     roll_by_day,
 )
+from deltadewa.analysis.roll_status import RollVerdict
+from deltadewa.analysis.roll_target import target_line
 from deltadewa.analysis.runs import (
     BREACH_MAY_BE_LONGER_NOTE,
     MAY_BE_LONGER_NOTE,
@@ -68,6 +70,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.roll_status import (
         RollStatusRecord,
     )
+    from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.analysis.runs import Run
     from deltadewa.ips_config import IpsConvexity, IpsTriggers
     from deltadewa.portfolio.position import OptionPosition
@@ -1212,6 +1215,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
     unplanned: Sequence[RollStatusRecord],
     run: Run | None,
     stale: bool,
+    how: str,
 ) -> ActionItem | None:
     """Return the item for a decided action, or ``None`` when it asks nothing.
 
@@ -1263,10 +1267,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
         unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
-        how=(
-            "Open the Roll plan for the target strike and the cost of "
-            "rolling, then place the roll on /design."
-        ),
+        how=how,
         source=ItemSource.ROLL,
         where=Where.ROLL_PLAN,
         stale=stale,
@@ -1307,6 +1308,37 @@ def _unplanned_item(
     )
 
 
+def _how_to_roll(
+    key: str,
+    legs: Sequence[RollStatusRecord],
+    targets: Mapping[str, RollTarget] | None,
+) -> str:
+    """Say what doing a roll looks like, with the later expiry's figures.
+
+    The figures are the Roll plan's own (:func:`~deltadewa.analysis.
+    roll_target.target_line`): nothing is priced or sized here.
+    """
+    target = None if targets is None else targets.get(key)
+    if target is not None:
+        return (
+            f"{target_line(target)} The Roll plan shows the carry; then "
+            "place the roll on /design."
+        )
+    flagged = any(
+        record.time_trigger.verdict in {RollVerdict.REVIEW, RollVerdict.ROLL}
+        for record in legs
+    )
+    if targets is None and flagged:
+        return (
+            "The later expiry's figures could not be worked out; see the log."
+            " Choose the expiry yourself, then place the roll on /design."
+        )
+    return (
+        "Open the Roll plan for the target strike and the cost of rolling, "
+        "then place the roll on /design."
+    )
+
+
 def roll_items(
     records: Sequence[RollStatusRecord],
     triggers: IpsTriggers,
@@ -1314,6 +1346,7 @@ def roll_items(
     *,
     runs: Mapping[str, Run],
     stale: bool,
+    targets: Mapping[str, RollTarget] | None,
 ) -> list[ActionItem]:
     """Return one item per structure that asks something of the reader.
 
@@ -1337,6 +1370,7 @@ def roll_items(
                 unplanned=unplanned,
                 run=runs.get(key),
                 stale=stale,
+                how=_how_to_roll(key, legs, targets),
             )
         )
         if item is None and unplanned:

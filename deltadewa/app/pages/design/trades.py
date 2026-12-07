@@ -779,35 +779,69 @@ def _leg_field(
     )
 
 
-def _strike_field(lot: LegRecord, target: float | None) -> Component:
+def _strike_field(
+    lot: LegRecord,
+    suggestion: te.LegSuggestion | None,
+) -> Component:
     """Ask for the new strike, showing the Roll plan's target if it has one.
 
     The field starts empty either way: the target is not a listed strike, and
     only what traded is recorded.
     """
     was = f"was {lot.strike_price:g}"
-    if target is None:
+    if suggestion is None:
         return _leg_field(lot, "strike", "New strike", placeholder=was)
+    target = suggestion.strike
+    keeps = (
+        " a re-strike at the held expiry,"
+        if suggestion.expiry is None and suggestion.no_expiry is None
+        else ""
+    )
     return _leg_field(
         lot,
         "strike",
         "New strike",
         placeholder=f"plan {target:,.0f} · {was}",
         hint=(
-            f"The Roll plan's target is about {target:,.0f} (a re-strike at "
-            "the held expiry, not a listed strike). Type the strike you "
+            f"The Roll plan's target is about {target:,.0f} ({keeps.strip()}"
+            f"{' ' if keeps else ''}not a listed strike). Type the strike you "
             "traded."
         ),
+    )
+
+
+def _maturity_field(
+    lot: LegRecord,
+    suggestion: te.LegSuggestion | None,
+) -> Component:
+    """Ask for the new maturity, naming the Roll plan's later expiry."""
+    hint: str | None = None
+    if suggestion is not None and suggestion.expiry is not None:
+        hint = (
+            "The Roll plan moves this roll out to "
+            f"{suggestion.expiry.isoformat()}. Pick the expiry you traded."
+        )
+    elif suggestion is not None and suggestion.no_expiry is not None:
+        hint = (
+            "The Roll plan moves this roll to a later expiry but names none: "
+            f"{suggestion.no_expiry}. Pick the expiry you traded."
+        )
+    return _field(
+        "New maturity",
+        dcc.DatePickerSingle(
+            id={"type": "roll-maturity", "lot": lot.position_id},
+        ),
+        hint,
     )
 
 
 def _suggested_strikes(
     state: ProgramState,
     legs: Sequence[LegRecord],
-) -> dict[str, float]:
+) -> dict[str, te.LegSuggestion]:
     """Return the plan's targets, or none: a suggestion never costs the form."""
     try:
-        return te.plan_strikes(state, legs)
+        return te.plan_suggestions(state, legs)
     except Exception:  # pylint: disable=broad-exception-caught
         _logger.exception("Could not read the Roll plan's target strikes")
         return {}
@@ -840,15 +874,7 @@ def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
                         "Close fees (enter 0 if none)",
                     ),
                     _strike_field(lot, targets.get(lot.position_id)),
-                    _field(
-                        "New maturity",
-                        dcc.DatePickerSingle(
-                            id={
-                                "type": "roll-maturity",
-                                "lot": lot.position_id,
-                            },
-                        ),
-                    ),
+                    _maturity_field(lot, targets.get(lot.position_id)),
                     _leg_field(
                         lot,
                         "quantity",

@@ -388,6 +388,16 @@ def time_trigger_phrase(
     return f"{days_to_maturity}d to maturity \u2014 {rule}"
 
 
+def time_window_days(triggers: IpsTriggers) -> float:
+    """Return the roll window in days: the time trigger's ROLL edge."""
+    return triggers.roll_at_months_remaining * const.CALENDAR_DAYS_PER_MONTH
+
+
+def review_edge_days(triggers: IpsTriggers) -> float:
+    """Return the days to maturity at which the time trigger reads REVIEW."""
+    return time_window_days(triggers) * triggers.roll_review_buffer
+
+
 def _time_trigger_verdict(
     days_to_maturity: int,
     roll_window_days: float,
@@ -842,9 +852,7 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
 
     triggers = ips_config.triggers
     convexity = ips_config.convexity
-    roll_window_days = (
-        triggers.roll_at_months_remaining * const.CALENDAR_DAYS_PER_MONTH
-    )
+    window_days = time_window_days(triggers)
 
     analyzer = PortfolioAnalyzer(portfolio)
     # Source the whole crash basis from the IPS so the roll trigger's convexity
@@ -892,7 +900,7 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
                     position=position,
                     moneyness=moneyness,
                     days_to_maturity=days_to_maturity,
-                    roll_window_days=roll_window_days,
+                    roll_window_days=window_days,
                     crash_convexity_pct=crash_convexity_pct,
                     leg_convexity_contribution_pct=None,
                     convexity_target_min_pct=convexity.target_min_pct,
@@ -909,7 +917,7 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
 
         time_trigger = _time_trigger_verdict(
             days_to_maturity,
-            roll_window_days,
+            window_days,
             triggers.roll_review_buffer,
         )
         convexity_trigger = _convexity_trigger_verdict(convexity_grading)
@@ -957,7 +965,7 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
                 position=position,
                 moneyness=moneyness,
                 days_to_maturity=days_to_maturity,
-                roll_window_days=roll_window_days,
+                roll_window_days=window_days,
                 crash_convexity_pct=crash_convexity_pct,
                 leg_convexity_contribution_pct=(
                     leg_convexity_contribution_pct(

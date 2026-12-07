@@ -1,6 +1,6 @@
 """Tests for deltadewa.analysis.roll_status."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -362,12 +362,19 @@ class TestEvaluateRollStatus:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """No stand-in: both roll builders carry the reason, not a figure."""
+        # The status table re-strikes at the held expiry; the plan moves this
+        # time roll out, and says why neither has a figure.
         self._patch_convexity(monkeypatch, 20.0)
         position = _make_position(days_to_maturity=10, entry_spot=100.0)
         portfolio = self._portfolio_with(position)
         ips = _make_ips_config(roll_at_months_remaining=1.0)
 
         class _Gap:
+            session_date = position.option.valuation_date.date()
+
+            def standard_expiries(self) -> tuple[date, ...]:
+                return (self.session_date + timedelta(days=548),)
+
             def vol_for(self, **_kwargs: object) -> VolQuote:
                 raise ChainGapError(100.0, position.option.maturity_date.date())
 
@@ -381,7 +388,9 @@ class TestEvaluateRollStatus:
         assert record.estimated_roll_up_cost is None
         assert record.roll_cost_gap == reason
         assert planned.roll_up_cost is None
-        assert planned.roll_cost_gap == reason
+        assert planned.time_target is not None
+        assert planned.time_target.net_cost is None
+        assert planned.time_target.gap == reason
 
     def test_valuation_date_moves_roll_verdict(
         self,

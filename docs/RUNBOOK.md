@@ -672,6 +672,29 @@ legs under its tag, and the **Roll plan** (Planning zone) shows one group for it
 with a netted cost. A structure with no long put gets a group in the Roll form
 but no recommendation or cost in the Roll plan; that is expected.
 
+**A time roll: read the later expiry's figures first.** When a leg's time
+trigger has flagged it (ROLL NOW, ROLL BY or DELAY, or a rally roll on a leg
+already near its window), the roll moves to a later expiry. The queue item, the
+digest and the **Roll plan** say the same figures:
+
+- **The expiry**: the standard monthly the chain lists nearest
+  `maturity_selection.entry_tenor_years`, inside the maintain range.
+- **The strikes**: the entry distance restored at today's spot. They need not
+  be listed ones.
+- **Two counts and their costs**: *as held* (like for like), and the count that
+  would cover the crash offset with every other lot as it is. Both are before
+  fees, and + is paid. Which to trade is your decision.
+- **Where the price came from**: the close it was read from, and whether at a
+  listed contract or between listed strikes. The Roll plan also shows the new
+  legs' annual carry against the whole book's budget.
+
+These are estimates from the last close, not a quote: check them against the
+broker's. "Cost not measured" gives its reason (no chain, no listed expiry in
+range, no usable quote at that strike, legs on different dates); price that
+roll with the broker alone. Nothing is typed into the app to fill the gap. A
+roll the time trigger has not flagged is shown as a re-strike at the held
+expiry.
+
 **A roll** (a spread is rolled as one action, if both legs carry the same
 structure tag):
 
@@ -690,11 +713,10 @@ structure tag):
 
    Where the roll plan has a target strike, **New strike** shows it greyed
    ("plan … · was …") with a hint. The field stays empty: type the strike that
-   traded, since the plan's target need not be a listed one. The plan's strike
-   and roll-up cost assume the **same expiry** and contracts as held; the cost
-   of a later expiry is not worked out there, so do not check the new expiry's
-   quote against it. A same-expiry re-strike does not answer a time trigger.
-   The plan proposes no maturity, price or fee.
+   traded, since the plan's target need not be a listed one. On a time roll,
+   **New maturity** names the plan's later expiry in a hint; pick the expiry
+   you traded. The plan proposes no price or fee. A same-expiry re-strike does
+   not answer a time trigger.
 3. **Reason**: ROUTINE for a scheduled roll; MONETIZATION only for a gain
    harvested in stress. It is never inferred later, and it decides whether the
    proceeds reduce gross carry.

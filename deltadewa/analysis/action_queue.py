@@ -249,6 +249,7 @@ def build_action_queue(
             as_of,
             runs=runs,
             stale=stale,
+            targets=inputs.roll_targets,
         ),
         *expiry_items(inputs.roll_records, as_of),
         *cliff_items(inputs.cliff_days, policy.convexity, as_of=as_of),
@@ -264,4 +265,5 @@ def build_action_queue(
         breaches=tuple(standings.values()),
         review=status,
         compliance_rows=tuple(rows),
+        roll_targets=inputs.roll_targets,
     )

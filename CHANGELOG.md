@@ -17,7 +17,15 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **A time roll now has figures for the later expiry** (#585). When a tranche's
+  time trigger has flagged it, the Roll plan, the action queue and the digest
+  give the expiry it would move to (a listed standard monthly near the IPS
+  entry tenor), the new strikes, the cost as held and at the count that covers
+  the crash offset, and where the price came from. A figure that cannot be
+  priced says why. Nothing extra is fetched and `ips.yaml` needs no new key.
+  The Roll form names the later expiry beside **New maturity**.
 
 ## [4.0.0] - 2026-12-06
 

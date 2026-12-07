@@ -34,6 +34,7 @@ from deltadewa.analysis.pricing_resolution import feed_alarm
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.queue_items import QueueInputs, QueueUnavailable
 from deltadewa.analysis.queue_sources import roll_now_keys
+from deltadewa.analysis.roll_planner import build_roll_plan, time_targets
 from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.analysis.runs import describe_skipped
 from deltadewa.history_store import HistoryCorruptError
@@ -48,14 +49,16 @@ from deltadewa.reporting.program_report import (
 from deltadewa.reporting.weekly_snapshot import breach_readings
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import date, datetime
 
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.pricing_resolution import FeedAlarm
     from deltadewa.analysis.queue_items import QueueOutcome
+    from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.analysis.runs import SkippedSnapshot, SnapshotRecord
     from deltadewa.ips_config import IpsConfig
+    from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.decisions import ReviewLog
     from deltadewa.state import ProgramState
 
@@ -78,6 +81,22 @@ def _reviews(state: ProgramState) -> tuple[ReviewLog | None, str | None]:
     except HistoryCorruptError as exc:
         _logger.exception("action queue: reading the reviews FAILED")
         return None, f"{exc}."
+
+
+def _roll_targets(
+    portfolio: OptionPortfolio,
+    ips_config: IpsConfig,
+) -> Mapping[str, RollTarget] | None:
+    """Read the Roll plan's later-expiry targets, or ``None`` if it fails.
+
+    Guarded apart from the queue: a fault here costs the figures, not the
+    list of what to do.
+    """
+    try:
+        return time_targets(build_roll_plan(portfolio, ips_config))
+    except Exception:  # pylint: disable=broad-exception-caught  # contained: the items say so
+        _logger.exception("action queue: building the roll plan FAILED")
+        return None
 
 
 def _inputs(
@@ -135,6 +154,7 @@ def _inputs(
             monetization_plan=plan,
         ),
         roll_records=evaluate_roll_status(portfolio, ips_config),
+        roll_targets=_roll_targets(portfolio, ips_config),
         triggers=evaluate_hedge_trigger_set(
             portfolio,
             HedgeTriggerThresholds.from_ips(ips_config.triggers),
