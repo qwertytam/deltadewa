@@ -38,6 +38,9 @@ history for that record instead.
   into a roll item only when that item holds the put it was measured from, and
   otherwise stands alone and names it. A put that has expired and not been
   settled is no longer measured from.
+- **"Do any legs need rolling?" is never "No." with crash convexity
+  unmeasured** (#577). With no underlying holding recorded, `/monitor` and the
+  Roll plan say convexity was not measured, and why.
 
 ## [4.0.0] - 2026-12-06
 

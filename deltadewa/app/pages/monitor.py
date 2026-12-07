@@ -64,7 +64,11 @@ from deltadewa.analysis.roll_planner import (
     leg_reason,
     unplanned_note,
 )
-from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
+from deltadewa.analysis.roll_status import (
+    RollVerdict,
+    convexity_unchecked,
+    evaluate_roll_status,
+)
 from deltadewa.analysis.vocabulary import (
     NO_WORD,
     VOCABULARY,
@@ -1254,6 +1258,18 @@ def _on_breach_legs(portfolio: OptionPortfolio, ips_config: IpsConfig) -> int:
     )
 
 
+def _convexity_unchecked(
+    portfolio: OptionPortfolio,
+    ips_config: IpsConfig,
+) -> str | None:
+    """Say why the rolling answer could not read convexity, if it could not."""
+    records = evaluate_roll_status(portfolio, ips_config)
+    return convexity_unchecked(
+        (r.convexity for r in records),
+        unpriced=len(portfolio.unpriced_legs),
+    )
+
+
 def _numbers_by_key(
     app: ProgramDashApp,
     ips_config: IpsConfig,
@@ -1420,6 +1436,10 @@ def render(app: ProgramDashApp) -> html.Div:
                                 queue(),
                                 unpriced_lots=len(portfolio.unpriced_legs),
                                 on_breach_legs=_on_breach_legs(
+                                    portfolio,
+                                    ips_config,
+                                ),
+                                unchecked=_convexity_unchecked(
                                     portfolio,
                                     ips_config,
                                 ),

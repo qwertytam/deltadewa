@@ -20,6 +20,7 @@ from deltadewa.analysis.roll_planner import RollAction
 from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.app import queue_block
 from deltadewa.app.factory import create_app
+from deltadewa.app.pages import monitor
 from deltadewa.app.pages.design.planning import roll_plan
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
@@ -160,3 +161,41 @@ class TestNeitherAnswerSaysLessThanItKnows:
             queue_block.roll_answer(_queue(), unpriced_lots=1),
         ):
             assert answer.startswith("Not measured:")
+
+
+def test_convexity_that_cannot_be_measured_is_never_a_no(
+    tmp_path: Path,
+) -> None:
+    """#577: no underlying holding, so the convexity trigger reads nothing."""
+    state = FlatFeedState.load(
+        tmp_path,
+        ips_path=EXAMPLE_IPS,
+        default_exercise_style=ExerciseStyle.EUROPEAN,
+    )
+    state.set_market(spot_price=5_000.0)
+    state.add_position(
+        strike_price=4_500.0,
+        maturity_date=days_from_today(500),
+        quantity=10,
+        option_type=OptionType.PUT,
+        entry_spot=5_000.0,
+        entry_premium=10.0,
+    )
+    ips = state.ips_config
+    assert ips is not None
+    app = create_app(state=state, market_data=StaticProvider(), ips_config=ips)
+    expected = (
+        "Not measured: crash convexity, because no underlying holding is "
+        "recorded."
+    )
+
+    monitor_text = _collect_text(monitor.render(app))
+    design_text = _collect_text(
+        roll_plan._render_roll_plan_panel_logic(
+            portfolio=state.portfolio,
+            ips_config=ips,
+        ),
+    )
+
+    assert expected in monitor_text
+    assert expected in design_text

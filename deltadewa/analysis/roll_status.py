@@ -43,6 +43,7 @@ from deltadewa.portfolio.vol_quote import (
 from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from datetime import date
 
     from deltadewa.ips_config import IpsConfig, IpsTriggers
@@ -418,6 +419,32 @@ def _time_trigger_verdict(
             verdict,
         ),
     )
+
+
+def convexity_unchecked(
+    gradings: Iterable[ConvexityGrading],
+    *,
+    unpriced: int,
+) -> str | None:
+    """Say why a roll answer could not read the convexity trigger (#577).
+
+    An unmeasured trigger grades ``HOLD``, which is not a "no". With a lot
+    unpriced, the answer's own sentence about it already says why.
+
+    Args:
+        gradings: The convexity grading on each leg's record.
+        unpriced: Held lots with no price.
+
+    Returns:
+        The clause naming what was not checked and why, or ``None``.
+
+    """
+    if unpriced or not any(
+        g.grade is ConvexityGrade.UNMEASURED for g in gradings
+    ):
+        return None
+    # The only other way the book's figure is not taken (#433).
+    return "crash convexity, because no underlying holding is recorded"
 
 
 def _convexity_trigger_verdict(convexity: ConvexityGrading) -> TriggerReason:

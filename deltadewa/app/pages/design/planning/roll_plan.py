@@ -21,7 +21,7 @@ from dash import Input, Output, html
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
-from deltadewa.analysis.roll_status import RollVerdict
+from deltadewa.analysis.roll_status import RollVerdict, convexity_unchecked
 from deltadewa.analysis.roll_target import target_detail, target_line
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.app import format as fmt
@@ -292,11 +292,17 @@ def _plan_group_header_row(
     )
 
 
-def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
+def _plan_answer(
+    records: list[RollPlanRecord],
+    *,
+    unpriced: int,
+    unchecked: str | None = None,
+) -> str:
     """Count what the plan's own rows below say.
 
     "No" is never said with a lot unpriced: the time trigger needs only the
-    contract's terms, and the plan has no row for that lot.
+    contract's terms, and the plan has no row for that lot. Nor with a
+    trigger *unchecked*: see ``roll_status.convexity_unchecked``.
     """
     expired = sum(r.verdict is RollVerdict.EXPIRED for r in records)
     now = sum(r.action is RollAction.ROLL_NOW for r in records)
@@ -314,6 +320,8 @@ def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
         if count
     ]
     unread = f" {lots_not_priced(unpriced)}: not checked." if unpriced else ""
+    if unchecked:
+        unread = f" Not checked: {unchecked}."
     if asks:
         return f"Yes: {', '.join(asks)}.{acting}{unread}"
     if deferred:
@@ -343,6 +351,8 @@ def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
         )
     if unpriced:
         return f"{NOT_MEASURED.capitalize()}: {lots_not_priced(unpriced)}."
+    if unchecked:
+        return f"{NOT_MEASURED.capitalize()}: {unchecked}."
     return "No."
 
 
@@ -390,7 +400,14 @@ def _roll_plan_panel_view(
     )
     question = question_line(
         "Do any legs need rolling, and to what?",
-        _plan_answer(records, unpriced=unpriced),
+        _plan_answer(
+            records,
+            unpriced=unpriced,
+            unchecked=convexity_unchecked(
+                (r.convexity for r in records),
+                unpriced=unpriced,
+            ),
+        ),
     )
     if not records:
         return html.Div(
