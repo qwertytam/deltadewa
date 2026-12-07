@@ -1644,17 +1644,16 @@ def _lot_notes(section: RealizedCarrySection) -> list[str]:
 def _clean_notes(section: RealizedCarrySection) -> list[str]:
     """Say so, once, when everything checked ties."""
     carry = section.inception
-    if (
-        carry is None
-        or section.cost is None
-        or section.cost.status is not CostStatus.MEASURED
-        or not carry.reconcilable
-        or section.lot_findings != ()
-        or not section.history_whole
-        or any(not period.reconcilable for period in section.cost.periods)
-    ):
+    cost = section.cost
+    if carry is None or cost is None:
         return []
-    return [CLEAN_SPAN]
+    span_ties = (
+        cost.status is CostStatus.MEASURED
+        and carry.reconcilable
+        and all(period.reconcilable for period in cost.periods)
+    )
+    lots_tie = section.lot_findings == () and section.history_whole
+    return [CLEAN_SPAN] if span_ties and lots_tie else []
 
 
 def _measured_rows(
