@@ -50,6 +50,7 @@ from deltadewa.analysis.roll_target import target_line
 from deltadewa.analysis.runs import (
     BREACH_MAY_BE_LONGER_NOTE,
     MAY_BE_LONGER_NOTE,
+    RollMembers,
     breach_key,
     describe_weeks,
     roll_key,
@@ -89,12 +90,13 @@ __all__ = [
     "expiry_items",
     "feed_items",
     "history_items",
-    "lot_keys_by_item",
     "market_items",
     "override_items",
     "review_items",
     "roll_items",
+    "roll_members_by_item",
     "roll_now_keys",
+    "snapshot_roll_keys",
     "trigger_items",
 ]
 
@@ -1113,21 +1115,59 @@ def _structures(
     return groups
 
 
-def lot_keys_by_item(
+def _lot_keys(legs: Sequence[RollStatusRecord]) -> tuple[str, ...]:
+    return tuple(roll_key(None, leg.position.position_id) for leg in legs)
+
+
+def roll_members_by_item(
     records: Sequence[RollStatusRecord],
     as_of: date,
-) -> dict[str, tuple[str, ...]]:
-    """Return each roll item's member lots as their standalone keys.
+    *,
+    regrouped: Mapping[str, date],
+) -> dict[str, RollMembers]:
+    """Return the lots behind each roll item, for its week count (#571).
 
-    The keys those lots had before they were grouped, for
-    :func:`~deltadewa.analysis.runs.roll_runs`.
+    Args:
+        records: One roll status per priced leg.
+        as_of: The program's day.
+        regrouped: The latest day each lot was tagged or untagged, by id.
+
     """
-    return {
-        key: tuple(
-            roll_key(None, record.position.position_id) for record in legs
+    members: dict[str, RollMembers] = {}
+    for key, legs in _structures(records, as_of).items():
+        entered = [leg.position.entry_date for leg in legs]
+        changed = [
+            regrouped[leg.position.position_id]
+            for leg in legs
+            if leg.position.position_id in regrouped
+        ]
+        members[key] = RollMembers(
+            lot_keys=_lot_keys(legs),
+            held_since=(
+                None
+                if any(day is None for day in entered)
+                else min(day.date() for day in entered if day is not None)
+            ),
+            regrouped=max(changed, default=None),
         )
-        for key, legs in _structures(records, as_of).items()
-    }
+    return members
+
+
+def snapshot_roll_keys(
+    records: Sequence[RollStatusRecord],
+    triggers: IpsTriggers,
+    as_of: date,
+) -> tuple[str, ...]:
+    """Return what a week records of its ROLL NOW items (#571).
+
+    Each item's key and its lots' own keys, so that a later week can follow
+    the lots when the item's name has changed.
+    """
+    structures = _structures(records, as_of)
+    keys: dict[str, None] = {}
+    for key in roll_now_keys(records, triggers, as_of):
+        keys.update(dict.fromkeys((key, *_lot_keys(structures[key]))))
+    return tuple(keys)
 
 
 #: Actions that ask nothing of the reader on their own.

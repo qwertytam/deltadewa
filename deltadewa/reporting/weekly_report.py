@@ -117,7 +117,7 @@ from deltadewa.analysis.pricing_resolution import (
     stale_verdict_mark,
 )
 from deltadewa.analysis.queue_items import ActionQueue
-from deltadewa.analysis.queue_sources import REFRESH_HOW, roll_now_keys
+from deltadewa.analysis.queue_sources import REFRESH_HOW, snapshot_roll_keys
 from deltadewa.analysis.roll_planner import (
     leg_action_label,
     leg_action_rank,
@@ -515,7 +515,7 @@ def _recorded_roll_now_keys(
     heartbeat (the same reasoning as :func:`_take_weekly_mark`).
     """
     try:
-        return roll_now_keys(records, triggers, as_of)
+        return snapshot_roll_keys(records, triggers, as_of)
     except Exception:  # pylint: disable=broad-exception-caught
         _logger.exception("weekly_report: reading the ROLL NOW keys FAILED")
         return None

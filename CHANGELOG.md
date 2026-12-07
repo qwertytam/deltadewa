@@ -45,6 +45,10 @@ history for that record instead.
   Close, Settle, Roll, Group, Ungroup and Correct show the book as it now
   stands, and say the change was not saved and whether the history records it,
   so it is not entered twice.
+- **A roll item's week count follows its lots** (#571). Grouping, ungrouping
+  or retagging no longer restarts it, and a recorded roll ends it: the new
+  lots start their own. A week saved by an earlier release holds only the tag,
+  so after a later ungroup or retag the item says its count may be longer.
 
 ## [4.0.0] - 2026-12-06
 

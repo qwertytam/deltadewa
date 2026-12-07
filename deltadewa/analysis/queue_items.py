@@ -194,6 +194,8 @@ class QueueInputs:
             or ``None`` when this program keeps no history.
         roll_targets: The Roll plan's later-expiry targets, by item key
             (#585); ``None`` when the plan could not be built.
+        regrouped: The latest day each lot was tagged or untagged, by id
+            (#571).
 
     """
 
@@ -209,6 +211,7 @@ class QueueInputs:
     review_log_error: str | None = None
     history_health: HistoryHealth | None = None
     roll_targets: Mapping[str, RollTarget] | None = field(default_factory=dict)
+    regrouped: Mapping[str, date] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

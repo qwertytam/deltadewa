@@ -25,6 +25,12 @@ that restarted there would read low on a headline. ``since`` stays the first
 snapshot's day, so the count is weeks since then. A gap is in whole weeks,
 rounded, so a digest a few days late is no unrecorded week.
 
+**A roll run follows the lots, not the name** (#571). Each week records an
+item's key and its lots' own keys, so grouping, ungrouping or retagging does
+not restart a count. A structure's tag alone counts for a week only if one of
+the item's lots was already held then: a recorded roll keeps the tag, and the
+new lots start their own count.
+
 **Where the live reading sits.** The digest writes one snapshot per week and
 a page may be read any day. A live reading is counted as part of the digest
 week it falls in: when the newest snapshot is under :data:`WEEK_DAYS` old the
@@ -48,6 +54,7 @@ __all__ = [
     "BREACH_MAY_BE_LONGER_NOTE",
     "MAY_BE_LONGER_NOTE",
     "WEEK_DAYS",
+    "RollMembers",
     "Run",
     "SkippedSnapshot",
     "SnapshotRecord",
@@ -68,7 +75,8 @@ MAY_BE_LONGER_NOTE: Final = (
     "The ROLL NOW count may be longer than shown: it stops at an earlier "
     "week that could not show every leg at ROLL NOW, because a lot was not "
     "priced then, or its worst leg was at REVIEW in a snapshot written "
-    "before roll actions were stored."
+    "before roll actions were stored, or a lot has been regrouped since and "
+    "that week may have recorded it under its old tag."
 )
 
 #: A compliance row a past snapshot did not carry at all.
@@ -111,6 +119,27 @@ class SnapshotRecord(Protocol):
     @property
     def breach_readings(self) -> tuple[tuple[str, str, float], ...]:
         """``(metric, side, reading)`` per row breached with a side."""
+
+
+@dataclass(frozen=True)
+class RollMembers:
+    """The lots behind a roll item, to follow them across weeks (#571).
+
+    Attributes:
+        lot_keys: Each lot's own key (``roll_key(None, position_id)``).
+        held_since: The earliest day any of them was entered, or ``None``
+            when one's day is unknown, which counts as held all along.
+        regrouped: The latest day one of them was tagged or untagged.
+
+    """
+
+    lot_keys: tuple[str, ...]
+    held_since: date | None = None
+    regrouped: date | None = None
+
+    def held_before(self, day: date) -> bool:
+        """Whether any of these lots was already held before *day*."""
+        return self.held_since is None or self.held_since < day
 
 
 @dataclass(frozen=True)
@@ -200,9 +229,8 @@ def roll_key(structure_id: str | None, position_id: str) -> str:
     """Return the item key of a roll: its structure's tag, else the leg's id.
 
     Legs that share a structure tag roll as one trade, so they are one item
-    and one run; a leg standing alone is its own. The key is stable across
-    weeks while the lot is held, and a roll (new lots) starts a new run, as
-    it should.
+    and one run; a leg standing alone is its own. A run follows the item's
+    lots through a change of key (:class:`RollMembers`).
     """
     return f"roll:{structure_id if structure_id is not None else position_id}"
 
@@ -310,8 +338,12 @@ def breach_runs(
     return runs
 
 
-def _was_rolling(snapshot: SnapshotRecord, key: str) -> bool:
-    """Whether a past snapshot had *key* at ROLL NOW.
+def _was_rolling(
+    snapshot: SnapshotRecord,
+    key: str,
+    members: RollMembers | None,
+) -> bool:
+    """Whether a past snapshot had *key*'s lots at ROLL NOW.
 
     Read off the keys it recorded. A snapshot that recorded none
     (``roll_now_keys`` is ``None``: converted from before they were kept, or
@@ -321,7 +353,24 @@ def _was_rolling(snapshot: SnapshotRecord, key: str) -> bool:
     been another lot's would date a new item as old.
     """
     recorded = snapshot.roll_now_keys
-    return recorded is not None and key in recorded
+    if recorded is None:
+        return False
+    if members is None:
+        return key in recorded
+    if any(lot in recorded for lot in members.lot_keys):
+        return True
+    return key in recorded and members.held_before(snapshot.as_of)
+
+
+def _renamed(snapshot: SnapshotRecord, members: RollMembers | None) -> bool:
+    """Whether a week may have recorded these lots under a former tag."""
+    return (
+        members is not None
+        and members.regrouped is not None
+        and members.regrouped >= snapshot.as_of
+        and members.held_before(snapshot.as_of)
+        and bool(snapshot.roll_now_keys)
+    )
 
 
 def _hides_roll(snapshot: SnapshotRecord) -> bool:
@@ -344,7 +393,7 @@ def roll_runs(
     keys: Sequence[str],
     *,
     today: date,
-    aliases: Mapping[str, Sequence[str]] | None = None,
+    members: Mapping[str, RollMembers] | None = None,
 ) -> Mapping[str, Run]:
     """Count each roll item's run of snapshots at ROLL NOW, by item key.
 
@@ -356,10 +405,8 @@ def roll_runs(
         history: Every snapshot written so far.
         keys: The item keys at ROLL NOW in the live reading.
         today: The day of the live reading.
-        aliases: Other keys a past snapshot may have recorded an item
-            under. Lots grouped into a structure since then rolled under
-            their own keys (#565), and tagging them must not restart the
-            count.
+        members: Each item's lots, by key, which the count follows across
+            grouping and rolling. Without an entry the key alone is read.
 
     Returns:
         One run per key; empty when *keys* is.
@@ -375,10 +422,10 @@ def roll_runs(
         since = counted_at
         may_be_longer = False
         unrecorded = 0
-        names = (key, *(aliases or {}).get(key, ()))
+        lots = (members or {}).get(key)
         for snap in ordered:
-            if not any(_was_rolling(snap, name) for name in names):
-                may_be_longer = _hides_roll(snap)
+            if not _was_rolling(snap, key, lots):
+                may_be_longer = _hides_roll(snap) or _renamed(snap, lots)
                 break
             gap = _unrecorded_between(since, snap.as_of)
             weeks += 1 + gap
