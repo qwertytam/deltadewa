@@ -19,7 +19,9 @@ from deltadewa.analysis.roll_planner import (
     RollAction,
     build_roll_plan,
     time_targets,
+    unplanned_note,
 )
+from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.analysis.roll_target import (
     NO_EXPIRY_IN_RANGE,
     RollTarget,
@@ -29,6 +31,9 @@ from deltadewa.analysis.roll_target import (
 )
 from deltadewa.analysis.sizing import sizing_basis
 from deltadewa.analysis.vol_source import ChainVolSource
+from deltadewa.app.pages.design.planning.roll_plan import (
+    _roll_plan_panel_view,
+)
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import load_ips_config
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
@@ -46,8 +51,11 @@ from tests.chain_builders import (
 )
 from tests.feed_fixtures import EXAMPLE_IPS, held_lot
 from tests.ips_sections import PRICING_FEED
+from tests.layout_helpers import collect_text
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.position import OptionPosition
 
@@ -111,6 +119,22 @@ def _put(  # pylint: disable=too-many-arguments
 def _target(portfolio: FlatVolPortfolio, ips: IpsConfig) -> RollTarget:
     (target,) = time_targets(build_roll_plan(portfolio, ips)).values()
     return target
+
+
+def test_carry_that_is_earned_does_not_read_as_a_cost(
+    ips: IpsConfig,
+) -> None:
+    book = _book()
+    _put(book, days=150)
+    target = _target(book, ips)
+
+    earned = dataclasses.replace(
+        target,
+        annual_carry=-1200.0,
+        annual_carry_sized=None,
+    )
+
+    assert "$1,200 earned as held" in target_detail(earned)
 
 
 class TestTheExpiryChosen:
@@ -429,3 +453,167 @@ class TestWhereTheVolatilityCameFrom:
 
         assert target.net_cost is None
         assert target.gap == "the chain has no usable quotes at the new strike"
+
+
+class TestAStructureThatIsNotWhole:
+    """#570: an unpriced or expired leg is never netted as if it were zero."""
+
+    @pytest.mark.parametrize("days", [150, 400])
+    def test_an_unpriced_leg_leaves_the_cost_unmeasured_and_names_it(
+        self,
+        ips: IpsConfig,
+        days: int,
+    ) -> None:
+        book = _book()
+        _put(book, days=days, tag="s")
+        book.unpriced_legs = (
+            dataclasses.replace(
+                held_lot(3500.0, quantity=-10),
+                maturity_date=_TODAY + timedelta(days=days),
+                structure_id="s",
+            ),
+        )
+
+        (planned,) = build_roll_plan(book, ips)
+
+        expiry = (_TODAY + timedelta(days=days)).date()
+        reason = f"the short PUT 3,500 {expiry} of this structure is not priced"
+        assert planned.roll_up_cost is None
+        if planned.time_target is None:
+            assert planned.roll_cost_gap == reason
+        else:
+            assert planned.time_target.net_cost is None
+            assert planned.time_target.gap == reason
+            assert reason in target_line(planned.time_target)
+
+    def test_a_short_leg_whose_long_put_is_unpriced_says_so(
+        self,
+        ips: IpsConfig,
+    ) -> None:
+        book = _book()
+        _put(book, days=400, tag="s", strike=3500.0, quantity=-10)
+        book.unpriced_legs = (
+            dataclasses.replace(held_lot(4000.0), structure_id="s"),
+        )
+
+        (planned,) = build_roll_plan(book, ips)
+
+        assert planned.excluded_reason is not None
+        assert "long PUT 4,000" in planned.excluded_reason
+        assert "is not priced" in planned.excluded_reason
+
+    @pytest.mark.parametrize("days", [150, 400])
+    def test_an_expired_leg_is_neither_anchor_nor_netted(
+        self,
+        ips: IpsConfig,
+        days: int,
+    ) -> None:
+        # The expired long put is listed first, so it would have anchored.
+        book = _book()
+        book.add_position(
+            4200.0,
+            _TODAY - timedelta(days=2),
+            10,
+            OptionType.PUT,
+            entry_spot=SPOT,
+            structure_id="s",
+            reject_expired=False,
+        )
+        _put(book, days=days, tag="s", strike=4000.0)
+        alone = _book()
+        _put(alone, days=days, strike=4000.0)
+
+        expired, live = build_roll_plan(book, ips)
+        (single,) = build_roll_plan(alone, ips)
+
+        assert expired.action is None
+        assert expired.leg_target_strike is None
+        assert live.structure_note is not None
+        assert "settle it first" in live.structure_note
+        assert live.target_strike == single.target_strike
+        if live.time_target is None:
+            assert live.roll_up_cost == pytest.approx(single.roll_up_cost)
+        else:
+            assert single.time_target is not None
+            assert live.time_target.net_cost == pytest.approx(
+                single.time_target.net_cost,
+            )
+            assert "settle it first" in target_line(live.time_target)
+
+    def test_a_short_leg_whose_long_put_expired_says_that(
+        self,
+        ips: IpsConfig,
+    ) -> None:
+        book = _book()
+        book.add_position(
+            4200.0,
+            _TODAY - timedelta(days=2),
+            10,
+            OptionType.PUT,
+            entry_spot=SPOT,
+            structure_id="s",
+            reject_expired=False,
+        )
+        # Inside the roll window, so its own time trigger asks.
+        _put(book, days=150, tag="s", strike=3500.0, quantity=-10)
+
+        records = evaluate_roll_status(book, ips)
+        expired, short = build_roll_plan(book, ips)
+        header = collect_text(_roll_plan_panel_view([expired, short]))
+
+        assert short.excluded_reason is not None
+        assert "expired and is not settled" in short.excluded_reason
+        assert unplanned_note(records[1], records) == (
+            f"Roll plan: {short.excluded_reason}."
+        )
+        assert "no roll target" in header
+        assert "roll together" not in header
+
+    def test_an_unpriced_leg_is_counted_and_nothing_claims_a_netted_cost(
+        self,
+        ips: IpsConfig,
+    ) -> None:
+        book = _book()
+        _put(book, days=400, tag="s", strike=4000.0)
+        _put(book, days=400, tag="s", strike=3500.0, quantity=-10)
+        book.unpriced_legs = (
+            dataclasses.replace(held_lot(3800.0), structure_id="s"),
+        )
+
+        long_leg, short = build_roll_plan(book, ips)
+
+        assert "2 other leg(s)." in long_leg.rationale
+        assert short.excluded_reason is not None
+        assert "no netted cost" in short.excluded_reason
+        assert "priced in" not in short.excluded_reason
+
+    def test_two_long_puts_each_show_their_own_target(
+        self,
+        ips: IpsConfig,
+    ) -> None:
+        book = _book()
+        _put(book, days=400, tag="s", strike=4000.0)
+        _put(book, days=400, tag="s", strike=3500.0)
+
+        records = build_roll_plan(book, ips)
+        panel = _roll_plan_panel_view(records)
+
+        own = [f"{r.leg_target_strike:,.0f}" for r in records]
+        assert own == ["4,000", "3,500"]
+        rows = [
+            collect_text(row)
+            for row in _walk(panel)
+            if getattr(row, "className", None) == "plan-row--grouped"
+        ]
+        assert "3,500" in rows[1]
+        assert "4,000" not in rows[1]
+
+
+def _walk(node: object) -> Iterator[object]:
+    yield node
+    children = getattr(node, "children", None)
+    if isinstance(children, list | tuple):
+        for child in children:
+            yield from _walk(child)
+    elif children is not None and not isinstance(children, str):
+        yield from _walk(children)

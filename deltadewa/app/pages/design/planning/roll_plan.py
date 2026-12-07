@@ -66,7 +66,7 @@ def _restruck(record: RollPlanRecord) -> str:
     """Name one leg of a netted cost: what is held and its new strike."""
     leg = _plan_leg_text(record, show_structure_suffix=False)
     if record.verdict is RollVerdict.EXPIRED:
-        return f"{leg}, {_held(record)} (expired)"
+        return f"{leg}, {_held(record)} (expired, not in the netted cost)"
     if record.leg_target_strike is None:
         return f"{leg}, {_held(record)}"
     return f"{leg}, {_held(record)} to {record.leg_target_strike:,.0f}"
@@ -121,9 +121,17 @@ def _cost_cell(
         record.roll_cost_gap,
         show=fmt.signed_currency,
     )
-    if grouped or record.target_strike is None:
+    if grouped:
         return [cost]
-    return [cost, html.Div(_assumes(record), className="field-hint")]
+    notes = [
+        html.Div(text, className="field-hint")
+        for text in (
+            None if record.target_strike is None else _assumes(record),
+            record.structure_note,
+        )
+        if text is not None
+    ]
+    return [cost, *notes]
 
 
 def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
@@ -142,11 +150,14 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
             redundant ``(structure_id)`` suffix (#333).
 
     """
-    strike_text = (
-        f"{record.target_strike:,.0f}"
-        if record.target_strike is not None
-        else NO_WORD
+    # A long leg's own new strike, not the one its structure is built
+    # around: two long puts in one tag each move to their own (#570).
+    own = (
+        record.leg_target_strike
+        if record.leg_target_strike is not None
+        else record.target_strike
     )
+    strike_text = f"{own:,.0f}" if record.target_strike is not None else NO_WORD
     excluded = record.action is None
     # The label carries the date for a dated action (#461), from the one
     # function every surface uses.
@@ -236,6 +247,9 @@ def _plan_group_header_row(
     in the group — netted once in ``roll_planner`` — so they are stated
     here rather than repeated silently on each leg row below.
     """
+    note = next((r.structure_note for r in legs if r.structure_note), None)
+    # With a leg to settle first, not every leg of the tag rolls.
+    together = "" if note else ", which roll together"
     target = next(
         (r.time_target for r in legs if r.time_target is not None),
         None,
@@ -245,8 +259,8 @@ def _plan_group_header_row(
             html.Td(
                 [
                     (
-                        f"{structure_id} — {len(legs)} legs, which roll "
-                        f"together. {target_line(target)}"
+                        f"{structure_id} — {len(legs)} legs{together}. "
+                        f"{target_line(target)}"
                     ),
                     html.Div(_detail(target), className="field-hint"),
                 ],
@@ -255,29 +269,26 @@ def _plan_group_header_row(
             ),
         )
     priced = next((r for r in legs if r.target_strike is not None), None)
-    strike_text = (
-        f"target {priced.target_strike:,.0f}" if priced is not None else NO_WORD
-    )
-    cost_text = fmt.roll_cost(
-        None if priced is None else priced.roll_up_cost,
-        None if priced is None else priced.roll_cost_gap,
-        show=fmt.signed_currency,
-    )
-    assumed = (
-        ""
-        if priced is None
-        else " Each leg re-struck at its held expiry with the same contracts: "
-        + "; ".join(_restruck(r) for r in legs)
-        + f". {_KEEPS_EXPIRY}"
-    )
+    left_out = "" if note is None else f" {note}"
+    if priced is None:
+        # Nothing anchors a roll: no claim that the legs move together.
+        text = f"{structure_id} — {len(legs)} legs: no roll target.{left_out}"
+    else:
+        cost_text = fmt.roll_cost(
+            priced.roll_up_cost,
+            priced.roll_cost_gap,
+            show=fmt.signed_currency,
+        )
+        assumed = "; ".join(_restruck(r) for r in legs)
+        text = (
+            f"{structure_id} — {len(legs)} legs{together} "
+            f"(if rolled today: target {priced.target_strike:,.0f}; the "
+            f"structure, netted: {cost_text}). Each leg re-struck at its held "
+            f"expiry with the same contracts: {assumed}. "
+            f"{_KEEPS_EXPIRY}{left_out}"
+        )
     return html.Tr(
-        html.Td(
-            f"{structure_id} — {len(legs)} legs, which roll together "
-            f"(if rolled today: {strike_text}; the structure, netted: "
-            f"{cost_text}).{assumed}",
-            colSpan=6,
-            className="plan-group-header",
-        ),
+        html.Td(text, colSpan=6, className="plan-group-header"),
     )
 
 

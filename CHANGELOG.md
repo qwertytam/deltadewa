@@ -27,6 +27,14 @@ history for that record instead.
   priced says why. Nothing extra is fetched and `ips.yaml` needs no new key.
   The Roll form names the later expiry beside **New maturity**.
 
+### Fixed
+
+- **A structure's roll cost says when it is not the whole structure** (#570).
+  With a leg nothing prices, no netted cost is shown and the leg is named. An
+  expired leg is neither the one the roll is built around nor part of the cost,
+  and the Roll plan says to settle it first. Each long leg's row shows its own
+  target strike.
+
 ## [4.0.0] - 2026-12-06
 
 Roll readiness: a spread already held can be recorded as a spread, and a

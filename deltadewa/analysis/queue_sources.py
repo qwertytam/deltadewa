@@ -40,6 +40,7 @@ from deltadewa.analysis.roll_planner import (
     RollAction,
     leg_action,
     leg_action_rank,
+    leg_name,
     own_trigger,
     rally_review_unchecked,
     roll_by_day,
@@ -124,10 +125,11 @@ def describe_leg(position: OptionPosition) -> str:
     two lots at one strike never read alike.
     """
     option = position.option
-    side = "short" if position.quantity < 0 else "long"
-    return (
-        f"{side} {option.option_type.value} {option.strike_price:,.0f} "
-        f"{option.maturity_date:%Y-%m-%d}"
+    return leg_name(
+        position.quantity,
+        option.option_type,
+        option.strike_price,
+        option.maturity_date,
     )
 
 

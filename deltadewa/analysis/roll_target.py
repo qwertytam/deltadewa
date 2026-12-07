@@ -121,6 +121,7 @@ class RollTarget:
         close_origins: Where the held lots' prices came from.
         chain_session: The close the new legs are priced from.
         gap: Why the strikes and the cost are unmeasured.
+        note: What the figures leave out, said after them (#570).
 
     """
 
@@ -138,6 +139,7 @@ class RollTarget:
     close_origins: tuple[InputOrigin, ...] = ()
     chain_session: date | None = None
     gap: str | None = None
+    note: str | None = None
 
 
 def _target_legs(
@@ -406,6 +408,11 @@ def _contracts(count: int) -> str:
 
 def target_line(target: RollTarget) -> str:
     """Say a time roll's target in the words every surface prints."""
+    line = _figures(target)
+    return line if target.note is None else f"{line} {target.note}"
+
+
+def _figures(target: RollTarget) -> str:
     to = (
         "a later expiry"
         if target.expiry is None

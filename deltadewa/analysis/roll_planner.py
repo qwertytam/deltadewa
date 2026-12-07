@@ -79,20 +79,21 @@ from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 from deltadewa.marketdata.releases import previous_trading_day
+from deltadewa.portfolio.position import OptionPosition
 from deltadewa.portfolio.vol_quote import (
     NoSurfaceError,
     UnmeasuredVolError,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from datetime import date
 
     from deltadewa.analysis.convexity_band import ConvexityGrading
     from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.ips_config import IpsConfig, IpsTriggers
+    from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
-    from deltadewa.portfolio.position import OptionPosition
 
 
 _logger = logging.getLogger(__name__)
@@ -327,6 +328,8 @@ class RollPlanRecord:
             then its strikes and :attr:`roll_up_cost` is ``None``, since a
             re-strike at the held expiry would not answer the trigger.
             ``None`` when the roll keeps its expiry.
+        structure_note: What the structure's figures leave out (#570): an
+            expired leg, which has to be settled first.
 
     """
 
@@ -349,6 +352,7 @@ class RollPlanRecord:
     leg_target_strike: float | None = None
     own_trigger_fired: bool = False
     time_target: RollTarget | None = None
+    structure_note: str | None = None
 
     @property
     def meets_convexity_target(self) -> bool | None:
@@ -603,11 +607,15 @@ class RollStructure:
         structure_id: The tag these legs share, or ``None`` for a leg that
             stands alone.
         legs: The member positions, in portfolio order.
+        unpriced: Held lots of this structure nothing prices. They are not
+            in the priced book, so a sum over :attr:`legs` is not the whole
+            structure's (#570).
 
     """
 
     structure_id: str | None
     legs: tuple[OptionPosition, ...]
+    unpriced: tuple[LegRecord, ...] = ()
 
     @property
     def is_spread(self) -> bool:
@@ -679,6 +687,52 @@ def group_into_structures(
             legs=tuple(legs),
         )
         for legs in group_by_structure(positions)
+    )
+
+
+def leg_name(
+    quantity: float,
+    option_type: OptionType,
+    strike: float,
+    expiry: date,
+) -> str:
+    """Name a leg as the plan and the queue do: side, type, strike, expiry."""
+    side = "short" if quantity < 0 else "long"
+    return f"{side} {option_type.value} {strike:,.0f} {expiry:%Y-%m-%d}"
+
+
+def _named(lots: Sequence[OptionPosition] | Sequence[LegRecord]) -> str:
+    return ", ".join(
+        leg_name(
+            lot.quantity,
+            lot.option.option_type,
+            lot.option.strike_price,
+            lot.option.maturity_date,
+        )
+        if isinstance(lot, OptionPosition)
+        else leg_name(
+            lot.quantity,
+            lot.option_type,
+            lot.strike_price,
+            lot.maturity_date,
+        )
+        for lot in lots
+    )
+
+
+def _not_priced(lots: Sequence[LegRecord]) -> str:
+    """Say which lots of a structure nothing prices."""
+    verb = "is" if len(lots) == 1 else "are"
+    return f"the {_named(lots)} of this structure {verb} not priced"
+
+
+def _settle_first(lots: Sequence[OptionPosition]) -> str:
+    """Say which expired lots no figure of the roll includes."""
+    verb = "is" if len(lots) == 1 else "are"
+    them = "it" if len(lots) == 1 else "them"
+    return (
+        f"The expired {_named(lots)} {verb} not in these figures: settle "
+        f"{them} first."
     )
 
 
@@ -811,7 +865,18 @@ def build_roll_plan(
     """
     status_records = evaluate_roll_status(portfolio, ips_config)
     by_position = {r.position.position_id: r for r in status_records}
-    structures = group_into_structures(portfolio.positions)
+    structures = [
+        replace(
+            structure,
+            unpriced=tuple(
+                lot
+                for lot in portfolio.unpriced_legs
+                if structure.structure_id is not None
+                and lot.structure_id == structure.structure_id
+            ),
+        )
+        for structure in group_into_structures(portfolio.positions)
+    ]
 
     plans: dict[str, RollPlanRecord] = {}
     for structure in structures:
@@ -898,19 +963,55 @@ def own_trigger(record: RollStatusRecord) -> TriggerReason | None:
     return None
 
 
+def _without_expired(
+    structure: RollStructure,
+    by_position: Mapping[str, RollStatusRecord],
+) -> tuple[RollStructure, tuple[OptionPosition, ...]]:
+    """Split a structure into what is left to roll and what has expired."""
+    expired = tuple(
+        leg
+        for leg in structure.legs
+        if by_position[leg.position_id].verdict is RollVerdict.EXPIRED
+    )
+    gone = {leg.position_id for leg in expired}
+    live = replace(
+        structure,
+        legs=tuple(
+            leg for leg in structure.legs if leg.position_id not in gone
+        ),
+    )
+    return live, expired
+
+
 def _exclusion_reason(
     position: OptionPosition,
     record: RollStatusRecord,
     structure: RollStructure,
+    *,
+    expired: Sequence[OptionPosition],
 ) -> str | None:
     """Why *position* gets no recommendation, or ``None`` if it does.
 
     Ordered most-specific first: an expired short call is reported as
     expired, not as a short leg, because expiry is the fact that actually
-    settles what to do with it.
+    settles what to do with it. *structure* is what is left of the tag once
+    its *expired* legs are out (:func:`_without_expired`).
     """
     if record.verdict is RollVerdict.EXPIRED:
         return expired_reason(position, record.days_to_maturity)
+    if structure.anchor is None and any(
+        lot.option_type == OptionType.PUT and lot.quantity > 0
+        for lot in structure.unpriced
+    ):
+        return f"no roll recommendation: {_not_priced(structure.unpriced)}"
+    if structure.anchor is None and any(
+        leg.option.option_type == OptionType.PUT and leg.quantity > 0
+        for leg in expired
+    ):
+        return (
+            "no roll recommendation: the long put of this structure has "
+            "expired and is not settled"
+        )
     # Only a long put anchors a structure: without one nothing is netted.
     anchored = structure.is_spread and structure.anchor is not None
     if position.option.option_type != OptionType.PUT:
@@ -921,6 +1022,11 @@ def _exclusion_reason(
         )
     if position.quantity <= 0:
         if anchored:
+            if structure.unpriced:
+                return (
+                    "short leg — rolls with its structure; no netted cost, "
+                    f"{_not_priced(structure.unpriced)}"
+                )
             return (
                 "short leg — rolls with its structure, priced in the "
                 "structure's netted cost"
@@ -963,7 +1069,16 @@ def unplanned_note(
         for s in group_into_structures([r.position for r in records])
         if any(leg is record.position for leg in s.legs)
     ]
-    reason = _exclusion_reason(record.position, record, structure)
+    live, expired = _without_expired(
+        structure,
+        {r.position.position_id: r for r in records},
+    )
+    reason = _exclusion_reason(
+        record.position,
+        record,
+        live,
+        expired=expired,
+    )
     return None if reason is None else f"Roll plan: {reason}."
 
 
@@ -1437,6 +1552,13 @@ def _later_expiry_target(  # pylint: disable=too-many-arguments
                 target_delta=target_delta,
                 days_to_maturity=(expiry - as_of).days,
             )
+        if structure.unpriced:
+            return unmeasured_target(
+                _not_priced(structure.unpriced),
+                expiry=expiry,
+                held=held,
+                strikes=strikes,
+            )
         if not strikes:
             return unmeasured_target(
                 "no entry spot is recorded, so there is no target strike"
@@ -1516,9 +1638,16 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
     target_basis: Literal["entry_otm", "delta"],
     target_delta: float | None,
 ) -> dict[str, RollPlanRecord]:
-    """Plan one structure, returning a record for every one of its legs."""
+    """Plan one structure, returning a record for every one of its legs.
+
+    An expired leg is neither the anchor nor part of any figure (#570): it is
+    settled, not rolled. With a leg nothing prices, nothing is netted.
+    """
     out: dict[str, RollPlanRecord] = {}
-    anchor = structure.anchor
+    live, expired = _without_expired(structure, by_position)
+    unpriced = _not_priced(structure.unpriced) if structure.unpriced else None
+    note = _settle_first(expired) if expired and structure.is_spread else None
+    anchor = live.anchor
     anchor_record = (
         by_position.get(anchor.position_id) if anchor is not None else None
     )
@@ -1526,7 +1655,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
     # ── A later expiry, when the time trigger asks ───────────────────────
     time_target = (
         _later_expiry_target(
-            structure,
+            live,
             anchor=anchor,
             anchor_record=anchor_record,
             portfolio=portfolio,
@@ -1536,9 +1665,11 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
         )
         if anchor is not None
         and anchor_record is not None
-        and _needs_later_expiry(structure, by_position)
+        and _needs_later_expiry(live, by_position)
         else None
     )
+    if time_target is not None:
+        time_target = replace(time_target, note=note)
 
     # ── Anchor target strike ─────────────────────────────────────────────
     anchor_target: float | None = None
@@ -1558,22 +1689,25 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             days_to_maturity=anchor_record.days_to_maturity,
         )
         if anchor_target is not None:
-            # ── Netted cost across every leg, at the held expiry ─────────
-            new_strikes = structure_target_strikes(structure, anchor_target)
+            # ── Netted cost across every live leg, at the held expiry ────
+            new_strikes = structure_target_strikes(live, anchor_target)
             try:
                 roll_up_cost = net_structure_roll_cost(
-                    structure,
+                    live,
                     new_strikes,
                     portfolio=portfolio,
                 )
             except UnmeasuredVolError as exc:
                 cost_gap = roll_cost_gap(exc)
+            if unpriced is not None:
+                roll_up_cost, cost_gap = None, unpriced
 
     leg_targets = (
         new_strikes
         if anchor is not None
         and anchor_record is not None
-        and _exclusion_reason(anchor, anchor_record, structure) is None
+        and _exclusion_reason(anchor, anchor_record, live, expired=expired)
+        is None
         else {}
     )
 
@@ -1581,12 +1715,8 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
         record = by_position.get(leg.position_id)
         if record is None:  # pragma: no cover - every leg has a record
             continue
-        leg_target = (
-            None
-            if record.verdict is RollVerdict.EXPIRED
-            else leg_targets.get(leg.position_id)
-        )
-        reason = _exclusion_reason(leg, record, structure)
+        leg_target = leg_targets.get(leg.position_id)
+        reason = _exclusion_reason(leg, record, live, expired=expired)
         decision = (
             leg_action(record, ips_triggers=ips_config.triggers)
             if reason is None
@@ -1606,6 +1736,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
                 ),
                 leg_target_strike=leg_target,
                 time_target=time_target,
+                structure_note=note,
             )
             continue
 
@@ -1615,10 +1746,12 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
         # this plan now read one grading, so they cannot disagree about
         # whether the target is met for a book they are both describing.
         rationale = decision.rationale
-        if structure.is_spread:
+        others = len(live.legs) + len(live.unpriced) - 1
+        if others:
+            netted = "" if unpriced else "; cost is netted"
             rationale = (
                 f"{rationale} Rolls as one structure with "
-                f"{len(structure.legs) - 1} other leg(s); cost is netted."
+                f"{others} other leg(s){netted}."
             )
 
         out[leg.position_id] = RollPlanRecord(
@@ -1641,6 +1774,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             leg_target_strike=leg_target,
             own_trigger_fired=own_trigger(record) is not None,
             time_target=time_target,
+            structure_note=note,
         )
 
     return out
