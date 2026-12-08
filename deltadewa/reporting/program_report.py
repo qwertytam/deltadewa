@@ -74,6 +74,7 @@ from deltadewa.reporting.program_cost import (
     CostLines,
     cost_lines,
     grouped_reasons,
+    mark_ages,
     money,
     repricing_lead,
 )
@@ -423,7 +424,11 @@ def build_realized_carry_section(
         opening_leaves_out=bool(first.unpriced_legs),
         basis=first.basis.value,
         cost=cost,
-        lines=cost_lines(cost, budget_pct=budget_pct),
+        lines=cost_lines(
+            cost,
+            budget_pct=budget_pct,
+            limit_sessions=feed_down_after_sessions,
+        ),
         inception_return=(
             hedged_return(
                 inception,
@@ -1604,23 +1609,11 @@ def _repricing_notes(lines: CostLines) -> list[str]:
     ]
 
 
-def _stale_end_mark_notes(
-    period: RealizedCarry,
-    limit: int | None,
-) -> list[str]:
-    """Say how old the close the end mark was priced on was, when it was."""
-    behind = period.end_sessions_behind
-    if behind is None or behind <= 0:
+def _inside_notes(lines: CostLines) -> list[str]:
+    """Say what is unmeasured between the span's ends, when anything is."""
+    if lines.inside is None:
         return []
-    if limit is not None and behind > limit:
-        return [
-            (
-                f"On {period.end} the book was marked on prices {behind} "
-                "sessions old."
-            ),
-        ]
-    unit = "session" if behind == 1 else "sessions"
-    return [f"The {period.end} mark was priced on a close {behind} {unit} old."]
+    return [f"{lines.inside[0].upper()}{lines.inside[1:]}."]
 
 
 def _basis_notes(section: RealizedCarrySection) -> list[str]:
@@ -1731,8 +1724,13 @@ def _measured_rows(
         _REALIZED_VS_THETA_NOTE,
         *([lines.budget] if lines.budget else []),
         *_basis_notes(section),
-        *_stale_end_mark_notes(inception, section.feed_down_after_sessions),
+        # The ends of every period shown, the latest one's start included.
+        *mark_ages(
+            [p for p in (inception, section.latest) if p is not None],
+            limit_sessions=section.feed_down_after_sessions,
+        ),
         *_repricing_notes(lines),
+        *_inside_notes(lines),
         *_break_notes(inception),
         *(
             _period_break_notes(section.cost, inception)

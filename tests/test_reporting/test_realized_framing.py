@@ -431,6 +431,34 @@ class TestAClosingMarkThatIsNotFromToday:
         assert not any("priced on a close" in n for n in notes)
 
 
+class TestTheStartMarksOfThePeriodsShown:
+    """#572: a stale V0 does not read the same as a current one."""
+
+    def test_the_latest_periods_start_and_the_spans_are_both_said(
+        self,
+    ) -> None:
+        history = PositionHistory(
+            marks=(
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    sessions_behind=2,
+                ),
+                mark(D1, (leg("a", 10, 9.0),), sessions_behind=4),
+                mark(D2, (leg("a", 10, 8.0),), sessions_behind=0),
+            ),
+        )
+
+        _, notes = _section_notes(history)
+
+        aged = [n for n in notes if "sessions old" in n]
+        assert aged == [
+            f"The {D0} mark was priced on a close 2 sessions old.",
+            f"On {D1} the book was marked on prices 4 sessions old.",
+        ]
+
+
 class TestTheCleanLine:
     """#488: a span that ties says so, and only when it was checked."""
 

@@ -31,9 +31,11 @@ with, so a lost record would not be seen; said wherever ``LOST`` would be,
 so unknown never reads as nothing lost, #602),
 ``GAP`` (two consecutive marks further apart than that limit),
 ``SNAPSHOT_SKIPPED`` (a weekly snapshot could not be read, so its week is
-counted as not recorded; the pages and the digest say so beside the queue)
-and ``NOT_STARTED`` (no mark and no trade; an imported book is an edit, not a
-trade) are said, never degraded. A past gap cannot be mended, and a
+counted as not recorded; the pages and the digest say so beside the queue),
+``PERIOD_NOT_RECONCILED`` (a period between two marks cannot be tied to
+statements, #603; a Remove does that by design) and ``NOT_STARTED`` (no mark
+and no trade; an imported book is an edit, not a trade) are said, never
+degraded. A past gap cannot be mended, and a
 check that stays degraded for ever is one nobody reads: the false green
 arrives from the other side.
 
@@ -48,7 +50,11 @@ from enum import StrEnum
 from itertools import pairwise
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.realized_carry import reconcile_book
+from deltadewa.analysis.realized_carry import (
+    BreakKind,
+    every_period,
+    reconcile_book,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -57,6 +63,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.runs import SkippedSnapshot
     from deltadewa.history_store import HistoryLoad, HistoryRecords
     from deltadewa.portfolio.book_record import LegRecord
+    from deltadewa.portfolio.history import PositionHistory
 
 __all__ = [
     "DAMAGING",
@@ -77,6 +84,7 @@ class HistoryCondition(StrEnum):
     LOSS_UNCHECKED = "LOSS UNCHECKED"
     DUPLICATE = "DUPLICATE"
     UNEXPLAINED = "UNEXPLAINED"
+    PERIOD_NOT_RECONCILED = "PERIOD NOT RECONCILED"
     MARK_LATE = "MARK LATE"
     GAP = "GAP"
     SNAPSHOT_SKIPPED = "SNAPSHOT SKIPPED"
@@ -110,6 +118,10 @@ _NOT_WHOLE: Final = DAMAGING | {
     HistoryCondition.LOSS_UNCHECKED,
     HistoryCondition.UNEXPLAINED,
 }
+
+
+#: How many broken periods the finding names; the rest are counted.
+_NAMED_PERIODS: Final = 3
 
 
 @dataclass(frozen=True)
@@ -220,7 +232,8 @@ def assess_history(  # pylint: disable=too-many-arguments  # one grade over ever
 
     Returns:
         Every finding, in the order: unreadable, lost (or lost unchecked),
-        duplicate, unexplained, late, gap, not started, snapshot skipped.
+        duplicate, unexplained, period not reconciled, late, gap, not
+        started, snapshot skipped.
 
     """
     graded = _grade_files(
@@ -278,6 +291,7 @@ def _grade_files(
         HistoryFinding(HistoryCondition.UNEXPLAINED, finding)
         for finding in reconcile_book(history, positions)
     )
+    findings.extend(_unreconciled(history))
     marks = history.marks
     if not marks:
         if history.recorded_fills:
@@ -323,6 +337,34 @@ def _grade_files(
         if (after.mark_date - before.mark_date).days > mark_late_after_days
     )
     return HistoryHealth(tuple(findings))
+
+
+def _unreconciled(history: PositionHistory) -> list[HistoryFinding]:
+    """Say how many periods do not reconcile, and name the first few."""
+    periods = every_period(history)
+    broken = [period for period in periods if not period.reconcilable]
+    if not broken:
+        return []
+    named = [
+        f"{period.start} to {period.end} ("
+        + ", ".join(
+            kind.value
+            for kind in BreakKind
+            if any(b.kind is kind for b in period.breaks)
+        )
+        + ")"
+        for period in broken[:_NAMED_PERIODS]
+    ]
+    if len(broken) > _NAMED_PERIODS:
+        named.append(f"and {len(broken) - _NAMED_PERIODS} more")
+    return [
+        HistoryFinding(
+            HistoryCondition.PERIOD_NOT_RECONCILED,
+            f"{len(broken)} of {len(periods)} period(s) between marks cannot "
+            f"be reconciled against statements: {'; '.join(named)}. "
+            "history_cli status lists every reason",
+        ),
+    ]
 
 
 def _lost(

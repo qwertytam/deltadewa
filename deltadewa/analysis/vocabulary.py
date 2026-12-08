@@ -422,6 +422,12 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             _DO,
             "the position history does not explain a lot the book holds",
         ),
+        HistoryCondition.PERIOD_NOT_RECONCILED: Word(
+            "PERIOD NOT RECONCILED",
+            None,
+            "a past period cannot be tied to statements: said, the files are "
+            "not at fault",
+        ),
         HistoryCondition.MARK_LATE: Word(
             "MARK LATE",
             _DO,

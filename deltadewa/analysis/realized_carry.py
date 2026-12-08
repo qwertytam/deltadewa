@@ -105,7 +105,7 @@ class Break:
 
 @dataclass(frozen=True)
 class Repricing:
-    """A lot priced one way at one mark and another way at the next.
+    """A lot priced one way at one mark and another way at a later one.
 
     The lot was re-priced with no trade, so part of the period's figure is
     that, not carry. It is not a reconciliation break: every fill and fee
@@ -116,7 +116,8 @@ class Repricing:
         lot: The contract, as a reader names it.
         was: Where its IV came from at the earlier mark.
         now: Where it came from at the later one.
-        earlier_mark: The earlier mark's date.
+        earlier_mark: The date of the last mark before ``mark`` that priced
+            the lot: not the one just before when that one could not.
         mark: The later mark's date, the one that re-priced it.
 
     """
@@ -163,12 +164,14 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
         gross_annual_pct: ``gross`` as an annualised percent of
             ``portfolio_value``; ``None`` when that is not positive.
         net_annual_pct: The same for ``net``.
-        end_sessions_behind: How many sessions old the close the end mark
-            was priced on was, or ``None`` on a mark taken before 9c.3.
+        start_sessions_behind: How many sessions old the close the start
+            mark was priced on was, or ``None`` on a mark taken before 9c.3.
+        end_sessions_behind: The same for the end mark.
         breaks: One reason per cause this period cannot be reconciled
             against a statement.
-        repricings: Each lot whose IV changed source between the two marks.
-            Not a break: see :class:`Repricing`.
+        repricings: Each lot whose IV source at the end mark differs from
+            the last mark up to the start that priced it. Not a break: see
+            :class:`Repricing`.
 
     """
 
@@ -186,6 +189,7 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
     portfolio_value: float
     gross_annual_pct: float | None
     net_annual_pct: float | None
+    start_sessions_behind: int | None
     end_sessions_behind: int | None
     breaks: tuple[Break, ...]
     #: Whether the mark at either end could not price a lot, so every amount
@@ -396,24 +400,49 @@ def _origin_class(origin: str) -> str:
     return _ORIGIN_CLASS.get(origin, origin)
 
 
-def _repricings(start: BookMark, end: BookMark) -> list[Repricing]:
-    """Name each lot whose IV changed source between the two marks (9b, D11).
+def _last_priced(
+    history: PositionHistory,
+    start: BookMark,
+) -> dict[str, tuple[str, date]]:
+    """Return each lot's origin and date at the last mark that priced it.
 
-    A lot priced one way at one mark and another at the other (it handed
+    Read at *start* and the marks before it, since the last change of basis.
+    """
+    seen: dict[str, tuple[str, date]] = {}
+    earlier = (m for m in history.marks if m.mark_date < start.mark_date)
+    for mark in (*earlier, start):
+        if mark.basis is not start.basis:
+            seen.clear()
+            continue
+        for leg in mark.legs:
+            if leg.priced:
+                seen[leg.position_id] = (leg.volatility_origin, mark.mark_date)
+    return seen
+
+
+def _repricings(
+    history: PositionHistory,
+    start: BookMark,
+    end: BookMark,
+) -> list[Repricing]:
+    """Name each lot *end* priced from another source than before (9b, D11).
+
+    A lot priced one way at one mark and another at a later one (it handed
     over from its fill price to the feed, an override was set or cleared,
     or this is the first week of feed-only pricing) was re-priced with no
     trade, and the identity books that as carry. Compared by *class*
-    (:data:`_ORIGIN_CLASS`). Only lots priced in both marks are compared; a
-    lot opened or closed in the period is a trade, and an unpriced one is
-    named by :func:`_unpriced_breaks`.
+    (:data:`_ORIGIN_CLASS`), against the last mark up to *start* that priced
+    the lot, so a mark that could not price it hides nothing (#606). A lot
+    opened or closed in the period is a trade, and an unpriced one is named
+    by :func:`_unpriced_breaks`.
     """
-    started = {leg.position_id: leg for leg in start.legs if leg.priced}
+    before = _last_priced(history, start)
     found: list[Repricing] = []
     for leg in end.legs:
-        before = started.get(leg.position_id)
-        if before is None or not leg.priced:
+        if not leg.priced or leg.position_id not in before:
             continue
-        was = _origin_class(before.volatility_origin)
+        origin, earlier = before[leg.position_id]
+        was = _origin_class(origin)
         now = _origin_class(leg.volatility_origin)
         if was != now:
             found.append(
@@ -422,7 +451,7 @@ def _repricings(start: BookMark, end: BookMark) -> list[Repricing]:
                     lot=leg.terms.describe(),
                     was=was,
                     now=now,
-                    earlier_mark=start.mark_date,
+                    earlier_mark=earlier,
                     mark=end.mark_date,
                 ),
             )
@@ -506,7 +535,7 @@ def realized_carry(
     breaks.extend(_expired_breaks((start, end)))
     breaks.extend(_late_fill_breaks(history, start, end))
     breaks.extend(_stale_fill_price_breaks(history, (start, end)))
-    repricings = _repricings(start, end)
+    repricings = _repricings(history, start, end)
     unpriced = _unpriced_breaks((start, end))
     breaks.extend(unpriced)
 
@@ -531,6 +560,7 @@ def realized_carry(
         portfolio_value=portfolio_value,
         gross_annual_pct=_annualised_pct(gross, portfolio_value, days),
         net_annual_pct=_annualised_pct(net, portfolio_value, days),
+        start_sessions_behind=start.sessions_behind,
         end_sessions_behind=end.sessions_behind,
         breaks=tuple(breaks),
         leaves_out_lots=bool(unpriced),
@@ -628,6 +658,9 @@ class ProgramCost:
         repricings: Every source change at any period boundary in the span.
         periods: Each period in the span, for the reasons one of them has
             that the span, read at its two ends, does not.
+        unpriced_inside: The dates of marks between the two ends that left a
+            lot unpriced. The span's figure does not read their values, so it
+            is still exact; the periods either side of each are not.
         holding_changed: Whether the underlying holding differs at any mark
             in the span, so the span's rate has no one book to be a share of.
         basis_since: The date the marks last changed basis, when they did.
@@ -645,6 +678,7 @@ class ProgramCost:
     end_mark: BookMark | None = None
     periods: tuple[RealizedCarry, ...] = ()
     holding_changed: bool = False
+    unpriced_inside: tuple[date, ...] = ()
 
 
 #: The reasons read off a fill or an edit, which one period owns.
@@ -660,9 +694,11 @@ def _whole_span(
 
     The marks between share their values, so ``v0 - v1`` telescopes and the
     sum is the end-to-end identity. The reasons are the union over the
-    periods, except a fill on the wrong side of a mark: that is a fact of
-    the span's two ends (a re-dated fill moves its lot and its cash across
-    an inner mark and the span still ties), so it is read there.
+    periods, except two that are facts of the span's two ends and are read
+    there: a fill on the wrong side of a mark (a re-dated fill moves its lot
+    and its cash across an inner mark and the span still ties), and a lot a
+    mark could not price (an inner mark's value cancels, whatever it left
+    out; #605).
     """
     first, last = run[0], run[-1]
     gross = sum(p.gross for p in periods)
@@ -674,7 +710,7 @@ def _whole_span(
         *(b for p in periods for b in p.breaks if b.kind in _PERIOD_KINDS),
         *_expired_breaks(run),
         *_stale_fill_price_breaks(history, run),
-        *_unpriced_breaks(run),
+        *_unpriced_breaks((first, last)),
         *_late_fill_breaks(history, first, last),
     )
     return RealizedCarry(
@@ -692,9 +728,10 @@ def _whole_span(
         portfolio_value=first.portfolio_value,
         gross_annual_pct=_annualised_pct(gross, first.portfolio_value, days),
         net_annual_pct=_annualised_pct(net, first.portfolio_value, days),
+        start_sessions_behind=first.sessions_behind,
         end_sessions_behind=last.sessions_behind,
         breaks=breaks,
-        leaves_out_lots=any(p.leaves_out_lots for p in periods),
+        leaves_out_lots=bool(first.unpriced_legs or last.unpriced_legs),
         repricings=tuple(r for p in periods for r in p.repricings),
     )
 
@@ -742,6 +779,21 @@ def cost_since_inception(history: PositionHistory) -> ProgramCost:
         holding_changed=any(
             m.underlying_quantity != run[0].underlying_quantity for m in run
         ),
+        unpriced_inside=tuple(
+            m.mark_date for m in run[1:-1] if m.unpriced_legs
+        ),
+    )
+
+
+def every_period(history: PositionHistory) -> tuple[RealizedCarry, ...]:
+    """Return realized carry between every two consecutive marks.
+
+    A pair priced on two bases is left out: the identity refuses it.
+    """
+    return tuple(
+        realized_carry(history, start=start, end=end)
+        for start, end in pairwise(history.marks)
+        if start.basis is end.basis
     )
 
 

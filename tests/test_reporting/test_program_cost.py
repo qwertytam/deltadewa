@@ -33,7 +33,11 @@ D2 = date(2026, 11, 21)
 
 
 def _lines(history: PositionHistory, budget_pct: float | None = 1.0):
-    return cost_lines(cost_since_inception(history), budget_pct=budget_pct)
+    return cost_lines(
+        cost_since_inception(history),
+        budget_pct=budget_pct,
+        limit_sessions=3,
+    )
 
 
 class TestWhenThereIsNoFigure:
@@ -69,7 +73,94 @@ class TestWhenThereIsNoFigure:
 
         assert lines.figure == "not measured"
         assert lines.net_figure is None
-        assert "unpriced at one of the marks" in lines.note
+        assert lines.note == "a lot was unpriced at the 2026-11-07 mark"
+
+
+class TestAnUnpricedMarkInsideTheSpan:
+    """#605: the figure is shown, and the gap is said beside it."""
+
+    def test_the_figure_is_shown_and_the_gap_is_said(self) -> None:
+        unpriced = dataclasses.replace(
+            leg("a", 10, 9.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        lines = _lines(
+            PositionHistory(
+                marks=(
+                    mark(D0, (leg("a", 10, 10.0),), is_opening=True),
+                    mark(D1, (unpriced,)),
+                    mark(date(2026, 11, 21), (leg("a", 10, 8.0),)),
+                ),
+            ),
+        )
+
+        assert lines.figure == "$2,000"
+        assert lines.measured
+        assert lines.inside is not None
+        assert "unpriced at the 2026-11-14 mark inside the span" in lines.note
+        assert "not reconciled" not in lines.note
+
+
+class TestHowOldTheMarksPricesWere:
+    """#572: both ends, in sessions; past the limit, beside the figure."""
+
+    @staticmethod
+    def _history(start: int | None, end: int | None) -> PositionHistory:
+        return PositionHistory(
+            marks=(
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    sessions_behind=start,
+                ),
+                mark(D1, (leg("a", 10, 8.0),), sessions_behind=end),
+            ),
+        )
+
+    def test_a_start_mark_past_the_limit_is_said_beside_the_figure(
+        self,
+    ) -> None:
+        lines = _lines(self._history(5, 0))
+
+        assert (
+            f"the {D0} mark was priced 5 sessions old, past the 3-session "
+            "limit" in lines.note
+        )
+        assert lines.ages == (
+            f"On {D0} the book was marked on prices 5 sessions old.",
+        )
+        assert set(lines.ages) <= set(lines.detail)
+
+    def test_both_ends_past_the_limit_are_both_said(self) -> None:
+        lines = _lines(self._history(4, 6))
+
+        assert f"the {D0} mark was priced 4 sessions old and " in lines.note
+        assert f"the {D1} mark was priced 6 sessions old, past" in lines.note
+
+    def test_inside_the_limit_it_is_listed_under_the_figure_only(
+        self,
+    ) -> None:
+        lines = _lines(self._history(1, 2))
+
+        assert "sessions old" not in lines.note
+        assert lines.ages == (
+            f"The {D0} mark was priced on a close 1 session old.",
+            f"The {D1} mark was priced on a close 2 sessions old.",
+        )
+
+    def test_a_current_close_says_nothing(self) -> None:
+        assert _lines(self._history(0, 0)).ages == ()
+
+    def test_an_unrecorded_age_is_said_and_not_read_as_current(self) -> None:
+        lines = _lines(self._history(None, 6))
+
+        assert lines.ages == (
+            f"The {D0} mark does not record how old its prices were.",
+            f"On {D1} the book was marked on prices 6 sessions old.",
+        )
 
 
 class TestTheNote:
@@ -155,8 +246,17 @@ class TestTheGauge:
     def _span(days: int) -> PositionHistory:
         return PositionHistory(
             marks=(
-                mark(D0, (leg("a", 10, 10.0),), is_opening=True),
-                mark(D0 + timedelta(days=days), (leg("a", 10, 8.0),)),
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    sessions_behind=0,
+                ),
+                mark(
+                    D0 + timedelta(days=days),
+                    (leg("a", 10, 8.0),),
+                    sessions_behind=0,
+                ),
             ),
         )
 
