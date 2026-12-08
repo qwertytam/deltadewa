@@ -16,6 +16,7 @@ from dash import ALL, Input, Output, State, ctx, dcc, html
 from deltadewa.app import correction_entry as ce
 from deltadewa.app import trade_entry as te
 from deltadewa.app.panel_guard import status_message as _status
+from deltadewa.history_store import DECISIONS_FILENAME
 from deltadewa.portfolio.history import CloseReason, FillKind
 
 from ..book import BOOK_VERSION_STORE
@@ -32,6 +33,43 @@ _logger = logging.getLogger(__name__)
 _FIELD: Final = "correct-field"
 _DATE: Final = "correct-date"
 _PICK_ONE: Final = "Pick a recorded trade to correct."
+
+
+def _unlisted(state: ProgramState) -> str:
+    """Say which file stopped the recorded trades being listed (#595)."""
+    try:
+        history = state.history
+        errors = () if history is None else history.inspect().errors
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("Could not inspect the position history")
+        errors = ()
+    # Only the files a trade is listed from: a torn review stops nothing here.
+    names = [name for name, _ in errors if name != DECISIONS_FILENAME]
+    if not names:
+        return "Could not list the recorded trades; see the server log."
+    unreadable = " and ".join(dict.fromkeys(names))
+    verb = "is" if len(set(names)) == 1 else "are"
+    return (
+        f"Could not list the recorded trades: {unreadable} {verb} "
+        "unreadable; see /health."
+    )
+
+
+def recorded_trades(
+    state: ProgramState,
+) -> tuple[list[dict[str, str]], Component | None]:
+    """Return the dropdown's trades, or why there are none to show.
+
+    An empty list means no trade is recorded. A list that could not be
+    built comes with the reason (#595).
+    """
+    try:
+        history = state.history
+        options = [] if history is None else ce.fill_options(history.load())
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("Could not list the recorded trades")
+        return [], _status(_unlisted(state), error=True)
+    return options, None
 
 
 def _boxed(label: str, control: Component) -> Component:
@@ -132,6 +170,7 @@ def _fields() -> Component:
                 ],
                 className="editor-form",
             ),
+            html.Div(id="correct-list-status"),
             html.Div(
                 html.P(_PICK_ONE, className="plain-language"),
                 id="correct-inputs",
@@ -214,18 +253,14 @@ def register(app: ProgramDashApp) -> None:
     @app.callback(
         Output("correct-fill", "options"),
         Output("correct-fill", "value"),
+        Output("correct-list-status", "children"),
         Input(BOOK_VERSION_STORE, "data"),
         State("correct-fill", "value"),
     )
     def _options(_version: int, value: str | None) -> tuple[Any, ...]:
-        try:
-            history = app.program_state.history
-            options = [] if history is None else ce.fill_options(history.load())
-        except Exception:  # pylint: disable=broad-exception-caught
-            _logger.exception("Could not list the recorded trades")
-            return [], None
+        options, why = recorded_trades(app.program_state)
         kept = value if any(o["value"] == value for o in options) else None
-        return options, kept
+        return options, kept, why
 
     @app.callback(
         Output("correct-inputs", "children"),

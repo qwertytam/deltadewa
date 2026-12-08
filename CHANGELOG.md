@@ -58,6 +58,9 @@ history for that record instead.
   not written either.
 - **`/health` no longer fails on a refresh manifest whose time has no
   offset** (#597). It is read as UTC.
+- **"Correct a recorded trade" says when it cannot list the trades** (#595).
+  With a history file that does not read, it names the file instead of
+  showing an empty list.
 
 ## [4.0.0] - 2026-12-06
 

@@ -18,6 +18,9 @@ from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages.design.planning.book_changes import (
     _render_book_changes_panel_logic,
 )
+from deltadewa.app.pages.design.planning.fill_correction import (
+    recorded_trades,
+)
 from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
@@ -294,6 +297,32 @@ class TestFailureModes:
         assert "The position history could not be read:" in text
         assert "events.jsonl:1" in text
         assert "Nothing was skipped or repaired" in text
+
+    def test_the_correction_dropdown_says_why_it_is_empty(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#595: "could not list" must not read as "no trades recorded"."""
+        app = _app(tmp_path)
+        store = app.program_state.history
+        assert store is not None
+        store.root.mkdir(parents=True)
+        store.events_path.write_text("{broken\n")
+
+        options, why = recorded_trades(app.program_state)
+
+        assert options == []
+        assert why is not None
+        assert _collect_text(why).strip() == (
+            "Could not list the recorded trades: events.jsonl is "
+            "unreadable; see /health."
+        )
+
+    def test_no_recorded_trade_is_an_empty_list_and_no_warning(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        assert recorded_trades(_app(tmp_path).program_state) == ([], None)
 
     def test_no_store(self, tmp_path: Path) -> None:
         app = _app(tmp_path)
