@@ -85,6 +85,12 @@ history for that record instead.
 - **A roll window or review edge that falls on a whole day includes that day**
   (#579). With some `ips.yaml` values, floating-point error graded the leg on
   the edge a day late.
+- **RUNBOOK: the deploy checks the position history before cutover**
+  (#596). §4 runs `history_cli check` on the new image before `up -d`.
+  §6.1 says what to do when a trade form says "Not saved", and how the
+  later expiry is chosen. The check's exit codes are corrected: `0` can
+  still print a finding, and `10` includes a lot the history does not
+  explain.
 
 ## [4.0.0] - 2026-12-06
 
