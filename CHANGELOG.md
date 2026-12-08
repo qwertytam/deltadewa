@@ -56,6 +56,8 @@ history for that record instead.
   (#596). A fill, edit or mark holding one is named as an unreadable line,
   where it used to be read as a number. A record the reader would refuse is
   not written either.
+- **`/health` no longer fails on a refresh manifest whose time has no
+  offset** (#597). It is read as UTC.
 
 ## [4.0.0] - 2026-12-06
 
