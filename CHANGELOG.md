@@ -52,6 +52,10 @@ history for that record instead.
 - **`history_cli status` names a damaged history line instead of ending in a
   traceback** (#598). It prints the file and line, says to restore from the
   backup, and exits `20`.
+- **The position history refuses a number written as text or as true/false**
+  (#596). A fill, edit or mark holding one is named as an unreadable line,
+  where it used to be read as a number. A record the reader would refuse is
+  not written either.
 
 ## [4.0.0] - 2026-12-06
 

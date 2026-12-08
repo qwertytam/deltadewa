@@ -34,9 +34,10 @@ Write discipline
     Each record is one line, appended in one write and ``fsync``-ed.
     Records are never edited in place: a correction is a new fill that
     ``supersedes`` the old one. Every append first validates the whole
-    history *including* the new record, so a record that would make the
-    history unreadable (a correction of an unknown fill, a second mark for
-    a date) never reaches disk.
+    history *including* the new record, and reads each new line back, so a
+    record that would make the history unreadable (a correction of an
+    unknown fill, a second mark for a date, a fraction of a contract) never
+    reaches disk.
 
 One writer at a time (#496)
     That check and its append are one step. The app, the weekly job and
@@ -547,10 +548,16 @@ def _append_lines(
     if not records:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = "".join(
-        json.dumps(record.to_json(), separators=(",", ":")) + "\n"
+    lines = [
+        json.dumps(record.to_json(), separators=(",", ":"))
         for record in records
-    )
+    ]
+    for record, line in zip(records, lines, strict=True):
+        if isinstance(record, Fill | BookEdit | BookMark):
+            # The reader is strict (#596): a record it would refuse must
+            # not reach disk, where it would make the history unreadable.
+            record_from_json(json.loads(line))
+    text = "".join(f"{line}\n" for line in lines)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(text)
         handle.flush()

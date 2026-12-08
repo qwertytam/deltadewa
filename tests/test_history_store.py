@@ -232,6 +232,18 @@ class TestAppendEvents:
         store.append_events([])
         assert not store.root.exists()
 
+    def test_a_record_the_reader_would_refuse_is_never_written(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        """#596: the reader is strict, so a writer cannot be looser."""
+        half = fill(FillKind.OPEN, "a", 2.5, 4.0, day=D1)  # type: ignore[arg-type]
+
+        with pytest.raises(ValueError, match="whole number"):
+            store.append_fill(half)
+
+        assert not store.events_path.exists()
+
 
 class TestOneWriterAtATime:
     """#496: the check and the append are one step, across writers."""

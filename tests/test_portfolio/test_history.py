@@ -317,6 +317,104 @@ class TestCodec:
             record_from_json([1, 2])
 
 
+def _set(data: dict[str, object], path: str, value: object) -> None:
+    """Set a nested field, e.g. ``legs.0.terms.strike``."""
+    *parents, last = path.split(".")
+    target: object = data
+    for part in parents:
+        target = (
+            target[int(part)] if part.isdigit() else target[part]  # type: ignore[index]
+        )
+    target[last] = value  # type: ignore[index]
+
+
+def _records() -> dict[str, dict[str, object]]:
+    return {
+        "fill": fill(FillKind.OPEN, "a", 3, 12.5, day=D1, fees=1.0).to_json(),
+        "edit": edit(
+            EditKind.AMEND,
+            "a",
+            day=D1,
+            quantity_before=5,
+            quantity_after=6,
+        ).to_json()
+        | {"before": terms().to_json()},
+        "mark": mark(
+            D1,
+            (leg("a", 10, 3.25),),
+            priced_session=D1,
+            sessions_behind=1,
+        ).to_json(),
+    }
+
+
+_WHOLE_FIELDS = (
+    ("fill", "quantity"),
+    ("fill", "terms.contract_size"),
+    ("edit", "quantity_before"),
+    ("edit", "quantity_after"),
+    ("edit", "before.contract_size"),
+    ("mark", "sessions_behind"),
+    ("mark", "legs.0.quantity"),
+)
+
+_NUMBER_FIELDS = (
+    ("fill", "price_per_share"),
+    ("fill", "fees"),
+    ("fill", "terms.strike"),
+    ("mark", "spot"),
+    ("mark", "risk_free_rate"),
+    ("mark", "dividend_yield"),
+    ("mark", "underlying_quantity"),
+    ("mark", "legs.0.volatility"),
+    ("mark", "legs.0.price_per_share"),
+    ("mark", "legs.0.value"),
+)
+
+
+class TestStrictNumbers:
+    """#596: a wrong-typed field means the file was damaged, so it says so."""
+
+    @pytest.mark.parametrize(("record", "path"), _WHOLE_FIELDS)
+    @pytest.mark.parametrize("value", ["3", True, 3.0])
+    def test_a_whole_number_field_takes_only_an_integer(
+        self,
+        record: str,
+        path: str,
+        value: object,
+    ) -> None:
+        data = _records()[record]
+        _set(data, path, value)
+
+        with pytest.raises(HistorySchemaError, match="whole number"):
+            record_from_json(data)
+
+    @pytest.mark.parametrize(("record", "path"), _NUMBER_FIELDS)
+    @pytest.mark.parametrize("value", ["3", True])
+    def test_a_number_field_takes_no_string_or_bool(
+        self,
+        record: str,
+        path: str,
+        value: object,
+    ) -> None:
+        data = _records()[record]
+        _set(data, path, value)
+
+        with pytest.raises(HistorySchemaError, match="must be a number"):
+            record_from_json(data)
+
+    @pytest.mark.parametrize(("record", "path"), _NUMBER_FIELDS)
+    def test_a_number_field_takes_an_integer(
+        self,
+        record: str,
+        path: str,
+    ) -> None:
+        data = _records()[record]
+        _set(data, path, 3)
+
+        assert record_from_json(data)
+
+
 class TestSupersession:
     """Corrections replace what was recorded, never what was traded."""
 
