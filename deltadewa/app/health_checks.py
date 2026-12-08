@@ -113,7 +113,8 @@ with the saved book (UNEXPLAINED), or the newest mark is older than
 said and stays quiet: it is history, and the next week cannot mend it. A
 history not started yet is quiet too, and so is a weekly snapshot that
 could not be read (``SNAPSHOT SKIPPED``): its week counts as not recorded,
-the queue says so beside its items, and a backup restores it. The
+the queue says so beside its items, and a backup restores it. So is a past
+period that cannot be reconciled (``PERIOD NOT RECONCILED``, #603). The
 findings are in ``history``; a fault in assessing them is
 ``history_error``, and degrades. The files
 are read only when one of them, a weekly snapshot, the saved book or the

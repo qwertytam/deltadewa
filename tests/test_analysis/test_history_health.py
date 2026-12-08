@@ -7,7 +7,7 @@ tested together.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -332,6 +332,56 @@ class TestLateAndGap:
         assert health.findings == ()
 
 
+class TestAPeriodThatDoesNotReconcile:
+    """#603: said, with a count and the first few; never a file's fault."""
+
+    @staticmethod
+    def _uncaptured_fee(store: HistoryStore, day: date) -> None:
+        store.append_fill(
+            fill(FillKind.OPEN, f"B{day}", 1, 4.0, day=day, fees=None),
+        )
+
+    def test_an_earlier_broken_period_is_found_behind_a_clean_latest(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        _started(store, OPENED, date(2026, 3, 9), date(2026, 3, 16))
+        self._uncaptured_fee(store, date(2026, 3, 5))
+
+        health = _assess(store, today=date(2026, 3, 17))
+
+        (found,) = [
+            f
+            for f in health.findings
+            if f.condition is HistoryCondition.PERIOD_NOT_RECONCILED
+        ]
+        assert found.detail.startswith("1 of 2 period(s)")
+        assert "2026-03-02 to 2026-03-09" in found.detail
+        assert "a price or fee not captured" in found.detail
+        assert not found.degrades
+        assert not health.damaged
+
+    def test_past_three_the_rest_are_counted(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        days = [OPENED + timedelta(weeks=n) for n in range(6)]
+        _started(store, *days)
+        for day in days[:-1]:
+            self._uncaptured_fee(store, day + timedelta(days=3))
+
+        health = _assess(store, today=days[-1])
+
+        (found,) = [
+            f
+            for f in health.findings
+            if f.condition is HistoryCondition.PERIOD_NOT_RECONCILED
+        ]
+        assert found.detail.startswith("5 of 5 period(s)")
+        assert "and 2 more" in found.detail
+        assert f"{days[3]} to {days[4]}" not in found.detail
+
+
 class TestASnapshotThatCouldNotBeRead:
     """9d.3 (#548): said, never degraded; the week counts as not recorded."""
 
@@ -412,6 +462,7 @@ def test_the_damaging_set_is_the_documented_one() -> None:
 def test_the_degrading_set_is_the_documented_one() -> None:
     assert frozenset(HistoryCondition) - DEGRADING == {
         HistoryCondition.LOSS_UNCHECKED,
+        HistoryCondition.PERIOD_NOT_RECONCILED,
         HistoryCondition.GAP,
         HistoryCondition.SNAPSHOT_SKIPPED,
         HistoryCondition.NOT_STARTED,

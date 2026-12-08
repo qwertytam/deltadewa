@@ -785,6 +785,18 @@ def cost_since_inception(history: PositionHistory) -> ProgramCost:
     )
 
 
+def every_period(history: PositionHistory) -> tuple[RealizedCarry, ...]:
+    """Return realized carry between every two consecutive marks.
+
+    A pair priced on two bases is left out: the identity refuses it.
+    """
+    return tuple(
+        realized_carry(history, start=start, end=end)
+        for start, end in pairwise(history.marks)
+        if start.basis is end.basis
+    )
+
+
 def latest_period(history: PositionHistory) -> RealizedCarry | None:
     """Realized carry between the two most recent marks, or ``None``.
 

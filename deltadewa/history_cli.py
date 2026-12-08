@@ -24,7 +24,9 @@ computed once and reused, never recomputed.
 
 ``status`` says what is recorded and then ends with what ``check`` finds,
 with ``check``'s exit code, so the two cannot disagree (#608). It says the
-lots reconcile only when the history is whole.
+lots reconcile only when the history is whole. It lists every period that
+cannot be reconciled against statements, not only the latest (#603); ``check``
+counts them (``PERIOD NOT RECONCILED``), which does not change its exit code.
 
 ``check`` grades the history as ``/health`` does
 (:mod:`deltadewa.analysis.history_health`) and says each finding. Its exit
@@ -54,6 +56,7 @@ from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.pricing_resolution import sessions_behind
 from deltadewa.analysis.realized_carry import (
     cost_since_inception,
+    every_period,
     latest_period,
 )
 from deltadewa.analysis.vocabulary import say
@@ -75,6 +78,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from deltadewa.analysis.history_health import HistoryHealth
+    from deltadewa.analysis.realized_carry import RealizedCarry
+    from deltadewa.portfolio.history import PositionHistory
 
 _DEFAULT_EXPORT_DIR: Final = Path("exports")
 _DEFAULT_IPS_PATH: Final = Path("config/ips.yaml")
@@ -226,6 +231,59 @@ def take_mark(
     )
 
 
+def _carry_lines(history: PositionHistory) -> list[str]:
+    """Say the latest period, every broken one, and what the span includes."""
+    period = latest_period(history)
+    if period is None:
+        return ["Realized carry: not yet measurable (one mark)."]
+    amounts = (
+        f"{NOT_MEASURED} (a lot was unpriced at a mark)"
+        if period.leaves_out_lots
+        else f"gross {period.gross:,.2f}, net {period.net:,.2f}"
+    )
+    lines = [
+        f"Latest period {period.start} to {period.end}: {amounts}"
+        + ("" if period.reconcilable else " — NOT reconcilable:"),
+        *_reason_lines(period),
+    ]
+    periods = every_period(history)
+    for earlier in periods[:-1]:
+        if not earlier.reconcilable:
+            lines.append(
+                f"Period {earlier.start} to {earlier.end}: NOT reconcilable:",
+            )
+            lines.extend(_reason_lines(earlier))
+    cost = cost_since_inception(history)
+    inception = cost.carry
+    if (
+        inception is not None
+        and (inception.start, inception.end) != (period.start, period.end)
+        and not inception.reconcilable
+    ):
+        lines.append(
+            f"Since {inception.start}: NOT reconcilable "
+            f"({len(inception.breaks)} reason(s)).",
+        )
+        # A reason read at the span's two ends can be no one period's.
+        listed = {reason for each in periods for reason in each.breaks}
+        lines.extend(
+            f"  - {reason.text}"
+            for reason in inception.breaks
+            if reason not in listed
+        )
+    if cost.repricings:
+        lines.append(
+            "Re-pricings in the span since inception (a change of pricing "
+            "source with no trade; not a break):",
+        )
+        lines.extend(f"  - {r.describe()}" for r in cost.repricings)
+    return lines
+
+
+def _reason_lines(period: RealizedCarry) -> list[str]:
+    return [f"  - {reason.text}" for reason in period.breaks]
+
+
 def _status_lines(
     state: ProgramState,
     health: HistoryHealth | None = None,
@@ -249,40 +307,7 @@ def _status_lines(
             f"{len(history.edits)} book edits."
         ),
     ]
-    period = latest_period(history)
-    if period is None:
-        lines.append("Realized carry: not yet measurable (one mark).")
-    else:
-        amounts = (
-            f"{NOT_MEASURED} (a lot was unpriced at a mark)"
-            if period.leaves_out_lots
-            else f"gross {period.gross:,.2f}, net {period.net:,.2f}"
-        )
-        lines.append(
-            f"Latest period {period.start} to {period.end}: {amounts}"
-            + ("" if period.reconcilable else " — NOT reconcilable:"),
-        )
-        lines.extend(f"  - {reason.text}" for reason in period.breaks)
-        # The digest names every reason since inception, grouped; this lists
-        # them too, not only the latest period's.
-        cost = cost_since_inception(history)
-        inception = cost.carry
-        if (
-            inception is not None
-            and (inception.start, inception.end) != (period.start, period.end)
-            and not inception.reconcilable
-        ):
-            lines.append(
-                f"Since {inception.start}: NOT reconcilable "
-                f"({len(inception.breaks)} reason(s)):",
-            )
-            lines.extend(f"  - {reason.text}" for reason in inception.breaks)
-        if cost.repricings:
-            lines.append(
-                "Re-pricings in the span since inception (a change of pricing "
-                "source with no trade; not a break):",
-            )
-            lines.extend(f"  - {r.describe()}" for r in cost.repricings)
+    lines.extend(_carry_lines(history))
     if health is not None and health.whole:
         lines.append("Lots reconcile with the history.")
     return lines

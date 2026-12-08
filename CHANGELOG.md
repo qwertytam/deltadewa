@@ -19,6 +19,10 @@ history for that record instead.
 
 ### Added
 
+- **`history_cli check` says when a period does not reconcile** (#603): a
+  `PERIOD NOT RECONCILED` finding with the count and the first three periods,
+  also on `/health`. It does not degrade anything or change an exit code.
+  `history_cli status` now lists every such period, not only the latest.
 - **A time roll now has figures for the later expiry** (#585). When a tranche's
   time trigger has flagged it, the Roll plan, the action queue and the digest
   give the expiry it would move to (a listed standard monthly near the IPS
