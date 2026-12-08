@@ -72,6 +72,9 @@ history for that record instead.
   `check`'s findings and exit code. It and the digest say the lots reconcile
   only when the history is whole: no file damaged, lost records checked for,
   and every lot explained.
+- **Position aging and roll status turn on the same day** (#579). With a roll
+  window that is not a whole number of days, aging could read "inside the
+  roll window" a day after the roll table stopped saying ROLL.
 
 ## [4.0.0] - 2026-12-06
 
