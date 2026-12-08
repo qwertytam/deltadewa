@@ -371,6 +371,32 @@ class TestTheRollEdgeIsTheTriggersOwn:
 
         assert got == (bucket, verdict)
 
+    @pytest.mark.parametrize(
+        ("months", "buffer", "days", "bucket", "verdict"),
+        [
+            # 4.1 x 30 is 122.99999999999999 in floating point.
+            (4.1, 1.5, 123, ExpiryBucketLabel.ROLL_DUE, RollVerdict.ROLL),
+            # 180 x 1.15 is 206.99999999999997.
+            (6.0, 1.15, 207, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
+        ],
+    )
+    def test_an_edge_that_is_a_whole_day_includes_that_day(
+        self,
+        months: float,
+        buffer: float,
+        days: int,
+        bucket: ExpiryBucketLabel,
+        verdict: RollVerdict,
+    ) -> None:
+        ips = _make_ips_config(
+            roll_at_months_remaining=months,
+            roll_review_buffer=buffer,
+        )
+
+        got = TestAgreementWithRollStatus._compare(days, ips)
+
+        assert got == (bucket, verdict)
+
     @pytest.mark.parametrize("months", [0.5, 4.55, 6.05, 9.0])
     @pytest.mark.parametrize("buffer", [1.0, 1.15, 1.5])
     def test_no_day_is_due_in_one_and_not_the_other(

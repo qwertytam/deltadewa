@@ -75,6 +75,9 @@ history for that record instead.
 - **Position aging and roll status turn on the same day** (#579). With a roll
   window that is not a whole number of days, aging could read "inside the
   roll window" a day after the roll table stopped saying ROLL.
+- **A roll window or review edge that falls on a whole day includes that day**
+  (#579). With some `ips.yaml` values, floating-point error graded the leg on
+  the edge a day late.
 
 ## [4.0.0] - 2026-12-06
 

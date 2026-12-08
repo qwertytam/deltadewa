@@ -376,7 +376,7 @@ def time_trigger_phrase(
         The reason sentence, leading with the leg's own day count.
 
     """
-    review_days = roll_window_days * review_buffer
+    review_days = _review_days(roll_window_days, review_buffer)
     edges = (
         f"(opens at {roll_window_days:g}d; review starts at {review_days:g}d)"
     )
@@ -389,14 +389,33 @@ def time_trigger_phrase(
     return f"{days_to_maturity}d to maturity \u2014 {rule}"
 
 
+def _edge(days: float) -> float:
+    """Drop binary float error from a day edge (#579).
+
+    4.1 months is 122.99999999999999 days in floating point, so a leg with
+    exactly 123 days left read as outside the window. A half or quarter day
+    that policy really means is kept.
+    """
+    return round(days, 6)
+
+
 def time_window_days(triggers: IpsTriggers) -> float:
     """Return the roll window in days: the time trigger's ROLL edge."""
-    return triggers.roll_at_months_remaining * const.CALENDAR_DAYS_PER_MONTH
+    return _edge(
+        triggers.roll_at_months_remaining * const.CALENDAR_DAYS_PER_MONTH,
+    )
+
+
+def _review_days(roll_window_days: float, review_buffer: float) -> float:
+    return _edge(roll_window_days * review_buffer)
 
 
 def review_edge_days(triggers: IpsTriggers) -> float:
     """Return the days to maturity at which the time trigger reads REVIEW."""
-    return time_window_days(triggers) * triggers.roll_review_buffer
+    return _review_days(
+        time_window_days(triggers),
+        triggers.roll_review_buffer,
+    )
 
 
 def _time_trigger_verdict(
@@ -406,7 +425,7 @@ def _time_trigger_verdict(
 ) -> TriggerReason:
     if days_to_maturity <= roll_window_days:
         verdict = RollVerdict.ROLL
-    elif days_to_maturity <= roll_window_days * review_buffer:
+    elif days_to_maturity <= _review_days(roll_window_days, review_buffer):
         verdict = RollVerdict.REVIEW
     else:
         verdict = RollVerdict.HOLD

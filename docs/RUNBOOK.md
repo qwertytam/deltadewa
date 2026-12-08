@@ -1800,8 +1800,9 @@ sudo /home/deploy/deltadewa/ops/backup-exports.sh
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli init
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli mark
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
-# Read-only health check; the exit code is 0 whole, 10 whole but something
-# is said, 20 damaged (§13), and it prints each finding first
+# Read-only health check; the exit code is 0 nothing degrades, 10 something
+# to do but every file is whole, 20 damaged (§13). It prints each finding
+# first, including what could not be checked
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli check
 ```
 
