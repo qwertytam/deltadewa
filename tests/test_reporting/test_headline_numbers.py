@@ -140,6 +140,7 @@ def _mark_twice(
     *,
     start_origin: str = "FETCHED",
     end_origin: str = "FETCHED",
+    end_behind: int | None = None,
 ) -> None:
     store = state.history
     assert store is not None
@@ -154,6 +155,7 @@ def _mark_twice(
         mark(
             date(2026, 11, 14),
             (leg("a", 10, 8.0, origin=end_origin),),
+            sessions_behind=end_behind,
         ),
     )
 
@@ -225,6 +227,24 @@ class TestTheRealizedCostIsOneFigureEverywhere:
         assert "includes a re-pricing:" in number.note
         assert "its fill price to the feed" in number.note
         assert any("IV changed source" in line for line in number.detail)
+
+    def test_a_mark_past_the_policys_limit_is_said_beside_the_figure(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#572: the limit is the IPS's, passed through by the headline."""
+        state = _state(tmp_path)
+        assert state.ips_config is not None
+        limit = state.ips_config.pricing_feed.feed_down_after_sessions
+        _mark_twice(state, end_behind=limit + 1)
+
+        number = _numbers_in_full(state)["realized-cost"]
+
+        assert number.note is not None
+        assert (
+            f"the 2026-11-14 mark was priced {limit + 1} sessions old, past "
+            f"the {limit}-session limit" in number.note
+        )
 
     def test_a_lot_unpriced_today_does_not_unmeasure_it(
         self,
