@@ -136,6 +136,9 @@ class TestTheHistoryLoaderSkipsWhatItCannotRead:
         assert [snap.as_of for snap in history] == [date(2026, 7, 22)]
 
 
+_UNCHECKED = "Cannot check for lost records: no readable snapshot."
+
+
 class TestTheHistoryReachesTheQueue:
     """Every surface's queue carries the history's health (9d.3, #445)."""
 
@@ -168,17 +171,22 @@ class TestTheHistoryReachesTheQueue:
         )
 
         assert isinstance(queue, ActionQueue)
-        assert len(queue.notes) == 1
+        assert len(queue.notes) == 2
         assert "snapshot-x.json" in queue.notes[0]
+        assert queue.notes[1] == _UNCHECKED
         assert queue.headline() == plain.headline()
         assert [i.key for i in queue.items] == [i.key for i in plain.items]
 
-    def test_nothing_skipped_leaves_no_note(self, tmp_path: Path) -> None:
+    def test_with_no_snapshot_the_lost_check_is_said_not_run(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#602: a note beside the queue, which asks nothing."""
         state = _state(tmp_path, make_provider())
 
         queue = _assemble(state)
 
-        assert queue.notes == ()
+        assert queue.notes == (_UNCHECKED,)
 
     def test_the_note_survives_a_queue_that_could_not_be_built(
         self,

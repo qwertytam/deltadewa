@@ -406,6 +406,12 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             _DO,
             "a position-history file holds fewer records than it did",
         ),
+        HistoryCondition.LOSS_UNCHECKED: Word(
+            "LOSS UNCHECKED",
+            None,
+            "no weekly record count to compare with: a lost record would "
+            "not be seen",
+        ),
         HistoryCondition.DUPLICATE: Word(
             "DUPLICATE",
             _DO,

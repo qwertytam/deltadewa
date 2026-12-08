@@ -64,6 +64,10 @@ history for that record instead.
 - **The history check no longer reads in the middle of a write** (#599).
   `/health`, `history_cli check` and the backup's check wait for an append
   to finish, so a healthy history does not read as damaged.
+- **A check for lost history records that could not run now says so** (#602).
+  With no weekly snapshot to compare with, `/health`, `history_cli check`
+  and the line beside the queue say "cannot check for lost records". No
+  grade moves and the backup still runs.
 
 ## [4.0.0] - 2026-12-06
 

@@ -1997,9 +1997,10 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   (one record twice), `UNEXPLAINED` (the history cannot explain a lot the
   book holds; run §5.1's `history_cli status` for which) and `MARK LATE`
   (the newest weekly mark is older than `history.mark_late_after_days`).
-  `GAP` (a past stretch with no mark), `SNAPSHOT SKIPPED` (a weekly snapshot
-  file could not be read) and `NOT STARTED` are said and leave `status`
-  alone. A skipped snapshot is also said beside the queue on `/monitor`,
+  `LOSS UNCHECKED` (no weekly snapshot gives a record count to compare
+  with), `GAP` (a past stretch with no mark), `SNAPSHOT SKIPPED` (a weekly
+  snapshot file could not be read) and `NOT STARTED` are said and leave
+  `status` alone. A skipped snapshot is also said beside the queue on `/monitor`,
   `/design` and in the digest, which count its week as "not recorded" in
   every week count: restore the named file from the backup (§7) and the count
   closes up at once. A snapshot is only a week's summary, so losing one costs
@@ -2015,6 +2016,11 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   - `MARK LATE`: see why Monday's digest took none (`logs/weekly_report.log`,
     §13), mend that, then take the mark by hand with §11's `history_cli
     mark`. At most one mark is taken per date.
+  - `LOSS UNCHECKED`: a lost record would not be seen, and `check` still
+    exits `0` or `10`, so **the nightly backup still archives**. Before the
+    first weekly digest this is expected and the next digest clears it. At
+    any other time, restore the `snapshot-*.json` files from the backup (§7)
+    and compare §5.1's `status` counts with what you expect.
   - `GAP`: a stretch with no mark is in the past and cannot be filled. It is
     said so the record is honest; nothing to do unless the file was lost
     (then restore it).

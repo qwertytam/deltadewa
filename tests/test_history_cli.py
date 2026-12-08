@@ -352,12 +352,31 @@ class TestCheck:
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         assert _cli(tmp_path, "init") == 0
+        _write_snapshot(tmp_path, marks=1)
         capsys.readouterr()
 
         assert _cli(tmp_path, "check") == 0
         out = capsys.readouterr().out
         assert "whole and up to date" in out
         assert "no policy loaded" in out
+
+    def test_with_no_snapshot_it_never_says_whole(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#602: exit 0 (nothing degrades), but the gap is said."""
+        assert _cli(tmp_path, "init") == 0
+        capsys.readouterr()
+
+        assert _cli(tmp_path, "check") == 0
+        out = capsys.readouterr().out
+        assert (
+            "LOSS UNCHECKED: cannot check for lost records: no readable "
+            "snapshot"
+        ) in out
+        assert "whole" not in out
 
     def test_an_unreadable_file_is_damage(
         self,
@@ -455,6 +474,15 @@ class TestInitAfterTheMarksWereLost:
         (weekly / "snapshot-w.json").write_text(json.dumps(snap))
 
         assert _cli(tmp_path, "init") == 0
+
+
+def _write_snapshot(export_dir: Path, *, marks: int) -> None:
+    """Put one weekly snapshot that counted *marks* marks in *export_dir*."""
+    weekly = export_dir / "reports" / "weekly"
+    weekly.mkdir(parents=True, exist_ok=True)
+    (weekly / "snapshot-w.json").write_text(
+        json.dumps(_written_snapshot(marks=marks)),
+    )
 
 
 def _written_snapshot(*, marks: int) -> dict[str, object]:

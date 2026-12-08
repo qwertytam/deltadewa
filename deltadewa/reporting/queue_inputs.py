@@ -42,7 +42,10 @@ from deltadewa.portfolio.history import EditKind
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
 )
-from deltadewa.reporting.history_check import assess_program_history
+from deltadewa.reporting.history_check import (
+    assess_program_history,
+    unchecked_loss_note,
+)
 from deltadewa.reporting.program_report import (
     build_ips_compliance,
     decision_result,
@@ -289,8 +292,12 @@ def assemble_queue(
     """
     alarm = _alarm(state, now)
     # Plain words from plain records: said whether or not the queue builds.
-    said = describe_skipped(skipped_snapshots)
-    notes = (said,) if said else ()
+    unchecked = None if state.history is None else unchecked_loss_note(history)
+    notes = tuple(
+        said
+        for said in (describe_skipped(skipped_snapshots), unchecked)
+        if said
+    )
     try:
         inputs = _inputs(
             state,
