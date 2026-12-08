@@ -39,6 +39,9 @@ history for that record instead.
 
 ### Fixed
 
+- **A re-pricing across a mark that could not price the lot is named** (#606).
+  Each lot is compared with the last earlier mark that priced it, not only
+  the one just before.
 - **Cost since inception is shown when its two end marks price every lot**
   (#605). A lot unpriced at a mark between them no longer reads the whole span
   as not measured: the figure is exact, and `/monitor` and the digest say

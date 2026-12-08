@@ -105,7 +105,7 @@ class Break:
 
 @dataclass(frozen=True)
 class Repricing:
-    """A lot priced one way at one mark and another way at the next.
+    """A lot priced one way at one mark and another way at a later one.
 
     The lot was re-priced with no trade, so part of the period's figure is
     that, not carry. It is not a reconciliation break: every fill and fee
@@ -116,7 +116,8 @@ class Repricing:
         lot: The contract, as a reader names it.
         was: Where its IV came from at the earlier mark.
         now: Where it came from at the later one.
-        earlier_mark: The earlier mark's date.
+        earlier_mark: The date of the last mark before ``mark`` that priced
+            the lot: not the one just before when that one could not.
         mark: The later mark's date, the one that re-priced it.
 
     """
@@ -167,8 +168,9 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
             was priced on was, or ``None`` on a mark taken before 9c.3.
         breaks: One reason per cause this period cannot be reconciled
             against a statement.
-        repricings: Each lot whose IV changed source between the two marks.
-            Not a break: see :class:`Repricing`.
+        repricings: Each lot whose IV source at the end mark differs from
+            the last mark up to the start that priced it. Not a break: see
+            :class:`Repricing`.
 
     """
 
@@ -396,24 +398,49 @@ def _origin_class(origin: str) -> str:
     return _ORIGIN_CLASS.get(origin, origin)
 
 
-def _repricings(start: BookMark, end: BookMark) -> list[Repricing]:
-    """Name each lot whose IV changed source between the two marks (9b, D11).
+def _last_priced(
+    history: PositionHistory,
+    start: BookMark,
+) -> dict[str, tuple[str, date]]:
+    """Return each lot's origin and date at the last mark that priced it.
 
-    A lot priced one way at one mark and another at the other (it handed
+    Read at *start* and the marks before it, since the last change of basis.
+    """
+    seen: dict[str, tuple[str, date]] = {}
+    earlier = (m for m in history.marks if m.mark_date < start.mark_date)
+    for mark in (*earlier, start):
+        if mark.basis is not start.basis:
+            seen.clear()
+            continue
+        for leg in mark.legs:
+            if leg.priced:
+                seen[leg.position_id] = (leg.volatility_origin, mark.mark_date)
+    return seen
+
+
+def _repricings(
+    history: PositionHistory,
+    start: BookMark,
+    end: BookMark,
+) -> list[Repricing]:
+    """Name each lot *end* priced from another source than before (9b, D11).
+
+    A lot priced one way at one mark and another at a later one (it handed
     over from its fill price to the feed, an override was set or cleared,
     or this is the first week of feed-only pricing) was re-priced with no
     trade, and the identity books that as carry. Compared by *class*
-    (:data:`_ORIGIN_CLASS`). Only lots priced in both marks are compared; a
-    lot opened or closed in the period is a trade, and an unpriced one is
-    named by :func:`_unpriced_breaks`.
+    (:data:`_ORIGIN_CLASS`), against the last mark up to *start* that priced
+    the lot, so a mark that could not price it hides nothing (#606). A lot
+    opened or closed in the period is a trade, and an unpriced one is named
+    by :func:`_unpriced_breaks`.
     """
-    started = {leg.position_id: leg for leg in start.legs if leg.priced}
+    before = _last_priced(history, start)
     found: list[Repricing] = []
     for leg in end.legs:
-        before = started.get(leg.position_id)
-        if before is None or not leg.priced:
+        if not leg.priced or leg.position_id not in before:
             continue
-        was = _origin_class(before.volatility_origin)
+        origin, earlier = before[leg.position_id]
+        was = _origin_class(origin)
         now = _origin_class(leg.volatility_origin)
         if was != now:
             found.append(
@@ -422,7 +449,7 @@ def _repricings(start: BookMark, end: BookMark) -> list[Repricing]:
                     lot=leg.terms.describe(),
                     was=was,
                     now=now,
-                    earlier_mark=start.mark_date,
+                    earlier_mark=earlier,
                     mark=end.mark_date,
                 ),
             )
@@ -506,7 +533,7 @@ def realized_carry(
     breaks.extend(_expired_breaks((start, end)))
     breaks.extend(_late_fill_breaks(history, start, end))
     breaks.extend(_stale_fill_price_breaks(history, (start, end)))
-    repricings = _repricings(start, end)
+    repricings = _repricings(history, start, end)
     unpriced = _unpriced_breaks((start, end))
     breaks.extend(unpriced)
 

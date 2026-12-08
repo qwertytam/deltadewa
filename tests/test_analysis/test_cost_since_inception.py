@@ -216,6 +216,41 @@ class TestARepricingAnywhereInTheSpanIsNamed:
             ("the feed", "its fill price", D2),
         ]
 
+    def test_a_change_across_a_mark_that_could_not_price_it_is_named(
+        self,
+    ) -> None:
+        """#606: no adjacent pair of marks shows this one."""
+        unpriced = dataclasses.replace(
+            leg("a", 10, 9.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0, origin="FILL"),), is_opening=True),
+                mark(D1, (unpriced,)),
+                mark(D2, (leg("a", 10, 8.0, origin="FETCHED"),)),
+            ),
+        )
+
+        (found,) = cost_since_inception(history).repricings
+
+        assert (found.was, found.now) == ("its fill price", "the feed")
+        assert (found.earlier_mark, found.mark) == (D0, D2)
+
+    def test_a_change_of_basis_is_not_looked_across(self) -> None:
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0, origin="FILL"),), is_opening=True),
+                _other(D1, (leg("a", 10, 9.0, origin="FILL"),)),  # type: ignore[arg-type]
+                mark(D2, (leg("a", 10, 8.0, origin="FETCHED"),)),
+                mark(D3, (leg("a", 10, 7.0, origin="FETCHED"),)),
+            ),
+        )
+
+        assert cost_since_inception(history).repricings == ()
+
     def test_a_lot_opened_mid_span_is_named_when_it_changes(self) -> None:
         marks = (
             mark(D0, (leg("a", 10, 10.0, origin="FETCHED"),), is_opening=True),

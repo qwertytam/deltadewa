@@ -107,8 +107,8 @@ def repricing_lead(count: int) -> str:
     """Introduce the list of re-pricings, wherever it is printed."""
     return (
         f"{count} re-pricing(s) in this span: a lot priced one way at one "
-        "mark and another way at the next, with no trade. Part of the figure "
-        "is that, not carry. It is not a break in the reconciliation:"
+        "mark and another way at a later one, with no trade. Part of the "
+        "figure is that, not carry. It is not a break in the reconciliation:"
     )
 
 
