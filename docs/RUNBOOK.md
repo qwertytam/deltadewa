@@ -252,6 +252,15 @@ docker compose build app jobs   # name both, or `jobs` drifts — §1, #293
 docker compose run --rm app python -m deltadewa.ips_config \
     --check config/ips.yaml
 
+# Then check the position history with the image just built, also BEFORE
+# cutover: a release can refuse a record an older one read (#596). Like any
+# `jobs` command it needs `.env`'s SMTP block (§10).
+docker compose run --rm --no-deps jobs python -m deltadewa.history_cli check
+echo $?
+# Go on only on 0 or 10, and read every line it printed. On 20, or any other
+# code, do NOT run `up -d`: check out the tag you came from and build both
+# again, since cron's `jobs` commands already use the image just built.
+
 docker compose up -d
 
 # Logs
@@ -679,7 +688,9 @@ already near its window), the roll moves to a later expiry. The queue item, the
 digest and the **Roll plan** say the same figures:
 
 - **The expiry**: the standard monthly the chain lists nearest
-  `maturity_selection.entry_tenor_years`, inside the maintain range.
+  `maturity_selection.entry_tenor_years`, inside the maintain range and
+  further out than the time trigger's review edge. Of two equally near, the
+  later.
 - **The strikes**: the entry distance restored at today's spot. They need not
   be listed ones.
 - **Two counts and their costs**: *as held* (like for like), and the count that
@@ -739,8 +750,26 @@ buttons.
 **Verify:** the Positions table shows the new legs and not the old ones, and
 the **Book changes** panel (in `/design`'s Planning zone) shows a close and an
 open per leg, each marked "(roll)" with its cash. Then run §5.1's
-`history_cli status`: the latest period should not list this roll among its
-breaks. (The next weekly digest's §4 is the same check, a week later.)
+`history_cli status`: no break it lists should name this roll. (The next
+weekly digest's §4 is the same check, a week later.)
+
+**If a form says "Not saved".** The screen holds the change and the book file
+does not. This applies to Close, Settle, Roll, Group, Ungroup and Correct.
+
+- **Do not enter it again, and do not restart the app**: a restart reads the
+  file and drops the change. The §9 refresh line restarts the app, so comment
+  it out (`crontab -e`) until this is mended.
+- Find the cause with `docker compose logs app` ("Permission denied" is §1's
+  ownership note) and fix it.
+- Then, on `/design`, change **Underlying quantity** and change it back. That
+  saves the whole book, the unsaved change with it, and records no trade.
+- **Verify:** `/health`'s `state_persisted` is `ok`. Restore the crontab line.
+
+**If the app restarted first**, the change is gone from the book. If the
+message said it was **not** written to the history either, enter it again. If
+it said it **was** written, do not enter it again, which would record it
+twice. The book file is now behind the history, no form mends that, and
+`history_cli check` names the lot. Record nothing else until it is sorted out.
 
 **A close**: **Close** → **Lot**, **Contracts to close** (the **Whole lot**
 button fills the size; a partial close is a number you type), **Closing price
@@ -1538,8 +1567,9 @@ sudo sh -c 'grep -L carry_since exports/reports/weekly/snapshot-*.json'
 2. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
    status`: the same start date and the same counts as before. Then run
    `... history_cli check` and read its exit code (§13's backup entry has the codes):
-   `0` whole; `10` whole but something is said (a late mark, which Monday's
-   digest mends, or a gap); `20` damaged, so restore the file named above
+   `0` nothing degrades, though it may still print a line (a gap, say); `10`
+   something degrades (a late mark, which Monday's digest mends, or a lot the
+   history does not explain); `20` damaged, so restore the file named above
    it (§7) and do not go on; any other code means the check did not run.
    `jobs` reads the policy baked into its image at step 2. If `check`
    prints "no policy loaded", the late-mark check did not run: the image
@@ -2140,10 +2170,11 @@ also runs nightly, at 03:30).
   good archive is kept and nothing is pushed, so restore the file from it
   (§7) rather than let tonight's copy replace it; the `history_cli` lines
   just above say which file. `could not be checked` means the check did not
-  run to an answer: `history_cli check` exits `0` (whole), `10` (whole, but a
-  finding is said, such as a late mark) or `20` (damaged), and **any other
-  code, a crash or a container that never started, is treated as unchecked,
-  never as whole**. Look for docker on root's PATH (cron's is short), a built
+  run to an answer: `history_cli check` exits `0` (nothing degrades, though a
+  finding may be printed, such as a gap), `10` (a finding degrades: a late
+  mark, or a lot the history does not explain) or `20` (damaged), and **any
+  other code, a crash or a container that never started, is treated as
+  unchecked, never as whole**. Look for docker on root's PATH (cron's is short), a built
   `jobs` image (`docker compose build jobs`), and `.env`'s SMTP block, which
   `jobs` needs. Neither a stopped nor an unchecked run pings. A late mark
   alone (exit `10`) does not stop the backup.
