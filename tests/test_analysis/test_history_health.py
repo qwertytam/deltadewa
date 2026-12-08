@@ -32,11 +32,23 @@ if TYPE_CHECKING:
 
 OPENED = date(2026, 3, 2)
 LIMIT = 10
+#: A snapshot that counted nothing, so no file can hold fewer.
+NOTHING_COUNTED = HistoryRecords(marks=0, events=0, decisions=0)
 
 
 def _lot(position_id: str, quantity: int) -> SimpleNamespace:
     """A saved lot as ``reconcile_book`` reads it."""
     return SimpleNamespace(position_id=position_id, quantity=quantity)
+
+
+def _review() -> ReviewRecord:
+    return ReviewRecord(
+        review_id="r1",
+        reviewed_at=at(OPENED),
+        written_by="test",
+        dividend_before=0.015,
+        dividend_after=0.015,
+    )
 
 
 def _started(store: HistoryStore, *days: date) -> None:
@@ -52,7 +64,7 @@ def _assess(
     *,
     today: date,
     lots: tuple[SimpleNamespace, ...] = (_lot("A", 2),),
-    recorded: HistoryRecords | None = None,
+    recorded: HistoryRecords | None = NOTHING_COUNTED,
 ) -> HistoryHealth:
     return assess_history(
         store.inspect(),
@@ -148,12 +160,57 @@ class TestLost:
         assert _conditions(health) == [HistoryCondition.LOST]
         assert health.findings[0].file == "decisions.jsonl"
 
-    def test_no_snapshot_count_cannot_see_a_loss(
+    @pytest.mark.parametrize(
+        ("snapshot_read", "why"),
+        [
+            (False, "no readable snapshot"),
+            (True, "the newest weekly snapshot holds no record counts"),
+        ],
+    )
+    def test_with_no_count_a_loss_is_said_to_be_unchecked(
+        self,
+        store: HistoryStore,
+        snapshot_read: bool,
+        why: str,
+    ) -> None:
+        """#602: never read as nothing lost; said, so no grade moves."""
+        _started(store, OPENED)
+        health = assess_history(
+            store.inspect(),
+            positions=(_lot("A", 2),),  # type: ignore[arg-type]
+            recorded=None,
+            snapshot_read=snapshot_read,
+            today=OPENED,
+            mark_late_after_days=LIMIT,
+        )
+
+        assert _conditions(health) == [HistoryCondition.LOSS_UNCHECKED]
+        assert health.findings[0].detail == (
+            f"cannot check for lost records: {why}"
+        )
+        assert not health.degraded
+        assert not health.damaged
+
+    def test_every_snapshot_unreadable_and_a_record_file_removed(
         self,
         store: HistoryStore,
     ) -> None:
         _started(store, OPENED)
-        assert _assess(store, today=OPENED, recorded=None).findings == ()
+        store.append_review(_review())
+        store.decisions_path.unlink()
+        health = assess_history(
+            store.inspect(),
+            positions=(_lot("A", 2),),  # type: ignore[arg-type]
+            recorded=None,
+            today=OPENED,
+            mark_late_after_days=LIMIT,
+            skipped_snapshots=(SkippedSnapshot("snapshot-a.json", "x"),),
+        )
+
+        assert _conditions(health) == [
+            HistoryCondition.LOSS_UNCHECKED,
+            HistoryCondition.SNAPSHOT_SKIPPED,
+        ]
 
     def test_a_count_not_recorded_is_not_compared(
         self,
@@ -212,14 +269,7 @@ class TestDuplicate:
         store: HistoryStore,
     ) -> None:
         _started(store, OPENED)
-        review = ReviewRecord(
-            review_id="r1",
-            reviewed_at=at(OPENED),
-            written_by="test",
-            dividend_before=0.015,
-            dividend_after=0.015,
-        )
-        store.append_review(review)
+        store.append_review(_review())
         line = store.decisions_path.read_text(encoding="utf-8")
         store.decisions_path.write_text(line * 2, encoding="utf-8")
         health = _assess(store, today=OPENED)
@@ -275,7 +325,7 @@ class TestLateAndGap:
         health = assess_history(
             store.inspect(),
             positions=(_lot("A", 2),),  # type: ignore[arg-type]
-            recorded=None,
+            recorded=NOTHING_COUNTED,
             today=date(2026, 6, 1),
             mark_late_after_days=None,
         )
@@ -293,7 +343,7 @@ class TestASnapshotThatCouldNotBeRead:
         health = assess_history(
             store.inspect(),
             positions=(_lot("A", 2),),  # type: ignore[arg-type]
-            recorded=None,
+            recorded=NOTHING_COUNTED,
             today=OPENED,
             mark_late_after_days=LIMIT,
             skipped_snapshots=(
@@ -319,7 +369,7 @@ class TestASnapshotThatCouldNotBeRead:
         health = assess_history(
             store.inspect(),
             positions=(_lot("A", 2),),  # type: ignore[arg-type]
-            recorded=None,
+            recorded=NOTHING_COUNTED,
             today=date(2026, 3, 13),
             mark_late_after_days=LIMIT,
             skipped_snapshots=(SkippedSnapshot("snapshot-a.json", "x"),),
@@ -361,6 +411,7 @@ def test_the_damaging_set_is_the_documented_one() -> None:
 
 def test_the_degrading_set_is_the_documented_one() -> None:
     assert frozenset(HistoryCondition) - DEGRADING == {
+        HistoryCondition.LOSS_UNCHECKED,
         HistoryCondition.GAP,
         HistoryCondition.SNAPSHOT_SKIPPED,
         HistoryCondition.NOT_STARTED,

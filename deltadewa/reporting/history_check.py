@@ -19,7 +19,11 @@ import threading
 from datetime import date
 from typing import TYPE_CHECKING
 
-from deltadewa.analysis.history_health import HistoryHealth, assess_history
+from deltadewa.analysis.history_health import (
+    HistoryHealth,
+    assess_history,
+    unchecked_loss,
+)
 from deltadewa.reporting.weekly_snapshot import (
     WeeklySnapshot,
     read_snapshot_history,
@@ -39,6 +43,7 @@ __all__ = [
     "HistoryHealthCache",
     "assess_program_history",
     "recorded_counts",
+    "unchecked_loss_note",
 ]
 
 
@@ -51,10 +56,23 @@ def recorded_counts(
     is not one yet. A snapshot from before counts were kept has none, and an
     older one's would understate what the files have gained since.
     """
-    written = [snap for snap in snapshots if isinstance(snap, WeeklySnapshot)]
+    written = _written(snapshots)
     if not written:
         return None
     return max(written, key=lambda snap: snap.as_of).history_records
+
+
+def _written(snapshots: Sequence[SnapshotRecord]) -> list[WeeklySnapshot]:
+    return [snap for snap in snapshots if isinstance(snap, WeeklySnapshot)]
+
+
+def unchecked_loss_note(snapshots: Sequence[SnapshotRecord]) -> str | None:
+    """Say, for beside the queue, that lost records cannot be looked for."""
+    why = unchecked_loss(
+        recorded_counts(snapshots),
+        snapshot_read=bool(_written(snapshots)),
+    )
+    return None if why is None else f"{why[0].upper()}{why[1:]}."
 
 
 def assess_program_history(
@@ -86,6 +104,7 @@ def assess_program_history(
         store.inspect(),
         positions=state.record.legs,
         recorded=recorded_counts(snapshots),
+        snapshot_read=bool(_written(snapshots)),
         today=today,
         skipped_snapshots=skipped_snapshots,
         mark_late_after_days=(

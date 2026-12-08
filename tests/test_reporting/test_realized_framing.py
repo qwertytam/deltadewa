@@ -482,6 +482,24 @@ class TestTheCleanLine:
         _, notes = _section_notes(_two_marks(), health=health)
 
         assert CLEAN_SPAN not in notes
+        assert any("found damage to the history files" in n for n in notes)
+
+    def test_an_unchecked_loss_is_said_and_not_called_damage(self) -> None:
+        """#602/#608: unknown is not whole, and it is not damage either."""
+        health = HistoryHealth(
+            findings=(
+                HistoryFinding(
+                    HistoryCondition.LOSS_UNCHECKED,
+                    "cannot check for lost records: no readable snapshot",
+                ),
+            ),
+        )
+
+        _, notes = _section_notes(_two_marks(), health=health)
+
+        assert CLEAN_SPAN not in notes
+        assert "Cannot check for lost records: no readable snapshot." in notes
+        assert not any("damage" in n for n in notes)
 
     def test_a_break_in_the_span_is_not_called_clean(self) -> None:
         _, notes = _section_notes(

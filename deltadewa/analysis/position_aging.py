@@ -11,12 +11,16 @@ literal here: see :func:`expiry_boundaries`.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
-from deltadewa import constants as const
+from deltadewa.analysis.roll_status import (
+    review_edge_days,
+    time_window_days,
+)
 from deltadewa.clock import days_between
 
 if TYPE_CHECKING:
@@ -76,9 +80,10 @@ class ExpiryBoundaries:
         urgent_days: ``triggers.expiry_urgent_days``. Below this, a leg is
             URGENT.
         soon_days: ``triggers.expiry_soon_days``. Below this, SOON.
-        roll_due_days: The program's roll window in days --
-            ``triggers.roll_at_months_remaining`` converted at
-            ``const.CALENDAR_DAYS_PER_MONTH``. At or below this, ROLL DUE.
+        roll_due_days: The last whole day inside the roll window
+            (:func:`~deltadewa.analysis.roll_status.time_window_days`,
+            ``triggers.roll_at_months_remaining``). At or below this,
+            ROLL DUE.
             This is the handbook's own roll trigger ("maturity < 9 months
             remaining", `Part VII Rule 1 — Time-Based Roll
             <https://qwertytam.github.io/deltadewa-handbook/0.1/part-7/rolling-rules/#rule-1-time-based-roll>`_).
@@ -86,7 +91,8 @@ class ExpiryBoundaries:
             *remaining*-maturity referent are the handbook's, so the citation
             has to keep resolving to the wording quoted here. Drop the
             ``/0.1/`` segment for the current rule.
-        roll_review_days: ``roll_due_days * triggers.roll_review_buffer``.
+        roll_review_days: The last whole day of the review buffer
+            (:func:`~deltadewa.analysis.roll_status.review_edge_days`).
             At or below this, ROLL REVIEW; beyond it, LONG-TERM.
 
     """
@@ -282,17 +288,21 @@ def expiry_boundaries(triggers: IpsTriggers) -> ExpiryBoundaries:
     All four boundaries come from keys ``IpsTriggers`` already owns --
     ``expiry_urgent_days``, ``expiry_soon_days``,
     ``roll_at_months_remaining`` and ``roll_review_buffer``. The upper two
-    are exactly the window
+    are the edges
     :func:`~deltadewa.analysis.roll_status.evaluate_roll_status` grades its
-    time trigger against, so the aging panel and the roll table cannot
-    disagree about where a leg sits.
+    time trigger against, taken from it and not derived again, so the aging
+    panel and the roll table cannot disagree about where a leg sits. Those
+    edges need not be whole days and day counts are: ``days <= 181.5`` is
+    ``days <= 181``, so each is rounded **down** (#579).
 
     ``IpsTriggers`` validates ``expiry_urgent_days < expiry_soon_days`` but
     nothing constrains ``expiry_soon_days`` against the roll window: a
     program with a short ``roll_at_months_remaining`` is a legal IPS. The upper
     boundaries are therefore clamped upward to keep the ladder monotonic
     (a bucket may collapse to empty), rather than raising -- a display
-    panel must not refuse to render a valid config.
+    panel must not refuse to render a valid config. ROLL DUE clamps to one
+    day under ``soon_days``, which leaves it empty rather than holding a
+    leg the roll table does not call due.
 
     Args:
         triggers: The IPS ``triggers:`` section.
@@ -304,13 +314,11 @@ def expiry_boundaries(triggers: IpsTriggers) -> ExpiryBoundaries:
     urgent_days = triggers.expiry_urgent_days
     soon_days = triggers.expiry_soon_days
     roll_due_days = max(
-        round(
-            triggers.roll_at_months_remaining * const.CALENDAR_DAYS_PER_MONTH
-        ),
-        soon_days,
+        math.floor(time_window_days(triggers)),
+        soon_days - 1,
     )
     roll_review_days = max(
-        round(roll_due_days * triggers.roll_review_buffer),
+        math.floor(review_edge_days(triggers)),
         roll_due_days,
     )
     return ExpiryBoundaries(

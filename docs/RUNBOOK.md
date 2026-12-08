@@ -959,9 +959,10 @@ curl http://<new-tailscale-ip>:8050/health   # state_loaded should be true
 #    measured so far.
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
 # "No position history before <original start date>." — and any break it
-# lists is a real gap in the record, not a restore artefact. A
-# HistoryCorruptError naming a line means the restored file is damaged:
-# take that file from an earlier backup commit rather than editing it.
+# lists is a real gap in the record, not a restore artefact. It ends with
+# what `check` finds, with check's exit code (§11). An UNREADABLE finding
+# naming a line means the restored file is damaged: take that file from an
+# earlier backup commit rather than editing it.
 ```
 
 **Email will fail until the SMTP relay's IP allowlist is updated.** A new
@@ -1793,12 +1794,15 @@ docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_repo
 sudo /home/deploy/deltadewa/ops/backup-exports.sh
 
 # Position history (#313): start it (once), take a mark by hand (e.g. a
-# quarter-end boundary; at most one per date), or list what's recorded
+# quarter-end boundary; at most one per date), or list what's recorded.
+# `status` ends with what `check` finds, with the same exit code, and says
+# the lots reconcile only when the history is whole
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli init
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli mark
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
-# Read-only health check; the exit code is 0 whole, 10 whole but something
-# is said, 20 damaged (§13), and it prints each finding first
+# Read-only health check; the exit code is 0 nothing degrades, 10 something
+# to do but every file is whole, 20 damaged (§13). It prints each finding
+# first, including what could not be checked
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli check
 ```
 
@@ -1997,9 +2001,10 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   (one record twice), `UNEXPLAINED` (the history cannot explain a lot the
   book holds; run §5.1's `history_cli status` for which) and `MARK LATE`
   (the newest weekly mark is older than `history.mark_late_after_days`).
-  `GAP` (a past stretch with no mark), `SNAPSHOT SKIPPED` (a weekly snapshot
-  file could not be read) and `NOT STARTED` are said and leave `status`
-  alone. A skipped snapshot is also said beside the queue on `/monitor`,
+  `LOSS UNCHECKED` (no weekly snapshot gives a record count to compare
+  with), `GAP` (a past stretch with no mark), `SNAPSHOT SKIPPED` (a weekly
+  snapshot file could not be read) and `NOT STARTED` are said and leave
+  `status` alone. A skipped snapshot is also said beside the queue on `/monitor`,
   `/design` and in the digest, which count its week as "not recorded" in
   every week count: restore the named file from the backup (§7) and the count
   closes up at once. A snapshot is only a week's summary, so losing one costs
@@ -2015,6 +2020,11 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   - `MARK LATE`: see why Monday's digest took none (`logs/weekly_report.log`,
     §13), mend that, then take the mark by hand with §11's `history_cli
     mark`. At most one mark is taken per date.
+  - `LOSS UNCHECKED`: a lost record would not be seen, and `check` still
+    exits `0` or `10`, so **the nightly backup still archives**. Before the
+    first weekly digest this is expected and the next digest clears it. At
+    any other time, restore the `snapshot-*.json` files from the backup (§7)
+    and compare §5.1's `status` counts with what you expect.
   - `GAP`: a stretch with no mark is in the past and cannot be filled. It is
     said so the record is honest; nothing to do unless the file was lost
     (then restore it).

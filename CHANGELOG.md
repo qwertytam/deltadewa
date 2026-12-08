@@ -27,6 +27,16 @@ history for that record instead.
   priced says why. Nothing extra is fetched and `ips.yaml` needs no new key.
   The Roll form names the later expiry beside **New maturity**.
 
+### Changed
+
+- **Breaking: the position history takes only real numbers** (#596). A fill,
+  edit or mark with a number written as text or as true/false, or a fraction
+  where a whole number belongs, is now an unreadable line. 4.0.0 read it as a
+  number. The program never wrote one, and a record the reader would refuse
+  is no longer written. **Before deploying:** build the new image, run
+  `history_cli check`, and do not start the app if it names an unreadable
+  line. The one-time converter is not written yet (#618).
+
 ### Fixed
 
 - **A structure's roll cost says when it is not the whole structure** (#570).
@@ -49,6 +59,32 @@ history for that record instead.
   or retagging no longer restarts it, and a recorded roll ends it: the new
   lots start their own. A week saved by an earlier release holds only the tag,
   so after a later ungroup or retag the item says its count may be longer.
+- **`history_cli status` names a damaged history line instead of ending in a
+  traceback** (#598). It prints the file and line, says to restore from the
+  backup, and exits `20`.
+- **`/health` no longer fails on a refresh manifest whose time has no
+  offset** (#597). It is read as UTC.
+- **"Correct a recorded trade" says when it cannot list the trades** (#595).
+  With a history file that does not read, it names the file instead of
+  showing an empty list.
+- **The history check no longer reads in the middle of a write** (#599).
+  `/health`, `history_cli check` and the backup's check wait for an append
+  to finish, so a healthy history does not read as damaged.
+- **A check for lost history records that could not run now says so** (#602).
+  With no weekly snapshot to compare with, `/health`, `history_cli check`
+  and the line beside the queue say "cannot check for lost records". No
+  grade moves and the backup still runs.
+- **`history_cli status` and `check` agree** (#608). `status` ends with
+  `check`'s findings and exit code. It and the digest say the lots reconcile
+  only when the history is whole: no file damaged, lost records checked for,
+  and every lot explained. `status` used to exit `0` whatever it found; it
+  now exits `10` or `20` where `check` does.
+- **Position aging and roll status turn on the same day** (#579). With a roll
+  window that is not a whole number of days, aging could read "inside the
+  roll window" a day after the roll table stopped saying ROLL.
+- **A roll window or review edge that falls on a whole day includes that day**
+  (#579). With some `ips.yaml` values, floating-point error graded the leg on
+  the edge a day late.
 
 ## [4.0.0] - 2026-12-06
 

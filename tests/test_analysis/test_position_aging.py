@@ -12,7 +12,12 @@ from deltadewa.analysis.position_aging import (
     evaluate_position_aging,
     expiry_boundaries,
 )
-from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
+from deltadewa.analysis.roll_status import (
+    RollVerdict,
+    evaluate_roll_status,
+    review_edge_days,
+    time_window_days,
+)
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import (
     IpsBudget,
@@ -167,7 +172,7 @@ class TestExpiryBoundaries:
         )
 
         assert boundaries.urgent_days <= boundaries.soon_days
-        assert boundaries.soon_days <= boundaries.roll_due_days
+        assert boundaries.roll_due_days == boundaries.soon_days - 1
         assert boundaries.roll_due_days <= boundaries.roll_review_days
 
 
@@ -335,6 +340,87 @@ class TestAgreementWithRollStatus:
 
         assert bucket == ExpiryBucketLabel.LONG_TERM
         assert verdict == RollVerdict.HOLD
+
+
+class TestTheRollEdgeIsTheTriggersOwn:
+    """#579: a window that is not a whole number of days."""
+
+    #: 6.05 months is 181.5 days; at 182 the panel read ROLL DUE and the
+    #: roll table REVIEW.
+    MONTHS = 6.05
+
+    @pytest.mark.parametrize(
+        ("days", "bucket", "verdict"),
+        [
+            (181, ExpiryBucketLabel.ROLL_DUE, RollVerdict.ROLL),
+            (182, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
+            # The review edge is 181.5 x 1.5 = 272.25 days.
+            (272, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
+            (273, ExpiryBucketLabel.LONG_TERM, RollVerdict.HOLD),
+        ],
+    )
+    def test_both_panels_turn_on_the_same_day(
+        self,
+        days: int,
+        bucket: ExpiryBucketLabel,
+        verdict: RollVerdict,
+    ) -> None:
+        ips = _make_ips_config(roll_at_months_remaining=self.MONTHS)
+
+        got = TestAgreementWithRollStatus._compare(days, ips)
+
+        assert got == (bucket, verdict)
+
+    @pytest.mark.parametrize(
+        ("months", "buffer", "days", "bucket", "verdict"),
+        [
+            # 4.1 x 30 is 122.99999999999999 in floating point.
+            (4.1, 1.5, 123, ExpiryBucketLabel.ROLL_DUE, RollVerdict.ROLL),
+            # 180 x 1.15 is 206.99999999999997.
+            (6.0, 1.15, 207, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
+        ],
+    )
+    def test_an_edge_that_is_a_whole_day_includes_that_day(
+        self,
+        months: float,
+        buffer: float,
+        days: int,
+        bucket: ExpiryBucketLabel,
+        verdict: RollVerdict,
+    ) -> None:
+        ips = _make_ips_config(
+            roll_at_months_remaining=months,
+            roll_review_buffer=buffer,
+        )
+
+        got = TestAgreementWithRollStatus._compare(days, ips)
+
+        assert got == (bucket, verdict)
+
+    @pytest.mark.parametrize("months", [0.5, 4.55, 6.05, 9.0])
+    @pytest.mark.parametrize("buffer", [1.0, 1.15, 1.5])
+    def test_no_day_is_due_in_one_and_not_the_other(
+        self,
+        months: float,
+        buffer: float,
+    ) -> None:
+        """Every day count, a window shorter than ``soon_days`` included."""
+        triggers = _make_ips_config(
+            expiry_soon_days=60,
+            roll_at_months_remaining=months,
+            roll_review_buffer=buffer,
+        ).triggers
+        boundaries = expiry_boundaries(triggers)
+
+        for days in range(triggers.expiry_soon_days, 500):
+            bucket = classify_expiry_bucket(days, boundaries)
+            assert (bucket is ExpiryBucketLabel.ROLL_DUE) == (
+                days <= time_window_days(triggers)
+            ), days
+            assert (bucket is ExpiryBucketLabel.LONG_TERM) == (
+                days > review_edge_days(triggers)
+                and days > boundaries.roll_due_days
+            ), days
 
 
 class TestEvaluatePositionAging:

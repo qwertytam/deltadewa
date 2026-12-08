@@ -537,7 +537,10 @@ class TestHistory:
 
         assert payload["status"] == "ok"
         assert payload["history"]["degraded"] is False
+        # #602: with no weekly snapshot, nothing could show a lost record,
+        # and /health says so rather than passing it.
         assert [f["condition"] for f in payload["history"]["findings"]] == [
+            "LOSS UNCHECKED",
             "NOT STARTED",
         ]
         assert payload["history_error"] is None

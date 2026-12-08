@@ -34,9 +34,10 @@ Write discipline
     Each record is one line, appended in one write and ``fsync``-ed.
     Records are never edited in place: a correction is a new fill that
     ``supersedes`` the old one. Every append first validates the whole
-    history *including* the new record, so a record that would make the
-    history unreadable (a correction of an unknown fill, a second mark for
-    a date) never reaches disk.
+    history *including* the new record, and reads each new line back, so a
+    record that would make the history unreadable (a correction of an
+    unknown fill, a second mark for a date, a fraction of a contract) never
+    reaches disk.
 
 One writer at a time (#496)
     That check and its append are one step. The app, the weekly job and
@@ -45,8 +46,11 @@ One writer at a time (#496)
     after the write. Without it, two writers could each read before either had
     appended, and two marks for one date leave a history that no longer loads.
     A writer that cannot get the lock within
-    :data:`LOCK_TIMEOUT_SECONDS` raises and writes nothing. Reading takes no
-    lock.
+    :data:`LOCK_TIMEOUT_SECONDS` raises and writes nothing. The check below
+    (:meth:`HistoryStore.inspect`) reads under the same lock, so it never
+    sees one file before an append and another after (#599); where it
+    cannot take the lock it reads anyway. :meth:`HistoryStore.load` takes
+    none.
 
 Reading never skips
     A malformed line, including a torn final line from a crash mid-write,
@@ -67,6 +71,7 @@ Checking without raising (9d.3, #445)
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections import Counter
 from contextlib import contextmanager
@@ -108,6 +113,12 @@ _Record = TypeVar("_Record")
 #: How long a writer waits for another's append before giving up. An append
 #: is a read of two small files and one write.
 LOCK_TIMEOUT_SECONDS: Final = 30.0
+
+#: How long the check waits for an append before reading without the lock.
+#: ``/health`` waits here, so it is shorter than a writer's wait.
+READ_LOCK_TIMEOUT_SECONDS: Final = 5.0
+
+_logger = logging.getLogger(__name__)
 
 #: Where the history lives, relative to a program's export directory.
 HISTORY_DIRNAME: Final = "history"
@@ -244,6 +255,34 @@ class HistoryStore:
         with FileLock(self.root / LOCK_FILENAME, timeout=LOCK_TIMEOUT_SECONDS):
             yield
 
+    @contextmanager
+    def _between_appends(self) -> Iterator[None]:
+        """Hold writers off while reading, without ever stopping the read.
+
+        Creates no directory: with none there is nothing to be torn. A lock
+        that cannot be taken (a writer stuck, a read-only restore) costs the
+        guarantee, not the answer.
+        """
+        lock = None
+        if self.root.is_dir():
+            lock = FileLock(
+                self.root / LOCK_FILENAME,
+                timeout=READ_LOCK_TIMEOUT_SECONDS,
+            )
+            try:
+                lock.acquire()
+            except OSError:  # filelock's Timeout is one
+                _logger.warning(
+                    "Reading the history without its lock",
+                    exc_info=True,
+                )
+                lock = None
+        try:
+            yield
+        finally:
+            if lock is not None:
+                lock.release()
+
     def exists(self) -> bool:
         """Whether any history has been recorded here."""
         return self.events_path.exists() or self.marks_path.exists()
@@ -266,13 +305,15 @@ class HistoryStore:
         errors: list[tuple[str, str]] = []
         if self.root.exists() and not self.root.is_dir():
             errors.append((self.root.name, "is a file, not a directory"))
-        events = _read_or_note(self.events_path, _read_records, errors)
-        marks = _read_or_note(self.marks_path, _read_records, errors)
-        decisions = _read_or_note(
-            self.decisions_path,
-            lambda path: _read_lines(path, decision_record_from_json),
-            errors,
-        )
+        with self._between_appends():
+            events = _read_or_note(self.events_path, _read_records, errors)
+            marks = _read_or_note(self.marks_path, _read_records, errors)
+            decisions = _read_or_note(
+                self.decisions_path,
+                lambda path: _read_lines(path, decision_record_from_json),
+                errors,
+            )
+            records = self.count_records()
         duplicates = _duplicates(events, marks, decisions)
         history: PositionHistory | None = None
         if events is not None and marks is not None:
@@ -298,7 +339,7 @@ class HistoryStore:
             history=history,
             reviews=reviews,
             errors=tuple(errors),
-            records=self.count_records(),
+            records=records,
             duplicates=duplicates,
         )
 
@@ -547,10 +588,16 @@ def _append_lines(
     if not records:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = "".join(
-        json.dumps(record.to_json(), separators=(",", ":")) + "\n"
+    lines = [
+        json.dumps(record.to_json(), separators=(",", ":"))
         for record in records
-    )
+    ]
+    for record, line in zip(records, lines, strict=True):
+        if isinstance(record, Fill | BookEdit | BookMark):
+            # The reader is strict (#596): a record it would refuse must
+            # not reach disk, where it would make the history unreadable.
+            record_from_json(json.loads(line))
+    text = "".join(f"{line}\n" for line in lines)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(text)
         handle.flush()

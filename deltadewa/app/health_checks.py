@@ -412,12 +412,15 @@ def _age_suffix(written_at: str) -> str:
     correct here, not a violation of the program-clock rule. Never
     raises: a malformed ``written_at`` (the manifest file itself is only
     tolerantly parsed, not validated) degrades to no age shown rather
-    than a broken ``/health``.
+    than a broken ``/health``. One with no offset is read as UTC, the zone
+    ``write_cache_manifest`` writes in (#597).
     """
     try:
         parsed = datetime.fromisoformat(written_at)
     except ValueError:
         return ""
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
     age_hours = (datetime.now(tz=UTC) - parsed).total_seconds() / 3600
     return f", ~{age_hours:.1f}h ago"
 

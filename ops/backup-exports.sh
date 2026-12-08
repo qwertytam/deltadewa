@@ -501,8 +501,8 @@ EOF
 
 # 9d.3 (#445): exports/history/ is the one thing in exports/ that cannot be
 # rebuilt, so check it is whole before archiving it. `history_cli check`
-# grades it as /health does: exit 0 whole; 10 something to do, but every file
-# is whole (a late mark), so the backup still runs; 20 a file is unreadable,
+# grades it as /health does: exit 0 nothing degrades; 10 something to do, but
+# every file is whole (a late mark), so the backup still runs; 20 a file is unreadable,
 # lost records or holds one twice. Those three codes are distinct from every
 # way the check can fail to run (Python exits 1 on a crash, argparse 2 on an
 # image that predates `check`, Docker 125-127), so no failure passes for a

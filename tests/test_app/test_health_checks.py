@@ -8,6 +8,7 @@ materialized assertions ``/health`` composes, not the route itself (see
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -257,6 +258,23 @@ class TestCheckCacheManifestMatches:
 
         assert result.ok is False
         assert "no refresh manifest" in result.detail
+
+    def test_a_written_at_with_no_offset_is_read_as_utc(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#597: the subtraction raised TypeError and took ``/health`` down."""
+        cache_dir = tmp_path / "cache"
+        write_cache_manifest(cache_dir, {})
+        path = cache_dir / "refresh-manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["written_at"] = manifest["written_at"].removesuffix("+00:00")
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        result = check_cache_manifest_matches(cache_dir)
+
+        assert result.ok is True
+        assert "~0.0h ago" in result.detail
 
 
 class TestRunChecksAndSummarize:

@@ -148,14 +148,27 @@ class TestCli:
 
     def test_status_before_start(
         self,
-        state: ProgramState,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         """Before init, status says how to start rather than inventing data."""
-        assert state.history is not None
         assert _cli(tmp_path, "status") == 0
-        assert "has not started" in capsys.readouterr().out
+        assert "has not started. Run" in capsys.readouterr().out
+
+    def test_status_with_trades_and_no_mark_says_what_check_says(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#608: ``check`` calls this LOST, so ``status`` does too."""
+        assert state.history is not None
+
+        assert _cli(tmp_path, "status") == 20
+
+        out = capsys.readouterr().out
+        assert "LOST in marks.jsonl" in out
+        assert "never started with history_cli init" in out
 
     def test_init_once(
         self,
@@ -180,6 +193,7 @@ class TestCli:
         """One mark: a start date, and no carry figure yet."""
         assert state.history is not None
         _cli(tmp_path, "init")
+        _write_snapshot(tmp_path, marks=1)
         capsys.readouterr()
         assert _cli(tmp_path, "status") == 0
         out = capsys.readouterr().out
@@ -214,6 +228,25 @@ class TestCli:
         assert _cli(tmp_path, "mark") == 1
         assert "history_cli init" in capsys.readouterr().out
         assert not state.history.load().marks
+
+    def test_status_names_a_torn_line_and_does_not_trace_back(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#598: a half-written last line is named, and the exit is non-zero."""
+        assert _cli(tmp_path, "init") == 0
+        assert state.history is not None
+        with state.history.marks_path.open("a", encoding="utf-8") as handle:
+            handle.write('{"schema": 2, "record": "ma')
+        capsys.readouterr()
+
+        assert _cli(tmp_path, "status") == 20
+
+        out = capsys.readouterr().out
+        assert f"{state.history.marks_path}:2:" in out
+        assert "restore it from the offsite backup (RUNBOOK §7)" in out
 
 
 class TestStatusListsEveryReasonSinceInception:
@@ -333,12 +366,31 @@ class TestCheck:
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         assert _cli(tmp_path, "init") == 0
+        _write_snapshot(tmp_path, marks=1)
         capsys.readouterr()
 
         assert _cli(tmp_path, "check") == 0
         out = capsys.readouterr().out
         assert "whole and up to date" in out
         assert "no policy loaded" in out
+
+    def test_with_no_snapshot_it_never_says_whole(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#602: exit 0 (nothing degrades), but the gap is said."""
+        assert _cli(tmp_path, "init") == 0
+        capsys.readouterr()
+
+        assert _cli(tmp_path, "check") == 0
+        out = capsys.readouterr().out
+        assert (
+            "LOSS UNCHECKED: cannot check for lost records: no readable "
+            "snapshot"
+        ) in out
+        assert "whole" not in out
 
     def test_an_unreadable_file_is_damage(
         self,
@@ -394,6 +446,93 @@ class TestCheck:
         assert "MARK LATE" in capsys.readouterr().out
 
 
+class TestStatusAgreesWithCheck:
+    """#608: ``status`` ends with what ``check`` finds."""
+
+    @staticmethod
+    def _both(
+        export_dir: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> tuple[int, str, int, str]:
+        capsys.readouterr()
+        status = _cli(export_dir, "status")
+        said = capsys.readouterr().out
+        check = _cli(export_dir, "check")
+        return status, said, check, capsys.readouterr().out
+
+    def test_a_lost_record_is_not_reconciled(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        _write_snapshot(tmp_path, marks=2)
+
+        status, said, check, found = self._both(tmp_path, capsys)
+
+        assert status == check == 20
+        assert said.endswith(found)
+        assert "LOST in marks.jsonl" in said
+        assert "Lots reconcile" not in said
+
+    def test_a_duplicated_record_is_not_reconciled(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        _write_snapshot(tmp_path, marks=1)
+        assert state.history is not None
+        events = state.history.events_path
+        events.write_text(
+            events.read_text(encoding="utf-8") * 2,
+            encoding="utf-8",
+        )
+
+        status, said, check, found = self._both(tmp_path, capsys)
+
+        assert status == check == 20
+        assert said.endswith(found)
+        assert "DUPLICATE in events.jsonl" in said
+        assert "Lots reconcile" not in said
+
+    def test_a_torn_line_does_not_hide_the_other_findings(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        assert state.history is not None
+        for path in (state.history.marks_path, state.history.decisions_path):
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write('{"schema": ')
+
+        status, said, check, found = self._both(tmp_path, capsys)
+
+        assert status == check == 20
+        assert said == found
+        assert "UNREADABLE in marks.jsonl" in said
+        assert "UNREADABLE in decisions.jsonl" in said
+
+    def test_lost_marks_are_not_answered_with_run_init(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        _write_snapshot(tmp_path, marks=3)
+
+        status, said, check, found = self._both(tmp_path, capsys)
+
+        assert status == check == 20
+        assert said.endswith(found)
+        assert "history_cli init`." not in said
+        assert "has not started. Run" not in said
+
+
 class TestInitAfterTheMarksWereLost:
     """9d.3 (#445): init must not start a second history."""
 
@@ -436,6 +575,15 @@ class TestInitAfterTheMarksWereLost:
         (weekly / "snapshot-w.json").write_text(json.dumps(snap))
 
         assert _cli(tmp_path, "init") == 0
+
+
+def _write_snapshot(export_dir: Path, *, marks: int) -> None:
+    """Put one weekly snapshot that counted *marks* marks in *export_dir*."""
+    weekly = export_dir / "reports" / "weekly"
+    weekly.mkdir(parents=True, exist_ok=True)
+    (weekly / "snapshot-w.json").write_text(
+        json.dumps(_written_snapshot(marks=marks)),
+    )
 
 
 def _written_snapshot(*, marks: int) -> dict[str, object]:

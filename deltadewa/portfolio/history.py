@@ -237,9 +237,9 @@ class ContractTerms:
         """Deserialize from :meth:`to_json`'s output."""
         return cls(
             option_type=OptionType(data["option_type"]),
-            strike=float(data["strike"]),
+            strike=_number(data, "strike"),
             expiry=date.fromisoformat(data["expiry"]),
-            contract_size=int(data["contract_size"]),
+            contract_size=_whole(data, "contract_size"),
             exercise_style=ExerciseStyle(data["exercise_style"]),
         )
 
@@ -378,9 +378,9 @@ class Fill:  # pylint: disable=too-many-instance-attributes  # one field per han
             written_by=data["written_by"],
             position_id=data["position_id"],
             terms=ContractTerms.from_json(data["terms"]),
-            quantity=int(data["quantity"]),
-            price_per_share=_optional_float(data.get("price_per_share")),
-            fees=_optional_float(data.get("fees")),
+            quantity=_whole(data, "quantity"),
+            price_per_share=_optional_number(data, "price_per_share"),
+            fees=_optional_number(data, "fees"),
             reason=CloseReason(reason) if reason else None,
             roll_id=data.get("roll_id"),
             supersedes=data.get("supersedes"),
@@ -458,8 +458,8 @@ class BookEdit:  # pylint: disable=too-many-instance-attributes  # before/after 
             position_id=data.get("position_id"),
             before=ContractTerms.from_json(before) if before else None,
             after=ContractTerms.from_json(after) if after else None,
-            quantity_before=data.get("quantity_before"),
-            quantity_after=data.get("quantity_after"),
+            quantity_before=_optional_whole(data, "quantity_before"),
+            quantity_after=_optional_whole(data, "quantity_after"),
             detail=data["detail"],
         )
 
@@ -527,10 +527,10 @@ class LegMark:
         return cls(
             position_id=data["position_id"],
             terms=ContractTerms.from_json(data["terms"]),
-            quantity=int(data["quantity"]),
-            volatility=_optional_float(data["volatility"]),
-            price_per_share=_optional_float(data["price_per_share"]),
-            value=_optional_float(data["value"]),
+            quantity=_whole(data, "quantity"),
+            volatility=_nullable_number(data, "volatility"),
+            price_per_share=_nullable_number(data, "price_per_share"),
+            value=_nullable_number(data, "value"),
             expired_unsettled=bool(data["expired_unsettled"]),
             volatility_origin=str(data["volatility_origin"]),
             quote_session=_optional_date(data["quote_session"]),
@@ -640,16 +640,16 @@ class BookMark:  # pylint: disable=too-many-instance-attributes  # the mark's in
             marked_at=datetime.fromisoformat(data["marked_at"]),
             written_by=data["written_by"],
             basis=MarkBasis(data["basis"]),
-            spot=float(data["spot"]),
+            spot=_number(data, "spot"),
             priced_session=_optional_date(data["priced_session"]),
             sessions_behind=(
                 None
                 if data["sessions_behind"] is None
-                else int(data["sessions_behind"])
+                else _whole(data, "sessions_behind")
             ),
-            risk_free_rate=float(data["risk_free_rate"]),
-            dividend_yield=float(data["dividend_yield"]),
-            underlying_quantity=float(data["underlying_quantity"]),
+            risk_free_rate=_number(data, "risk_free_rate"),
+            dividend_yield=_number(data, "dividend_yield"),
+            underlying_quantity=_number(data, "underlying_quantity"),
             legs=tuple(LegMark.from_json(leg) for leg in data["legs"]),
             is_opening=bool(data.get("is_opening")),
         )
@@ -1203,8 +1203,39 @@ def mark_book(
     )
 
 
-def _optional_float(value: object) -> float | None:
-    return None if value is None else float(value)  # type: ignore[arg-type]
+def _number(data: Mapping[str, Any], name: str) -> float:
+    """Read a stored number, refusing a string or a bool (#596).
+
+    Only the program writes these files, so a wrong-typed field means the
+    file was edited or damaged: coercing it would accept the damage.
+    """
+    value = data[name]
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        raise TypeError(f"{name} must be a number, got {value!r}")
+    return float(value)
+
+
+def _whole(data: Mapping[str, Any], name: str) -> int:
+    """Read a stored whole number: a JSON integer and nothing else."""
+    value = data[name]
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"{name} must be a whole number, got {value!r}")
+    return value
+
+
+def _nullable_number(data: Mapping[str, Any], name: str) -> float | None:
+    """Read a number that may be ``null`` but must be written."""
+    return None if data[name] is None else _number(data, name)
+
+
+def _optional_number(data: Mapping[str, Any], name: str) -> float | None:
+    """Read a number that may be ``null`` or left out."""
+    return None if data.get(name) is None else _number(data, name)
+
+
+def _optional_whole(data: Mapping[str, Any], name: str) -> int | None:
+    """Read a whole number that may be ``null`` or left out."""
+    return None if data.get(name) is None else _whole(data, name)
 
 
 def _optional_date_iso(value: date | None) -> str | None:

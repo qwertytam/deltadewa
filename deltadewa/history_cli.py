@@ -4,7 +4,7 @@ Run inside the ``jobs`` container, like the other cron entry points::
 
     python -m deltadewa.history_cli init     # start the history now
     python -m deltadewa.history_cli mark     # take today's mark
-    python -m deltadewa.history_cli status   # what is recorded, and breaks
+    python -m deltadewa.history_cli status   # what is recorded, then check
     python -m deltadewa.history_cli check    # is the history whole (9d.3)
 
 ``init`` writes the **opening mark**: the book as it stands, priced once,
@@ -21,6 +21,10 @@ silently restarted the history on the next Monday.
 wants recorded, e.g. a quarter-end. At most one mark per program date:
 a second on the same day keeps the first, because a boundary mark is
 computed once and reused, never recomputed.
+
+``status`` says what is recorded and then ends with what ``check`` finds,
+with ``check``'s exit code, so the two cannot disagree (#608). It says the
+lots reconcile only when the history is whole.
 
 ``check`` grades the history as ``/health`` does
 (:mod:`deltadewa.analysis.history_health`) and says each finding. Its exit
@@ -51,10 +55,10 @@ from deltadewa.analysis.pricing_resolution import sessions_behind
 from deltadewa.analysis.realized_carry import (
     cost_since_inception,
     latest_period,
-    reconcile_book,
 )
 from deltadewa.analysis.vocabulary import say
 from deltadewa.clock import program_now, program_trading_date
+from deltadewa.history_store import HistoryCorruptError
 from deltadewa.marketdata import read_only_provider_for
 from deltadewa.portfolio.history import BookMark, MarkInput, mark_book
 from deltadewa.reporting.history_check import (
@@ -70,6 +74,8 @@ from deltadewa.state import ProgramState
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from deltadewa.analysis.history_health import HistoryHealth
+
 _DEFAULT_EXPORT_DIR: Final = Path("exports")
 _DEFAULT_IPS_PATH: Final = Path("config/ips.yaml")
 _WRITER_LABEL: Final = "history_cli"
@@ -79,6 +85,11 @@ _EXIT_OK: Final = 0
 _EXIT_REFUSED: Final = 1
 _EXIT_DEGRADED: Final = 10
 _EXIT_DAMAGED: Final = 20
+
+_RESTORE_LINE: Final = (
+    "history_cli: a history file is not whole; restore it from the "
+    "offsite backup (RUNBOOK §7)"
+)
 
 
 @dataclass(frozen=True)
@@ -215,12 +226,19 @@ def take_mark(
     )
 
 
-def _status_lines(state: ProgramState) -> list[str]:
+def _status_lines(
+    state: ProgramState,
+    health: HistoryHealth | None = None,
+) -> list[str]:
+    """Say what is recorded. *health* is what the check found, if it ran."""
     store = state.history
     if store is None:  # pragma: no cover - load() always attaches one
         return ["no history store"]
     history = store.load()
     if history.history_start is None:
+        if health is not None and health.damaged:
+            # "Run init" would be wrong: marks were lost, not never taken.
+            return ["There is no weekly mark to report from."]
         return [
             (f"The position history has not started. Run `{_INIT_COMMAND}`."),
         ]
@@ -265,21 +283,16 @@ def _status_lines(state: ProgramState) -> list[str]:
                 "source with no trade; not a break):",
             )
             lines.extend(f"  - {r.describe()}" for r in cost.repricings)
-    findings = reconcile_book(history, state.record.legs)
-    lines.append(
-        "Lots reconcile with the history."
-        if not findings
-        else "Lots the history does not explain:",
-    )
-    lines.extend(f"  - {finding}" for finding in findings)
+    if health is not None and health.whole:
+        lines.append("Lots reconcile with the history.")
     return lines
 
 
-def _check(state: ProgramState, export_dir: Path) -> int:
-    """Say every finding about the history; return the backup's exit code."""
+def _assess(state: ProgramState, export_dir: Path) -> HistoryHealth | None:
+    """Run the history check, the same inputs for ``status`` and ``check``."""
     policy = state.ips_config
     read = read_snapshot_history(export_dir, before=date.max)
-    health = assess_program_history(
+    return assess_program_history(
         state,
         policy,
         today=program_trading_date(
@@ -288,22 +301,23 @@ def _check(state: ProgramState, export_dir: Path) -> int:
         snapshots=read.snapshots,
         skipped_snapshots=read.skipped,
     )
+
+
+def _report(health: HistoryHealth | None, *, policy_loaded: bool) -> int:
+    """Say every finding about the history; return the backup's exit code."""
     if health is None:  # pragma: no cover - load() always attaches a store
         print("history_cli: no history store")
         return _EXIT_DAMAGED
     for finding in health.findings:
         where = f" in {finding.file}" if finding.file else ""
         print(f"history_cli: {say(finding.condition)}{where}: {finding.detail}")
-    if policy is None:
+    if not policy_loaded:
         print(
             "history_cli: no policy loaded, so whether a mark is late is "
             "not checked",
         )
     if health.damaged:
-        print(
-            "history_cli: a history file is not whole; restore it from the "
-            "offsite backup (RUNBOOK §7)",
-        )
+        print(_RESTORE_LINE)
         return _EXIT_DAMAGED
     if health.degraded:
         return _EXIT_DEGRADED
@@ -341,7 +355,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         ``0`` on success; ``1`` when ``init`` is refused because the
         history has already started, or no mark could be taken. ``check``
-        returns ``0``, ``10`` or ``20`` as the module docstring says.
+        and ``status`` return ``0``, ``10`` or ``20`` as the module docstring
+        says.
 
     """
     logging.basicConfig(level=logging.INFO)
@@ -351,11 +366,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         ips_path=args.ips_path,
         market_data=read_only_provider_for,
     )
+    policy_loaded = state.ips_config is not None
     if args.command == "status":
-        print("\n".join(_status_lines(state)))
-        return _EXIT_OK
+        health = _assess(state, args.export_dir)
+        try:
+            print("\n".join(_status_lines(state, health)))
+        except HistoryCorruptError as exc:
+            # RUNBOOK sends the operator here after a restore, which is when
+            # a damaged file is likely (#598). The check's findings below
+            # name each file and line; if it saw nothing, say what did.
+            if health is None or not health.damaged:
+                print(f"history_cli: {exc}")
+                print(_RESTORE_LINE)
+                return _EXIT_DAMAGED
+        return _report(health, policy_loaded=policy_loaded)
     if args.command == "check":
-        return _check(state, args.export_dir)
+        return _report(
+            _assess(state, args.export_dir),
+            policy_loaded=policy_loaded,
+        )
     if args.command == "init":
         store = state.history
         start = store.history_start if store is not None else None

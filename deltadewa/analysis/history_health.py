@@ -7,6 +7,12 @@ rebuilt: a past fill or boundary mark is not recoverable after the fact
 fault, and every surface reads the same grade: ``/health``, the action
 queue (so the digest's subject), and the backup job's check.
 
+**Whole** has one meaning (:attr:`HistoryHealth.whole`, #608): no file is
+damaged, the check for lost records ran, and the history explains every lot
+held. ``history_cli status`` says the lots reconcile, and the digest says
+its clean line, only then. A late mark or a gap is about being up to date,
+not whole.
+
 **The rule.** A finding *degrades* only when it is a present fault a person
 can mend now:
 
@@ -20,6 +26,9 @@ can mend now:
 - ``MARK_LATE``: the newest mark is older than
   ``history.mark_late_after_days``.
 
+``LOSS_UNCHECKED`` (no weekly snapshot gives a record count to compare
+with, so a lost record would not be seen; said wherever ``LOST`` would be,
+so unknown never reads as nothing lost, #602),
 ``GAP`` (two consecutive marks further apart than that limit),
 ``SNAPSHOT_SKIPPED`` (a weekly snapshot could not be read, so its week is
 counted as not recorded; the pages and the digest say so beside the queue)
@@ -56,6 +65,7 @@ __all__ = [
     "HistoryFinding",
     "HistoryHealth",
     "assess_history",
+    "unchecked_loss",
 ]
 
 
@@ -64,6 +74,7 @@ class HistoryCondition(StrEnum):
 
     UNREADABLE = "UNREADABLE"
     LOST = "LOST"
+    LOSS_UNCHECKED = "LOSS UNCHECKED"
     DUPLICATE = "DUPLICATE"
     UNEXPLAINED = "UNEXPLAINED"
     MARK_LATE = "MARK LATE"
@@ -92,6 +103,13 @@ DAMAGING: Final = frozenset(
         HistoryCondition.DUPLICATE,
     },
 )
+
+
+#: What stops the history being called whole (see the module rule).
+_NOT_WHOLE: Final = DAMAGING | {
+    HistoryCondition.LOSS_UNCHECKED,
+    HistoryCondition.UNEXPLAINED,
+}
 
 
 @dataclass(frozen=True)
@@ -142,12 +160,40 @@ class HistoryHealth:
         """Whether a history file is not whole (see :data:`DAMAGING`)."""
         return any(f.condition in DAMAGING for f in self.findings)
 
+    @property
+    def whole(self) -> bool:
+        """Whether the history may be called whole (see the module rule)."""
+        return not any(f.condition in _NOT_WHOLE for f in self.findings)
+
+
+def unchecked_loss(
+    recorded: HistoryRecords | None,
+    *,
+    snapshot_read: bool,
+) -> str | None:
+    """Say why lost records cannot be looked for, or ``None`` if they can.
+
+    Args:
+        recorded: The newest weekly snapshot's record counts.
+        snapshot_read: Whether any weekly snapshot could be read at all.
+
+    """
+    if recorded is not None:
+        return None
+    why = (
+        "the newest weekly snapshot holds no record counts"
+        if snapshot_read
+        else "no readable snapshot"
+    )
+    return f"cannot check for lost records: {why}"
+
 
 def assess_history(  # pylint: disable=too-many-arguments  # one grade over every input the surfaces read
     loaded: HistoryLoad,
     *,
     positions: Sequence[LegRecord],
     recorded: HistoryRecords | None,
+    snapshot_read: bool = False,
     today: date,
     mark_late_after_days: int | None,
     skipped_snapshots: Sequence[SkippedSnapshot] = (),
@@ -160,7 +206,9 @@ def assess_history(  # pylint: disable=too-many-arguments  # one grade over ever
         recorded: The record counts the newest weekly snapshot kept, or
             ``None`` when there is none (no snapshot yet, or one written
             before counts were kept): records lost before then cannot be
-            seen.
+            seen, and that is said.
+        snapshot_read: Whether any weekly snapshot could be read, which
+            words why there is no count.
         today: The program date of the reading.
         skipped_snapshots: The weekly snapshots that could not be read:
             each is said, and none degrades.
@@ -171,14 +219,15 @@ def assess_history(  # pylint: disable=too-many-arguments  # one grade over ever
             backup).
 
     Returns:
-        Every finding, in the order: unreadable, lost, duplicate,
-        unexplained, late, gap, not started.
+        Every finding, in the order: unreadable, lost (or lost unchecked),
+        duplicate, unexplained, late, gap, not started, snapshot skipped.
 
     """
     graded = _grade_files(
         loaded,
         positions=positions,
         recorded=recorded,
+        snapshot_read=snapshot_read,
         today=today,
         mark_late_after_days=mark_late_after_days,
     )
@@ -199,6 +248,7 @@ def _grade_files(
     *,
     positions: Sequence[LegRecord],
     recorded: HistoryRecords | None,
+    snapshot_read: bool,
     today: date,
     mark_late_after_days: int | None,
 ) -> HistoryHealth:
@@ -208,6 +258,11 @@ def _grade_files(
         for name, why in loaded.errors
     ]
     findings.extend(_lost(loaded.records, recorded))
+    unchecked = unchecked_loss(recorded, snapshot_read=snapshot_read)
+    if unchecked is not None:
+        findings.append(
+            HistoryFinding(HistoryCondition.LOSS_UNCHECKED, unchecked),
+        )
     findings.extend(
         HistoryFinding(
             HistoryCondition.DUPLICATE,

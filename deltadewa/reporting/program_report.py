@@ -46,7 +46,7 @@ from deltadewa.analysis.decision_matrix import (
     decision_matrix,
     entry_timing_tree,
 )
-from deltadewa.analysis.history_health import DAMAGING, HistoryCondition
+from deltadewa.analysis.history_health import HistoryCondition
 from deltadewa.analysis.market_environment import describe_skew_percentile
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import stale_verdict_mark
@@ -339,8 +339,11 @@ class RealizedCarrySection:  # pylint: disable=too-many-instance-attributes  # o
         lot_findings: The lots the history cannot explain, from the history
             check (9d.3). ``None`` when the check did not run, so §4 never
             says a lot is explained that nothing checked.
-        history_whole: Whether the check found no damage: nothing
-            unreadable, lost or recorded twice.
+        history_whole: ``HistoryHealth.whole``, the one meaning of whole
+            (#608). The clean line is said only then.
+        history_damaged: A history file is unreadable, lost records or
+            holds one twice.
+        loss_unchecked: Why lost records could not be looked for (#602).
 
     """
 
@@ -359,6 +362,8 @@ class RealizedCarrySection:  # pylint: disable=too-many-instance-attributes  # o
     opening_leaves_out: bool = False
     lot_findings: tuple[str, ...] | None = None
     history_whole: bool = False
+    history_damaged: bool = False
+    loss_unchecked: str | None = None
 
     @property
     def inception(self) -> RealizedCarry | None:
@@ -442,8 +447,20 @@ def build_realized_carry_section(
                 if f.condition is HistoryCondition.UNEXPLAINED
             )
         ),
-        history_whole=health is not None
-        and not any(f.condition in DAMAGING for f in health.findings),
+        history_whole=health is not None and health.whole,
+        history_damaged=health is not None and health.damaged,
+        loss_unchecked=(
+            None
+            if health is None
+            else next(
+                (
+                    f.detail
+                    for f in health.findings
+                    if f.condition is HistoryCondition.LOSS_UNCHECKED
+                ),
+                None,
+            )
+        ),
     )
 
 
@@ -1623,15 +1640,18 @@ def _lot_notes(section: RealizedCarrySection) -> list[str]:
     if section.lot_findings is None:
         return ["The lots held were not checked against the history."]
     damage = (
-        []
-        if section.history_whole
-        else [
+        [
             (
                 "The history check found damage to the history files; the "
                 "action queue says what."
             ),
         ]
+        if section.history_damaged
+        else []
     )
+    if section.loss_unchecked is not None:
+        why = section.loss_unchecked
+        damage.append(f"{why[0].upper()}{why[1:]}.")
     if not section.lot_findings:
         return damage
     return [
