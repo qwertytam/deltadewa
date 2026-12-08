@@ -133,8 +133,11 @@ class TestCalculateConvexityCliffDays:
         maturity = valuation + timedelta(days=200)
 
         pos = SimpleNamespace(
+            position_id="lot",
+            structure_id=None,
             option=SimpleNamespace(
                 option_type=OptionType.PUT,
+                strike_price=4000.0,
                 maturity_date=maturity,
             ),
             quantity=1,  # long
@@ -159,22 +162,31 @@ class TestCalculateConvexityCliffDays:
 
         positions = [
             SimpleNamespace(
+                position_id="lot",
+                structure_id=None,
                 option=SimpleNamespace(
                     option_type=OptionType.PUT,
+                    strike_price=4000.0,
                     maturity_date=valuation + timedelta(days=200),
                 ),
                 quantity=1,
             ),
             SimpleNamespace(
+                position_id="lot",
+                structure_id=None,
                 option=SimpleNamespace(
                     option_type=OptionType.PUT,
+                    strike_price=4000.0,
                     maturity_date=valuation + timedelta(days=150),
                 ),
                 quantity=2,
             ),
             SimpleNamespace(
+                position_id="lot",
+                structure_id=None,
                 option=SimpleNamespace(
                     option_type=OptionType.PUT,
+                    strike_price=4000.0,
                     maturity_date=valuation + timedelta(days=300),
                 ),
                 quantity=1,
@@ -201,8 +213,11 @@ class TestCalculateConvexityCliffDays:
 
         positions = [
             SimpleNamespace(
+                position_id="lot",
+                structure_id=None,
                 option=SimpleNamespace(
                     option_type=OptionType.PUT,
+                    strike_price=4000.0,
                     maturity_date=valuation + timedelta(days=200),
                 ),
                 quantity=-1,  # short
@@ -228,8 +243,11 @@ class TestCalculateConvexityCliffDays:
 
         positions = [
             SimpleNamespace(
+                position_id="lot",
+                structure_id=None,
                 option=SimpleNamespace(
                     option_type=OptionType.CALL,
+                    strike_price=4000.0,
                     maturity_date=valuation + timedelta(days=200),
                 ),
                 quantity=1,  # long call
@@ -254,8 +272,11 @@ class TestCalculateConvexityCliffDays:
         valuation = datetime(2026, 1, 1, tzinfo=UTC)
 
         pos = SimpleNamespace(
+            position_id="lot",
+            structure_id=None,
             option=SimpleNamespace(
                 option_type=OptionType.PUT,
+                strike_price=4000.0,
                 maturity_date=valuation + timedelta(days=180),
             ),
             quantity=1,
@@ -279,8 +300,11 @@ class TestCalculateConvexityCliffDays:
         valuation = datetime(2026, 1, 1, tzinfo=UTC)
 
         pos = SimpleNamespace(
+            position_id="lot",
+            structure_id=None,
             option=SimpleNamespace(
                 option_type=OptionType.PUT,
+                strike_price=4000.0,
                 maturity_date=valuation + timedelta(days=150),
             ),
             quantity=1,
@@ -304,8 +328,11 @@ class TestCalculateConvexityCliffDays:
         valuation = datetime(2026, 1, 1, tzinfo=UTC)
 
         pos = SimpleNamespace(
+            position_id="lot",
+            structure_id=None,
             option=SimpleNamespace(
                 option_type=OptionType.PUT,
+                strike_price=4000.0,
                 maturity_date=valuation + timedelta(days=100),
             ),
             quantity=1,
@@ -350,15 +377,21 @@ class TestCalculateConvexityCliffDays:
 
         positions = [
             SimpleNamespace(
+                position_id="lot",
+                structure_id=None,
                 option=SimpleNamespace(
                     option_type=OptionType.CALL,
+                    strike_price=4000.0,
                     maturity_date=valuation + timedelta(days=100),
                 ),
                 quantity=1,
             ),
             SimpleNamespace(
+                position_id="lot",
+                structure_id=None,
                 option=SimpleNamespace(
                     option_type=OptionType.CALL,
+                    strike_price=4000.0,
                     maturity_date=valuation + timedelta(days=200),
                 ),
                 quantity=-1,

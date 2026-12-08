@@ -2,8 +2,9 @@
 
     poetry run python -m tests.cold_read <output-dir>
 
-builds one invented book in three states (the feed healthy, the feed down, a
-price override active), and for each writes what a reader would meet to
+builds one invented book in four states (the feed healthy, the feed down, a
+price override active, the day after a recorded time roll), and for each
+writes what a reader would meet to
 ``<output-dir>/pages/<state>/``: ``/monitor`` and ``/design`` as they load and
 with every section open, last Monday's digest, ``/health``, and ``/design``
 after Review and after Confirm. The ``cold-reader`` agent is given the files
@@ -45,6 +46,7 @@ from werkzeug.serving import make_server
 from deltadewa import clock
 from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.app.factory import create_app
+from deltadewa.app.pages import design
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.history_cli import take_mark
 from deltadewa.marketdata import (
@@ -79,7 +81,7 @@ if TYPE_CHECKING:
 
 __all__ = ["STATES", "Built", "build", "dump", "main", "program_day", "serve"]
 
-STATES: Final = ("healthy", "down", "override")
+STATES: Final = ("healthy", "down", "override", "rolled")
 
 #: The day the book is read: an invented Wednesday.
 READ_ON: Final = date(2027, 3, 10)
@@ -194,6 +196,31 @@ def _provider(spot: float, *, last_day: date | None = None) -> FedProvider:
     )
 
 
+def _record_time_roll(state: ProgramState) -> None:
+    """Roll the nearer put out to the far expiry, through the Roll form."""
+    raw: dict[str, Any] = {
+        "legs": [
+            {
+                "position_id": "near-put",
+                "close_price": 40.0,
+                "close_fees": 9.75,
+                "strike": 4000.0,
+                "maturity": _FAR_EXPIRY.date().isoformat(),
+                "quantity": None,
+                "price": 160.0,
+                "fees": 9.75,
+            },
+        ],
+        "reason": "ROUTINE",
+        "date": None,
+        "tag": "",
+        "note": "",
+    }
+    _version, status, changed = design.confirm_trade(design.ROLL, raw, 0, state)
+    if not changed:
+        raise RuntimeError(f"the invented roll was refused: {status}")
+
+
 @dataclass(frozen=True)
 class Built:
     """One state of the invented book, ready to serve.
@@ -281,6 +308,14 @@ def build(root: Path, name: str) -> Built:
             )
             _write_snapshot(root, rendered.digest.snapshot)
             digest, headline = rendered.markdown, rendered.digest.headline
+
+    if name == "rolled":
+        day = READ_ON - timedelta(days=1)
+        with program_day(day):
+            week = len(_SPOT_PATH) - 1
+            _record_time_roll(
+                load_state(root, ips, _feed_for(name, week, day)),
+            )
 
     with program_day(READ_ON):
         market = _feed_for(name, len(_SPOT_PATH) - 1, READ_ON)
@@ -404,11 +439,11 @@ def _page_errors(page: Page) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Build the three states and dump each one."""
+    """Build the four states and dump each one."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("out", type=Path, help="an output directory")
     out = parser.parse_args(argv).out.resolve()
-    # One line per request would bury the three lines this prints.
+    # One line per request would bury the four lines this prints.
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
     with sync_playwright() as playwright:

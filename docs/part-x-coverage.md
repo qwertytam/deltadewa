@@ -1424,10 +1424,17 @@ the change in the lots it holds, so a date moved across a mark breaks both
 sides; a mark that priced a lot from a since-corrected price is named too.
 **A removed lot stays unconvertible**: only a fill can be superseded.
 
-**What the Roll plan's figures assume (#556, #491).** Its roll-up cost is a
-re-strike at the held expiry with the contracts held, and the panel says so; a
-later expiry's cost is not worked out. The Roll form shows the plan's target
-strike as a placeholder and leaves the field empty: it is not a listed strike.
+**What the Roll plan's figures assume (#556, #491, #585).** A structure whose
+time trigger reads REVIEW or ROLL moves to a later listed expiry
+(`analysis/roll_target.py`): the standard expiry nearest
+`maturity_selection.entry_tenor_years` inside the maintain range and outside
+the review band, priced off the cached chain (nothing extra is fetched), at
+two counts: as held, and the count that covers the crash offset with the other
+lots as held (gross, #436). The queue item, the digest and the panel say it with
+one function, `target_line`. Any other roll is a re-strike at the held expiry
+with the contracts held, and the panel says so. The Roll form shows the plan's
+target strike as a placeholder and leaves the field empty: it is not a listed
+strike.
 
 **How big a trim (#556).** A breached carry row says the theta a year above
 budget and the equal cut to every option lot that clears it

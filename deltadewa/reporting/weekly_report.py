@@ -100,6 +100,7 @@ from deltadewa.analysis import (
     evaluate_roll_status,
     verdict_reason,
 )
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.drawdown import grade_crash_loss
 from deltadewa.analysis.hedge_triggers import (
     HedgeTriggerReason,
@@ -116,14 +117,14 @@ from deltadewa.analysis.pricing_resolution import (
     stale_verdict_mark,
 )
 from deltadewa.analysis.queue_items import ActionQueue
-from deltadewa.analysis.queue_sources import REFRESH_HOW, roll_now_keys
+from deltadewa.analysis.queue_sources import REFRESH_HOW, snapshot_roll_keys
 from deltadewa.analysis.roll_planner import (
     leg_action_label,
     leg_action_rank,
     leg_reason,
     unplanned_note,
 )
-from deltadewa.analysis.runs import WEEK_DAYS
+from deltadewa.analysis.runs import WEEK_DAYS, roll_key
 from deltadewa.analysis.vocabulary import (
     legend_lines,
     roll_word,
@@ -170,11 +171,12 @@ from deltadewa.reporting.weekly_snapshot import (
 from deltadewa.state import ProgramState
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
+    from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.history_store import HistoryRecords
     from deltadewa.ips_config import IpsConfig, IpsTriggers
     from deltadewa.reporting.headline_numbers import HeadlineNumber
@@ -278,11 +280,47 @@ class RollLegRow:
     leg: str
     reason: str
     action: str | None = None
+    rolls_to: str | None = None
+
+
+def _rolls_to(
+    record: RollStatusRecord,
+    targets: Mapping[str, RollTarget] | None,
+) -> str | None:
+    """Say where a time roll moves this leg, from the queue's own targets.
+
+    The costs and counts are in the item above; this is the leg's own expiry
+    and strike. ``None`` for a leg that does not move out.
+    """
+    position = record.position
+    if targets is None:
+        flagged = record.time_trigger.verdict in {
+            RollVerdict.REVIEW,
+            RollVerdict.ROLL,
+        }
+        return "later expiry not worked out" if flagged else None
+    target = targets.get(
+        roll_key(position.structure_id, position.position_id),
+    )
+    if target is None:
+        return None
+    strike = next(
+        (
+            leg.strike
+            for leg in target.legs
+            if leg.position_id == position.position_id
+        ),
+        None,
+    )
+    if target.expiry is None or strike is None:
+        return f"later expiry {NOT_MEASURED}: {target.gap}"
+    return f"{target.expiry.isoformat()} at {strike:,.0f}"
 
 
 def _roll_leg_rows(
     records: Sequence[RollStatusRecord],
     ips_triggers: IpsTriggers | None = None,
+    targets: Mapping[str, RollTarget] | None = None,
 ) -> tuple[RollLegRow, ...]:
     """Build one row per leg, in portfolio order.
 
@@ -300,6 +338,9 @@ def _roll_leg_rows(
                 unplanned_note(record, records),
             ),
             action=_leg_action(record, ips_triggers),
+            rolls_to=(
+                None if ips_triggers is None else _rolls_to(record, targets)
+            ),
         )
         for record in records
     )
@@ -474,7 +515,7 @@ def _recorded_roll_now_keys(
     heartbeat (the same reasoning as :func:`_take_weekly_mark`).
     """
     try:
-        return roll_now_keys(records, triggers, as_of)
+        return snapshot_roll_keys(records, triggers, as_of)
     except Exception:  # pylint: disable=broad-exception-caught
         _logger.exception("weekly_report: reading the ROLL NOW keys FAILED")
         return None
@@ -557,7 +598,12 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
 
     prior_snapshot = history[-1] if history else None
     worst_roll_record = _worst_roll_record(roll_records, ips_triggers)
-    roll_legs = _roll_leg_rows(roll_records, ips_triggers)
+    # A queue that could not be built has no targets to give.
+    roll_legs = _roll_leg_rows(
+        roll_records,
+        ips_triggers,
+        queue.roll_targets if isinstance(queue, ActionQueue) else None,
+    )
     worst_roll = (
         worst_roll_record.verdict.value
         if worst_roll_record is not None
@@ -773,13 +819,19 @@ def _roll_legs_markdown(rows: tuple[RollLegRow, ...]) -> list[str]:
             "what *changed*; this is the standing state behind it."
         ),
         "",
-        "| Verdict | Action | Leg | Reason |",
-        "| --- | --- | --- | --- |",
     ]
-    lines += [
-        f"| {r.verdict} | {r.action or _NO_ACTION} | {r.leg} | {r.reason} |"
-        for r in rows
-    ]
+    # The column appears only when some leg moves out to a later expiry.
+    moving = any(r.rolls_to for r in rows)
+    head = ["Verdict", "Action", "Leg", *(["Rolls to"] if moving else [])]
+    head.append("Reason")
+    lines.append(f"| {' | '.join(head)} |")
+    lines.append(f"| {' | '.join('---' for _ in head)} |")
+    for r in rows:
+        cells = [r.verdict, r.action or _NO_ACTION, r.leg]
+        if moving:
+            cells.append(r.rolls_to or _NO_ACTION)
+        cells.append(r.reason)
+        lines.append(f"| {' | '.join(cells)} |")
     lines.append("")
     return lines
 
@@ -817,11 +869,13 @@ def _roll_legs_html(rows: tuple[RollLegRow, ...]) -> str:
     """
     if not rows:
         return ""
+    moving = any(r.rolls_to for r in rows)
     body = "\n".join(
         f"<tr><td>{escape(r.verdict)}</td>"
         f"<td>{escape(r.action or _NO_ACTION)}</td>"
         f"<td>{escape(r.leg)}</td>"
-        f"<td>{escape(r.reason)}</td></tr>"
+        + (f"<td>{escape(r.rolls_to or _NO_ACTION)}</td>" if moving else "")
+        + f"<td>{escape(r.reason)}</td></tr>"
         for r in rows
     )
     return (
@@ -830,7 +884,8 @@ def _roll_legs_html(rows: tuple[RollLegRow, ...]) -> str:
         "what <em>changed</em>; this is the standing state behind it.</p>\n"
         "<table>\n"
         "<tr><th>Verdict</th><th>Action</th><th>Leg</th>"
-        "<th>Reason</th></tr>\n"
+        + ("<th>Rolls to</th>" if moving else "")
+        + "<th>Reason</th></tr>\n"
         f"{body}\n"
         "</table>"
     )

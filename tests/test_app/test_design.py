@@ -1741,8 +1741,12 @@ class TestRollPlanPanel:
         self,
         tmp_path: Path,
     ) -> None:
-        """#556: which expiry and how many contracts."""
-        app = self._app_with_put(tmp_path)
+        """#556: which expiry and how many contracts.
+
+        A leg its time trigger has not flagged: a flagged one moves out
+        (#585, ``test_roll_target.py``).
+        """
+        app = self._app_with_put(tmp_path, days=400)
         (lot,) = app.program_state.record.legs
 
         text = _collect_text(self._panel(app))
@@ -1751,8 +1755,7 @@ class TestRollPlanPanel:
             "Re-strike at the held expiry, same contracts: "
             f"{lot.expiry} x +10." in text
         )
-        assert "later expiry is not worked out here" in text
-        assert "does not answer a time trigger" in text
+        assert "the time trigger does not ask for a later one" in text
 
     def test_action_target_strike_and_cost_all_render(
         self,
@@ -1864,18 +1867,18 @@ class TestRollPlanPanel:
         clusters them under one header row instead of repeating the tag
         on every flat row (the field-test gap the header row fixes).
         """
-        app = self._app_with_put(tmp_path)
+        app = self._app_with_put(tmp_path, days=400)
         app.program_state.set_underlying_quantity(1_000.0)
         app.program_state.add_position(
             strike_price=4500.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=180),
+            maturity_date=datetime.now(tz=UTC) + timedelta(days=400),
             quantity=10,
             option_type=OptionType.PUT,
             structure_id="test-spread",
         )
         app.program_state.add_position(
             strike_price=4000.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=180),
+            maturity_date=datetime.now(tz=UTC) + timedelta(days=400),
             quantity=-10,
             option_type=OptionType.PUT,
             structure_id="test-spread",
@@ -1891,8 +1894,7 @@ class TestRollPlanPanel:
         assert "x -10" in text
         # Each leg's own new strike, the short's too.
         assert text.count(" to ") >= 2
-        assert "later expiry is not worked out here" in text
-        assert "does not answer a time trigger" in text
+        assert "the time trigger does not ask for a later one" in text
         # 9c.7: the target and cost are shown whether or not a roll is asked,
         # so the header says they are what a roll today would be.
         assert "which roll together (if rolled today:" in text

@@ -138,6 +138,19 @@ class ChainVolSource:
         self._listed_memo: dict[tuple[date, OptionType], tuple[float, ...]]
         self._listed_memo = {}
 
+    @property
+    def session_date(self) -> date:
+        """The close the chain was read from."""
+        return self._snapshot.session_date
+
+    def standard_expiries(self) -> tuple[date, ...]:
+        """Return the standard (``SPX`` root) expiries listed, ascending.
+
+        Read from the contracts' own symbols, so a monthly moved off its
+        Friday by a holiday is the date the exchange lists.
+        """
+        return self._snapshot.expiries()
+
     def vol_for(
         self,
         *,

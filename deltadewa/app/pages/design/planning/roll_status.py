@@ -197,7 +197,8 @@ def _roll_panel_view(
         "plan turns these results into an action; this table is where "
         "you check one. Its roll-up cost is a re-strike of that leg at its "
         "held expiry with the same contracts, which does not answer a time "
-        "trigger; the cost of a later expiry is not worked out here.",
+        "trigger; for a leg the time trigger has flagged, the roll plan "
+        "works out the later expiry.",
         className="plain-language",
     )
     flagged = sum(

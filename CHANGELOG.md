@@ -17,7 +17,38 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **A time roll now has figures for the later expiry** (#585). When a tranche's
+  time trigger has flagged it, the Roll plan, the action queue and the digest
+  give the expiry it would move to (a listed standard monthly near the IPS
+  entry tenor), the new strikes, the cost as held and at the count that covers
+  the crash offset, and where the price came from. A figure that cannot be
+  priced says why. Nothing extra is fetched and `ips.yaml` needs no new key.
+  The Roll form names the later expiry beside **New maturity**.
+
+### Fixed
+
+- **A structure's roll cost says when it is not the whole structure** (#570).
+  With a leg nothing prices, no netted cost is shown and the leg is named. An
+  expired leg is neither the one the roll is built around nor part of the cost,
+  and the Roll plan says to settle it first. Each long leg's row shows its own
+  target strike.
+- **The queue's convexity runway belongs to a named put** (#576). It folds
+  into a roll item only when that item holds the put it was measured from, and
+  otherwise stands alone and names it. A put that has expired and not been
+  settled is no longer measured from.
+- **"Do any legs need rolling?" is never "No." with crash convexity
+  unmeasured** (#577). With no underlying holding recorded, `/monitor` and the
+  Roll plan say convexity was not measured, and why.
+- **A trade form whose save fails redraws and says what was written** (#573).
+  Close, Settle, Roll, Group, Ungroup and Correct show the book as it now
+  stands, and say the change was not saved and whether the history records it,
+  so it is not entered twice.
+- **A roll item's week count follows its lots** (#571). Grouping, ungrouping
+  or retagging no longer restarts it, and a recorded roll ends it: the new
+  lots start their own. A week saved by an earlier release holds only the tag,
+  so after a later ungroup or retag the item says its count may be longer.
 
 ## [4.0.0] - 2026-12-06
 

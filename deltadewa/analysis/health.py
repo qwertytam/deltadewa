@@ -2,11 +2,16 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date, datetime, time
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa import constants as const
-from deltadewa.analysis.crash_repricing import CrashShock, crash_convexity_pct
+from deltadewa.analysis.crash_repricing import (
+    CrashShock,
+    crash_convexity_pct,
+    is_expiry_reached,
+)
 from deltadewa.clock import days_between
 
 if TYPE_CHECKING:
@@ -22,6 +27,31 @@ VOL_REGIME_LOOKBACK_DAYS: Final[int] = 252
 # so consumers test for "not applicable" instead of comparing against a literal;
 # it is a sentinel, not a runway of 999 days, and must never be rendered as one.
 NO_LONG_PUTS_CLIFF_DAYS: Final[int] = 999
+
+
+@dataclass(frozen=True)
+class CliffLeg:
+    """A long put the convexity runway is measured from."""
+
+    position_id: str
+    structure_id: str | None
+    quantity: float
+    strike: float
+    expiry: date
+
+
+@dataclass(frozen=True)
+class ConvexityCliff:
+    """How long before the nearest long put enters its high-gamma region.
+
+    Attributes:
+        days: The runway, zero once inside.
+        nearest: The live long puts at the soonest expiry.
+
+    """
+
+    days: int
+    nearest: tuple[CliffLeg, ...] = ()
 
 
 class VolRegimeBasis(StrEnum):
@@ -325,51 +355,82 @@ class HealthMixin:
             target_delta_ratio_pct,
         )
 
-    def calculate_convexity_cliff_days(
+    def calculate_convexity_cliff(
         self,
         cliff_threshold_days: int,
-    ) -> int:
-        """Calculate days until long puts enter high-gamma region.
+        *,
+        as_of: date | None = None,
+    ) -> ConvexityCliff:
+        """Find the long puts nearest the high-gamma region, and how near.
 
-        Returns the minimum days to maturity for long put positions.
-        Lower values mean convexity is about to decay rapidly. A maturity
-        needs no price, so a long put nothing prices counts too.
+        A maturity needs no price, so a long put nothing prices counts too.
+        An expired one does not (#576): it is waiting to be settled, and has
+        no convexity left to lose.
 
         Args:
             cliff_threshold_days: The IPS
                 ``convexity.cliff_threshold_days``: the remaining maturity at
                 which a long put is in the high-gamma region. No default
                 (#474).
+            as_of: The day expiry is judged on; the portfolio's valuation
+                date when not given.
 
         Returns:
-            Days until nearest long put enters high-gamma region.
-            Returns :data:`NO_LONG_PUTS_CLIFF_DAYS` if no long puts exist.
+            The runway in days and the lots it is measured from.
+            :data:`NO_LONG_PUTS_CLIFF_DAYS` and no lots when no live long
+            put exists.
 
         """
+        judged = self.portfolio.valuation_date
+        if as_of is not None:
+            judged = datetime.combine(as_of, time.min)
         # Long puts only: a negative quantity means short.
-        maturities = [
-            pos.option.maturity_date
+        legs = [
+            CliffLeg(
+                position_id=pos.position_id,
+                structure_id=pos.structure_id,
+                quantity=pos.quantity,
+                strike=pos.option.strike_price,
+                expiry=pos.option.maturity_date.date(),
+            )
             for pos in self.portfolio.positions
             if pos.option.option_type == const.OptionType.PUT
             and pos.quantity > 0
         ]
-        maturities += [
-            leg.maturity_date
-            for leg in self.portfolio.unpriced_legs
-            if leg.option_type == const.OptionType.PUT and leg.quantity > 0
-        ]
-
-        min_days = NO_LONG_PUTS_CLIFF_DAYS
-        for maturity in maturities:
-            days_to_maturity = days_between(
-                self.portfolio.valuation_date,
-                maturity,
+        legs += [
+            CliffLeg(
+                position_id=lot.position_id,
+                structure_id=lot.structure_id,
+                quantity=lot.quantity,
+                strike=lot.strike_price,
+                expiry=lot.maturity_date.date(),
             )
-            # Calculate days until entering high-gamma region
-            days_until_cliff = days_to_maturity - cliff_threshold_days
-            min_days = min(min_days, max(0, days_until_cliff))
+            for lot in self.portfolio.unpriced_legs
+            if lot.option_type == const.OptionType.PUT and lot.quantity > 0
+        ]
+        live = [
+            leg
+            for leg in legs
+            if not is_expiry_reached(leg.expiry, valuation_date=judged)
+        ]
+        if not live:
+            return ConvexityCliff(days=NO_LONG_PUTS_CLIFF_DAYS)
+        soonest = min(leg.expiry for leg in live)
+        runway = (
+            days_between(judged, datetime.combine(soonest, time.min))
+            - cliff_threshold_days
+        )
+        return ConvexityCliff(
+            days=min(NO_LONG_PUTS_CLIFF_DAYS, max(0, runway)),
+            nearest=tuple(leg for leg in live if leg.expiry == soonest),
+        )
 
-        return min_days
+    def calculate_convexity_cliff_days(
+        self,
+        cliff_threshold_days: int,
+    ) -> int:
+        """Return :meth:`calculate_convexity_cliff`'s runway alone."""
+        return self.calculate_convexity_cliff(cliff_threshold_days).days
 
     def calculate_overall_health_score(
         self,

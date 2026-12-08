@@ -229,6 +229,7 @@ def roll_answer(
     *,
     unpriced_lots: int,
     on_breach_legs: int = 0,
+    unchecked: str | None = None,
 ) -> str:
     """Answer "do any legs need rolling?" from the queue's own roll items.
 
@@ -241,6 +242,9 @@ def roll_answer(
             is never "no".
         on_breach_legs: Legs reading ON BREACH. They are not roll items, and
             with any the answer is not a bare "no" either.
+        unchecked: A trigger that could not be read and why
+            (:func:`~deltadewa.analysis.roll_status.convexity_unchecked`).
+            With one, the answer is never "no".
 
     Returns:
         The answer.
@@ -267,6 +271,8 @@ def roll_answer(
         if unpriced_lots:
             why = lots_not_priced(unpriced_lots)
             return f"{NOT_MEASURED.capitalize()}: {why}."
+        if unchecked:
+            return f"{NOT_MEASURED.capitalize()}: {unchecked}."
         return "No."
     first = rolls[0]
     by = "" if first.by is None else f", by {first.by.isoformat()}"
@@ -280,6 +286,8 @@ def roll_answer(
         if unpriced_lots
         else ""
     )
+    if unchecked:
+        unread = f" Not checked: {unchecked}."
     acting = (
         f" {on_breach_sentence(on_breach_legs, more=True)}"
         if on_breach_legs

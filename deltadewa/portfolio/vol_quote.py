@@ -119,6 +119,15 @@ class VolQuote:
 class VolSource(Protocol):
     """Anything that can say what volatility a candidate option trades at."""
 
+    @property
+    def session_date(self) -> date:
+        """The close the volatilities were read from."""
+        ...
+
+    def standard_expiries(self) -> tuple[date, ...]:
+        """Return the standard monthly expiries listed, ascending."""
+        ...
+
     def vol_for(
         self,
         *,

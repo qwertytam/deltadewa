@@ -40,17 +40,22 @@ from deltadewa.analysis.roll_planner import (
     RollAction,
     leg_action,
     leg_action_rank,
+    leg_name,
     own_trigger,
     rally_review_unchecked,
     roll_by_day,
 )
+from deltadewa.analysis.roll_status import RollVerdict
+from deltadewa.analysis.roll_target import target_line
 from deltadewa.analysis.runs import (
     BREACH_MAY_BE_LONGER_NOTE,
     MAY_BE_LONGER_NOTE,
+    RollMembers,
     breach_key,
     describe_weeks,
     roll_key,
 )
+from deltadewa.constants import OptionType
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -59,6 +64,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.breach_escalation import BreachStanding
     from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.analysis.decision_matrix import DecisionResult
+    from deltadewa.analysis.health import ConvexityCliff
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
     from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.monetization import MonetizationPlan
@@ -68,6 +74,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.roll_status import (
         RollStatusRecord,
     )
+    from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.analysis.runs import Run
     from deltadewa.ips_config import IpsConvexity, IpsTriggers
     from deltadewa.portfolio.position import OptionPosition
@@ -83,12 +90,13 @@ __all__ = [
     "expiry_items",
     "feed_items",
     "history_items",
-    "lot_keys_by_item",
     "market_items",
     "override_items",
     "review_items",
     "roll_items",
+    "roll_members_by_item",
     "roll_now_keys",
+    "snapshot_roll_keys",
     "trigger_items",
 ]
 
@@ -121,10 +129,11 @@ def describe_leg(position: OptionPosition) -> str:
     two lots at one strike never read alike.
     """
     option = position.option
-    side = "short" if position.quantity < 0 else "long"
-    return (
-        f"{side} {option.option_type.value} {option.strike_price:,.0f} "
-        f"{option.maturity_date:%Y-%m-%d}"
+    return leg_name(
+        position.quantity,
+        option.option_type,
+        option.strike_price,
+        option.maturity_date,
     )
 
 
@@ -1106,21 +1115,59 @@ def _structures(
     return groups
 
 
-def lot_keys_by_item(
+def _lot_keys(legs: Sequence[RollStatusRecord]) -> tuple[str, ...]:
+    return tuple(roll_key(None, leg.position.position_id) for leg in legs)
+
+
+def roll_members_by_item(
     records: Sequence[RollStatusRecord],
     as_of: date,
-) -> dict[str, tuple[str, ...]]:
-    """Return each roll item's member lots as their standalone keys.
+    *,
+    regrouped: Mapping[str, date],
+) -> dict[str, RollMembers]:
+    """Return the lots behind each roll item, for its week count (#571).
 
-    The keys those lots had before they were grouped, for
-    :func:`~deltadewa.analysis.runs.roll_runs`.
+    Args:
+        records: One roll status per priced leg.
+        as_of: The program's day.
+        regrouped: The latest day each lot was tagged or untagged, by id.
+
     """
-    return {
-        key: tuple(
-            roll_key(None, record.position.position_id) for record in legs
+    members: dict[str, RollMembers] = {}
+    for key, legs in _structures(records, as_of).items():
+        entered = [leg.position.entry_date for leg in legs]
+        changed = [
+            regrouped[leg.position.position_id]
+            for leg in legs
+            if leg.position.position_id in regrouped
+        ]
+        members[key] = RollMembers(
+            lot_keys=_lot_keys(legs),
+            held_since=(
+                None
+                if any(day is None for day in entered)
+                else min(day.date() for day in entered if day is not None)
+            ),
+            regrouped=max(changed, default=None),
         )
-        for key, legs in _structures(records, as_of).items()
-    }
+    return members
+
+
+def snapshot_roll_keys(
+    records: Sequence[RollStatusRecord],
+    triggers: IpsTriggers,
+    as_of: date,
+) -> tuple[str, ...]:
+    """Return what a week records of its ROLL NOW items (#571).
+
+    Each item's key and its lots' own keys, so that a later week can follow
+    the lots when the item's name has changed.
+    """
+    structures = _structures(records, as_of)
+    keys: dict[str, None] = {}
+    for key in roll_now_keys(records, triggers, as_of):
+        keys.update(dict.fromkeys((key, *_lot_keys(structures[key]))))
+    return tuple(keys)
 
 
 #: Actions that ask nothing of the reader on their own.
@@ -1212,6 +1259,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
     unplanned: Sequence[RollStatusRecord],
     run: Run | None,
     stale: bool,
+    how: str,
 ) -> ActionItem | None:
     """Return the item for a decided action, or ``None`` when it asks nothing.
 
@@ -1263,10 +1311,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
         unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
-        how=(
-            "Open the Roll plan for the target strike and the cost of "
-            "rolling, then place the roll on /design."
-        ),
+        how=how,
         source=ItemSource.ROLL,
         where=Where.ROLL_PLAN,
         stale=stale,
@@ -1307,6 +1352,37 @@ def _unplanned_item(
     )
 
 
+def _how_to_roll(
+    key: str,
+    legs: Sequence[RollStatusRecord],
+    targets: Mapping[str, RollTarget] | None,
+) -> str:
+    """Say what doing a roll looks like, with the later expiry's figures.
+
+    The figures are the Roll plan's own (:func:`~deltadewa.analysis.
+    roll_target.target_line`): nothing is priced or sized here.
+    """
+    target = None if targets is None else targets.get(key)
+    if target is not None:
+        return (
+            f"{target_line(target)} The Roll plan shows the carry; then "
+            "place the roll on /design."
+        )
+    flagged = any(
+        record.time_trigger.verdict in {RollVerdict.REVIEW, RollVerdict.ROLL}
+        for record in legs
+    )
+    if targets is None and flagged:
+        return (
+            "The later expiry's figures could not be worked out; see the log."
+            " Choose the expiry yourself, then place the roll on /design."
+        )
+    return (
+        "Open the Roll plan for the target strike and the cost of rolling, "
+        "then place the roll on /design."
+    )
+
+
 def roll_items(
     records: Sequence[RollStatusRecord],
     triggers: IpsTriggers,
@@ -1314,6 +1390,7 @@ def roll_items(
     *,
     runs: Mapping[str, Run],
     stale: bool,
+    targets: Mapping[str, RollTarget] | None,
 ) -> list[ActionItem]:
     """Return one item per structure that asks something of the reader.
 
@@ -1337,6 +1414,7 @@ def roll_items(
                 unplanned=unplanned,
                 run=runs.get(key),
                 stale=stale,
+                how=_how_to_roll(key, legs, targets),
             )
         )
         if item is None and unplanned:
@@ -1387,8 +1465,17 @@ def expiry_items(
 # ── Cliff and triggers ───────────────────────────────────────────────────
 
 
+def cliff_keys(cliff: ConvexityCliff | None) -> frozenset[str]:
+    """Return the roll items the runway is measured from."""
+    if cliff is None:
+        return frozenset()
+    return frozenset(
+        roll_key(leg.structure_id, leg.position_id) for leg in cliff.nearest
+    )
+
+
 def cliff_items(
-    days: int | None,
+    cliff: ConvexityCliff | None,
     convexity: IpsConvexity,
     *,
     as_of: date,
@@ -1401,11 +1488,16 @@ def cliff_items(
     the date the runway ends.
     """
     if (
-        days is None
-        or days == NO_LONG_PUTS_CLIFF_DAYS
-        or days > convexity.cliff_review_days
+        cliff is None
+        or cliff.days == NO_LONG_PUTS_CLIFF_DAYS
+        or cliff.days > convexity.cliff_review_days
     ):
         return []
+    days = cliff.days
+    names = " and ".join(
+        leg_name(leg.quantity, OptionType.PUT, leg.strike, leg.expiry)
+        for leg in cliff.nearest
+    )
     if days == 0:
         # The reading clamps at zero once a long put is inside the window, so
         # zero means "already there", not "arrives today".
@@ -1414,12 +1506,13 @@ def cliff_items(
                 key="cliff:runway",
                 level=Level.LOOK,
                 what=(
-                    "Plan the roll: the nearest long put is already inside "
-                    "its high-gamma window"
+                    f"Plan the roll: the {names} is already inside its "
+                    "high-gamma window"
                 ),
                 why=(
-                    "Inside that window its convexity decays quickly, so "
-                    "every day held costs more of it."
+                    "It is the nearest long put. Inside that window its "
+                    "convexity decays quickly, so every day held costs more "
+                    "of it."
                 ),
                 by=None,
                 since=None,
@@ -1432,17 +1525,18 @@ def cliff_items(
                 where=Where.CONVEXITY_CLIFF,
             ),
         ]
-    cliff = as_of + timedelta(days=days)
+    entry = as_of + timedelta(days=days)
     return [
         ActionItem(
             key="cliff:runway",
             level=Level.LOOK,
             what=f"Plan the roll before the cliff: runway {days} days",
             why=(
-                f"The nearest long put enters its high-gamma window on "
-                f"{cliff.isoformat()}, where its convexity decays quickly."
+                f"The {names}, the nearest long put, enters its high-gamma "
+                f"window on {entry.isoformat()}, where its convexity decays "
+                "quickly."
             ),
-            by=cliff,
+            by=entry,
             since=None,
             weeks=None,
             how=(

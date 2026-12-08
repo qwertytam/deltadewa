@@ -1909,7 +1909,7 @@ class TestEveryQueueAdjacentReadIsGuarded:
             seeded_export_dir,
             monkeypatch,
             weekly_report_module,
-            "roll_now_keys",
+            "snapshot_roll_keys",
         )
 
         assert exit_code == 0

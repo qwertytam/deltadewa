@@ -67,6 +67,16 @@ def format_currency(
     return f"{sign}${abs_val / 1_000_000_000:.{precision}f}B"
 
 
+def format_signed_dollars(value: float) -> str:
+    """Format *value* as signed whole dollars: ``+$45,000``, ``-$12,300``.
+
+    The sign leads the currency mark, and an amount that rounds to nothing
+    reads ``+$0``.
+    """
+    rounded = round(value)
+    return f"{'+' if rounded >= 0 else '-'}${abs(rounded):,.0f}"
+
+
 def format_currency_for_axis(x: float, pos: int | None = None) -> str:
     """Format a currency tick label (``FuncFormatter`` call signature).
 

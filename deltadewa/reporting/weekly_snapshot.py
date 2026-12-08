@@ -102,7 +102,8 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             moved. The verdict word is the thing that genuinely crosses;
             these two explain it.
         roll_now_keys: The item key (``analysis.runs.roll_key``) of every
-            roll whose plan action is ROLL NOW; ``()`` when none is; ``None``
+            roll whose plan action is ROLL NOW, and beside a structure's the
+            key of each of its lots (#571); ``()`` when none is; ``None``
             when no action was recorded (a digest assembled without the IPS,
             which decides none, or a snapshot converted from before the keys
             were kept, which can say only that *some* leg was at ROLL NOW).

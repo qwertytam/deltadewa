@@ -21,8 +21,9 @@ from dash import Input, Output, html
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
-from deltadewa.analysis.roll_status import RollVerdict
-from deltadewa.analysis.vocabulary import NO_WORD
+from deltadewa.analysis.roll_status import RollVerdict, convexity_unchecked
+from deltadewa.analysis.roll_target import target_detail, target_line
+from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
     from dash.development.base_component import Component
 
     from deltadewa.analysis.roll_planner import RollPlanRecord
+    from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
@@ -48,10 +50,9 @@ SECTION: Final[SectionSpec] = SectionSpec(
 )
 
 
-#: What no figure on this panel covers (#556).
-_NOT_WORKED_OUT: Final = (
-    "Keeping the expiry does not answer a time trigger; the cost of a later "
-    "expiry is not worked out here."
+#: Why a re-strike keeps its expiry (#556, #585).
+_KEEPS_EXPIRY: Final = (
+    "The expiry is kept: the time trigger does not ask for a later one."
 )
 
 
@@ -65,7 +66,7 @@ def _restruck(record: RollPlanRecord) -> str:
     """Name one leg of a netted cost: what is held and its new strike."""
     leg = _plan_leg_text(record, show_structure_suffix=False)
     if record.verdict is RollVerdict.EXPIRED:
-        return f"{leg}, {_held(record)} (expired)"
+        return f"{leg}, {_held(record)} (expired, not in the netted cost)"
     if record.leg_target_strike is None:
         return f"{leg}, {_held(record)}"
     return f"{leg}, {_held(record)} to {record.leg_target_strike:,.0f}"
@@ -75,8 +76,62 @@ def _assumes(record: RollPlanRecord) -> str:
     """Say what a standalone leg's target and cost assume (#556)."""
     return (
         "Re-strike at the held expiry, same contracts: "
-        f"{_held(record)}. {_NOT_WORKED_OUT}"
+        f"{_held(record)}. {_KEEPS_EXPIRY}"
     )
+
+
+def _detail(target: RollTarget) -> str:
+    """Add to the target's carry what the held lots are valued at."""
+    if not target.close_origins:
+        return target_detail(target)
+    sources = ", ".join(say(origin).lower() for origin in target.close_origins)
+    return (
+        f"{target_detail(target)} Held lots are valued at their priced "
+        f"value: {sources}."
+    )
+
+
+def _cost_cell(
+    record: RollPlanRecord, *, grouped: bool
+) -> list[str | html.Div]:
+    """Say what the roll costs, and what that figure assumes.
+
+    A grouped row's header says the whole structure's figures, so the leg
+    rows under it do not repeat them.
+    """
+    target = record.time_target
+    if target is not None:
+        # Only the leg the target is built around carries it in the table.
+        if record.action is None:
+            return [NO_WORD]
+        cost = fmt.roll_cost(
+            target.net_cost,
+            target.gap,
+            show=fmt.signed_currency,
+        )
+        if grouped:
+            return [cost]
+        return [
+            cost,
+            html.Div(target_line(target), className="field-hint"),
+            html.Div(_detail(target), className="field-hint"),
+        ]
+    cost = fmt.roll_cost(
+        record.roll_up_cost,
+        record.roll_cost_gap,
+        show=fmt.signed_currency,
+    )
+    if grouped:
+        return [cost]
+    notes = [
+        html.Div(text, className="field-hint")
+        for text in (
+            None if record.target_strike is None else _assumes(record),
+            record.structure_note,
+        )
+        if text is not None
+    ]
+    return [cost, *notes]
 
 
 def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
@@ -95,16 +150,14 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
             redundant ``(structure_id)`` suffix (#333).
 
     """
-    strike_text = (
-        f"{record.target_strike:,.0f}"
-        if record.target_strike is not None
-        else NO_WORD
+    # A long leg's own new strike, not the one its structure is built
+    # around: two long puts in one tag each move to their own (#570).
+    own = (
+        record.leg_target_strike
+        if record.leg_target_strike is not None
+        else record.target_strike
     )
-    cost_text = fmt.roll_cost(
-        record.roll_up_cost,
-        record.roll_cost_gap,
-        show=fmt.signed_currency,
-    )
+    strike_text = f"{own:,.0f}" if record.target_strike is not None else NO_WORD
     excluded = record.action is None
     # The label carries the date for a dated action (#461), from the one
     # function every surface uses.
@@ -133,14 +186,7 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
             html.Td(html.Span(action_text, className=action_class)),
             html.Td(_plan_leg_text(record, show_structure_suffix=not grouped)),
             html.Td(strike_text),
-            html.Td(
-                cost_text
-                if grouped or record.target_strike is None
-                else [
-                    cost_text,
-                    html.Div(_assumes(record), className="field-hint"),
-                ],
-            ),
+            html.Td(_cost_cell(record, grouped=grouped)),
             html.Td(f"{record.gamma:,.4f} / {record.theta:,.2f}"),
             html.Td(record.rationale, className="plan-rationale"),
         ],
@@ -201,38 +247,62 @@ def _plan_group_header_row(
     in the group — netted once in ``roll_planner`` — so they are stated
     here rather than repeated silently on each leg row below.
     """
+    note = next((r.structure_note for r in legs if r.structure_note), None)
+    # With a leg to settle first, not every leg of the tag rolls.
+    together = "" if note else ", which roll together"
+    target = next(
+        (r.time_target for r in legs if r.time_target is not None),
+        None,
+    )
+    if target is not None:
+        return html.Tr(
+            html.Td(
+                [
+                    (
+                        f"{structure_id} — {len(legs)} legs{together}. "
+                        f"{target_line(target)}"
+                    ),
+                    html.Div(_detail(target), className="field-hint"),
+                ],
+                colSpan=6,
+                className="plan-group-header",
+            ),
+        )
     priced = next((r for r in legs if r.target_strike is not None), None)
-    strike_text = (
-        f"target {priced.target_strike:,.0f}" if priced is not None else NO_WORD
-    )
-    cost_text = fmt.roll_cost(
-        None if priced is None else priced.roll_up_cost,
-        None if priced is None else priced.roll_cost_gap,
-        show=fmt.signed_currency,
-    )
-    assumed = (
-        ""
-        if priced is None
-        else " Each leg re-struck at its held expiry with the same contracts: "
-        + "; ".join(_restruck(r) for r in legs)
-        + f". {_NOT_WORKED_OUT}"
-    )
+    left_out = "" if note is None else f" {note}"
+    if priced is None:
+        # Nothing anchors a roll: no claim that the legs move together.
+        text = f"{structure_id} — {len(legs)} legs: no roll target.{left_out}"
+    else:
+        cost_text = fmt.roll_cost(
+            priced.roll_up_cost,
+            priced.roll_cost_gap,
+            show=fmt.signed_currency,
+        )
+        assumed = "; ".join(_restruck(r) for r in legs)
+        text = (
+            f"{structure_id} — {len(legs)} legs{together} "
+            f"(if rolled today: target {priced.target_strike:,.0f}; the "
+            f"structure, netted: {cost_text}). Each leg re-struck at its held "
+            f"expiry with the same contracts: {assumed}. "
+            f"{_KEEPS_EXPIRY}{left_out}"
+        )
     return html.Tr(
-        html.Td(
-            f"{structure_id} — {len(legs)} legs, which roll together "
-            f"(if rolled today: {strike_text}; the structure, netted: "
-            f"{cost_text}).{assumed}",
-            colSpan=6,
-            className="plan-group-header",
-        ),
+        html.Td(text, colSpan=6, className="plan-group-header"),
     )
 
 
-def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
+def _plan_answer(
+    records: list[RollPlanRecord],
+    *,
+    unpriced: int,
+    unchecked: str | None = None,
+) -> str:
     """Count what the plan's own rows below say.
 
     "No" is never said with a lot unpriced: the time trigger needs only the
-    contract's terms, and the plan has no row for that lot.
+    contract's terms, and the plan has no row for that lot. Nor with a
+    trigger *unchecked*: see ``roll_status.convexity_unchecked``.
     """
     expired = sum(r.verdict is RollVerdict.EXPIRED for r in records)
     now = sum(r.action is RollAction.ROLL_NOW for r in records)
@@ -250,6 +320,8 @@ def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
         if count
     ]
     unread = f" {lots_not_priced(unpriced)}: not checked." if unpriced else ""
+    if unchecked:
+        unread = f" Not checked: {unchecked}."
     if asks:
         return f"Yes: {', '.join(asks)}.{acting}{unread}"
     if deferred:
@@ -279,6 +351,8 @@ def _plan_answer(records: list[RollPlanRecord], *, unpriced: int) -> str:
         )
     if unpriced:
         return f"{NOT_MEASURED.capitalize()}: {lots_not_priced(unpriced)}."
+    if unchecked:
+        return f"{NOT_MEASURED.capitalize()}: {unchecked}."
     return "No."
 
 
@@ -316,6 +390,8 @@ def _roll_plan_panel_view(
         "opens (or the last session before it, when the market is closed "
         "that day), and reads ROLL NOW from that window's first trading "
         "day. "
+        "A leg whose time trigger has flagged it is moved out to a later "
+        "listed expiry, priced and sized off the fetched chain. "
         "Each says why in the reasoning cell. Legs that get no "
         "recommendation of their own — short legs of a spread, non-puts, "
         "expired legs — are still listed, greyed, with the reason: a leg "
@@ -324,7 +400,14 @@ def _roll_plan_panel_view(
     )
     question = question_line(
         "Do any legs need rolling, and to what?",
-        _plan_answer(records, unpriced=unpriced),
+        _plan_answer(
+            records,
+            unpriced=unpriced,
+            unchecked=convexity_unchecked(
+                (r.convexity for r in records),
+                unpriced=unpriced,
+            ),
+        ),
     )
     if not records:
         return html.Div(

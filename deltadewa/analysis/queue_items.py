@@ -13,14 +13,14 @@ Pure and UI-free: ``/monitor``, ``/design`` and the weekly digest render an
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from datetime import date
 
     from deltadewa.analysis.breach_escalation import BreachStanding
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
         IpsComplianceSection,
     )
     from deltadewa.analysis.decision_matrix import DecisionResult
+    from deltadewa.analysis.health import ConvexityCliff
     from deltadewa.analysis.hedge_triggers import HedgeTriggerSet
     from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.monetization import MonetizationPlan
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.analysis.quarterly_review import ReviewStatus
     from deltadewa.analysis.roll_status import RollStatusRecord
+    from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.analysis.runs import SnapshotRecord
     from deltadewa.portfolio.decisions import ReviewLog
 
@@ -183,14 +185,17 @@ class QueueInputs:
         roll_records: One roll status per priced leg.
         triggers: The hedge rebalance triggers, or ``None`` if unpriced.
         monetization: The advisory monetization plan, or ``None``.
-        cliff_days: Days until the nearest long put enters its high-gamma
-            window, or ``None`` when the book holds no long put.
+        cliff: The convexity runway and the long puts it is measured from.
         history: Every weekly snapshot written so far.
         review_log: The recorded reviews and breach decisions, or ``None``
             when this program keeps none or they cannot be read.
         review_log_error: Why they cannot be read, or ``None``.
         history_health: What the position history's check found (9d.3),
             or ``None`` when this program keeps no history.
+        roll_targets: The Roll plan's later-expiry targets, by item key
+            (#585); ``None`` when the plan could not be built.
+        regrouped: The latest day each lot was tagged or untagged, by id
+            (#571).
 
     """
 
@@ -200,11 +205,13 @@ class QueueInputs:
     roll_records: Sequence[RollStatusRecord] = ()
     triggers: HedgeTriggerSet | None = None
     monetization: MonetizationPlan | None = None
-    cliff_days: int | None = None
+    cliff: ConvexityCliff | None = None
     history: Sequence[SnapshotRecord] = ()
     review_log: ReviewLog | None = None
     review_log_error: str | None = None
     history_health: HistoryHealth | None = None
+    roll_targets: Mapping[str, RollTarget] | None = field(default_factory=dict)
+    regrouped: Mapping[str, date] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -229,6 +236,8 @@ class ActionQueue:
         notes: What every surface says beside the queue that asks nothing:
             a weekly snapshot that could not be read, and so what the week
             counts rest on (9d.3, #548).
+        roll_targets: The targets the roll items say (#585), for a surface
+            that tabulates them; ``None`` when the plan could not be built.
 
     """
 
@@ -239,6 +248,7 @@ class ActionQueue:
     review: ReviewStatus | None = None
     compliance_rows: tuple[IpsComplianceRow, ...] = ()
     notes: tuple[str, ...] = ()
+    roll_targets: Mapping[str, RollTarget] | None = field(default_factory=dict)
 
     def asking(self) -> tuple[ActionItem, ...]:
         """Return the items that ask something: not the quiet lines."""

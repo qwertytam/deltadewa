@@ -49,16 +49,17 @@ from deltadewa.analysis.queue_items import (
 from deltadewa.analysis.queue_sources import (
     CONFLICT_KEY,
     cliff_items,
+    cliff_keys,
     combine_verdict,
     dividend_items,
     expiry_items,
     feed_items,
     history_items,
-    lot_keys_by_item,
     market_items,
     override_items,
     review_items,
     roll_items,
+    roll_members_by_item,
     roll_now_keys,
     trigger_items,
 )
@@ -124,12 +125,17 @@ def _merge(items: Iterable[ActionItem]) -> dict[str, ActionItem]:
     return merged
 
 
-def _fold_cliff(merged: dict[str, ActionItem]) -> None:
+def _fold_cliff(
+    merged: dict[str, ActionItem],
+    measured_from: frozenset[str],
+) -> None:
     """Fold the cliff into a roll that is already due by then (rule 5).
 
     A cliff whose tranche has a roll due on or before the cliff date is not a
     second thing to do: it is a reason for the roll, so it becomes that roll
-    item's ``why`` and is not queued on its own. "Due" means ROLL NOW, or a
+    item's ``why`` and is not queued on its own. Only the item of a long put
+    the runway is measured from takes it (#576): another leg's roll is no
+    answer to it. "Due" means ROLL NOW, or a
     dated ROLL BY on or before the cliff. A deferred roll, a review or a short
     leg with no action of its own is not due, and does not absorb it.
     """
@@ -141,6 +147,7 @@ def _fold_cliff(merged: dict[str, ActionItem]) -> None:
             item
             for item in merged.values()
             if item.source is ItemSource.ROLL
+            and item.key in measured_from
             and (
                 item.level is Level.DO
                 or (
@@ -211,7 +218,11 @@ def build_action_queue(
         inputs.history,
         rolling,
         today=as_of,
-        aliases=lot_keys_by_item(inputs.roll_records, as_of),
+        members=roll_members_by_item(
+            inputs.roll_records,
+            as_of,
+            regrouped=inputs.regrouped,
+        ),
     )
     runs: Mapping[str, Run] = {**breaches, **rolls}
     # With no record to read, nothing is decided and no review is claimed.
@@ -249,14 +260,15 @@ def build_action_queue(
             as_of,
             runs=runs,
             stale=stale,
+            targets=inputs.roll_targets,
         ),
         *expiry_items(inputs.roll_records, as_of),
-        *cliff_items(inputs.cliff_days, policy.convexity, as_of=as_of),
+        *cliff_items(inputs.cliff, policy.convexity, as_of=as_of),
         *trigger_items(inputs.triggers, stale=stale),
     ]
     merged = _merge(gathered)
     _drop_caused(merged, unpriced=unpriced)
-    _fold_cliff(merged)
+    _fold_cliff(merged, cliff_keys(inputs.cliff))
     return ActionQueue(
         items=tuple(sorted(merged.values(), key=_rank_key)),
         feed_alarm=ledger.alarm,
@@ -264,4 +276,5 @@ def build_action_queue(
         breaches=tuple(standings.values()),
         review=status,
         compliance_rows=tuple(rows),
+        roll_targets=inputs.roll_targets,
     )

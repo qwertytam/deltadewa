@@ -33,10 +33,12 @@ from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.analysis.pricing_resolution import feed_alarm
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.queue_items import QueueInputs, QueueUnavailable
-from deltadewa.analysis.queue_sources import roll_now_keys
+from deltadewa.analysis.queue_sources import snapshot_roll_keys
+from deltadewa.analysis.roll_planner import build_roll_plan, time_targets
 from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.analysis.runs import describe_skipped
 from deltadewa.history_store import HistoryCorruptError
+from deltadewa.portfolio.history import EditKind
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
 )
@@ -48,14 +50,16 @@ from deltadewa.reporting.program_report import (
 from deltadewa.reporting.weekly_snapshot import breach_readings
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import date, datetime
 
     from deltadewa.analysis.market_environment import MarketEnvironment
     from deltadewa.analysis.pricing_resolution import FeedAlarm
     from deltadewa.analysis.queue_items import QueueOutcome
+    from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.analysis.runs import SkippedSnapshot, SnapshotRecord
     from deltadewa.ips_config import IpsConfig
+    from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.decisions import ReviewLog
     from deltadewa.state import ProgramState
 
@@ -78,6 +82,43 @@ def _reviews(state: ProgramState) -> tuple[ReviewLog | None, str | None]:
     except HistoryCorruptError as exc:
         _logger.exception("action queue: reading the reviews FAILED")
         return None, f"{exc}."
+
+
+def _roll_targets(
+    portfolio: OptionPortfolio,
+    ips_config: IpsConfig,
+) -> Mapping[str, RollTarget] | None:
+    """Read the Roll plan's later-expiry targets, or ``None`` if it fails.
+
+    Guarded apart from the queue: a fault here costs the figures, not the
+    list of what to do.
+    """
+    try:
+        return time_targets(build_roll_plan(portfolio, ips_config))
+    except Exception:  # pylint: disable=broad-exception-caught  # contained: the items say so
+        _logger.exception("action queue: building the roll plan FAILED")
+        return None
+
+
+def _regrouped(state: ProgramState) -> dict[str, date]:
+    """Read the latest day each lot was tagged or untagged. Never raises.
+
+    Only the caveat on a week count rests on it, and a history that cannot be
+    read is queued by its own check.
+    """
+    if state.history is None:
+        return {}
+    try:
+        edits = state.history.load().edits
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("action queue: reading the regroupings FAILED")
+        return {}
+    days: dict[str, date] = {}
+    for edit in edits:
+        if edit.kind is EditKind.GROUP and edit.position_id is not None:
+            last = days.get(edit.position_id, edit.effective_date)
+            days[edit.position_id] = max(last, edit.effective_date)
+    return days
 
 
 def _inputs(
@@ -135,13 +176,16 @@ def _inputs(
             monetization_plan=plan,
         ),
         roll_records=evaluate_roll_status(portfolio, ips_config),
+        roll_targets=_roll_targets(portfolio, ips_config),
+        regrouped=_regrouped(state),
         triggers=evaluate_hedge_trigger_set(
             portfolio,
             HedgeTriggerThresholds.from_ips(ips_config.triggers),
         ),
         monetization=plan,
-        cliff_days=PortfolioAnalyzer(portfolio).calculate_convexity_cliff_days(
+        cliff=PortfolioAnalyzer(portfolio).calculate_convexity_cliff(
             ips_config.convexity.cliff_threshold_days,
+            as_of=as_of,
         ),
         history=history,
         review_log=log,
@@ -180,7 +224,7 @@ def _with_this_week(
         as_of=as_of,
         ips_compliance_rows=tuple((r.metric, r.passes) for r in rows),
         breach_readings=breach_readings(rows),
-        roll_now_keys=roll_now_keys(
+        roll_now_keys=snapshot_roll_keys(
             inputs.roll_records,
             ips_config.triggers,
             as_of,

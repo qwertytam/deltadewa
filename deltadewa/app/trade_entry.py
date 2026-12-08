@@ -608,11 +608,29 @@ def structure_legs(
     )
 
 
-def plan_strikes(
+@dataclass(frozen=True)
+class LegSuggestion:
+    """What the Roll plan would move one leg to.
+
+    Attributes:
+        strike: The plan's target strike.
+        expiry: The later expiry a time roll moves to, or ``None`` when the
+            roll keeps its expiry or none could be chosen.
+        no_expiry: Why a roll that must move out has no expiry named; ``None``
+            for every other roll.
+
+    """
+
+    strike: float
+    expiry: date | None
+    no_expiry: str | None = None
+
+
+def plan_suggestions(
     state: ProgramState,
     legs: Sequence[LegRecord],
-) -> dict[str, float]:
-    """Return the Roll plan's target strike for each of *legs* (#491).
+) -> dict[str, LegSuggestion]:
+    """Return the Roll plan's target for each of *legs* (#491, #585).
 
     A suggestion for the form to show, never a value it records. Read off the
     plan's own records. Empty when the plan has no target for this structure,
@@ -626,7 +644,20 @@ def plan_strikes(
         return {}
     wanted = {leg.position_id for leg in legs}
     return {
-        record.position.position_id: record.leg_target_strike
+        record.position.position_id: LegSuggestion(
+            strike=record.leg_target_strike,
+            expiry=(
+                None
+                if record.time_target is None
+                else record.time_target.expiry
+            ),
+            no_expiry=(
+                record.time_target.gap
+                if record.time_target is not None
+                and record.time_target.expiry is None
+                else None
+            ),
+        )
         for record in build_roll_plan(state.portfolio, state.ips_config)
         if record.position.position_id in wanted
         and record.leg_target_strike is not None

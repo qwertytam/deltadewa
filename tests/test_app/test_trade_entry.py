@@ -22,7 +22,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from deltadewa.analysis.roll_target import NO_EXPIRY_IN_RANGE
 from deltadewa.app import trade_entry as te
+from deltadewa.app.pages.design.trades import _maturity_field, _strike_field
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.formatters.values import format_currency
 from deltadewa.portfolio.history import (
@@ -30,6 +32,7 @@ from deltadewa.portfolio.history import (
     FillKind,
 )
 from tests.clock_helpers import days_from_today, program_date
+from tests.layout_helpers import collect_text
 from tests.state_helpers import FlatFeedState, mark_of
 
 from ..test_state_history import _history, _load, _order
@@ -835,11 +838,42 @@ class TestThePlansStrikeIsOnlyASuggestion:
         )
         long_leg, short_leg = _spread(planned)
 
-        targets = te.plan_strikes(planned, planned.record.legs)
+        targets = te.plan_suggestions(planned, planned.record.legs)
 
         assert set(targets) == {long_leg.position_id, short_leg.position_id}
+
+    def test_a_time_roll_with_no_expiry_to_name_says_why(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """Never "a re-strike at the held expiry" for a roll that moves out."""
+        planned = FlatFeedState.load(
+            tmp_path / "planned",
+            ips_path=_EXAMPLE_IPS_YAML,
+            default_exercise_style=ExerciseStyle.EUROPEAN,
+        )
+        # The flat feed lists no expiry, so none can be chosen.
+        lot = planned.open_position(
+            _order(10, maturity_date=days_from_today(150)),
+        )
+
+        suggestion = te.plan_suggestions(planned, planned.record.legs)[
+            lot.position_id
+        ]
+
+        assert suggestion.expiry is None
+        assert suggestion.no_expiry == NO_EXPIRY_IN_RANGE
+        (record,) = planned.record.legs
+        hints = collect_text(
+            [
+                _strike_field(record, suggestion),
+                _maturity_field(record, suggestion),
+            ],
+        )
+        assert "held expiry" not in hints
+        assert NO_EXPIRY_IN_RANGE in hints
 
     def test_no_ips_means_no_suggestion(self, state: ProgramState) -> None:
         _spread(state)
 
-        assert te.plan_strikes(state, state.record.legs) == {}
+        assert te.plan_suggestions(state, state.record.legs) == {}

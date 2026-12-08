@@ -12,6 +12,7 @@ import pytest
 
 from deltadewa.analysis.runs import (
     MAY_BE_LONGER_NOTE,
+    RollMembers,
     SkippedSnapshot,
     breach_key,
     breach_runs,
@@ -153,11 +154,87 @@ class TestRollRuns:
             history,
             [tagged],
             today=_DAY,
-            aliases={tagged: (self._A, self._B)},
+            members={tagged: RollMembers(lot_keys=(self._A, self._B))},
         )
 
         assert runs[tagged].weeks == 3
         assert roll_runs(history, [tagged], today=_DAY)[tagged].weeks == 1
+
+    @pytest.mark.parametrize("tagged", [roll_key("other", "x"), _A])
+    def test_ungrouping_or_retagging_does_not_restart_the_count(
+        self,
+        tagged: str,
+    ) -> None:
+        """#571: a week records the lots beside the old tag."""
+        old = roll_key("spread-1", "lot-a")
+        history = [
+            _Snap(_weeks_before(2), roll_now_keys=(old, self._A, self._B)),
+            _Snap(_weeks_before(1), roll_now_keys=(old, self._A, self._B)),
+        ]
+
+        runs = roll_runs(
+            history,
+            [tagged],
+            today=_DAY,
+            members={tagged: RollMembers(lot_keys=(self._A,))},
+        )
+
+        assert runs[tagged].weeks == 3
+
+    def test_a_recorded_roll_ends_the_run(self) -> None:
+        """#571: the roll keeps the tag; the new lots start none."""
+        key = roll_key("spread-1", "new-lot")
+        old_lot = roll_key(None, "rolled-out")
+        history = [
+            _Snap(_weeks_before(2), roll_now_keys=(key, old_lot)),
+            _Snap(_weeks_before(1), roll_now_keys=(key,)),
+        ]
+        new = RollMembers(
+            lot_keys=(roll_key(None, "new-lot"),),
+            held_since=_weeks_before(1),
+        )
+
+        run = roll_runs(history, [key], today=_DAY, members={key: new})[key]
+
+        assert (run.weeks, run.may_be_longer) == (1, False)
+
+    def test_a_tag_recorded_before_the_lots_were_followed_still_counts(
+        self,
+    ) -> None:
+        """Weeks that hold the tag alone count for lots held then."""
+        key = roll_key("spread-1", "lot-a")
+        history = [
+            _Snap(_weeks_before(2), roll_now_keys=(key,)),
+            _Snap(_weeks_before(1), roll_now_keys=(key,)),
+        ]
+        held = RollMembers(
+            lot_keys=(self._A,),
+            held_since=_weeks_before(30),
+        )
+
+        runs = roll_runs(history, [key], today=_DAY, members={key: held})
+
+        assert runs[key].weeks == 3
+
+    def test_an_old_tag_alone_says_the_count_may_be_longer(self) -> None:
+        """Nothing ties that week to the lot but the later regrouping."""
+        key = roll_key("renamed", "lot-a")
+        history = [
+            _Snap(
+                _weeks_before(1),
+                roll_now_keys=(roll_key("spread-1", "lot-a"),),
+            ),
+        ]
+        regrouped = RollMembers(lot_keys=(self._A,), regrouped=_DAY)
+
+        run = roll_runs(
+            history,
+            [key],
+            today=_DAY,
+            members={key: regrouped},
+        )[key]
+
+        assert (run.weeks, run.may_be_longer) == (1, True)
 
     def test_only_snapshots_before_the_reading_count(self) -> None:
         history = [

@@ -14,16 +14,18 @@ tested with real chains in ``tests/feed_fixtures.py``'s users.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from deltadewa.portfolio.core import OptionPortfolio, OptionPortfolioBase
 from deltadewa.portfolio.vol_quote import VolOrigin, VolQuote
 
 if TYPE_CHECKING:
-    from datetime import date
-
     from deltadewa.constants import OptionType
     from deltadewa.portfolio.position import OptionPosition
+
+#: The close a flat-vol source says it was read from.
+SESSION = date(2026, 11, 16)
 
 #: The volatility a book is priced at when a test states none.
 DEFAULT_VOL = 0.2
@@ -34,6 +36,16 @@ class FlatVolSource:
     """Every candidate at one volatility."""
 
     vol: float
+    expiries: tuple[date, ...] = ()
+
+    @property
+    def session_date(self) -> date:
+        """An invented close."""
+        return SESSION
+
+    def standard_expiries(self) -> tuple[date, ...]:
+        """Return the expiries the test says are listed."""
+        return self.expiries
 
     def vol_for(
         self,

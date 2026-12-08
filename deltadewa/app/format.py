@@ -17,6 +17,7 @@ from deltadewa.analysis.convexity_band import (
 )
 from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.clock import describe_stamp
+from deltadewa.formatters.values import format_signed_dollars
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,8 +55,7 @@ def signed_currency(value: float) -> str:
         E.g. ``"+$45,000"`` or ``"-$12,300"``.
 
     """
-    rounded = round(value)
-    return f"{'+' if rounded >= 0 else '-'}${abs(rounded):,.0f}"
+    return format_signed_dollars(value)
 
 
 def percent(value: float, *, decimals: int = 1) -> str:

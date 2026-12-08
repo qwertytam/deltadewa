@@ -199,8 +199,14 @@ does not, and says so.
   outside its listed strikes, before its first expiry, or with no usable
   neighbouring quote. The panel says so and prints no figure or verdict, and a
   ladder with such a rung shows no totals. With no cached chain every
-  candidate is unmeasured. A roll's cost and delta-based target use the held
-  lot's own IV where the chain cannot say.
+  candidate is unmeasured. A roll's cost, and a delta-based target, are
+  unmeasured the same way: the held lot's own IV is no stand-in.
+- *A time roll's later expiry* (#585) is one of the standard (`SPX` root)
+  expiries the cached chain already lists: the one nearest the IPS entry tenor
+  inside its maintain range. It costs no extra request or credit. Its new legs
+  are priced as candidates, so a strike outside the listed range is
+  unmeasured, and the chain history, which keeps only held contracts and fixed market points,
+  cannot price one: after a restore it waits for the next refresh.
 - *Monte Carlo* diffuses the underlying at the chain's at-the-money IV at its
   horizon. With no usable chain it uses VIXCLS as a labelled 30-day proxy.
   No verdict reads it, and it is the one place a proxy is used.
