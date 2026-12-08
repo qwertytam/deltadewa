@@ -17,6 +17,9 @@ history for that record instead.
 
 ## [Unreleased]
 
+**The next release is 5.0.0, not a 4.x.** It carries a breaking change (#596,
+under "Changed"; #618 lists what a conversion must handle).
+
 ### Added
 
 - **`history_cli check` says when a period does not reconcile** (#603): a
