@@ -68,6 +68,10 @@ history for that record instead.
   With no weekly snapshot to compare with, `/health`, `history_cli check`
   and the line beside the queue say "cannot check for lost records". No
   grade moves and the backup still runs.
+- **`history_cli status` and `check` agree** (#608). `status` ends with
+  `check`'s findings and exit code. It and the digest say the lots reconcile
+  only when the history is whole: no file damaged, lost records checked for,
+  and every lot explained.
 
 ## [4.0.0] - 2026-12-06
 

@@ -959,9 +959,10 @@ curl http://<new-tailscale-ip>:8050/health   # state_loaded should be true
 #    measured so far.
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
 # "No position history before <original start date>." — and any break it
-# lists is a real gap in the record, not a restore artefact. A
-# HistoryCorruptError naming a line means the restored file is damaged:
-# take that file from an earlier backup commit rather than editing it.
+# lists is a real gap in the record, not a restore artefact. It ends with
+# what `check` finds, with check's exit code (§11). An UNREADABLE finding
+# naming a line means the restored file is damaged: take that file from an
+# earlier backup commit rather than editing it.
 ```
 
 **Email will fail until the SMTP relay's IP allowlist is updated.** A new
@@ -1793,7 +1794,9 @@ docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_repo
 sudo /home/deploy/deltadewa/ops/backup-exports.sh
 
 # Position history (#313): start it (once), take a mark by hand (e.g. a
-# quarter-end boundary; at most one per date), or list what's recorded
+# quarter-end boundary; at most one per date), or list what's recorded.
+# `status` ends with what `check` finds, with the same exit code, and says
+# the lots reconcile only when the history is whole
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli init
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli mark
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status

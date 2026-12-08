@@ -7,6 +7,12 @@ rebuilt: a past fill or boundary mark is not recoverable after the fact
 fault, and every surface reads the same grade: ``/health``, the action
 queue (so the digest's subject), and the backup job's check.
 
+**Whole** has one meaning (:attr:`HistoryHealth.whole`, #608): no file is
+damaged, the check for lost records ran, and the history explains every lot
+held. ``history_cli status`` says the lots reconcile, and the digest says
+its clean line, only then. A late mark or a gap is about being up to date,
+not whole.
+
 **The rule.** A finding *degrades* only when it is a present fault a person
 can mend now:
 
@@ -99,6 +105,13 @@ DAMAGING: Final = frozenset(
 )
 
 
+#: What stops the history being called whole (see the module rule).
+_NOT_WHOLE: Final = DAMAGING | {
+    HistoryCondition.LOSS_UNCHECKED,
+    HistoryCondition.UNEXPLAINED,
+}
+
+
 @dataclass(frozen=True)
 class HistoryFinding:
     """One fault, in the words a reader needs.
@@ -146,6 +159,11 @@ class HistoryHealth:
     def damaged(self) -> bool:
         """Whether a history file is not whole (see :data:`DAMAGING`)."""
         return any(f.condition in DAMAGING for f in self.findings)
+
+    @property
+    def whole(self) -> bool:
+        """Whether the history may be called whole (see the module rule)."""
+        return not any(f.condition in _NOT_WHOLE for f in self.findings)
 
 
 def unchecked_loss(
