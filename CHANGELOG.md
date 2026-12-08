@@ -61,6 +61,9 @@ history for that record instead.
 - **"Correct a recorded trade" says when it cannot list the trades** (#595).
   With a history file that does not read, it names the file instead of
   showing an empty list.
+- **The history check no longer reads in the middle of a write** (#599).
+  `/health`, `history_cli check` and the backup's check wait for an append
+  to finish, so a healthy history does not read as damaged.
 
 ## [4.0.0] - 2026-12-06
 

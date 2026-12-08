@@ -318,3 +318,50 @@ class TestOneWriterAtATime:
             append(store)
 
         assert not store.exists()
+
+
+class TestTheCheckReadsBetweenAppends:
+    """#599: ``inspect`` never sees the middle of a write."""
+
+    def test_it_waits_for_a_writer(self, store: HistoryStore) -> None:
+        store.append_mark(mark(D1, (leg("a", 12, 3.0),), is_opening=True))
+        counted: list[int | None] = []
+        reader = threading.Thread(
+            target=lambda: counted.append(
+                HistoryStore(store.root).inspect().records.marks,
+            ),
+        )
+
+        with FileLock(store.root / LOCK_FILENAME):
+            # A write cut in half, as a reader would find it mid-append.
+            whole = store.marks_path.read_text(encoding="utf-8")
+            store.marks_path.write_text(whole[:20], encoding="utf-8")
+            reader.start()
+            reader.join(timeout=0.3)
+            assert reader.is_alive()
+            store.marks_path.write_text(whole, encoding="utf-8")
+        reader.join(timeout=10)
+
+        assert counted == [1]
+
+    def test_a_lock_it_cannot_get_costs_no_answer(
+        self,
+        store: HistoryStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        store.append_mark(mark(D1, (leg("a", 12, 3.0),), is_opening=True))
+        monkeypatch.setattr(history_store, "READ_LOCK_TIMEOUT_SECONDS", 0.05)
+
+        with FileLock(store.root / LOCK_FILENAME):
+            loaded = store.inspect()
+
+        assert loaded.errors == ()
+        assert loaded.records.marks == 1
+
+    def test_reading_an_unstarted_history_creates_nothing(
+        self,
+        store: HistoryStore,
+    ) -> None:
+        store.inspect()
+
+        assert not store.root.exists()
