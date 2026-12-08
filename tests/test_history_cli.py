@@ -498,6 +498,25 @@ class TestStatusAgreesWithCheck:
         assert "DUPLICATE in events.jsonl" in said
         assert "Lots reconcile" not in said
 
+    def test_a_torn_line_does_not_hide_the_other_findings(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert _cli(tmp_path, "init") == 0
+        assert state.history is not None
+        for path in (state.history.marks_path, state.history.decisions_path):
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write('{"schema": ')
+
+        status, said, check, found = self._both(tmp_path, capsys)
+
+        assert status == check == 20
+        assert said == found
+        assert "UNREADABLE in marks.jsonl" in said
+        assert "UNREADABLE in decisions.jsonl" in said
+
     def test_lost_marks_are_not_answered_with_run_init(
         self,
         state: ProgramState,

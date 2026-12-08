@@ -370,14 +370,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "status":
         health = _assess(state, args.export_dir)
         try:
-            lines = _status_lines(state, health)
+            print("\n".join(_status_lines(state, health)))
         except HistoryCorruptError as exc:
             # RUNBOOK sends the operator here after a restore, which is when
-            # a damaged file is likely (#598). The error names file and line.
-            print(f"history_cli: {exc}")
-            print(_RESTORE_LINE)
-            return _EXIT_DAMAGED
-        print("\n".join(lines))
+            # a damaged file is likely (#598). The check's findings below
+            # name each file and line; if it saw nothing, say what did.
+            if health is None or not health.damaged:
+                print(f"history_cli: {exc}")
+                print(_RESTORE_LINE)
+                return _EXIT_DAMAGED
         return _report(health, policy_loaded=policy_loaded)
     if args.command == "check":
         return _report(
