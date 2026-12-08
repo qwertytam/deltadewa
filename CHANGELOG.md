@@ -39,6 +39,11 @@ history for that record instead.
 
 ### Fixed
 
+- **Cost since inception is shown when its two end marks price every lot**
+  (#605). A lot unpriced at a mark between them no longer reads the whole span
+  as not measured: the figure is exact, and `/monitor` and the digest say
+  which mark has the gap and that the periods either side of it are not
+  measured.
 - **A structure's roll cost says when it is not the whole structure** (#570).
   With a leg nothing prices, no netted cost is shown and the leg is named. An
   expired leg is neither the one the roll is built around nor part of the cost,

@@ -52,6 +52,7 @@ from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import stale_verdict_mark
 from deltadewa.analysis.realized_carry import (
     Break,
+    BreakKind,
     CostStatus,
     HedgedReturn,
     ProgramCost,
@@ -1577,11 +1578,14 @@ def _period_break_notes(
     lot rule only (``_late_fill_breaks``), and its lot and its cash both fall
     inside the span's two ends. Without this the period would read clean
     beside a ``history_cli status`` that says otherwise. Reasons the span's
-    own notes already list are not repeated.
+    own notes already list are not repeated. A lot an inner mark could not
+    price is a reason of both periods beside it, and is listed once.
     """
     notes: list[str] = []
+    said = set(inception.breaks)
     for period in cost.periods:
-        new = tuple(b for b in period.breaks if b not in inception.breaks)
+        new = tuple(b for b in period.breaks if b not in said)
+        said.update(b for b in new if b.kind is BreakKind.UNPRICED)
         if new:
             notes += _reason_notes(
                 new,
@@ -1602,6 +1606,13 @@ def _repricing_notes(lines: CostLines) -> list[str]:
         repricing_lead(len(lines.repricings)),
         *(f"- {line}" for line in lines.repricings),
     ]
+
+
+def _inside_notes(lines: CostLines) -> list[str]:
+    """Say what is unmeasured between the span's ends, when anything is."""
+    if lines.inside is None:
+        return []
+    return [f"{lines.inside[0].upper()}{lines.inside[1:]}."]
 
 
 def _stale_end_mark_notes(
@@ -1733,6 +1744,7 @@ def _measured_rows(
         *_basis_notes(section),
         *_stale_end_mark_notes(inception, section.feed_down_after_sessions),
         *_repricing_notes(lines),
+        *_inside_notes(lines),
         *_break_notes(inception),
         *(
             _period_break_notes(section.cost, inception)

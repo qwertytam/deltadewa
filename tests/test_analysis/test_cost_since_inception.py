@@ -146,6 +146,56 @@ class TestWhereTheHistoryHasGotTo:
         assert cost.carry.leaves_out_lots
 
 
+class TestAnUnpricedMarkInsideTheSpan:
+    """#605: an inner mark's value cancels, so the span's two ends decide."""
+
+    @staticmethod
+    def _history() -> PositionHistory:
+        unpriced = dataclasses.replace(
+            leg("b", 5, 4.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        a, b = leg("a", 10, 10.0), leg("b", 5, 4.0)
+        return PositionHistory(
+            marks=(
+                mark(D0, (a, b), is_opening=True),
+                mark(D1, (leg("a", 10, 9.0), unpriced)),
+                mark(D2, (leg("a", 10, 8.0), leg("b", 5, 3.0))),
+            ),
+        )
+
+    def test_the_span_is_measured_and_equals_the_end_to_end_figure(
+        self,
+    ) -> None:
+        history = self._history()
+
+        cost = cost_since_inception(history)
+        ends = realized_carry(
+            history,
+            start=history.marks[0],
+            end=history.marks[-1],
+        )
+
+        assert cost.status is CostStatus.MEASURED
+        assert cost.carry is not None
+        assert not cost.carry.leaves_out_lots
+        assert cost.carry.gross == pytest.approx(ends.gross)
+        assert cost.carry.breaks == ()
+
+    def test_the_inner_mark_is_named_and_its_periods_are_not_exact(
+        self,
+    ) -> None:
+        cost = cost_since_inception(self._history())
+
+        assert cost.unpriced_inside == (D1,)
+        assert [p.leaves_out_lots for p in cost.periods] == [True, True]
+        for period in cost.periods:
+            (reason,) = texts(period)
+            assert "not priced at the 2026-11-14 mark" in reason
+
+
 class TestARepricingAnywhereInTheSpanIsNamed:
     """#566: only the two end marks were compared before."""
 

@@ -628,6 +628,9 @@ class ProgramCost:
         repricings: Every source change at any period boundary in the span.
         periods: Each period in the span, for the reasons one of them has
             that the span, read at its two ends, does not.
+        unpriced_inside: The dates of marks between the two ends that left a
+            lot unpriced. The span's figure does not read their values, so it
+            is still exact; the periods either side of each are not.
         holding_changed: Whether the underlying holding differs at any mark
             in the span, so the span's rate has no one book to be a share of.
         basis_since: The date the marks last changed basis, when they did.
@@ -645,6 +648,7 @@ class ProgramCost:
     end_mark: BookMark | None = None
     periods: tuple[RealizedCarry, ...] = ()
     holding_changed: bool = False
+    unpriced_inside: tuple[date, ...] = ()
 
 
 #: The reasons read off a fill or an edit, which one period owns.
@@ -660,9 +664,11 @@ def _whole_span(
 
     The marks between share their values, so ``v0 - v1`` telescopes and the
     sum is the end-to-end identity. The reasons are the union over the
-    periods, except a fill on the wrong side of a mark: that is a fact of
-    the span's two ends (a re-dated fill moves its lot and its cash across
-    an inner mark and the span still ties), so it is read there.
+    periods, except two that are facts of the span's two ends and are read
+    there: a fill on the wrong side of a mark (a re-dated fill moves its lot
+    and its cash across an inner mark and the span still ties), and a lot a
+    mark could not price (an inner mark's value cancels, whatever it left
+    out; #605).
     """
     first, last = run[0], run[-1]
     gross = sum(p.gross for p in periods)
@@ -674,7 +680,7 @@ def _whole_span(
         *(b for p in periods for b in p.breaks if b.kind in _PERIOD_KINDS),
         *_expired_breaks(run),
         *_stale_fill_price_breaks(history, run),
-        *_unpriced_breaks(run),
+        *_unpriced_breaks((first, last)),
         *_late_fill_breaks(history, first, last),
     )
     return RealizedCarry(
@@ -694,7 +700,7 @@ def _whole_span(
         net_annual_pct=_annualised_pct(net, first.portfolio_value, days),
         end_sessions_behind=last.sessions_behind,
         breaks=breaks,
-        leaves_out_lots=any(p.leaves_out_lots for p in periods),
+        leaves_out_lots=bool(first.unpriced_legs or last.unpriced_legs),
         repricings=tuple(r for p in periods for r in p.repricings),
     )
 
@@ -741,6 +747,9 @@ def cost_since_inception(history: PositionHistory) -> ProgramCost:
         periods=tuple(periods),
         holding_changed=any(
             m.underlying_quantity != run[0].underlying_quantity for m in run
+        ),
+        unpriced_inside=tuple(
+            m.mark_date for m in run[1:-1] if m.unpriced_legs
         ),
     )
 

@@ -77,6 +77,7 @@ class CostLines:
             that it is ungraded and why. ``None`` where there is nothing to
             set against it.
         repricings: Every source change in the span, one sentence each.
+        inside: What is unmeasured between the span's two ends, or ``None``.
         measured: Whether ``figure`` is a dollar amount.
 
     """
@@ -89,6 +90,7 @@ class CostLines:
     budget: str | None
     repricings: tuple[str, ...]
     measured: bool
+    inside: str | None = None
 
     @property
     def detail(self) -> tuple[str, ...]:
@@ -151,6 +153,30 @@ def _since(carry: RealizedCarry, basis_since: date | None) -> str:
     )
 
 
+def _inside(unpriced: tuple[date, ...]) -> str | None:
+    """Say which marks between the ends left a lot unpriced (#605)."""
+    if not unpriced:
+        return None
+    marks = "mark" if len(unpriced) == 1 else "marks"
+    dates = ", ".join(str(day) for day in unpriced)
+    return (
+        f"a lot was unpriced at the {dates} {marks} inside the span: the "
+        "figure reads the two ends, which price every lot, but the periods "
+        f"either side are {NOT_MEASURED}"
+    )
+
+
+def _unmeasured_ends(cost: ProgramCost) -> str:
+    """Say which end of the span left a lot unpriced."""
+    dates = [
+        str(mark.mark_date)
+        for mark in (cost.start_mark, cost.end_mark)
+        if mark is not None and mark.unpriced_legs
+    ]
+    marks = "mark" if len(dates) == 1 else "marks"
+    return f"a lot was unpriced at the {' and '.join(dates)} {marks}"
+
+
 def _note(cost: ProgramCost, carry: RealizedCarry) -> str:
     parts = [_since(carry, cost.basis_since)]
     if carry.received_monetization:
@@ -158,6 +184,9 @@ def _note(cost: ProgramCost, carry: RealizedCarry) -> str:
     clause = _repricing_clause(cost.repricings)
     if clause:
         parts.append(clause)
+    inside = _inside(cost.unpriced_inside)
+    if inside:
+        parts.append(inside)
     if not carry.reconcilable:
         count = len(carry.breaks)
         reasons = "reason" if count == 1 else "reasons"
@@ -253,7 +282,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines:
             None,
             None,
             None,
-            "a lot was unpriced at one of the marks",
+            _unmeasured_ends(cost),
             None,
             lines,
             measured=False,
@@ -271,6 +300,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines:
         ),
         repricings=lines,
         measured=True,
+        inside=_inside(cost.unpriced_inside),
     )
 
 

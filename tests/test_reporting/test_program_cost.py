@@ -69,7 +69,34 @@ class TestWhenThereIsNoFigure:
 
         assert lines.figure == "not measured"
         assert lines.net_figure is None
-        assert "unpriced at one of the marks" in lines.note
+        assert lines.note == "a lot was unpriced at the 2026-11-07 mark"
+
+
+class TestAnUnpricedMarkInsideTheSpan:
+    """#605: the figure is shown, and the gap is said beside it."""
+
+    def test_the_figure_is_shown_and_the_gap_is_said(self) -> None:
+        unpriced = dataclasses.replace(
+            leg("a", 10, 9.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        lines = _lines(
+            PositionHistory(
+                marks=(
+                    mark(D0, (leg("a", 10, 10.0),), is_opening=True),
+                    mark(D1, (unpriced,)),
+                    mark(date(2026, 11, 21), (leg("a", 10, 8.0),)),
+                ),
+            ),
+        )
+
+        assert lines.figure == "$2,000"
+        assert lines.measured
+        assert lines.inside is not None
+        assert "unpriced at the 2026-11-14 mark inside the span" in lines.note
+        assert "not reconciled" not in lines.note
 
 
 class TestTheNote:
