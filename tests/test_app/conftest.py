@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
 from deltadewa.app.factory import create_app
@@ -37,7 +37,7 @@ from .roll_book import SPOT, seed_every_roll_action
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from playwright.sync_api import Browser, Page
+    from playwright.sync_api import Browser, Locator, Page
 
     from deltadewa.app.factory import ProgramDashApp
 
@@ -45,6 +45,8 @@ EXAMPLE_IPS = (
     Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
 )
 """The tracked template: the real ``config/ips.yaml`` is gitignored (#245)."""
+
+_USABLE_MS = 30_000
 
 
 def open_sections(page: Page, *, skip: str = "") -> None:
@@ -60,6 +62,24 @@ def open_sections(page: Page, *, skip: str = "") -> None:
             continue
         if details.get_attribute("open") is None:
             details.locator("> summary").click()
+
+
+def wait_until_usable(page: Page, *fields: Locator) -> None:
+    """Wait until Dash has stopped loading and each of *fields* takes input.
+
+    A field is in the page before it can be typed into (#513): the page's
+    other callbacks are still running, the date picker's script is fetched
+    on demand, and the add form is locked while a submission is in flight.
+    """
+    page.wait_for_load_state("networkidle", timeout=_USABLE_MS)
+    # Dash's title while any callback is in flight.
+    page.wait_for_function(
+        "document.title !== 'Updating...'",
+        timeout=_USABLE_MS,
+    )
+    for field in fields:
+        expect(field).to_be_visible(timeout=_USABLE_MS)
+        expect(field).to_be_editable(timeout=_USABLE_MS)
 
 
 @contextmanager
