@@ -9,6 +9,8 @@ from __future__ import annotations
 import dataclasses
 from datetime import date, timedelta
 
+import pytest
+
 from deltadewa.analysis.realized_carry import (
     Break,
     BreakKind,
@@ -33,7 +35,11 @@ D2 = date(2026, 11, 21)
 
 
 def _lines(history: PositionHistory, budget_pct: float | None = 1.0):
-    return cost_lines(cost_since_inception(history), budget_pct=budget_pct)
+    return cost_lines(
+        cost_since_inception(history),
+        budget_pct=budget_pct,
+        limit_sessions=3,
+    )
 
 
 class TestWhenThereIsNoFigure:
@@ -97,6 +103,62 @@ class TestAnUnpricedMarkInsideTheSpan:
         assert lines.inside is not None
         assert "unpriced at the 2026-11-14 mark inside the span" in lines.note
         assert "not reconciled" not in lines.note
+
+
+class TestHowOldTheMarksPricesWere:
+    """#572: both ends, in sessions; past the limit, beside the figure."""
+
+    @staticmethod
+    def _history(start: int | None, end: int | None) -> PositionHistory:
+        return PositionHistory(
+            marks=(
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    sessions_behind=start,
+                ),
+                mark(D1, (leg("a", 10, 8.0),), sessions_behind=end),
+            ),
+        )
+
+    def test_a_start_mark_past_the_limit_is_said_beside_the_figure(
+        self,
+    ) -> None:
+        lines = _lines(self._history(5, 0))
+
+        assert (
+            f"the {D0} mark was priced 5 sessions old, past the 3-session "
+            "limit" in lines.note
+        )
+        assert lines.ages == (
+            f"On {D0} the book was marked on prices 5 sessions old.",
+        )
+        assert set(lines.ages) <= set(lines.detail)
+
+    def test_both_ends_past_the_limit_are_both_said(self) -> None:
+        lines = _lines(self._history(4, 6))
+
+        assert f"the {D0} mark was priced 4 sessions old and " in lines.note
+        assert f"the {D1} mark was priced 6 sessions old, past" in lines.note
+
+    def test_inside_the_limit_it_is_listed_under_the_figure_only(
+        self,
+    ) -> None:
+        lines = _lines(self._history(1, 2))
+
+        assert "sessions old" not in lines.note
+        assert lines.ages == (
+            f"The {D0} mark was priced on a close 1 session old.",
+            f"The {D1} mark was priced on a close 2 sessions old.",
+        )
+
+    @pytest.mark.parametrize("behind", [0, None])
+    def test_a_current_or_unrecorded_close_says_nothing(
+        self,
+        behind: int | None,
+    ) -> None:
+        assert _lines(self._history(behind, behind)).ages == ()
 
 
 class TestTheNote:

@@ -164,8 +164,9 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
         gross_annual_pct: ``gross`` as an annualised percent of
             ``portfolio_value``; ``None`` when that is not positive.
         net_annual_pct: The same for ``net``.
-        end_sessions_behind: How many sessions old the close the end mark
-            was priced on was, or ``None`` on a mark taken before 9c.3.
+        start_sessions_behind: How many sessions old the close the start
+            mark was priced on was, or ``None`` on a mark taken before 9c.3.
+        end_sessions_behind: The same for the end mark.
         breaks: One reason per cause this period cannot be reconciled
             against a statement.
         repricings: Each lot whose IV source at the end mark differs from
@@ -188,6 +189,7 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
     portfolio_value: float
     gross_annual_pct: float | None
     net_annual_pct: float | None
+    start_sessions_behind: int | None
     end_sessions_behind: int | None
     breaks: tuple[Break, ...]
     #: Whether the mark at either end could not price a lot, so every amount
@@ -558,6 +560,7 @@ def realized_carry(
         portfolio_value=portfolio_value,
         gross_annual_pct=_annualised_pct(gross, portfolio_value, days),
         net_annual_pct=_annualised_pct(net, portfolio_value, days),
+        start_sessions_behind=start.sessions_behind,
         end_sessions_behind=end.sessions_behind,
         breaks=tuple(breaks),
         leaves_out_lots=bool(unpriced),
@@ -725,6 +728,7 @@ def _whole_span(
         portfolio_value=first.portfolio_value,
         gross_annual_pct=_annualised_pct(gross, first.portfolio_value, days),
         net_annual_pct=_annualised_pct(net, first.portfolio_value, days),
+        start_sessions_behind=first.sessions_behind,
         end_sessions_behind=last.sessions_behind,
         breaks=breaks,
         leaves_out_lots=bool(first.unpriced_legs or last.unpriced_legs),

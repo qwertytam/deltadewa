@@ -22,6 +22,7 @@ from deltadewa.analysis.realized_carry import BreakKind, CostStatus
 from deltadewa.formatters.values import format_currency
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from datetime import date
 
     from deltadewa.analysis.realized_carry import (
@@ -38,6 +39,7 @@ __all__ = [
     "CostLines",
     "cost_lines",
     "grouped_reasons",
+    "mark_ages",
     "money",
     "repricing_lead",
 ]
@@ -78,6 +80,8 @@ class CostLines:
             set against it.
         repricings: Every source change in the span, one sentence each.
         inside: What is unmeasured between the span's two ends, or ``None``.
+        ages: How old the prices were at the span's start and end marks, one
+            sentence for each that was not on that day's close (#572).
         measured: Whether ``figure`` is a dollar amount.
 
     """
@@ -91,16 +95,18 @@ class CostLines:
     repricings: tuple[str, ...]
     measured: bool
     inside: str | None = None
+    ages: tuple[str, ...] = ()
 
     @property
     def detail(self) -> tuple[str, ...]:
-        """What ``/monitor`` says under the figure: the gauge, the changes."""
+        """What ``/monitor`` says under the figure: gauge, ages, changes."""
         listed = (
             (repricing_lead(len(self.repricings)), *self.repricings)
             if self.repricings
             else ()
         )
-        return (*((self.budget,) if self.budget else ()), *listed)
+        gauge = (self.budget,) if self.budget else ()
+        return (*gauge, *self.ages, *listed)
 
 
 def repricing_lead(count: int) -> str:
@@ -119,6 +125,71 @@ def money(value: float) -> str:
         abs(rounded),
         precision=0,
     )
+
+
+def _mark_points(
+    spans: Iterable[RealizedCarry],
+) -> list[tuple[date, int]]:
+    """Return each span end that was priced on an older close, once each."""
+    ends = (
+        end
+        for span in spans
+        for end in (
+            (span.start, span.start_sessions_behind),
+            (span.end, span.end_sessions_behind),
+        )
+    )
+    # ``None``: a mark taken before the age was recorded.
+    found = {day: behind for day, behind in ends if behind}
+    return sorted(found.items())
+
+
+def mark_ages(
+    spans: Iterable[RealizedCarry],
+    *,
+    limit_sessions: int | None,
+) -> tuple[str, ...]:
+    """Say how old the prices were at each end of *spans* (#488, #572).
+
+    Args:
+        spans: The periods shown.
+        limit_sessions: ``pricing_feed.feed_down_after_sessions``, or
+            ``None`` with no policy loaded.
+
+    Returns:
+        One sentence for each mark priced on an older close, in date order.
+
+    """
+    said: list[str] = []
+    for day, behind in _mark_points(spans):
+        if limit_sessions is not None and behind > limit_sessions:
+            said.append(
+                f"On {day} the book was marked on prices {behind} sessions "
+                "old.",
+            )
+        else:
+            unit = "session" if behind == 1 else "sessions"
+            said.append(
+                f"The {day} mark was priced on a close {behind} {unit} old.",
+            )
+    return tuple(said)
+
+
+def _old_marks_clause(
+    carry: RealizedCarry,
+    limit_sessions: int | None,
+) -> str | None:
+    """Say, beside the figure, that a mark was priced past the limit."""
+    if limit_sessions is None:
+        return None
+    old = [
+        f"the {day} mark was priced {behind} sessions old"
+        for day, behind in _mark_points((carry,))
+        if behind > limit_sessions
+    ]
+    if not old:
+        return None
+    return f"{' and '.join(old)}, past the {limit_sessions}-session limit"
 
 
 def _short(repricing: Repricing) -> str:
@@ -177,8 +248,15 @@ def _unmeasured_ends(cost: ProgramCost) -> str:
     return f"a lot was unpriced at the {' and '.join(dates)} {marks}"
 
 
-def _note(cost: ProgramCost, carry: RealizedCarry) -> str:
+def _note(
+    cost: ProgramCost,
+    carry: RealizedCarry,
+    limit_sessions: int | None,
+) -> str:
     parts = [_since(carry, cost.basis_since)]
+    old = _old_marks_clause(carry, limit_sessions)
+    if old:
+        parts.append(old)
     if carry.received_monetization:
         parts.append(f"{money(carry.net)} after it")
     clause = _repricing_clause(cost.repricings)
@@ -234,13 +312,20 @@ def _budget_sentence(
     )
 
 
-def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines:
+def cost_lines(
+    cost: ProgramCost,
+    *,
+    budget_pct: float | None,
+    limit_sessions: int | None,
+) -> CostLines:
     """Word the cost since inception for every surface that shows it.
 
     Args:
         cost: The result of ``cost_since_inception``.
         budget_pct: ``budget.annual_carry_pct``, or ``None`` with no policy
             loaded (the gauge sentence is then left out).
+        limit_sessions: ``pricing_feed.feed_down_after_sessions``, or
+            ``None`` with no policy loaded.
 
     Returns:
         The figure and its sentences. Nothing here reads a price today.
@@ -292,7 +377,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines:
         net_figure=money(carry.net),
         annualised=_annualised(carry.gross_annual_pct),
         net_annualised=_annualised(carry.net_annual_pct),
-        note=_note(cost, carry),
+        note=_note(cost, carry, limit_sessions),
         budget=(
             None
             if budget_pct is None
@@ -301,6 +386,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines:
         repricings=lines,
         measured=True,
         inside=_inside(cost.unpriced_inside),
+        ages=mark_ages((carry,), limit_sessions=limit_sessions),
     )
 
 
