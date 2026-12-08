@@ -282,7 +282,42 @@ class TestStatusListsEveryReasonSinceInception:
         assert "Latest period 2026-11-14 to 2026-11-21" in text
         assert "NOT reconcilable" in text  # the since-inception line
         assert "Since 2026-11-07: NOT reconcilable (1 reason(s))" in text
-        assert "fees not captured" in text
+        assert "Period 2026-11-07 to 2026-11-14: NOT reconcilable:" in text
+        assert text.count("fees not captured") == 1
+
+    def test_every_broken_period_is_listed_under_its_dates(self) -> None:
+        """#603: not only the latest one's."""
+        from datetime import date, timedelta
+        from types import SimpleNamespace
+
+        from deltadewa.history_cli import _status_lines
+        from deltadewa.portfolio.history import FillKind, PositionHistory
+        from tests.history_builders import fill, leg, mark
+
+        days = [date(2026, 11, 7) + timedelta(weeks=n) for n in range(4)]
+        history = PositionHistory(
+            recorded_fills=tuple(
+                fill(FillKind.OPEN, name, 1, 4.0, day=day, fees=None)
+                for name, day in (("b", days[1]), ("c", days[2]))
+            ),
+            marks=(
+                mark(days[0], is_opening=True),
+                mark(days[1], (leg("b", 1, 4.0),)),
+                mark(days[2], (leg("b", 1, 4.0), leg("c", 1, 4.0))),
+                mark(days[3], (leg("b", 1, 3.0), leg("c", 1, 3.0))),
+            ),
+        )
+        state = SimpleNamespace(
+            history=SimpleNamespace(load=lambda: history),
+            record=SimpleNamespace(legs=()),
+        )
+
+        text = "\n".join(_status_lines(state))  # type: ignore[arg-type]
+
+        assert f"Period {days[0]} to {days[1]}: NOT reconcilable:" in text
+        assert f"Period {days[1]} to {days[2]}: NOT reconcilable:" in text
+        assert f"Latest period {days[2]} to {days[3]}:" in text
+        assert f"Since {days[0]}: NOT reconcilable (2 reason(s))." in text
 
 
 class TestStatusSaysWhatTheSurfacesSay:

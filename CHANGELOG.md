@@ -17,8 +17,15 @@ history for that record instead.
 
 ## [Unreleased]
 
+**The next release is 5.0.0, not a 4.x.** It carries a breaking change (#596,
+under "Changed"; #618 lists what a conversion must handle).
+
 ### Added
 
+- **`history_cli check` says when a period does not reconcile** (#603): a
+  `PERIOD NOT RECONCILED` finding with the count and the first three periods,
+  also on `/health`. It does not degrade anything or change an exit code.
+  `history_cli status` now lists every such period, not only the latest.
 - **A time roll now has figures for the later expiry** (#585). When a tranche's
   time trigger has flagged it, the Roll plan, the action queue and the digest
   give the expiry it would move to (a listed standard monthly near the IPS
@@ -39,6 +46,18 @@ history for that record instead.
 
 ### Fixed
 
+- **Realized cost says how old its marks' prices were, in sessions** (#572).
+  `/monitor` now says it, and the digest says it of the start mark as well as
+  the end. A mark past `pricing_feed.feed_down_after_sessions` is said beside
+  the figure, and a mark that recorded no age says so.
+- **A re-pricing across a mark that could not price the lot is named** (#606).
+  Each lot is compared with the last earlier mark that priced it, not only
+  the one just before.
+- **Cost since inception is shown when its two end marks price every lot**
+  (#605). A lot unpriced at a mark between them no longer reads the whole span
+  as not measured: the figure is exact, and `/monitor` and the digest say
+  which mark has the gap and that the periods either side of it are not
+  measured.
 - **A structure's roll cost says when it is not the whole structure** (#570).
   With a leg nothing prices, no netted cost is shown and the leg is named. An
   expired leg is neither the one the roll is built around nor part of the cost,

@@ -29,7 +29,7 @@ from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today, program_date
 from tests.state_helpers import FlatFeedState
 
-from .conftest import EXAMPLE_IPS, open_sections
+from .conftest import EXAMPLE_IPS, open_sections, wait_until_usable
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -136,6 +136,7 @@ def _open(page: Page, trade_app: TradeApp) -> None:
         "document.querySelector('#roll-structure') !== null",
         timeout=_LOAD_MS,
     )
+    wait_until_usable(page)
 
 
 def _choose(page: Page, dropdown_id: str, text: str) -> None:
@@ -386,6 +387,11 @@ class TestRoll:
         new: tuple[str, str],
     ) -> None:
         block = self._leg(page, number)
+        wait_until_usable(
+            page,
+            self._field(block, "close_price"),
+            block.locator("input[id*='roll-maturity']"),
+        )
         self._field(block, "close_price").fill(close[0])
         self._field(block, "close_fees").fill(close[1])
         self._field(block, "strike").fill(strike)

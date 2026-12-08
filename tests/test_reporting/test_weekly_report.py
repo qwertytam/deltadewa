@@ -75,7 +75,7 @@ from deltadewa.reporting.weekly_snapshot import (
     load_snapshot_history,
 )
 from deltadewa.valuation import OptionValuation
-from tests.clock_helpers import days_from_today
+from tests.clock_helpers import days_from_today, program_date
 from tests.feed_fixtures import FedProvider, feed_ips
 from tests.queue_helpers import (
     CARRY,
@@ -102,12 +102,29 @@ _EXAMPLE_IPS_YAML = (
 # a real trap, not a hypothetical one — it's what this fixture avoids.
 _EXAMPLE_PORTFOLIO = Path("examples/portfolios/spx_tail_20m.yaml")
 
-_AS_OF = date(2026, 8, 5)
-_PRIOR_AS_OF = date(2026, 7, 29)
-_FIRST_AS_OF = date(2026, 7, 1)
+#: The one instant this module's crafted dates hang from (#600). Pinned, so
+#: the golden does not move; every date is read from it through
+#: ``tests/clock_helpers.py``, so none is set beside a reading of the real
+#: clock. A test that prices on today instead takes all its dates from today.
+_NOW = datetime(2026, 8, 5, 16, tzinfo=UTC)
+
+
+def _day(offset: int = 0) -> date:
+    """Return the crafted report day, moved by *offset* days."""
+    return days_from_today(offset, now=_NOW).date()
+
+
+def _today(offset: int = 0) -> date:
+    """Return the program's real day, moved by *offset* days."""
+    return days_from_today(offset).date()
+
+
+_AS_OF = _day()
+_PRIOR_AS_OF = _day(-7)
+_FIRST_AS_OF = _day(-35)
 
 #: The feed alarm a stale report carries: four sessions past the limit.
-_FEED_DOWN = FeedAlarm(priced=True, sessions=4, session=date(2026, 7, 30))
+_FEED_DOWN = FeedAlarm(priced=True, sessions=4, session=_day(-6))
 _FEED_DOWN_PREFIX = "PRICING FEED DOWN (4 sessions) — "
 
 
@@ -131,7 +148,7 @@ def _make_report(
         header=ReportHeader(
             program_name="SPX Tail Hedge",
             instrument="SPX",
-            period_label="Week of 2026-08-05",
+            period_label=f"Week of {_AS_OF}",
             as_of=_AS_OF,
         ),
         cost=CostSection(
@@ -170,7 +187,7 @@ def _make_report(
             freshness=(
                 _FEED_DOWN.sentence
                 if feed_down
-                else "Prices from the 2026-08-04 close."
+                else f"Prices from the {_day(-1)} close."
             ),
             skew_lookback_days=252,
         ),
@@ -265,9 +282,9 @@ def _roll_record(
 ) -> RollStatusRecord:
     """A real RollStatusRecord — the reduction now reads more than .verdict.
 
-    ``maturity`` defaults to the program clock (so the option prices), but
-    the golden pins it: ``expired_reason`` renders the expiry *date*, and a
-    clock-derived one would re-write the golden every day.
+    Valued on the module's crafted day, with ``maturity`` *days_to_maturity*
+    from it unless given. ``expired_reason`` renders the expiry *date*, so
+    one read from the real clock would re-write the golden every day.
     """
     option = OptionValuation(
         spot_price=5000.0,
@@ -275,8 +292,9 @@ def _roll_record(
         maturity_date=(
             maturity
             if maturity is not None
-            else days_from_today(days_to_maturity)
+            else days_from_today(days_to_maturity, now=_NOW)
         ),
+        valuation_date=program_date(now=_NOW),
         volatility=0.2,
         risk_free_rate=0.04,
         dividend_yield=0.0,
@@ -454,7 +472,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             queue=queue,
             report=_make_report(within_budget=True),
             roll_records=records,
-            as_of=_AS_OF,
+            as_of=_today(),
             ips_triggers=shapes._ips().triggers,
         )
 
@@ -485,7 +503,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             queue=NO_QUEUE,
             report=_make_report(),
             roll_records=records,
-            as_of=_AS_OF,
+            as_of=_today(),
             ips_triggers=shapes._ips().triggers,
         )
 
@@ -510,7 +528,12 @@ class TestTheDigestCarriesTheRollPlansAction:
 
         dated = shapes._put(days=233, strike=5_300.0)
         rolling = shapes._put(days=150, strike=5_700.0)
-        prior = replace(_prior_snapshot(), worst_roll_verdict="HOLD")
+        prior = replace(
+            _prior_snapshot(),
+            as_of=_today(-7),
+            carry_since=_today(-35),
+            worst_roll_verdict="HOLD",
+        )
 
         for legs in ((dated, rolling), (rolling, dated)):
             records = self._real_records(monkeypatch, *legs)
@@ -519,7 +542,7 @@ class TestTheDigestCarriesTheRollPlansAction:
                 report=_make_report(within_budget=True),
                 roll_records=records,
                 history=(prior,),
-                as_of=_AS_OF,
+                as_of=_today(),
                 ips_triggers=shapes._ips().triggers,
             )
 
@@ -549,7 +572,12 @@ class TestTheDigestCarriesTheRollPlansAction:
 
         checked = shapes._put(days=400, strike=4_500.0)
         dated = shapes._put(days=233, strike=5_300.0)
-        prior = replace(_prior_snapshot(), worst_roll_verdict="HOLD")
+        prior = replace(
+            _prior_snapshot(),
+            as_of=_today(-7),
+            carry_since=_today(-35),
+            worst_roll_verdict="HOLD",
+        )
 
         for legs in ((checked, dated), (dated, checked)):
             records = self._real_records(monkeypatch, *legs)
@@ -559,7 +587,7 @@ class TestTheDigestCarriesTheRollPlansAction:
                 report=_make_report(within_budget=True),
                 roll_records=records,
                 history=(prior,),
-                as_of=_AS_OF,
+                as_of=_today(),
                 ips_triggers=shapes._ips().triggers,
             )
 
@@ -585,7 +613,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             queue=NO_QUEUE,
             report=_make_report(),
             roll_records=records,
-            as_of=_AS_OF,
+            as_of=_today(),
         )
 
         assert digest.snapshot.worst_roll_leg == "PUT 4,500"
@@ -602,7 +630,7 @@ class TestTheDigestCarriesTheRollPlansAction:
             queue=NO_QUEUE,
             report=_make_report(),
             roll_records=records,
-            as_of=_AS_OF,
+            as_of=_today(),
         )
 
         assert digest.roll_legs[0].action is None
@@ -655,7 +683,7 @@ class TestTheDigestCarriesTheRollPlansAction:
                 state=state,
                 ips_config=ips,
                 as_of=_AS_OF,
-                period_label="Week of 2026-08-05",
+                period_label=f"Week of {_AS_OF}",
                 export_dir=seeded_export_dir.export_dir,
             )
 
@@ -705,7 +733,7 @@ class TestDigestNamesTheLegAndReason:
                 RollVerdict.ROLL,
                 strike=4150.0,
                 reason="28d to maturity — inside the 180d roll window",
-                maturity=datetime(2026, 12, 31, tzinfo=UTC),
+                maturity=days_from_today(148, now=_NOW),
             ),
         ]
         prior = replace(_prior_snapshot(), worst_roll_verdict="HOLD")
@@ -1083,13 +1111,13 @@ class TestGoldenMarkdown:
                 RollVerdict.ROLL,
                 strike=4150.0,
                 reason="28d to maturity — inside the 180d roll window",
-                maturity=datetime(2026, 12, 31, tzinfo=UTC),
+                maturity=days_from_today(148, now=_NOW),
             ),
             _roll_record(
                 RollVerdict.EXPIRED,
                 strike=150.0,
                 days_to_maturity=-30,
-                maturity=datetime(2026, 7, 6, tzinfo=UTC),
+                maturity=days_from_today(-30, now=_NOW),
             ),
         )
         # A real queue over the same records and a breached carry row, so
@@ -1270,14 +1298,14 @@ class TestBackupHeartbeatCaveat:
             roll_records=(),
             as_of=_AS_OF,
             backup_heartbeat_warning="Offsite backup heartbeat ping "
-            "failed as of 2026-08-04T03:00:12Z",
+            f"failed as of {_day(-1)}T03:00:12Z",
         )
 
         md = render_weekly_digest_markdown(digest)
 
         assert (
             "Offsite backup heartbeat ping failed as of "
-            "2026-08-04T03:00:12Z" in md
+            f"{_day(-1)}T03:00:12Z" in md
         )
 
     def test_html_caveat_absent_by_default(self) -> None:
@@ -1340,7 +1368,7 @@ class TestReadBackupHeartbeatWarning:
         (tmp_path / ".backup-heartbeat-status.json").write_text(
             json.dumps(
                 {
-                    "failed_at": "2026-08-04T03:00:12Z",
+                    "failed_at": f"{_day(-1)}T03:00:12Z",
                     "url_var": "BACKUP_HEARTBEAT_URL",
                 },
             ),
@@ -1349,7 +1377,7 @@ class TestReadBackupHeartbeatWarning:
         warning = _read_backup_heartbeat_warning(tmp_path)
 
         assert warning is not None
-        assert "2026-08-04T03:00:12Z" in warning
+        assert f"{_day(-1)}T03:00:12Z" in warning
         assert "ops/backup-exports.sh" in warning
 
     def test_corrupt_file_returns_none(self, tmp_path: Path) -> None:
@@ -1406,7 +1434,7 @@ class TestLoadSnapshotHistory:
         weekly_dir = tmp_path / "reports" / "weekly"
         weekly_dir.mkdir(parents=True)
         older = _prior_snapshot()
-        newer = replace(older, as_of=date(2026, 8, 1))
+        newer = replace(older, as_of=_day(-4))
         (weekly_dir / "snapshot-a.json").write_text(
             json.dumps(older.to_json_dict()),
         )
@@ -1481,6 +1509,7 @@ class TestMainCli:
     """main() — refuses without policy/positions; writes + reuses snapshots."""
 
     def test_refuses_when_ips_missing(self, tmp_path: Path) -> None:
+        run = str(_today())
         exit_code = import_portfolio_main(
             [
                 str(_EXAMPLE_PORTFOLIO),
@@ -1499,7 +1528,7 @@ class TestMainCli:
                 "--ips-path",
                 str(tmp_path / "does-not-exist-ips.yaml"),
                 "--as-of",
-                "2026-08-05",
+                run,
             ],
         )
 
@@ -1511,6 +1540,7 @@ class TestMainCli:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        run = str(_today())
         monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
 
         result = main(
@@ -1520,7 +1550,7 @@ class TestMainCli:
                 "--ips-path",
                 str(_EXAMPLE_IPS_YAML),
                 "--as-of",
-                "2026-08-05",
+                run,
             ],
         )
 
@@ -1531,6 +1561,7 @@ class TestMainCli:
         self,
         seeded_export_dir: _MainFixture,
     ) -> None:
+        first, run = str(_today(-7)), str(_today())
         export_dir = seeded_export_dir.export_dir
 
         first_exit = main(
@@ -1540,7 +1571,7 @@ class TestMainCli:
                 "--ips-path",
                 str(_EXAMPLE_IPS_YAML),
                 "--as-of",
-                "2026-08-05",
+                first,
             ],
         )
         assert first_exit == 0
@@ -1548,9 +1579,9 @@ class TestMainCli:
         weekly_dir = export_dir / "reports" / "weekly"
         written = sorted(p.name for p in weekly_dir.iterdir())
         assert written == [
-            "digest-2026-08-05.html",
-            "digest-2026-08-05.md",
-            "snapshot-2026-08-05.json",
+            f"digest-{first}.html",
+            f"digest-{first}.md",
+            f"snapshot-{first}.json",
         ]
 
         second_exit = main(
@@ -1560,17 +1591,17 @@ class TestMainCli:
                 "--ips-path",
                 str(_EXAMPLE_IPS_YAML),
                 "--as-of",
-                "2026-08-12",
+                run,
             ],
         )
         assert second_exit == 0
 
-        second_digest_md = (weekly_dir / "digest-2026-08-12.md").read_text(
+        second_digest_md = (weekly_dir / f"digest-{run}.md").read_text(
             encoding="utf-8",
         )
         # A real prior was found — not the first-run message.
         assert "first snapshot" not in second_digest_md
-        assert "Compared against the snapshot from 2026-08-05" in (
+        assert f"Compared against the snapshot from {first}" in (
             second_digest_md
         )
 
@@ -1579,8 +1610,9 @@ class TestMainCli:
         seeded_export_dir: _MainFixture,
     ) -> None:
         """9d.3 (#548): changes since three weeks ago are not last week's."""
+        first, run = str(_today(-21)), str(_today())
         export_dir = seeded_export_dir.export_dir
-        for as_of in ("2026-08-05", "2026-08-26"):
+        for as_of in (first, run):
             assert (
                 main(
                     [
@@ -1596,14 +1628,14 @@ class TestMainCli:
             )
 
         weekly_dir = export_dir / "reports" / "weekly"
-        text = (weekly_dir / "digest-2026-08-26.md").read_text(
+        text = (weekly_dir / f"digest-{run}.md").read_text(
             encoding="utf-8",
         )
         assert (
-            "Compared against the snapshot from 2026-08-05, 3 weeks back: "
+            f"Compared against the snapshot from {first}, 3 weeks back: "
             "no snapshot was recorded in between" in text
         )
-        html = (weekly_dir / "digest-2026-08-26.html").read_text(
+        html = (weekly_dir / f"digest-{run}.html").read_text(
             encoding="utf-8",
         )
         assert "3 weeks back" in html
@@ -1616,11 +1648,12 @@ class TestMainCli:
         surfaces it in the written digest — the end-to-end path from a
         root cron failure to something a reader of the digest sees.
         """
+        run = str(_today())
         export_dir = seeded_export_dir.export_dir
         (export_dir / ".backup-heartbeat-status.json").write_text(
             json.dumps(
                 {
-                    "failed_at": "2026-08-04T03:00:12Z",
+                    "failed_at": f"{_day(-1)}T03:00:12Z",
                     "url_var": "BACKUP_HEARTBEAT_URL",
                 },
             ),
@@ -1633,16 +1666,16 @@ class TestMainCli:
                 "--ips-path",
                 str(_EXAMPLE_IPS_YAML),
                 "--as-of",
-                "2026-08-05",
+                run,
             ],
         )
         assert exit_code == 0
 
         digest_md = (
-            export_dir / "reports" / "weekly" / "digest-2026-08-05.md"
+            export_dir / "reports" / "weekly" / f"digest-{run}.md"
         ).read_text(encoding="utf-8")
         assert "Offsite backup heartbeat ping failed" in digest_md
-        assert "2026-08-04T03:00:12Z" in digest_md
+        assert f"{_day(-1)}T03:00:12Z" in digest_md
 
 
 class TestMainSendEmail:
@@ -1653,6 +1686,7 @@ class TestMainSendEmail:
         seeded_export_dir: _MainFixture,
     ) -> None:
         """The existing (no --send-email) tests' behaviour, made explicit."""
+        run = str(_today())
         with (
             patch.object(weekly_report_module, "send_email") as mock_send,
             patch.object(weekly_report_module, "ping") as mock_ping,
@@ -1664,7 +1698,7 @@ class TestMainSendEmail:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                 ],
             )
 
@@ -1677,6 +1711,7 @@ class TestMainSendEmail:
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        run = str(_today())
         monkeypatch.delenv("SMTP_HOST", raising=False)
         monkeypatch.delenv("SMTP_PORT", raising=False)
         monkeypatch.delenv("SMTP_USERNAME", raising=False)
@@ -1692,7 +1727,7 @@ class TestMainSendEmail:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                     "--send-email",
                 ],
             )
@@ -1701,13 +1736,14 @@ class TestMainSendEmail:
         mock_send.assert_not_called()
         # The digest itself was still written — only delivery is missing.
         weekly_dir = seeded_export_dir.export_dir / "reports" / "weekly"
-        assert (weekly_dir / "digest-2026-08-05.md").exists()
+        assert (weekly_dir / f"digest-{run}.md").exists()
 
     def test_send_failure_exits_two_without_pinging(
         self,
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        run = str(_today())
         monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
         monkeypatch.setenv("SMTP_PORT", "587")
         monkeypatch.setenv("SMTP_USERNAME", "hedge-program@example.com")
@@ -1731,7 +1767,7 @@ class TestMainSendEmail:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                     "--send-email",
                 ],
             )
@@ -1744,6 +1780,7 @@ class TestMainSendEmail:
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        run = str(_today())
         monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
         monkeypatch.setenv("SMTP_PORT", "587")
         monkeypatch.setenv("SMTP_USERNAME", "hedge-program@example.com")
@@ -1763,7 +1800,7 @@ class TestMainSendEmail:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                     "--send-email",
                 ],
             )
@@ -1798,6 +1835,7 @@ class TestMainWithAQueueThatRaises:
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> tuple[int, object, object]:
+        run = str(_today())
         TestMainWithAFailingFeed._send_env(monkeypatch)
 
         def boom(*_args: object, **_kwargs: object) -> object:
@@ -1816,7 +1854,7 @@ class TestMainWithAQueueThatRaises:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                     "--send-email",
                 ],
             )
@@ -1851,13 +1889,14 @@ class TestMainWithAQueueThatRaises:
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        run = str(_today())
         self._run(seeded_export_dir, monkeypatch)
 
         weekly = seeded_export_dir.export_dir / "reports" / "weekly"
-        markdown = (weekly / "digest-2026-08-05.md").read_text("utf-8")
+        markdown = (weekly / f"digest-{run}.md").read_text("utf-8")
         assert "## 6. IPS Compliance" in markdown
         assert "## What changed" in markdown
-        assert (weekly / "snapshot-2026-08-05.json").exists()
+        assert (weekly / f"snapshot-{run}.json").exists()
 
 
 class TestEveryQueueAdjacentReadIsGuarded:
@@ -1876,6 +1915,7 @@ class TestEveryQueueAdjacentReadIsGuarded:
         module: object,
         name: str,
     ) -> tuple[int, object, object]:
+        run = str(_today())
         TestMainWithAFailingFeed._send_env(monkeypatch)
 
         def boom(*_args: object, **_kwargs: object) -> object:
@@ -1894,7 +1934,7 @@ class TestEveryQueueAdjacentReadIsGuarded:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                     "--send-email",
                 ],
             )
@@ -1905,6 +1945,7 @@ class TestEveryQueueAdjacentReadIsGuarded:
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        run = str(_today())
         exit_code, send, ping = self._run(
             seeded_export_dir,
             monkeypatch,
@@ -1917,7 +1958,7 @@ class TestEveryQueueAdjacentReadIsGuarded:
         ping.assert_called_once()  # type: ignore[attr-defined]
         weekly = seeded_export_dir.export_dir / "reports" / "weekly"
         written = json.loads(
-            (weekly / "snapshot-2026-08-05.json").read_text("utf-8"),
+            (weekly / f"snapshot-{run}.json").read_text("utf-8"),
         )
         # "Not recorded": a later run counts it as possibly longer.
         assert written["roll_now_keys"] is None
@@ -1933,6 +1974,7 @@ class TestEveryQueueAdjacentReadIsGuarded:
         name: str,
         suffix: str,
     ) -> None:
+        run = str(_today())
         exit_code, send, ping = self._run(
             seeded_export_dir,
             monkeypatch,
@@ -1947,7 +1989,7 @@ class TestEveryQueueAdjacentReadIsGuarded:
             seeded_export_dir.export_dir
             / "reports"
             / "weekly"
-            / f"digest-2026-08-05.{suffix}"
+            / f"digest-{run}.{suffix}"
         ).read_text("utf-8")
         assert "could not be built" in written
         assert "IPS Compliance" in written
@@ -1972,6 +2014,7 @@ class TestMainWithAFailingFeed:
         seeded_export_dir: _MainFixture,
         ips_path: Path,
     ) -> tuple[int, object, object]:
+        run = str(_today())
         with (
             patch.object(weekly_report_module, "send_email") as mock_send,
             patch.object(weekly_report_module, "ping") as mock_ping,
@@ -1983,7 +2026,7 @@ class TestMainWithAFailingFeed:
                     "--ips-path",
                     str(ips_path),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                     "--send-email",
                 ],
             )
@@ -2053,6 +2096,7 @@ class TestMainBuildFailure:
         self,
         seeded_export_dir: _MainFixture,
     ) -> None:
+        run = str(_today())
         export_dir = seeded_export_dir.export_dir
 
         with (
@@ -2070,7 +2114,7 @@ class TestMainBuildFailure:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                 ],
             )
 
@@ -2086,6 +2130,7 @@ class TestMainBuildFailure:
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        run = str(_today())
         monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
         monkeypatch.setenv("SMTP_PORT", "587")
         monkeypatch.setenv("SMTP_USERNAME", "hedge-program@example.com")
@@ -2110,7 +2155,7 @@ class TestMainBuildFailure:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                     "--send-email",
                 ],
             )
@@ -2126,6 +2171,7 @@ class TestMainBuildFailure:
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        run = str(_today())
         monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
         monkeypatch.setenv("SMTP_PORT", "587")
         monkeypatch.setenv("SMTP_USERNAME", "hedge-program@example.com")
@@ -2149,7 +2195,7 @@ class TestMainBuildFailure:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                 ],
             )
 
@@ -2173,6 +2219,7 @@ class TestMainStateLoadFailure:
         self,
         seeded_export_dir: _MainFixture,
     ) -> None:
+        run = str(_today())
         export_dir = seeded_export_dir.export_dir
 
         with (
@@ -2190,7 +2237,7 @@ class TestMainStateLoadFailure:
                     "--ips-path",
                     str(_EXAMPLE_IPS_YAML),
                     "--as-of",
-                    "2026-08-05",
+                    run,
                 ],
             )
 
@@ -2298,7 +2345,7 @@ class TestTheDigestGradesWhatTheStripGrades:
             state=state,
             ips_config=ips,
             as_of=_AS_OF,
-            period_label="Week of 2026-08-05",
+            period_label=f"Week of {_AS_OF}",
             export_dir=export_dir,
         )
         strip = build_ips_compliance(
@@ -2323,8 +2370,8 @@ class TestWhatChangedIsGuarded:
 
         monkeypatch.setattr(weekly_report_module, "diff_snapshots", _boom)
         # Only the dates are read once the comparison itself is replaced.
-        prior = SimpleNamespace(as_of=date(2026, 7, 29))
-        current = SimpleNamespace(as_of=date(2026, 8, 5))
+        prior = SimpleNamespace(as_of=_PRIOR_AS_OF)
+        current = SimpleNamespace(as_of=_AS_OF)
 
         diff = weekly_report_module._diff_or_say(
             prior,  # type: ignore[arg-type]
@@ -2332,10 +2379,10 @@ class TestWhatChangedIsGuarded:
         )
 
         assert diff.error == "TypeError: a field of the wrong type"
-        assert diff.prior_as_of == date(2026, 7, 29)
+        assert diff.prior_as_of == _PRIOR_AS_OF
         said = weekly_report_module._compared_against(
             diff,
-            date(2026, 8, 5),
+            _AS_OF,
         )
         assert said.startswith(
             "What changed since the snapshot from 2026-07-29 could not be "
@@ -2355,7 +2402,7 @@ class TestWhatChangedIsGuarded:
         days_back: int,
         said: str,
     ) -> None:
-        as_of = date(2026, 8, 5)
+        as_of = _AS_OF
         diff = SnapshotDiff(
             is_first_run=False,
             prior_as_of=as_of - timedelta(days=days_back),

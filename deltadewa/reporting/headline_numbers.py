@@ -189,6 +189,7 @@ def _realized_cost(
     lines = cost_lines(
         cost_since_inception(store.load()),
         budget_pct=ips_config.budget.annual_carry_pct,
+        limit_sessions=ips_config.pricing_feed.feed_down_after_sessions,
     )
     return lines.figure, lines.note, lines.detail
 

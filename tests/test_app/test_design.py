@@ -90,7 +90,7 @@ from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
 from tests.state_helpers import FlatFeedState
 
-from .conftest import open_sections
+from .conftest import open_sections, wait_until_usable
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -3765,8 +3765,13 @@ def _fill_add_form(
 
     The premium and the fees are required since #446 (the form records the
     trade as an opening fill); ``0`` is a legal fee, so it is typed, not
-    skipped.
+    skipped. It waits for the form to be usable first (#513).
     """
+    wait_until_usable(
+        page,
+        page.locator("#add-strike"),
+        page.locator("#add-maturity"),
+    )
     page.fill("#add-strike", strike)
     page.fill("#add-quantity", quantity)
     page.fill("#add-entry-premium", "50")

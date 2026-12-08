@@ -1089,7 +1089,11 @@ class TestThePositionHistory:
 
     @pytest.mark.parametrize(
         "condition",
-        [HistoryCondition.GAP, HistoryCondition.NOT_STARTED],
+        [
+            HistoryCondition.GAP,
+            HistoryCondition.NOT_STARTED,
+            HistoryCondition.PERIOD_NOT_RECONCILED,
+        ],
     )
     def test_a_past_gap_or_an_unstarted_history_asks_nothing(
         self,

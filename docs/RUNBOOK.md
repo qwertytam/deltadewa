@@ -585,9 +585,10 @@ and §6.1), so realized carry can tie to the statements. A close, a settlement
 and a roll are recorded as fills with their price and fees. **Remove** is not
 a trade: it is journaled as a **book edit with no fill**, and the digest's §4
 (realized carry) lists the period it falls in as not reconcilable. That is
-correct, not a bug. To see the latest period's breaks, and any lot the
-history does not explain (the digest lists every break since inception,
-grouped by kind, and every change of pricing source):
+correct, not a bug, and `history_cli check` counts it as `PERIOD NOT
+RECONCILED` without changing its exit code. To see every period's breaks, and
+any lot the history does not explain (the digest lists every break since
+inception, grouped by kind, and every change of pricing source):
 
 ```bash
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
@@ -2002,8 +2003,9 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   book holds; run §5.1's `history_cli status` for which) and `MARK LATE`
   (the newest weekly mark is older than `history.mark_late_after_days`).
   `LOSS UNCHECKED` (no weekly snapshot gives a record count to compare
-  with), `GAP` (a past stretch with no mark), `SNAPSHOT SKIPPED` (a weekly
-  snapshot file could not be read) and `NOT STARTED` are said and leave
+  with), `PERIOD NOT RECONCILED` (a period between two marks cannot be tied
+  to statements), `GAP` (a past stretch with no mark), `SNAPSHOT SKIPPED` (a
+  weekly snapshot file could not be read) and `NOT STARTED` are said and leave
   `status` alone. A skipped snapshot is also said beside the queue on `/monitor`,
   `/design` and in the digest, which count its week as "not recorded" in
   every week count: restore the named file from the backup (§7) and the count
@@ -2025,6 +2027,10 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
     first weekly digest this is expected and the next digest clears it. At
     any other time, restore the `snapshot-*.json` files from the backup (§7)
     and compare §5.1's `status` counts with what you expect.
+  - `PERIOD NOT RECONCILED`: run §5.1's `history_cli status` for each
+    period's reasons. A Remove or a fee not captured stays in the record, so
+    the finding stays too; a missing fee or price can be corrected on
+    `/design` (§6.1).
   - `GAP`: a stretch with no mark is in the past and cannot be filled. It is
     said so the record is honest; nothing to do unless the file was lost
     (then restore it).

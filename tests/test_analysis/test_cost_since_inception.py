@@ -146,6 +146,56 @@ class TestWhereTheHistoryHasGotTo:
         assert cost.carry.leaves_out_lots
 
 
+class TestAnUnpricedMarkInsideTheSpan:
+    """#605: an inner mark's value cancels, so the span's two ends decide."""
+
+    @staticmethod
+    def _history() -> PositionHistory:
+        unpriced = dataclasses.replace(
+            leg("b", 5, 4.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        a, b = leg("a", 10, 10.0), leg("b", 5, 4.0)
+        return PositionHistory(
+            marks=(
+                mark(D0, (a, b), is_opening=True),
+                mark(D1, (leg("a", 10, 9.0), unpriced)),
+                mark(D2, (leg("a", 10, 8.0), leg("b", 5, 3.0))),
+            ),
+        )
+
+    def test_the_span_is_measured_and_equals_the_end_to_end_figure(
+        self,
+    ) -> None:
+        history = self._history()
+
+        cost = cost_since_inception(history)
+        ends = realized_carry(
+            history,
+            start=history.marks[0],
+            end=history.marks[-1],
+        )
+
+        assert cost.status is CostStatus.MEASURED
+        assert cost.carry is not None
+        assert not cost.carry.leaves_out_lots
+        assert cost.carry.gross == pytest.approx(ends.gross)
+        assert cost.carry.breaks == ()
+
+    def test_the_inner_mark_is_named_and_its_periods_are_not_exact(
+        self,
+    ) -> None:
+        cost = cost_since_inception(self._history())
+
+        assert cost.unpriced_inside == (D1,)
+        assert [p.leaves_out_lots for p in cost.periods] == [True, True]
+        for period in cost.periods:
+            (reason,) = texts(period)
+            assert "not priced at the 2026-11-14 mark" in reason
+
+
 class TestARepricingAnywhereInTheSpanIsNamed:
     """#566: only the two end marks were compared before."""
 
@@ -165,6 +215,41 @@ class TestARepricingAnywhereInTheSpanIsNamed:
             ("its fill price", "the feed", D1),
             ("the feed", "its fill price", D2),
         ]
+
+    def test_a_change_across_a_mark_that_could_not_price_it_is_named(
+        self,
+    ) -> None:
+        """#606: no adjacent pair of marks shows this one."""
+        unpriced = dataclasses.replace(
+            leg("a", 10, 9.0),
+            volatility=None,
+            price_per_share=None,
+            value=None,
+        )
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0, origin="FILL"),), is_opening=True),
+                mark(D1, (unpriced,)),
+                mark(D2, (leg("a", 10, 8.0, origin="FETCHED"),)),
+            ),
+        )
+
+        (found,) = cost_since_inception(history).repricings
+
+        assert (found.was, found.now) == ("its fill price", "the feed")
+        assert (found.earlier_mark, found.mark) == (D0, D2)
+
+    def test_a_change_of_basis_is_not_looked_across(self) -> None:
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0, origin="FILL"),), is_opening=True),
+                _other(D1, (leg("a", 10, 9.0, origin="FILL"),)),  # type: ignore[arg-type]
+                mark(D2, (leg("a", 10, 8.0, origin="FETCHED"),)),
+                mark(D3, (leg("a", 10, 7.0, origin="FETCHED"),)),
+            ),
+        )
+
+        assert cost_since_inception(history).repricings == ()
 
     def test_a_lot_opened_mid_span_is_named_when_it_changes(self) -> None:
         marks = (
