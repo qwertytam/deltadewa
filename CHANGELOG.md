@@ -27,6 +27,16 @@ history for that record instead.
   priced says why. Nothing extra is fetched and `ips.yaml` needs no new key.
   The Roll form names the later expiry beside **New maturity**.
 
+### Changed
+
+- **Breaking: the position history takes only real numbers** (#596). A fill,
+  edit or mark with a number written as text or as true/false, or a fraction
+  where a whole number belongs, is now an unreadable line. 4.0.0 read it as a
+  number. The program never wrote one, and a record the reader would refuse
+  is no longer written. **Before deploying:** build the new image, run
+  `history_cli check`, and do not start the app if it names an unreadable
+  line. The one-time converter is not written yet (#618).
+
 ### Fixed
 
 - **A structure's roll cost says when it is not the whole structure** (#570).
@@ -52,10 +62,6 @@ history for that record instead.
 - **`history_cli status` names a damaged history line instead of ending in a
   traceback** (#598). It prints the file and line, says to restore from the
   backup, and exits `20`.
-- **The position history refuses a number written as text or as true/false**
-  (#596). A fill, edit or mark holding one is named as an unreadable line,
-  where it used to be read as a number. A record the reader would refuse is
-  not written either.
 - **`/health` no longer fails on a refresh manifest whose time has no
   offset** (#597). It is read as UTC.
 - **"Correct a recorded trade" says when it cannot list the trades** (#595).
@@ -71,7 +77,8 @@ history for that record instead.
 - **`history_cli status` and `check` agree** (#608). `status` ends with
   `check`'s findings and exit code. It and the digest say the lots reconcile
   only when the history is whole: no file damaged, lost records checked for,
-  and every lot explained.
+  and every lot explained. `status` used to exit `0` whatever it found; it
+  now exits `10` or `20` where `check` does.
 - **Position aging and roll status turn on the same day** (#579). With a roll
   window that is not a whole number of days, aging could read "inside the
   roll window" a day after the roll table stopped saying ROLL.
