@@ -9,8 +9,6 @@ from __future__ import annotations
 import dataclasses
 from datetime import date, timedelta
 
-import pytest
-
 from deltadewa.analysis.realized_carry import (
     Break,
     BreakKind,
@@ -153,12 +151,16 @@ class TestHowOldTheMarksPricesWere:
             f"The {D1} mark was priced on a close 2 sessions old.",
         )
 
-    @pytest.mark.parametrize("behind", [0, None])
-    def test_a_current_or_unrecorded_close_says_nothing(
-        self,
-        behind: int | None,
-    ) -> None:
-        assert _lines(self._history(behind, behind)).ages == ()
+    def test_a_current_close_says_nothing(self) -> None:
+        assert _lines(self._history(0, 0)).ages == ()
+
+    def test_an_unrecorded_age_is_said_and_not_read_as_current(self) -> None:
+        lines = _lines(self._history(None, 6))
+
+        assert lines.ages == (
+            f"The {D0} mark does not record how old its prices were.",
+            f"On {D1} the book was marked on prices 6 sessions old.",
+        )
 
 
 class TestTheNote:
@@ -244,8 +246,17 @@ class TestTheGauge:
     def _span(days: int) -> PositionHistory:
         return PositionHistory(
             marks=(
-                mark(D0, (leg("a", 10, 10.0),), is_opening=True),
-                mark(D0 + timedelta(days=days), (leg("a", 10, 8.0),)),
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    sessions_behind=0,
+                ),
+                mark(
+                    D0 + timedelta(days=days),
+                    (leg("a", 10, 8.0),),
+                    sessions_behind=0,
+                ),
             ),
         )
 

@@ -52,7 +52,6 @@ from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.pricing_resolution import stale_verdict_mark
 from deltadewa.analysis.realized_carry import (
     Break,
-    BreakKind,
     CostStatus,
     HedgedReturn,
     ProgramCost,
@@ -1583,14 +1582,11 @@ def _period_break_notes(
     lot rule only (``_late_fill_breaks``), and its lot and its cash both fall
     inside the span's two ends. Without this the period would read clean
     beside a ``history_cli status`` that says otherwise. Reasons the span's
-    own notes already list are not repeated. A lot an inner mark could not
-    price is a reason of both periods beside it, and is listed once.
+    own notes already list are not repeated.
     """
     notes: list[str] = []
-    said = set(inception.breaks)
     for period in cost.periods:
-        new = tuple(b for b in period.breaks if b not in said)
-        said.update(b for b in new if b.kind is BreakKind.UNPRICED)
+        new = tuple(b for b in period.breaks if b not in inception.breaks)
         if new:
             notes += _reason_notes(
                 new,

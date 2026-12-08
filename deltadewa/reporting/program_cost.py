@@ -81,7 +81,8 @@ class CostLines:
         repricings: Every source change in the span, one sentence each.
         inside: What is unmeasured between the span's two ends, or ``None``.
         ages: How old the prices were at the span's start and end marks, one
-            sentence for each that was not on that day's close (#572).
+            sentence for each that was older than that day's close, or whose
+            age was not recorded (#572).
         measured: Whether ``figure`` is a dollar amount.
 
     """
@@ -129,19 +130,33 @@ def money(value: float) -> str:
 
 def _mark_points(
     spans: Iterable[RealizedCarry],
-) -> list[tuple[date, int]]:
-    """Return each span end that was priced on an older close, once each."""
-    ends = (
-        end
+) -> list[tuple[date, int | None]]:
+    """Return each span end and its prices' age, once each, in date order."""
+    found = {
+        day: behind
         for span in spans
-        for end in (
+        for day, behind in (
             (span.start, span.start_sessions_behind),
             (span.end, span.end_sessions_behind),
         )
-    )
-    # ``None``: a mark taken before the age was recorded.
-    found = {day: behind for day, behind in ends if behind}
+    }
     return sorted(found.items())
+
+
+def _age_sentence(
+    day: date,
+    behind: int | None,
+    limit_sessions: int | None,
+) -> str | None:
+    if behind is None:
+        # Unknown is said: it must not read as that day's close.
+        return f"The {day} mark does not record how old its prices were."
+    if behind <= 0:
+        return None
+    if limit_sessions is not None and behind > limit_sessions:
+        return f"On {day} the book was marked on prices {behind} sessions old."
+    unit = "session" if behind == 1 else "sessions"
+    return f"The {day} mark was priced on a close {behind} {unit} old."
 
 
 def mark_ages(
@@ -157,22 +172,15 @@ def mark_ages(
             ``None`` with no policy loaded.
 
     Returns:
-        One sentence for each mark priced on an older close, in date order.
+        One sentence for each mark priced on an older close, or on one whose
+        age was not recorded, in date order.
 
     """
-    said: list[str] = []
-    for day, behind in _mark_points(spans):
-        if limit_sessions is not None and behind > limit_sessions:
-            said.append(
-                f"On {day} the book was marked on prices {behind} sessions "
-                "old.",
-            )
-        else:
-            unit = "session" if behind == 1 else "sessions"
-            said.append(
-                f"The {day} mark was priced on a close {behind} {unit} old.",
-            )
-    return tuple(said)
+    said = (
+        _age_sentence(day, behind, limit_sessions)
+        for day, behind in _mark_points(spans)
+    )
+    return tuple(sentence for sentence in said if sentence is not None)
 
 
 def _old_marks_clause(
@@ -185,7 +193,7 @@ def _old_marks_clause(
     old = [
         f"the {day} mark was priced {behind} sessions old"
         for day, behind in _mark_points((carry,))
-        if behind > limit_sessions
+        if behind is not None and behind > limit_sessions
     ]
     if not old:
         return None

@@ -46,7 +46,7 @@ history for that record instead.
 - **Realized cost says how old its marks' prices were, in sessions** (#572).
   `/monitor` now says it, and the digest says it of the start mark as well as
   the end. A mark past `pricing_feed.feed_down_after_sessions` is said beside
-  the figure.
+  the figure, and a mark that recorded no age says so.
 - **A re-pricing across a mark that could not price the lot is named** (#606).
   Each lot is compared with the last earlier mark that priced it, not only
   the one just before.
