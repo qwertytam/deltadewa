@@ -49,6 +49,9 @@ history for that record instead.
   or retagging no longer restarts it, and a recorded roll ends it: the new
   lots start their own. A week saved by an earlier release holds only the tag,
   so after a later ungroup or retag the item says its count may be longer.
+- **`history_cli status` names a damaged history line instead of ending in a
+  traceback** (#598). It prints the file and line, says to restore from the
+  backup, and exits `20`.
 
 ## [4.0.0] - 2026-12-06
 

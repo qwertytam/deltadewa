@@ -215,6 +215,25 @@ class TestCli:
         assert "history_cli init" in capsys.readouterr().out
         assert not state.history.load().marks
 
+    def test_status_names_a_torn_line_and_does_not_trace_back(
+        self,
+        state: ProgramState,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#598: a half-written last line is named, and the exit is non-zero."""
+        assert _cli(tmp_path, "init") == 0
+        assert state.history is not None
+        with state.history.marks_path.open("a", encoding="utf-8") as handle:
+            handle.write('{"schema": 2, "record": "ma')
+        capsys.readouterr()
+
+        assert _cli(tmp_path, "status") == 20
+
+        out = capsys.readouterr().out
+        assert f"{state.history.marks_path}:2:" in out
+        assert "restore it from the offsite backup (RUNBOOK §7)" in out
+
 
 class TestStatusListsEveryReasonSinceInception:
     """The digest names five and says ``status`` lists them all (#446)."""

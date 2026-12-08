@@ -55,6 +55,7 @@ from deltadewa.analysis.realized_carry import (
 )
 from deltadewa.analysis.vocabulary import say
 from deltadewa.clock import program_now, program_trading_date
+from deltadewa.history_store import HistoryCorruptError
 from deltadewa.marketdata import read_only_provider_for
 from deltadewa.portfolio.history import BookMark, MarkInput, mark_book
 from deltadewa.reporting.history_check import (
@@ -79,6 +80,11 @@ _EXIT_OK: Final = 0
 _EXIT_REFUSED: Final = 1
 _EXIT_DEGRADED: Final = 10
 _EXIT_DAMAGED: Final = 20
+
+_RESTORE_LINE: Final = (
+    "history_cli: a history file is not whole; restore it from the "
+    "offsite backup (RUNBOOK §7)"
+)
 
 
 @dataclass(frozen=True)
@@ -300,10 +306,7 @@ def _check(state: ProgramState, export_dir: Path) -> int:
             "not checked",
         )
     if health.damaged:
-        print(
-            "history_cli: a history file is not whole; restore it from the "
-            "offsite backup (RUNBOOK §7)",
-        )
+        print(_RESTORE_LINE)
         return _EXIT_DAMAGED
     if health.degraded:
         return _EXIT_DEGRADED
@@ -352,7 +355,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         market_data=read_only_provider_for,
     )
     if args.command == "status":
-        print("\n".join(_status_lines(state)))
+        try:
+            lines = _status_lines(state)
+        except HistoryCorruptError as exc:
+            # RUNBOOK sends the operator here after a restore, which is when
+            # a damaged file is likely (#598). The error names file and line.
+            print(f"history_cli: {exc}")
+            print(_RESTORE_LINE)
+            return _EXIT_DAMAGED
+        print("\n".join(lines))
         return _EXIT_OK
     if args.command == "check":
         return _check(state, args.export_dir)
