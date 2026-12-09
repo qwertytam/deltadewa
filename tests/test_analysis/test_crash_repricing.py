@@ -314,7 +314,6 @@ def _make_appendix_ips(
         triggers=IpsTriggers(
             delta_ratio_deviation_warn_pct=5.0,
             delta_ratio_deviation_action_pct=10.0,
-            theta_cost_acceptable_pct=2.0,
             roll_at_months_remaining=1.0,
             rally_monitor_pct=5.0,
             rally_review_pct=10.0,

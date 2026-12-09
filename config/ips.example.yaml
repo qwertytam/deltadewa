@@ -200,8 +200,6 @@ triggers:
   # net delta may deviate from target_delta_ratio_pct above.
   delta_ratio_deviation_warn_pct: 4.0    # EXAMPLE VALUE — pp of deviation from target -> MONITOR
   delta_ratio_deviation_action_pct: 8.0  # EXAMPLE VALUE — pp of deviation from target -> ACTION
-  theta_cost_excellent_pct: 1.0    # annual theta % below this -> EXCELLENT
-  theta_cost_acceptable_pct: 1.5   # EXAMPLE VALUE — ...below this -> ACCEPTABLE, else EXPENSIVE
   expiry_urgent_days: 7            # DTE below this -> URGENT (roll immediately)
   expiry_soon_days: 21             # DTE below this -> plan rolls SOON
   roll_at_months_remaining: 6.0   # EXAMPLE VALUE — roll trigger: an option

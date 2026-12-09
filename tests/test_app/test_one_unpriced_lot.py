@@ -131,9 +131,11 @@ class TestTheHedgeTriggers:
             HedgeTriggerThresholds.from_ips(_ips(state).triggers),
         )
 
-        for reading in (triggers.delta, triggers.theta, triggers.gamma):
+        for reading in (triggers.delta, triggers.gamma):
             assert reading.status is TriggerStatus.UNAVAILABLE
             assert reading.reason.startswith("1 lot is not priced")
+        assert triggers.theta_unmeasured is not None
+        assert triggers.theta_unmeasured.startswith("1 lot is not priced")
         assert triggers.metrics.delta_ratio_deviation_pct is None
         assert triggers.metrics.theta_cost_pct is None
         assert triggers.metrics.gamma_drift_pct is None

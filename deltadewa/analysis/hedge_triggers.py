@@ -23,7 +23,7 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import pandas as pd
 
@@ -88,6 +88,11 @@ def gamma_drift_from_spot(
 # ---------------------------------------------------------------------------
 
 
+#: The theta row's label on `/design`. It has no band: annual theta is checked
+#: once, against the carry budget (5.0.0).
+THETA_LABEL: Final = "Theta cost"
+
+
 @dataclass
 class HedgeTriggerThresholds:
     """Configurable thresholds for each hedge decision trigger.
@@ -114,12 +119,6 @@ class HedgeTriggerThresholds:
     expiry_soon_days:
         Days-to-expiry below which a position is classified as SOON
         (default 21 days).
-    theta_cost_excellent_pct:
-        Annualised theta cost % of portfolio below which the cost is EXCELLENT
-        (default 1.0 %).
-    theta_cost_acceptable_pct:
-        Annualised theta cost % of portfolio below which the cost is ACCEPTABLE
-        (default 2.0 %).
     gamma_drift_moderate_pct:
         Gamma drift (% of hedged equity that net delta shifts per 1% spot move)
         below which gamma risk is LOW (default 2 %).
@@ -142,8 +141,6 @@ class HedgeTriggerThresholds:
     delta_ratio_deviation_action_pct: float = 10.0
     expiry_urgent_days: int = 7
     expiry_soon_days: int = 21
-    theta_cost_excellent_pct: float = 1.0
-    theta_cost_acceptable_pct: float = 2.0
     gamma_drift_moderate_pct: float = 2.0
     gamma_drift_high_pct: float = 5.0
     rally_monitor_pct: float = 5.0
@@ -189,8 +186,6 @@ class HedgeTriggerThresholds:
             delta_ratio_deviation_action_pct=triggers.delta_ratio_deviation_action_pct,
             expiry_urgent_days=triggers.expiry_urgent_days,
             expiry_soon_days=triggers.expiry_soon_days,
-            theta_cost_excellent_pct=triggers.theta_cost_excellent_pct,
-            theta_cost_acceptable_pct=triggers.theta_cost_acceptable_pct,
             gamma_drift_moderate_pct=triggers.gamma_drift_moderate_pct,
             gamma_drift_high_pct=triggers.gamma_drift_high_pct,
             rally_monitor_pct=triggers.rally_monitor_pct,
@@ -257,7 +252,10 @@ class HedgeTriggerSet:
     Attributes:
         delta: Net delta's deviation vs the IPS target hedge ratio.
         expiry: Nearest expiry vs the URGENT / SOON windows.
-        theta: Annualised carry cost vs the EXCELLENT / ACCEPTABLE bands.
+        theta_unmeasured: Why annual theta cannot be read as a share of the
+            book, or ``None`` when it can. The reading itself is
+            ``metrics.theta_cost_pct``: it has no band here, because annual
+            theta is checked once, against the carry budget (5.0.0).
         gamma: Net-delta drift per 1% spot move vs the gamma bands.
         rally: The book's worst rally-since-entry vs the handbook's Rule 2
             bands (#297), naming the leg it came from.
@@ -268,15 +266,15 @@ class HedgeTriggerSet:
 
     delta: HedgeTriggerReason
     expiry: HedgeTriggerReason
-    theta: HedgeTriggerReason
     gamma: HedgeTriggerReason
     rally: HedgeTriggerReason
+    theta_unmeasured: str | None
     metrics: HedgeTriggerResult
 
     def __iter__(self) -> Iterator[HedgeTriggerReason]:
         """Iterate the triggers in the order the report prints them."""
         return iter(
-            (self.delta, self.expiry, self.theta, self.gamma, self.rally),
+            (self.delta, self.expiry, self.gamma, self.rally),
         )
 
 
@@ -396,32 +394,22 @@ def _expiry_reason(
     return HedgeTriggerReason(label, TriggerStatus.ACTION, reason)
 
 
-def _theta_reason(
+def _theta_unmeasured(
     theta_cost_pct: float | None,
-    t: HedgeTriggerThresholds,
-) -> HedgeTriggerReason:
-    """Band annualised carry cost against the EXCELLENT / ACCEPTABLE bands."""
-    label = "Theta cost"
-    if theta_cost_pct is None:
-        return HedgeTriggerReason(
-            label=label,
-            status=TriggerStatus.UNAVAILABLE,
-            reason=(
-                "no underlying quantity set, so cost as a share of the book "
-                "cannot be measured"
-            ),
+    unpriced: int,
+) -> str | None:
+    """Say why annual theta has no reading as a share of the book, if so."""
+    if unpriced:
+        return (
+            f"{lots_not_priced(unpriced)}, so a reading over the rest is not "
+            f"the book's. {UNMEASURED_NOT_BREACHING}"
         )
-
-    reason = (
-        f"{format_pct(theta_cost_pct, of='the book', places=2)} a year; "
-        f"excellent under {format_band_edge(t.theta_cost_excellent_pct)}%, "
-        f"acceptable under {format_band_edge(t.theta_cost_acceptable_pct)}%"
-    )
-    if theta_cost_pct < t.theta_cost_excellent_pct:
-        return HedgeTriggerReason(label, TriggerStatus.OK, reason)
-    if theta_cost_pct < t.theta_cost_acceptable_pct:
-        return HedgeTriggerReason(label, TriggerStatus.MONITOR, reason)
-    return HedgeTriggerReason(label, TriggerStatus.ACTION, reason)
+    if theta_cost_pct is None:
+        return (
+            "no underlying quantity set, so cost as a share of the book "
+            "cannot be measured"
+        )
+    return None
 
 
 def _gamma_reason(
@@ -687,7 +675,6 @@ def evaluate_hedge_trigger_set(
         delta_ratio_deviation_pct,
         near_expiry,
         days_to_nearest_expiry,
-        theta_cost_pct,
         gamma_drift,
         t,
     )
@@ -695,20 +682,18 @@ def evaluate_hedge_trigger_set(
     worst_rally = worst_rally_from_entry(portfolio)
 
     delta = _delta_reason(delta_ratio_deviation_pct, t)
-    theta = _theta_reason(theta_cost_pct, t)
     gamma = _gamma_reason(gamma_drift, t)
     if unpriced:
-        delta, theta, gamma = (
-            _left_unmeasured(reason, unpriced)
-            for reason in (delta, theta, gamma)
+        delta, gamma = (
+            _left_unmeasured(reason, unpriced) for reason in (delta, gamma)
         )
 
     return HedgeTriggerSet(
         delta=delta,
         expiry=_expiry_reason(days_to_nearest_expiry, t),
-        theta=theta,
         gamma=gamma,
         rally=rally_reason(worst_rally, t),
+        theta_unmeasured=_theta_unmeasured(theta_cost_pct, unpriced),
         metrics=HedgeTriggerResult(
             delta_ratio_deviation_pct=delta_ratio_deviation_pct,
             days_to_nearest_expiry=days_to_nearest_expiry,
@@ -728,13 +713,12 @@ def evaluate_hedge_triggers(
 ) -> HedgeTriggerResult:
     """Evaluate hedge decision triggers and print a formatted alert report.
 
-    Reproduces the five-section "Hedge Decision Triggers" notebook cell:
+    Reproduces the four-section "Hedge Decision Triggers" notebook cell:
 
     1. **Delta hedge effectiveness** — drift vs the target hedge ratio
     2. **Position expiration status** — nearest expiry and urgent positions
-    3. **Time decay cost** — annualised theta as % of portfolio
-    4. **Gamma exposure** — portfolio-level gamma risk
-    5. **Recommended actions** — priority-ordered action list
+    3. **Gamma exposure** — portfolio-level gamma risk
+    4. **Recommended actions** — priority-ordered action list
 
     Parameters
     ----------
@@ -766,9 +750,6 @@ def evaluate_hedge_triggers(
         for pos in portfolio.positions
         if days_between(now, pos.option.maturity_date) < t.expiry_urgent_days
     ]
-    theta_cost_per_day = abs(stats["total_theta"])
-    theta_annual_cost = theta_cost_per_day * const.DAYS_PER_YEAR
-
     reporter.header("  HEDGE DECISION TRIGGERS")
     print()
 
@@ -789,14 +770,6 @@ def evaluate_hedge_triggers(
         reporter,
         t,
         now,
-    )
-    _print_theta_trigger(
-        theta_annual_cost,
-        theta_cost_per_day,
-        metrics.theta_cost_pct,
-        triggers.theta.status,
-        reporter,
-        unpriced,
     )
     _print_gamma_trigger(
         metrics.total_gamma,
@@ -970,54 +943,6 @@ def _print_expiry_trigger(  # pylint: disable=too-many-arguments  # a printer ov
     print()
 
 
-def _print_theta_trigger(  # pylint: disable=too-many-arguments  # a printer over one already-banded trigger; every argument is a distinct print input
-    theta_annual_cost: float,
-    theta_cost_per_day: float,
-    theta_cost_pct: float | None,
-    status: TriggerStatus,
-    reporter: ConsoleReporter,
-    unpriced: int,
-) -> None:
-    # As with the gamma printer: the banding moved to _theta_reason, and
-    # this output names no threshold, so no thresholds argument survives.
-    print("3️⃣  TIME DECAY COST:")
-    reporter.divider()
-    if theta_cost_pct is None or status is TriggerStatus.UNAVAILABLE:
-        reporter.warning(
-            f"    Theta cost: unavailable - {_missing(unpriced)}",
-        )
-        if not unpriced:
-            print(f"     → Annual theta: ${theta_annual_cost:,.0f}/yr")
-            print("     → Set the equity position to measure cost as % of book")
-        print()
-        return
-    if status is TriggerStatus.OK:
-        reporter.success(
-            f"    Annual theta cost: ${theta_annual_cost:,.0f} "
-            f"({theta_cost_pct:.2f}% of portfolio) - EXCELLENT",
-        )
-        print(f"     → Daily bleed:  ${theta_cost_per_day:.2f}/day")
-        print("     → Hedge cost is very reasonable")
-    elif status is TriggerStatus.MONITOR:
-        reporter.warning(
-            f"    Annual theta cost: ${theta_annual_cost:,.0f} "
-            f"({theta_cost_pct:.2f}% of portfolio) - ACCEPTABLE",
-        )
-        print(f"     → Daily bleed: ${theta_cost_per_day:.2f}/day")
-        print("     → Monitor if hedge is providing sufficient protection")
-    else:
-        reporter.error(
-            f"    Annual theta cost: ${theta_annual_cost:,.0f} "
-            f"({theta_cost_pct:.2f}% of portfolio) - EXPENSIVE",
-        )
-        print(f"     → Daily bleed: ${theta_cost_per_day:.2f}/day")
-        print(
-            "     → Consider:  Moving strikes further OTM, using longer dated"
-            " options, or reducing hedge size",
-        )
-    print()
-
-
 def _print_rally_trigger(
     rally: HedgeTriggerReason,
     reporter: ConsoleReporter,
@@ -1034,7 +959,7 @@ def _print_rally_trigger(
     action in the reason itself, so re-deriving anything here would be a
     second opinion on a settled reading.
     """
-    print("5️⃣  RALLY SINCE ENTRY (BOOK — WORST LEG):")
+    print("4️⃣  RALLY SINCE ENTRY (BOOK — WORST LEG):")
     reporter.divider()
     label = f"    {rally.reason}"
     if rally.status is TriggerStatus.UNAVAILABLE:
@@ -1061,7 +986,7 @@ def _print_gamma_trigger(
     # No ``thresholds`` argument, unlike the other three printers: once the
     # banding moved to _gamma_reason this printer stopped naming any
     # threshold in its output, so carrying one would be decoration.
-    print("4️⃣  GAMMA EXPOSURE:")
+    print("3️⃣  GAMMA EXPOSURE:")
     reporter.divider()
     if gamma_drift_pct is None or status is TriggerStatus.UNAVAILABLE:
         reporter.warning(
@@ -1096,7 +1021,6 @@ def _build_action_list(
     delta_ratio_deviation_pct: float | None,
     near_expiry_positions: list[Any],
     days_to_nearest_expiry: int,
-    theta_cost_pct: float | None,
     gamma_drift_pct: float | None,
     t: HedgeTriggerThresholds,
 ) -> list[tuple[str, str]]:
@@ -1157,17 +1081,6 @@ def _build_action_list(
                 ),
             ),
         )
-    if (
-        theta_cost_pct is not None
-        and theta_cost_pct > t.theta_cost_acceptable_pct
-    ):
-        actions.append(
-            (
-                "🟡 REVIEW",
-                "Theta cost is high → Consider structure optimization",
-            ),
-        )
-
     # Monitoring
     if gamma_drift_pct is not None and gamma_drift_pct > t.gamma_drift_high_pct:
         actions.append(

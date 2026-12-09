@@ -15,7 +15,7 @@ from deltadewa.analysis.hedge_triggers import (
     rally_reason,
     worst_rally_from_entry,
 )
-from deltadewa.constants import DAYS_PER_YEAR, ExerciseStyle, OptionType
+from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsTriggers, load_ips_config
 from deltadewa.portfolio.core import OptionPortfolio
 from tests.book_helpers import FlatVolPortfolio
@@ -142,6 +142,23 @@ class TestValuationDateDrivesExpiry:
         assert result.near_expiry_count == 1
 
 
+def _all_thresholds() -> HedgeTriggerThresholds:
+    """One explicit set, for tests that do not care which."""
+    return HedgeTriggerThresholds(
+        target_delta_ratio_pct=90.0,
+        delta_ratio_deviation_warn_pct=5.0,
+        delta_ratio_deviation_action_pct=10.0,
+        expiry_urgent_days=7,
+        expiry_soon_days=21,
+        gamma_drift_moderate_pct=2.0,
+        gamma_drift_high_pct=5.0,
+        rally_monitor_pct=5.0,
+        rally_review_pct=10.0,
+        rally_action_pct=15.0,
+        rally_urgent_pct=20.0,
+    )
+
+
 class TestHedgeTriggerThresholdsFromIpsConfig:
     """Tests for HedgeTriggerThresholds.from_ips."""
 
@@ -163,16 +180,8 @@ class TestHedgeTriggerThresholdsFromIpsConfig:
             thresholds.delta_ratio_deviation_action_pct
             == ips.triggers.delta_ratio_deviation_action_pct
         )
-        assert (
-            thresholds.theta_cost_acceptable_pct
-            == ips.triggers.theta_cost_acceptable_pct
-        )
         assert thresholds.expiry_urgent_days == ips.triggers.expiry_urgent_days
         assert thresholds.expiry_soon_days == ips.triggers.expiry_soon_days
-        assert (
-            thresholds.theta_cost_excellent_pct
-            == ips.triggers.theta_cost_excellent_pct
-        )
 
     def test_maps_gamma_drift_bands(self) -> None:
         """The gamma-drift bands are mapped too — nothing stays unmapped now."""
@@ -202,10 +211,6 @@ class TestHedgeTriggerThresholdsFromIpsConfig:
             thresholds.delta_ratio_deviation_action_pct
             == ips.triggers.delta_ratio_deviation_action_pct
         )
-        assert (
-            thresholds.theta_cost_acceptable_pct
-            == ips.triggers.theta_cost_acceptable_pct
-        )
 
 
 class TestIpsThresholdsMoveTriggers:
@@ -216,7 +221,6 @@ class TestIpsThresholdsMoveTriggers:
         triggers = IpsTriggers(
             delta_ratio_deviation_warn_pct=5.0,
             delta_ratio_deviation_action_pct=10.0,
-            theta_cost_acceptable_pct=2.0,
             roll_at_months_remaining=9.0,
             rally_monitor_pct=5.0,
             rally_review_pct=10.0,
@@ -224,7 +228,6 @@ class TestIpsThresholdsMoveTriggers:
             rally_urgent_pct=20.0,
             expiry_urgent_days=9,
             expiry_soon_days=40,
-            theta_cost_excellent_pct=0.5,
             roll_review_buffer=1.5,
         )
 
@@ -232,9 +235,6 @@ class TestIpsThresholdsMoveTriggers:
 
         assert thresholds.expiry_urgent_days == 9
         assert thresholds.expiry_soon_days == 40
-        assert thresholds.theta_cost_excellent_pct == pytest.approx(
-            0.5, rel=1e-4
-        )
 
     def test_expiry_soon_days_moves_the_soon_action(self) -> None:
         """A wider soon window turns a 25-DTE book into a SOON action."""
@@ -272,33 +272,6 @@ class TestIpsThresholdsMoveTriggers:
 
         assert narrow.near_expiry_count == 0  # 5 is not < 3
         assert wide.near_expiry_count == 1  # 5 < 7
-
-    def test_theta_cost_excellent_pct_moves_the_label(self) -> None:
-        """The EXCELLENT cutoff decides the theta label for a 1.5% cost book."""
-        # annual theta 150 on 10,000 notional -> theta_cost_pct == 1.5%.
-        portfolio = _mock_portfolio(
-            net_delta=90.0,
-            underlying_qty=100.0,
-            total_theta=-150.0 / DAYS_PER_YEAR,
-        )
-
-        below = Mock()
-        evaluate_hedge_triggers(
-            portfolio,
-            below,
-            HedgeTriggerThresholds(theta_cost_excellent_pct=1.0),
-        )
-        above = Mock()
-        evaluate_hedge_triggers(
-            portfolio,
-            above,
-            HedgeTriggerThresholds(theta_cost_excellent_pct=1.8),
-        )
-
-        # 1.5% > 1.0 cutoff -> ACCEPTABLE; 1.5% < 1.8 cutoff -> EXCELLENT.
-        assert "ACCEPTABLE" in _reporter_text(below)
-        assert "EXCELLENT" not in _reporter_text(below)
-        assert "EXCELLENT" in _reporter_text(above)
 
 
 class TestGammaDriftTrigger:
@@ -392,39 +365,49 @@ class TestGammaDriftTrigger:
         assert "Gamma drift: unavailable" in _reporter_text(reporter)
 
 
-class TestThetaUnavailableWithoutUnderlying:
-    """Theta cost reports unavailable (None) when the underlying is unset."""
+class TestThetaHasNoBand:
+    """Annual theta is checked once, against the carry budget (5.0.0, #587).
 
-    def test_theta_cost_none_and_unavailable(self) -> None:
+    The trigger set holds the reading and, when it cannot be read, why. It
+    asks nothing of a reader and adds no action, whatever the cost.
+    """
+
+    def test_theta_cost_none_and_says_why(self) -> None:
         """No equity position -> theta_cost_pct None, no fabricated 0."""
         portfolio = _mock_portfolio(
             net_delta=0.0,
             underlying_qty=0.0,
             total_theta=-100.0,
         )
-        reporter = Mock()
 
-        result = evaluate_hedge_triggers(portfolio, reporter)
+        triggers = evaluate_hedge_trigger_set(
+            portfolio,
+            _all_thresholds(),
+        )
 
-        assert result.theta_cost_pct is None
-        assert "Theta cost: unavailable" in _reporter_text(reporter)
-        # No theta REVIEW action is emitted on an unavailable cost.
-        assert "Theta cost is high" not in _action_text(result.actions)
+        assert triggers.metrics.theta_cost_pct is None
+        assert triggers.theta_unmeasured is not None
+        assert "no underlying quantity set" in triggers.theta_unmeasured
 
-
-class TestThetaAboveAcceptable:
-    """The action names the reading by the trigger row's own name."""
-
-    def test_it_says_theta_cost_is_high(self) -> None:
+    def test_a_high_cost_reads_and_asks_nothing(self) -> None:
+        """A cost far past any old band adds no action and no band."""
         portfolio = _mock_portfolio(
             net_delta=90.0,
             underlying_qty=100.0,
             total_theta=-10_000.0,
         )
 
-        result = evaluate_hedge_triggers(portfolio, Mock())
+        result = evaluate_hedge_triggers(
+            portfolio,
+            Mock(),
+            _all_thresholds(),
+        )
+        triggers = evaluate_hedge_trigger_set(portfolio, _all_thresholds())
 
-        assert "Theta cost is high" in _action_text(result.actions)
+        assert result.theta_cost_pct is not None
+        assert triggers.theta_unmeasured is None
+        assert "Theta cost" not in _action_text(result.actions)
+        assert "Theta" not in [t.label for t in triggers]
 
 
 class TestEvaluateDeltaDriftTrigger:
@@ -556,8 +539,6 @@ class TestEvaluateHedgeTriggerSet:
             "target_delta_ratio_pct": 90.0,
             "delta_ratio_deviation_warn_pct": 5.0,
             "delta_ratio_deviation_action_pct": 10.0,
-            "theta_cost_excellent_pct": 1.0,
-            "theta_cost_acceptable_pct": 2.0,
             "gamma_drift_moderate_pct": 2.0,
             "gamma_drift_high_pct": 5.0,
         }
@@ -572,7 +553,6 @@ class TestEvaluateHedgeTriggerSet:
         assert [t.label for t in triggers] == [
             "Net delta vs target",
             "Expiry",
-            "Theta cost",
             "Gamma drift",
             # Names its basis (#412): this row is the book's worst-rallied
             # leg, not the per-tranche reading the roll-status table shows.
@@ -653,10 +633,11 @@ class TestEvaluateHedgeTriggerSet:
         )
 
         assert triggers.delta.status is TriggerStatus.UNAVAILABLE
-        assert triggers.theta.status is TriggerStatus.UNAVAILABLE
         assert triggers.gamma.status is TriggerStatus.UNAVAILABLE
-        for trigger in (triggers.delta, triggers.theta, triggers.gamma):
+        for trigger in (triggers.delta, triggers.gamma):
             assert "no underlying quantity set" in trigger.reason
+        assert triggers.theta_unmeasured is not None
+        assert "no underlying quantity set" in triggers.theta_unmeasured
 
     def test_every_reason_states_the_reading_and_the_threshold(self) -> None:
         """A verdict word alone is not a reason — the roll table's rule."""
@@ -674,7 +655,6 @@ class TestEvaluateHedgeTriggerSet:
             "+7.0 pp from the 90% delta-ratio target" in triggers.delta.reason
         )
         assert "inner line 5 pp, outer line 10 pp" in triggers.delta.reason
-        assert "excellent under 1%" in triggers.theta.reason
         assert "inner line 2%" in triggers.gamma.reason
 
     def test_thresholds_come_from_the_ips(self) -> None:

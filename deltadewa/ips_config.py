@@ -120,12 +120,11 @@ _DEFAULT_EFFICIENCY_MAX_RATIO: Final[float] = 6.0
 # rather than distance from full delta-neutrality.
 _DEFAULT_TARGET_DELTA_RATIO_PCT: Final[float] = 90.0
 
-# Defaults for the expiry / theta trigger thresholds that
+# Defaults for the expiry trigger thresholds that
 # ``HedgeTriggerThresholds`` previously hardcoded. Sourced here so ``from_ips``
 # can map every threshold and no policy value stays on a dataclass literal.
 _DEFAULT_EXPIRY_URGENT_DAYS: Final[int] = 7
 _DEFAULT_EXPIRY_SOON_DAYS: Final[int] = 21
-_DEFAULT_THETA_COST_EXCELLENT_PCT: Final[float] = 1.0
 
 # Gamma-drift bands, in % of the hedged equity that net delta shifts per 1% spot
 # move (``|gamma| * spot / |underlying_quantity|`` — book-size-independent).
@@ -609,9 +608,9 @@ class IpsTriggers:
     ``target_hedge_ratio`` (the complement, option-offset framing).
 
     ``expiry_urgent_days`` / ``expiry_soon_days`` bound the URGENT / SOON
-    expiration windows and ``theta_cost_excellent_pct`` is the EXCELLENT theta
-    cutoff; ``HedgeTriggerThresholds.from_ips`` maps them all so no trigger
-    threshold stays hardcoded.
+    expiration windows; ``HedgeTriggerThresholds.from_ips`` maps them all so
+    no trigger threshold stays hardcoded. There is no theta-cost band: annual
+    theta is checked once, against the carry budget (5.0.0, #587).
 
     ``gamma_drift_moderate_pct`` / ``gamma_drift_high_pct`` band the gamma
     trigger. It fires on gamma *drift* — the % of the hedged equity that net
@@ -663,7 +662,6 @@ class IpsTriggers:
 
     delta_ratio_deviation_warn_pct: float
     delta_ratio_deviation_action_pct: float
-    theta_cost_acceptable_pct: float
     roll_at_months_remaining: float
     rally_monitor_pct: float
     rally_review_pct: float
@@ -673,7 +671,6 @@ class IpsTriggers:
     target_delta_ratio_pct: float = _DEFAULT_TARGET_DELTA_RATIO_PCT
     expiry_urgent_days: int = _DEFAULT_EXPIRY_URGENT_DAYS
     expiry_soon_days: int = _DEFAULT_EXPIRY_SOON_DAYS
-    theta_cost_excellent_pct: float = _DEFAULT_THETA_COST_EXCELLENT_PCT
     gamma_drift_moderate_pct: float = _DEFAULT_GAMMA_DRIFT_MODERATE_PCT
     gamma_drift_high_pct: float = _DEFAULT_GAMMA_DRIFT_HIGH_PCT
 
@@ -926,7 +923,6 @@ def _parse_triggers(config: dict[str, Any]) -> IpsTriggers:
         for key in (
             "delta_ratio_deviation_warn_pct",
             "delta_ratio_deviation_action_pct",
-            "theta_cost_acceptable_pct",
             "roll_at_months_remaining",
             "rally_monitor_pct",
             "rally_review_pct",
@@ -989,22 +985,6 @@ def _parse_triggers(config: dict[str, Any]) -> IpsTriggers:
             f"{expiry_urgent_days} >= {expiry_soon_days}",
         )
 
-    theta_cost_excellent_pct = section.get(
-        "theta_cost_excellent_pct",
-        _DEFAULT_THETA_COST_EXCELLENT_PCT,
-    )
-    _require_non_negative(
-        theta_cost_excellent_pct,
-        "triggers.theta_cost_excellent_pct",
-    )
-    if theta_cost_excellent_pct >= fields["theta_cost_acceptable_pct"]:
-        raise IpsConfigError(
-            "triggers.theta_cost_excellent_pct must be < "
-            "theta_cost_acceptable_pct, got "
-            f"{theta_cost_excellent_pct} >= "
-            f"{fields['theta_cost_acceptable_pct']}",
-        )
-
     gamma_drift_moderate_pct = section.get(
         "gamma_drift_moderate_pct",
         _DEFAULT_GAMMA_DRIFT_MODERATE_PCT,
@@ -1029,7 +1009,6 @@ def _parse_triggers(config: dict[str, Any]) -> IpsTriggers:
         roll_review_buffer=roll_review_buffer,
         expiry_urgent_days=expiry_urgent_days,
         expiry_soon_days=expiry_soon_days,
-        theta_cost_excellent_pct=theta_cost_excellent_pct,
         gamma_drift_moderate_pct=gamma_drift_moderate_pct,
         gamma_drift_high_pct=gamma_drift_high_pct,
     )
