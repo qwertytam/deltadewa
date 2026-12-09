@@ -1229,9 +1229,37 @@ fieldset.editor-form {
 }
 
 /* A same-document jump lands right under the sticky chrome-shell without
- * this — the target heading would sit half-hidden behind it. */
+ * this: the target heading would sit hidden behind it (#609). The shell is
+ * as tall as what it has to say, so the clearance steps up with each line
+ * .chrome holds beyond the usual three. The base clears the nav and those
+ * three at 900px wide; a step clears a line that wraps. The last rule that
+ * matches wins. */
+:root {
+  --chrome-clearance: 8.5rem;
+}
+
+:root:has(.chrome > :nth-child(4)) {
+  --chrome-clearance: 11.25rem;
+}
+
+:root:has(.chrome > :nth-child(5)) {
+  --chrome-clearance: 14rem;
+}
+
+:root:has(.chrome > :nth-child(6)) {
+  --chrome-clearance: 16.75rem;
+}
+
+:root:has(.chrome > :nth-child(7)) {
+  --chrome-clearance: 19.5rem;
+}
+
+:root:has(.chrome > :nth-child(8)) {
+  --chrome-clearance: 22.25rem;
+}
+
 [id] {
-  scroll-margin-top: 4.5rem;
+  scroll-margin-top: var(--chrome-clearance);
 }
 
 /* #388: print layout. CSS-only — no on-screen change, since every rule
