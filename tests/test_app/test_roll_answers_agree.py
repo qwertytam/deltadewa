@@ -27,6 +27,7 @@ from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import StaticProvider
 from deltadewa.reporting.headline_numbers import build_headline_numbers
 from tests.clock_helpers import days_from_today
+from tests.queue_helpers import NO_QUEUE
 from tests.state_helpers import FlatFeedState
 
 from .conftest import EXAMPLE_IPS
@@ -71,6 +72,7 @@ def test_both_pages_say_yes_to_a_dated_roll(app: ProgramDashApp) -> None:
         roll_plan._render_roll_plan_panel_logic(
             portfolio=app.program_state.portfolio,
             ips_config=ips,
+            queue=lambda: NO_QUEUE,
         ),
     )
 
@@ -194,6 +196,7 @@ def test_convexity_that_cannot_be_measured_is_never_a_no(
         roll_plan._render_roll_plan_panel_logic(
             portfolio=state.portfolio,
             ips_config=ips,
+            queue=lambda: NO_QUEUE,
         ),
     )
 

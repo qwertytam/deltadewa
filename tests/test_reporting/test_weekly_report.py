@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
+from deltadewa.analysis.breach_text import CARRY_BUDGET_KEY
 from deltadewa.analysis.compliance import (
     HedgeDirection,
     IpsComplianceRow,
@@ -201,6 +202,7 @@ def _make_report(
                 IpsComplianceRow(
                     metric="Annual carry cost",
                     target="≤ 1.00% of notional",
+                    band_key="budget.annual_carry_pct",
                     actual="1.15%",
                     passes=within_budget,
                     action=(
@@ -508,14 +510,14 @@ class TestTheDigestCarriesTheRollPlansAction:
         )
 
         (row,) = digest.roll_legs
-        assert row.verdict == "REVIEW"
+        assert row.word == f"ROLL BY {opens.isoformat()}"
         assert row.action == f"ROLL BY {opens.isoformat()}"
         assert (
             "approaching the roll window (opens at 180d; review starts at 270d)"
         ) in row.reason
         markdown = render_weekly_digest_markdown(digest)
         html = render_weekly_digest_html(digest)
-        assert f"| REVIEW | ROLL BY {opens.isoformat()} |" in markdown
+        assert f"| ROLL BY {opens.isoformat()} | PUT " in markdown
         assert f"<td>ROLL BY {opens.isoformat()}</td>" in html
         assert digest.snapshot.worst_roll_action == row.action
 
@@ -635,7 +637,7 @@ class TestTheDigestCarriesTheRollPlansAction:
 
         assert digest.roll_legs[0].action is None
         assert digest.snapshot.worst_roll_action is None
-        assert "| REVIEW | \u2014 |" in render_weekly_digest_markdown(digest)
+        assert "| \u2014 | PUT " in render_weekly_digest_markdown(digest)
 
     def test_a_hold_leg_and_an_expired_leg_carry_no_action(self) -> None:
         records = [
@@ -1124,7 +1126,13 @@ class TestGoldenMarkdown:
         # the golden pins the queue section's layout (9c.4) as well.
         queue = queue_of(
             load_ips_config(_EXAMPLE_IPS_YAML),
-            rows=[row(CARRY, False, HedgeDirection.REDUCE)],
+            rows=[
+                replace(
+                    row(CARRY, False, HedgeDirection.REDUCE),
+                    # Production rows always name their band's key.
+                    band_key=CARRY_BUDGET_KEY,
+                ),
+            ],
             records=records,
             as_of=_AS_OF,
         )

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from deltadewa.analysis.breach_text import needs_word
 from deltadewa.analysis.compliance import HedgeDirection
 from deltadewa.analysis.decision_matrix import DecisionResult, DecisionVerdict
 from deltadewa.analysis.queue_items import ItemSource, Level
@@ -95,11 +96,19 @@ class TestEveryDirectionPair:
         assert item.key == CONFLICT_KEY
         assert item.level is Level.DO
         assert item.what.startswith("Decision needed")
-        assert CONVEXITY in item.what
-        assert VEGA in item.what
-        assert "more" in item.what
-        assert "less" in item.what
-        assert "amend a band" in item.how
+        assert ", yet " in item.what
+        assert {r.metric for r in item.readings} == {CONVEXITY, VEGA}
+        assert {needs_word(r) for r in item.readings} == {
+            "more hedge",
+            "less hedge",
+        }
+        assert [choice.label for choice in item.choices] == [
+            "Act on one band",
+            "Restructure the hedge",
+            "Amend a band",
+            "Accept until the next quarterly review",
+        ]
+        assert item.default
 
     def test_three_rows_in_both_directions_are_still_one_item(self) -> None:
         items = _combine(
@@ -125,13 +134,10 @@ class TestTheNamedCases:
         )
 
         assert item.what.startswith("Reduce the hedge")
-        assert CONVEXITY in item.what
-        assert CARRY in item.what
-        # Two rows, and the item says which way each goes (cold read).
-        assert item.how == (
-            "Trim at the next roll rather than sell now. Each of these "
-            "breaches wants less hedge."
-        )
+        # Two rows, and each says which way it goes (cold read).
+        assert {r.metric for r in item.readings} == {CONVEXITY, CARRY}
+        assert {needs_word(r) for r in item.readings} == {"less hedge"}
+        assert item.how == "Trim at the next roll rather than sell now."
 
     def test_the_market_verdict_supplies_the_how_for_selling(self) -> None:
         plan = SimpleNamespace(
@@ -317,8 +323,10 @@ class TestWeeks:
 
             assert item.weeks == 10
             assert item.since == _SINCE_OLD
-            assert "10th week" in item.what
-            assert "1st week" in item.what
+            assert [r.run for r in item.readings] == [
+                "10th week",
+                "new this week",
+            ]
 
     def test_a_conflict_carries_the_longest_too(self) -> None:
         runs = {
@@ -332,7 +340,7 @@ class TestWeeks:
         )
 
         assert item.weeks == 6
-        assert "6th week" in item.what
+        assert "6th week" in [r.run for r in item.readings]
 
 
 class TestStale:

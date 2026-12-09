@@ -18,12 +18,14 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
+from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY, breach_line
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import date
 
     from deltadewa.analysis.breach_escalation import BreachStanding
+    from deltadewa.analysis.breach_text import BreachReading
     from deltadewa.analysis.compliance import (
         IpsComplianceRow,
         IpsComplianceSection,
@@ -44,12 +46,15 @@ if TYPE_CHECKING:
 __all__ = [
     "ActionItem",
     "ActionQueue",
+    "Choice",
     "ItemSource",
     "Level",
     "QueueInputs",
     "QueueOutcome",
     "QueueUnavailable",
     "Where",
+    "convexity_waits_on",
+    "keys_reading",
 ]
 
 
@@ -122,6 +127,20 @@ class Where:
 
 
 @dataclass(frozen=True)
+class Choice:
+    """One thing a decision item offers, and what taking it costs.
+
+    Attributes:
+        label: The choice, as a reader would say it ("Act on one band").
+        detail: What it costs or what follows from it.
+
+    """
+
+    label: str
+    detail: str
+
+
+@dataclass(frozen=True)
 class ActionItem:
     """One thing a reader may need to do, in the words a reader needs.
 
@@ -129,8 +148,9 @@ class ActionItem:
         key: The dedup key, e.g. ``"roll:<structure>"``, ``"breach:<metric>"``.
             One item per key, and the key a run is counted under.
         level: How much it is owed.
-        what: The verdict first, as a reader would say it: "Roll PUT 5,300".
-        why: The reason, one clause or two.
+        what: The title: the verdict first, as a reader would say it ("Roll
+            PUT 5,300"). The digest's subject is the top item's.
+        why: The reason, one clause or two; for a decision, why it is one.
         by: The deadline, a program date, or ``None`` when there is none.
         since: When the condition began, when known.
         weeks: Consecutive weekly snapshots it has stood: the longest run
@@ -139,7 +159,8 @@ class ActionItem:
         unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded,
             bridged because the snapshots on both sides held the condition
             (9d.3, #548). Said beside the count; ``0`` when none were.
-        how: What doing it looks like, one sentence.
+        how: What doing it looks like, one sentence; empty when the item
+            offers :attr:`choices` instead.
         source: Where it comes from.
         where: The ``/design`` anchor id it links to (see :class:`Where`).
         stale: ``True`` when it rests on prices past the feed limit, so the
@@ -148,6 +169,10 @@ class ActionItem:
             amend or accept), which ranks it above other breaches.
         deferred: ``True`` when the operator has already decided what to do
             and by when, which ranks it below every other item of its level.
+        readings: One reading beside its policy for each breached row the
+            item covers (#593), so no surface has to take them out of prose.
+        choices: What a decision offers, each with what it costs.
+        default: What happens if nothing is chosen, or empty.
 
     """
 
@@ -165,6 +190,9 @@ class ActionItem:
     needs_decision: bool = False
     deferred: bool = False
     unrecorded_weeks: int = 0
+    readings: tuple[BreachReading, ...] = ()
+    choices: tuple[Choice, ...] = ()
+    default: str = ""
 
 
 @dataclass(frozen=True)
@@ -281,6 +309,39 @@ class ActionQueue:
         """Return the items at exactly *level*, in rank order."""
         return tuple(item for item in self.items if item.level is level)
 
+    def summary(self) -> str:
+        """Answer "does anything need doing?", as the pages do (#593).
+
+        Counts, not the top item's words: the items are listed below it. The
+        digest's subject stays :meth:`headline`, which names the top item.
+        """
+        prefix = (
+            "" if self.feed_alarm is None else f"{self.feed_alarm.headline} — "
+        )
+        doing = self.top(Level.DO)
+        looking = len(self.top(Level.LOOK))
+        look = (
+            ""
+            if not looking
+            else f"{_counted(looking, 'thing', 'things')} worth a look"
+        )
+        if doing:
+            decisions = sum(item.needs_decision for item in doing)
+            tasks = len(doing) - decisions
+            asked = [
+                _counted(count, one, many)
+                for count, one, many in (
+                    (decisions, "decision", "decisions"),
+                    (tasks, "task", "tasks"),
+                )
+                if count
+            ]
+            tail = f"; {look}" if look else ""
+            return f"{prefix}Yes: {' and '.join(asked)}{tail}."
+        if look:
+            return f"{prefix}Nothing to do; {look}."
+        return f"{prefix}No: nothing needs you."
+
     def headline(self) -> str:
         """Say the queue in one line: the digest's subject.
 
@@ -340,6 +401,10 @@ class QueueUnavailable:
         """Return the items at *level*: none, as there are none."""
         return tuple(item for item in self.items if item.level is level)
 
+    def summary(self) -> str:
+        """Answer with the headline: nothing could be counted."""
+        return self.headline()
+
     def headline(self) -> str:
         """Say the queue could not be built, with the alarm if it stands."""
         prefix = (
@@ -350,3 +415,62 @@ class QueueUnavailable:
 
 #: What a surface gets back: the queue, or why there is none.
 QueueOutcome = ActionQueue | QueueUnavailable
+
+
+def _counted(count: int, one: str, many: str) -> str:
+    """Say a count and its noun: ``"1 task"``, ``"2 tasks"``."""
+    return f"{count} {one if count == 1 else many}"
+
+
+def keys_reading(outcome: QueueOutcome, band_key: str) -> tuple[str, ...]:
+    """Return the keys of the items that carry a breach of *band_key*.
+
+    A breach can stand alone, be grouped with others or be held as accepted,
+    so a table pointing at it asks which item reads it rather than guessing
+    the item's key.
+    """
+    if not isinstance(outcome, ActionQueue):
+        return ()
+    return tuple(
+        item.key
+        for item in outcome.items
+        if any(reading.band_key == band_key for reading in item.readings)
+    )
+
+
+def convexity_waits_on(outcome: QueueOutcome) -> str | None:
+    """Say what a roll for convexity waits on: the reading and the decision.
+
+    The queue item carrying the crash-convexity shortfall, whichever shape it
+    has taken (its own breach, a decision, a conflict, an accepted line), so a
+    leg's "ROLL IF ADDING" points at the one place that decides it (#592).
+
+    Returns:
+        The sentence, or ``None`` when no item carries the shortfall.
+
+    """
+    if not isinstance(outcome, ActionQueue):
+        return None
+    for item in outcome.items:
+        for reading in item.readings:
+            if reading.band_key != CONVEXITY_FLOOR_KEY:
+                continue
+            said = breach_line(reading)
+            if item.level is Level.NOTHING:
+                return (
+                    f"You accepted the shortfall ({said}), so no leg rolls for "
+                    "it unless you choose to act."
+                )
+            if item.deferred and item.by is not None:
+                return (
+                    f"You decided to act on the shortfall ({said}) by "
+                    f"{item.by.isoformat()}."
+                )
+            if item.deferred:
+                return (
+                    f"You decided to change the band, and the shortfall "
+                    f"({said}) stands until that is done."
+                )
+            asks = "your choice in" if item.needs_decision else "the breach in"
+            return f"It waits on {asks} “{item.what}” ({said})."
+    return None

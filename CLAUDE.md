@@ -87,7 +87,10 @@ The package is layered. Put logic in the lower layers; keep the UI dumb.
   long each item has stood). `reporting/queue_inputs.py`'s `assemble_queue` is
   the **one** route to a queue: `/monitor`, `/design` and the digest all call
   it, so a new surface calls it too and never builds its own. **Nothing else
-  says "do this"**; the digest subject is the queue's headline.
+  says "do this"**; the digest subject is the queue's headline, and a
+  page's answer counts its items (9e.3). A table points at the item
+  (`queue_pointer`), never grades urgency again, and a breach is worded by
+  `analysis/breach_text.py` alone.
 - `reporting/` — console/text output.
 
 Rule of thumb: if it has a number in it, it belongs in `analysis/` or `portfolio/`

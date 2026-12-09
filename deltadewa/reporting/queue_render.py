@@ -13,8 +13,11 @@ import logging
 from html import escape
 from typing import TYPE_CHECKING
 
-from deltadewa.analysis.queue_items import ActionQueue, Level
+from deltadewa.analysis.breach_text import breach_line, needs_word
+from deltadewa.analysis.queue_items import ActionQueue, Level, Where
+from deltadewa.analysis.roll_planner import RollAction
 from deltadewa.analysis.runs import describe_weeks
+from deltadewa.analysis.vocabulary import say
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -22,12 +25,17 @@ if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import ActionItem, QueueOutcome
 
 __all__ = [
+    "CHOICES_HEADING",
     "QUIET_HEADING",
     "QUIET_SENTENCE",
+    "READING_COLUMNS",
     "item_facts",
+    "link_label",
+    "on_breach_sentence",
     "queue_html",
     "queue_markdown",
     "quiet_line",
+    "reading_cells",
 ]
 
 _logger = logging.getLogger(__name__)
@@ -53,14 +61,63 @@ _UNAVAILABLE_SENTENCE = (
 )
 
 
+#: The columns of an item's readings table, on every surface that draws one.
+READING_COLUMNS = ("Reading", "Now", "Policy", "Needs")
+CHOICES_HEADING = "Your choices"
+
+#: What a closing link says, by where it goes, so it names its destination.
+_LINKS = {
+    Where.COMPLIANCE: "See the compliance table",
+    Where.MARKET_ENVIRONMENT: "See the market environment",
+    Where.ROLL_PLAN: "Open the Roll plan",
+    Where.ROLL_STATUS: "See Roll status by tranche",
+    Where.MARKET_DATA: "Open Market data",
+    Where.HEDGE_TRIGGERS: "See the Hedge rebalance triggers",
+    Where.CONVEXITY_CLIFF: "See the Convexity cliff",
+    Where.MONETIZATION: "Open Monetization",
+    Where.TRADES: "Open the trade forms",
+    Where.REVIEW: "Open the quarterly review",
+    Where.BOOK_CHANGES: "See Book changes",
+}
+
+
+def link_label(item: ActionItem) -> str:
+    """Name where an item's link goes."""
+    if item.needs_decision:
+        return "Record your choice in the quarterly review"
+    return _LINKS[item.where]
+
+
+def reading_cells(item: ActionItem) -> list[tuple[str, str, str, str]]:
+    """Return an item's readings as table cells, one row per breach."""
+    return [
+        (
+            reading.metric + (f" ({reading.run})" if reading.run else ""),
+            reading.now,
+            reading.policy,
+            needs_word(reading),
+        )
+        for reading in item.readings
+    ]
+
+
+def reading_lines(item: ActionItem) -> list[str]:
+    """Return an item's readings as lines, for a surface with no table."""
+    return [
+        f"{breach_line(reading)}, needs {needs_word(reading)}"
+        for reading in item.readings
+    ]
+
+
 def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     """Return an item's supporting facts, one short sentence each.
 
-    The reason, the date it is due by, how long it has stood, what doing it
-    looks like, and, when it rests on old prices, the mark saying so. The
-    same facts, in the same order, on every surface.
+    The date it is due by, how long it has stood, what doing it looks like,
+    and, when it rests on old prices, the mark saying so. The reason, the
+    readings and the choices are laid out above and below them, in the same
+    order, on every surface.
     """
-    facts = [item.why]
+    facts = []
     if item.by is not None:
         facts.append(f"Due by {item.by.isoformat()}.")
     if item.weeks is not None and item.since is not None:
@@ -70,7 +127,8 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
         )
     elif item.since is not None:
         facts.append(f"Since {item.since.isoformat()}.")
-    facts.append(f"How: {item.how}")
+    if item.how:
+        facts.append(f"How: {item.how}")
     if item.stale and stale_mark is not None:
         facts.append(f"Read {stale_mark}.")
     return facts
@@ -126,6 +184,48 @@ def _unavailable_html(reason: str, notes: Sequence[str] = ()) -> str:
     )
 
 
+def _markdown_body(item: ActionItem, mark: str | None) -> list[str]:
+    """Return the lines under an item's title, in every surface's order."""
+    body = [item.why] if item.why else []
+    body += reading_lines(item)
+    body += item_facts(item, mark)
+    if item.choices:
+        body.append(f"{CHOICES_HEADING}:")
+        body += [
+            f"{number}. {choice.label}. {choice.detail}"
+            for number, choice in enumerate(item.choices, start=1)
+        ]
+    if item.default:
+        body.append(item.default)
+    return body
+
+
+def _html_body(item: ActionItem, mark: str | None) -> str:
+    """Return the same, as HTML: the readings in a table, the choices listed."""
+    parts = [f"<p>{escape(item.why)}</p>"] if item.why else []
+    if item.readings:
+        head = "".join(f"<th>{escape(c)}</th>" for c in READING_COLUMNS)
+        rows = "".join(
+            "<tr>" + "".join(f"<td>{escape(c)}</td>" for c in cells) + "</tr>"
+            for cells in reading_cells(item)
+        )
+        parts.append(f"<table><tr>{head}</tr>{rows}</table>")
+    facts = "".join(
+        f"<li>{escape(fact)}</li>" for fact in item_facts(item, mark)
+    )
+    if facts:
+        parts.append(f"<ul>{facts}</ul>")
+    if item.choices:
+        listed = "".join(
+            f"<li><strong>{escape(c.label)}.</strong> {escape(c.detail)}</li>"
+            for c in item.choices
+        )
+        parts.append(f"<p>{escape(CHOICES_HEADING)}</p><ol>{listed}</ol>")
+    if item.default:
+        parts.append(f"<p>{escape(item.default)}</p>")
+    return "".join(parts)
+
+
 def _markdown_items(outcome: QueueOutcome) -> list[str]:
     """Render the queue as markdown lines, headed "The action queue"."""
     lines = ["## The action queue", ""]
@@ -144,7 +244,7 @@ def _markdown_items(outcome: QueueOutcome) -> list[str]:
         lines += [f"**{level.value}**", ""]
         for item in items:
             lines.append(f"- **{item.what}**")
-            lines += [f"  - {fact}" for fact in item_facts(item, mark)]
+            lines += [f"  - {line}" for line in _markdown_body(item, mark)]
         lines.append("")
     quiet = outcome.quiet()
     if quiet:
@@ -171,14 +271,11 @@ def _html_items(outcome: QueueOutcome) -> str:
         if not items:
             continue
         parts.append(f"<p><strong>{escape(level.value)}</strong></p>")
-        rows = []
-        for item in items:
-            facts = "".join(
-                f"<li>{escape(fact)}</li>" for fact in item_facts(item, mark)
-            )
-            rows.append(
-                f"<li><strong>{escape(item.what)}</strong><ul>{facts}</ul></li>",
-            )
+        rows = [
+            f"<li><strong>{escape(item.what)}</strong>"
+            f"{_html_body(item, mark)}</li>"
+            for item in items
+        ]
         parts.append("<ul>\n" + "\n".join(rows) + "\n</ul>")
     quiet = outcome.quiet()
     if quiet:
@@ -211,3 +308,25 @@ def queue_html(outcome: QueueOutcome) -> str:
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("action queue: drawing it in the digest FAILED")
         return _unavailable_html(type(exc).__name__, outcome.notes)
+
+
+def on_breach_sentence(
+    legs: int,
+    *,
+    more: bool = False,
+    waits_on: str | None = None,
+) -> str:
+    """Say how many legs roll only on adding convexity, for every surface.
+
+    *waits_on* names the reading and the decision it waits for
+    (:func:`~deltadewa.analysis.queue_items.convexity_waits_on`, #592).
+    """
+    noun = "leg" if legs == 1 else "legs"
+    verb = "reads" if legs == 1 else "read"
+    extra = " more" if more else ""
+    word = say(RollAction.ON_BREACH)
+    waiting = "" if waits_on is None else f" {waits_on}"
+    return (
+        f"{legs} {noun}{extra} {verb} {word}: roll only if you add crash"
+        f" convexity.{waiting}"
+    )

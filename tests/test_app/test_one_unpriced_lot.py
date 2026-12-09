@@ -65,6 +65,7 @@ from tests.feed_fixtures import (
     write_book,
 )
 from tests.layout_helpers import collect_text, find_by_class
+from tests.queue_helpers import NO_QUEUE
 from tests.test_app.conftest import EXAMPLE_IPS
 
 if TYPE_CHECKING:
@@ -161,6 +162,7 @@ class TestTheHedgeTriggers:
             hedge_triggers._render_hedge_triggers_panel_logic(
                 portfolio=state.portfolio,
                 ips_config=_ips(state),
+                queue=lambda: NO_QUEUE,
             ),
         )
 
@@ -215,7 +217,7 @@ class TestThePanelsThatListLots:
         ("render", "lead"),
         [
             (roll_plan._render_roll_plan_panel_logic, "No roll plan for"),
-            (roll_status._render_roll_panel_logic, "No roll verdict for"),
+            (roll_status._render_roll_panel_logic, "No roll action for"),
             (
                 position_aging._render_position_aging_panel_logic,
                 "Left out of the buckets and the calendar:",
@@ -232,8 +234,18 @@ class TestThePanelsThatListLots:
     ) -> None:
         state = _state(tmp_path, priced=priced)
 
+        queued = (
+            {}
+            if render is position_aging._render_position_aging_panel_logic
+            else {"queue": lambda: NO_QUEUE}
+        )
+
         text = collect_text(
-            render(portfolio=state.portfolio, ips_config=_ips(state)),
+            render(
+                portfolio=state.portfolio,
+                ips_config=_ips(state),
+                **queued,
+            ),
         )
 
         assert lead in text

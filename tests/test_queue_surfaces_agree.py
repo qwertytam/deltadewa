@@ -170,15 +170,51 @@ class TestOneBookThreeSurfaces:
         assert _page_keys(seen.monitor) == expected
         assert _page_keys(seen.design) == expected
 
-    def test_the_digest_subject_is_the_queues_headline_on_every_surface(
+    def test_the_subject_names_the_top_item_and_pages_count_them(
+        self,
+        seen: _Seen,
+    ) -> None:
+        """#593: one line for an inbox, a counted answer for a page."""
+        assert seen.queue is not None
+
+        assert seen.subject == seen.queue.headline()
+        assert _page_headline(seen.monitor) == seen.queue.summary()
+        assert _page_headline(seen.design) == seen.queue.summary()
+
+    def test_every_surface_lays_out_the_same_readings_and_choices(
         self,
         seen: _Seen,
     ) -> None:
         assert seen.queue is not None
+        said = [
+            text
+            for item in seen.queue.items
+            for text in (
+                *(r.metric for r in item.readings),
+                *(r.now for r in item.readings),
+                *(c.label for c in item.choices),
+                *(c.detail for c in item.choices),
+                item.default,
+            )
+            if text
+        ]
+        assert said, "a referee over no breach would prove nothing"
 
-        assert seen.subject == seen.queue.headline()
-        assert _page_headline(seen.monitor) == seen.subject
-        assert _page_headline(seen.design) == seen.subject
+        for page in (seen.monitor, seen.design):
+            shown = " ".join(
+                child
+                for node in _walk(page)
+                for child in (
+                    node.children
+                    if isinstance(getattr(node, "children", None), list)
+                    else [getattr(node, "children", None)]
+                )
+                if isinstance(child, str)
+            )
+            for text in said:
+                assert text in shown, text
+        for text in said:
+            assert text in seen.digest, text
 
     def test_the_digest_body_names_every_item(self, seen: _Seen) -> None:
         assert seen.queue is not None
@@ -193,6 +229,7 @@ class TestOneBookThreeSurfaces:
         assert seen.queue is not None
         if seen.queue.top(Level.DO):
             assert seen.subject.startswith(("DO THIS", "PRICING FEED DOWN"))
+            assert "Yes: " in _page_headline(seen.monitor)
         assert "NO ACTION" not in seen.subject
 
 
@@ -305,8 +342,9 @@ class TestAFeedDown:
         assert seen.subject.startswith("PRICING FEED DOWN")
         assert _page_keys(seen.monitor) == _page_keys(seen.design)
         assert _page_keys(seen.monitor)[0] == "feed:down"
-        assert _page_headline(seen.monitor) == seen.subject
-        assert _page_headline(seen.design) == seen.subject
+        answer = _page_headline(seen.monitor)
+        assert answer.startswith("PRICING FEED DOWN")
+        assert _page_headline(seen.design) == answer
         assert seen.subject in seen.digest
 
 

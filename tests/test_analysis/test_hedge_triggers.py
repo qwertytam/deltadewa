@@ -671,9 +671,9 @@ class TestEvaluateHedgeTriggerSet:
         )
 
         assert "+7.0pp from the 90% target" in triggers.delta.reason
-        assert "monitor past 5pp, act past 10pp" in triggers.delta.reason
+        assert "inner line 5pp, outer line 10pp" in triggers.delta.reason
         assert "excellent under 1.0%" in triggers.theta.reason
-        assert "moderate past 2.0%" in triggers.gamma.reason
+        assert "inner line 2.0%" in triggers.gamma.reason
 
     def test_thresholds_come_from_the_ips(self) -> None:
         """from_ips maps every band, so none stays on a dataclass literal."""

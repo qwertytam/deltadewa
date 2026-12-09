@@ -3125,27 +3125,72 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 
 ---
 
-## Batch 9e — the cold-read bar (proposed)
+## Batch 9e — the decisions
 
-**Status: proposed, not started.** Its target is #558: the quarterly operator
-design's cold-read bar (B10) is not met. The CU-5 re-read ("Cold read (CU-5)",
-under Batch 9c) still had guessed and stuck readings, and the fixes made after
-it have not been re-read.
+**Status: 9e.3 built.** The target is #558: the quarterly operator design's
+cold-read bar (B10). A reader with no context answers the eight questions
+without guessing. Steps: 9e.1 orient, 9e.2 this note, 9e.3–9e.6 the PRs, 9e.7
+the cold re-read on four states (feed healthy, feed down, override, after a
+time roll), 9e.8 the release.
 
-The issues it covers, all about what a reader is told:
+What the orient found, so it is not re-derived:
 
-- **#583:** two urgencies for one reading.
-- **#584:** figures with no units or basis.
-- **#585:** no figures for the later expiry a time-triggered roll needs.
-- **#592:** ON BREACH does not say what the roll waits on.
-- **#593:** the action queue says each breach more than once.
-- **#594:** one date format, through one function.
+- A breach was said once per row in an item's title, again in its reasons and
+  again in its facts; the carry trim was said twice more.
+- Trigger tables graded readings the queue already grades, with their own
+  words and colours.
+- ON BREACH did not say what the roll waits on.
+- Dates and figures go through no single function.
+- Two carry percentages stand beside one budget on different denominators, and
+  a book that earns theta reads FAIL (#588, #607).
 
-Also open under #558: the dividend-yield check needs a figure published outside
-the program, so either the checklist changes or B10 is amended; and the partner
-test has not been run.
+### Decided
 
-Steps are not yet split. **9e.6 is after the roll.**
+1. **A breach is said once, and only the queue says how urgent it is**
+   (#583, #593). Grades stay where they are made; a table shows the reading,
+   its band and the queue item that acts on it. One module words a breach
+   (`analysis/breach_text.py`).
+2. **A decision is readings and choices** (#593): a title, one sentence, a
+   table (reading, now, policy, needs), each choice with what it costs, and
+   what happens if none is taken. A page's answer counts the items; the digest
+   subject names the top one.
+3. **ON BREACH reads ROLL IF ADDING** (#592) and names the reading, the
+   threshold and the decision it waits on.
+4. **Dates read "6 Dec 2026" everywhere**, through one module of reader
+   formatters, with a unit and a basis on every figure (#594, #584). A test
+   keeps new sites from going round it.
+5. **The carry budget is written against net carry**, short legs included. A
+   net theta gain spends nothing. One denominator: |underlying| × spot. Zero
+   notional is not measured (#588, #607).
+6. **`triggers.theta_cost_*` are retired**: annual theta is checked once,
+   against the carry budget.
+
+### The PRs
+
+- **9e.3** — decisions 1–3. Words only: no verdict, grade or figure moves.
+  `ActionItem` kept its `what`/`why`/`how` names and gained `readings`,
+  `choices` and `default`.
+- **9e.4** — decision 4, with #533 and #609.
+- **9e.5** — readings that disagree: #588, #607, #589, #590, #591, #578, #581,
+  #582. It also takes what 9e.3 left because a verdict would move:
+  - the rally review recheck rolls strikes up above the convexity ceiling as
+    well as below the floor (`roll_status._convexity_recheck`); the handbook's
+    condition reads as below the floor;
+  - a leg's `RollVerdict` still takes the book's convexity trigger, so the
+    weekly snapshot's worst verdict can read ROLL on a shortfall alone;
+  - for the same reason Roll status counts a short put among the legs asking
+    when only the book's shortfall graded it, where the plan and the queue ask
+    nothing of it.
+- **9e.6** — policy without code defaults (#587, with `upgrade_to_5` and
+  #543), **after the roll**. Breaking: it takes decision 6's key removal and
+  `HedgeTriggerThresholds`' defaults. Until then the theta lines are shown
+  nowhere: where the budget is above `theta_cost_acceptable_pct`, a reading
+  between the two is flagged by nothing.
+- **9e.7** — the cold re-read. **9e.8** — release 5.0.0.
+
+Also open under #558: the dividend-yield check needs a figure published
+outside the program, so either the checklist changes or B10 is amended; and
+the partner test has not been run.
 
 ---
 

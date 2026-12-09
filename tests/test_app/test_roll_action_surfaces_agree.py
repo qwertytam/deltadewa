@@ -28,6 +28,7 @@ from deltadewa.analysis.roll_status import (
     roll_window_opens,
     verdict_reason,
 )
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.app.format import action_lines
 from deltadewa.app.pages import monitor
 from deltadewa.app.pages.design.planning import roll_plan, roll_status
@@ -133,7 +134,8 @@ class TestFiveSurfacesOneStatement:
         (row,) = digest.roll_legs
         assert row.action == label
         assert digest.snapshot.worst_roll_action == label
-        assert f"| REVIEW | {label} |" in render_weekly_digest_markdown(digest)
+        assert row.word == label
+        assert f"| {label} | PUT " in render_weekly_digest_markdown(digest)
 
         # And the function they all ask.
         assert leg_action_label(status, ips_triggers=ips.triggers) == label
@@ -198,7 +200,7 @@ class TestFiveSurfacesOneStatement:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """No "HOLD" repeated beside a HOLD verdict: it would say it twice."""
+        """A quiet leg wears a dash, not "HOLD" (9c.5, B3)."""
         ips = _ips()
         _convexity(monkeypatch, 15.0)
         # 400d is outside the buffer and the spot has not moved from entry.
@@ -206,9 +208,9 @@ class TestFiveSurfacesOneStatement:
         (status,) = evaluate_roll_status(_book(quiet), ips)
 
         assert leg_action_label(status, ips_triggers=ips.triggers) is None
-        assert "decision-action" not in repr(
-            monitor._decision_row(status, ips.triggers),
-        )
+        row_text = _all_text(monitor._decision_row(status, ips.triggers))
+        assert NO_WORD in row_text
+        assert "HOLD " not in row_text
 
 
 class TestTheReasonBesideAnActionIsTheTriggerThatDecidedIt:
@@ -352,7 +354,7 @@ class TestARallyReviewAcrossTheConvexityGrid:
 
         # The roll plan.
         assert planned.action_label == (label or "HOLD")
-        # The roll status table and /monitor: the action beside the badge.
+        # The roll status table and /monitor: the action is the badge.
         table = _all_text(roll_status._roll_record_row(status, ips.triggers))
         monitor_row = _all_text(monitor._decision_row(status, ips.triggers))
         # The digest's row and the snapshot's worst leg.
@@ -368,15 +370,16 @@ class TestARallyReviewAcrossTheConvexityGrid:
 
         assert row.action == label
         assert digest.snapshot.worst_roll_action == label
-        # A trigger that could not be read is said beside the verdict (9c.6),
+        # A trigger that could not be read is said beside the word (9c.6),
         # in the digest, the status table and /monitor alike.
         unread = ", not all measured" if convexity is None else ""
-        assert row.verdict == f"{verdict}{unread}"
-        assert row.verdict in table
-        assert row.verdict in monitor_row
+        assert row.word == f"{label or NO_WORD}{unread}"
+        assert row.word in table
+        assert row.word in monitor_row
+        # #583: the verdict itself is not said as a second urgency.
+        assert f"| {row.word} | PUT " in markdown
         if label is None:
             # A verdict with no action, and every surface says why.
-            assert f"| {row.verdict} | \u2014 |" in markdown
             for text in (
                 planned.rationale,
                 table,
@@ -390,7 +393,6 @@ class TestARallyReviewAcrossTheConvexityGrid:
         else:
             assert label in table
             assert label in monitor_row
-            assert f"| {verdict} | {label} |" in markdown
             for text in (planned.rationale, table, monitor_row, row.reason):
                 assert self._CHECKED_SENTENCE not in text
 

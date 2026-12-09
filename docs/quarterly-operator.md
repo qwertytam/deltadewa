@@ -1385,6 +1385,25 @@ several things to do.
   roll asked they read "Not on their own triggers", never "No".
 - Weekly snapshots already written are not rewritten.
 
+# As built (9e.3: one breach, one urgency)
+
+#583, #592, #593. The decisions are in `docs/implementation-plan.md`, "Batch
+9e". What this changes in the design above:
+
+- **The queue alone says how urgent anything is.** Trigger and roll tables
+  show a reading, its band and the queue item that acts on it. Roll verdicts,
+  trigger statuses and price origins carry no level of their own, so the B3
+  mapping's rows for them no longer apply. A leg's one word is the roll
+  plan's action, or EXPIRED.
+- **ON BREACH reads ROLL IF ADDING**, and says what it waits on.
+- **A breach is worded once** (`analysis/breach_text.py`). A decision item
+  lays out its readings as a table, its choices and what happens if none is
+  taken.
+- **A page's answer counts the items.** The digest subject still names the top
+  one, so B1's "the digest subject is its headline" holds and the page's first
+  line is no longer that sentence.
+- **Worth a look** reads "something changed or is coming due; it can wait."
+
 # Unfiled candidate issues from 9c.1
 
 | Candidate | New? | Disposition |

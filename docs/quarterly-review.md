@@ -11,8 +11,7 @@ nothing in this checklist changes anything.
 
 - **Do this**: something needs a decision or an action, by its date where one
   is shown.
-- **Worth a look**: something changed or is coming due. No action required
-  yet.
+- **Worth a look**: something changed or is coming due. It can wait.
 - **Nothing needs you**: nothing is asking. A breach you have accepted can
   still be listed here, quietly: it is still outside its limit.
 
@@ -40,10 +39,13 @@ on.
 
 ### 3. Read "Does anything need doing?" (4 min)
 
-On `/monitor#action-queue`. Note each **Do this** item, and its date where one
-is shown. A **Do this** item with no date, such as a decision or the review
-itself, is for today. Each says why, and what doing it looks like. **(3rd
-week)** beside an item means it has now been there three weeks running.
+On `/monitor#action-queue`. The first line counts what is below it. Note each
+**Do this** item, and its date where one is shown. A **Do this** item with no
+date, such as a decision or the review itself, is for today. Each says why,
+and what doing it looks like. A breach is a small table: the reading now, the
+limit, and whether it needs more hedge or less. **Standing since** a date,
+**(3rd week)**, means it has now been there three weeks running; **new this
+week** means it started with the latest Monday email.
 
 Then read **Worth a look**: a roll with a date can be there. If an item says
 the review record cannot be read, tell the operator: until it is mended, no
@@ -66,11 +68,11 @@ A **roll** replaces an option before it loses its value as protection. On a
 roll item, **Open on /design** goes to the **Roll plan**
 (`/design#section-roll-plan`), which gives the replacement strike and what
 rolling costs. In its Action column, **ROLL NOW** and **ROLL BY** ask for a
-roll. **ON BREACH** asks for nothing on its own: the book is short of
-protection overall, which is the one decision on its breach item.
-**DELAY** means one is warranted but not worth making yet. A queue item
-headed **Review** and an option's name is a check the program could not make
-(a **REVIEW** badge in a table only says a trigger has fired). Note either.
+roll. **ROLL IF ADDING** asks for nothing on its own: the book is short of
+protection overall, so roll that option only if you decide to add protection,
+which is the one decision on its breach item. **DELAY** means one is
+warranted but not worth making yet. A queue item headed **Review** and an
+option's name is a check the program could not make. Note either.
 The plan shows a strike and cost for a spread even when no row asks.
 
 Decide, or note the date by which you will. The review does not record a roll:
@@ -78,12 +80,16 @@ after the trade, the operator records it ([RUNBOOK
 §6.1](RUNBOOK.md#61-how-to-record-a-roll-a-close-and-an-expiry-446)), and
 until then the item stays.
 
-### 6. For each "Decision needed" item, read the three choices (4 min)
+### 6. For each "Decision needed" item, read your choices (4 min)
 
-A limit has been broken for long enough that the program asks what you want to
-do about it:
+A limit has been broken for long enough, or two limits pull opposite ways, so
+the program asks what you want to do about it. The item lists **Your choices**
+with what each costs, and says what happens if you choose none:
 
 - **Act**: change the hedge. The item says which way.
+- **Restructure the hedge** (offered when limits pull opposite ways): not
+  costed here; the **Ladder composer** on the Design page prices a structure
+  against the same limits. Record it in the form as **Act**.
 - **Amend**: change the limit itself in the policy file (`ips.yaml`), with a
   written reason. This needs the operator, or someone who can deploy. It stays
   under **Do this** until the new limit is live, and asks again if the figure

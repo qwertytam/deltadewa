@@ -60,7 +60,6 @@ from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.roll_planner import (
     RollAction,
     leg_action,
-    leg_action_label,
     leg_reason,
     unplanned_note,
 )
@@ -71,8 +70,6 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.analysis.vocabulary import (
     NO_WORD,
-    VOCABULARY,
-    roll_word,
     say,
 )
 from deltadewa.app import format as fmt
@@ -83,6 +80,7 @@ from deltadewa.app.compliance import (
     verdict_stale_mark,
 )
 from deltadewa.app.ips_notice import build_no_ips_layout
+from deltadewa.app.leg_badge import leg_badge
 from deltadewa.app.legend import word_key_block
 from deltadewa.app.market_data import (
     PRICED_ON_QUESTION,
@@ -597,15 +595,6 @@ def _headline_sentence(
     )
 
 
-def _verdict_badge(record: RollStatusRecord) -> html.Span:
-    """Build a colored verdict badge for one roll status record."""
-    modifier = record.verdict.value.lower()
-    return html.Span(
-        roll_word(record),
-        className=f"verdict-badge verdict-badge--{modifier}",
-    )
-
-
 def _decision_row(
     record: RollStatusRecord,
     ips_triggers: IpsTriggers,
@@ -615,9 +604,10 @@ def _decision_row(
 ) -> html.Div:
     """Build one row of the roll status list: badge, reason, convexity band.
 
-    The plan's action follows the badge (#461): ``ROLL BY 2026-10-23`` for a
-    leg in Rule 1's review buffer, from the same call ``/design``'s roll
-    plan makes, so the verdict here and the action there are one statement.
+    The badge is the plan's action (#461): ``ROLL BY 2026-10-23`` for a leg
+    in Rule 1's review buffer, from the same call ``/design``'s roll plan
+    makes, so what is said here and there is one statement. A trigger's
+    grade is not said: it is not an urgency (#583).
 
     An expired leg (#373) gets no band bar. It was excluded from the
     convexity figure before pricing (#362), so rendering the book's band
@@ -665,20 +655,9 @@ def _decision_row(
             ],
             className="decision-band",
         )
-    action = leg_action_label(record, ips_triggers=ips_triggers)
     return html.Div(
         [
-            _verdict_badge(record),
-            *(
-                [
-                    html.Span(
-                        fmt.action_lines(action),
-                        className="decision-action",
-                    ),
-                ]
-                if action is not None
-                else []
-            ),
+            leg_badge(record, ips_triggers),
             html.Span(
                 f"{record.position.option.option_type.value} "
                 f"{record.position.option.strike_price:,.0f} — "
@@ -693,13 +672,13 @@ def _decision_row(
 
 
 def _unpriced_decisions_note(portfolio: OptionPortfolio) -> list[Component]:
-    """Say which lots have no roll verdict because nothing prices them."""
+    """Say which lots have no roll action because nothing prices them."""
     if not portfolio.unpriced_legs:
         return []
     names = name_with_days(portfolio)
     return [
         html.P(
-            f"No roll verdict for {names}: not priced. Check its roll date "
+            f"No roll action for {names}: not priced. Check its roll date "
             "by hand; Market data below says why.",
             className="env-verdict env-verdict--warn",
         ),
@@ -714,7 +693,7 @@ def _decisions_section(
     *,
     unpriced_lots: int = 0,
 ) -> html.Div:
-    """Build the DECISIONS section: roll verdicts plus monetization."""
+    """Build the DECISIONS section: each leg's roll plus monetization."""
     roll_rows = [
         _decision_row(
             record,
@@ -753,20 +732,14 @@ def _decisions_section(
     return html.Div(
         [
             html.P(
-                " ".join(
-                    f"{say(verdict)} — {word.gloss}."
-                    for verdict, word in VOCABULARY[RollVerdict].items()
-                )
-                + " An expired leg is excluded from the book's convexity.",
-                className="verdict-legend",
-            ),
-            html.P(
-                "Each position's roll verdict, the roll plan's action beside "
-                "it (ROLL NOW, ROLL BY the date the roll window opens, "
-                "or the last session before it when the market is closed "
-                "that day, DELAY, CHECKED, or ON BREACH where only the "
-                "book's convexity shortfall asks), and any monetization "
-                "already recommended by the IPS schedule at the current mark.",
+                "Each position with the roll plan's action for it (ROLL NOW, "
+                "ROLL BY the date the roll window opens, or the last session "
+                "before it when the market is closed that day, DELAY, "
+                f"CHECKED, or {say(RollAction.ON_BREACH)} where only the "
+                "book's convexity shortfall asks) or EXPIRED where it is to "
+                "be settled, and any monetization already recommended by the "
+                "IPS schedule at the current mark. The action queue says how "
+                "soon. An expired leg is excluded from the book's convexity.",
                 className="plain-language",
             ),
             html.Div(roll_rows, className="decision-list"),
@@ -1247,7 +1220,7 @@ def _answer(read: Callable[[], str]) -> str:
 
 
 def _on_breach_legs(portfolio: OptionPortfolio, ips_config: IpsConfig) -> int:
-    """Count the legs reading ON BREACH, as the Roll plan counts them."""
+    """Count the legs waiting on the breach, as the Roll plan counts them."""
     decided = (
         leg_action(record, ips_triggers=ips_config.triggers)
         for record in evaluate_roll_status(portfolio, ips_config)

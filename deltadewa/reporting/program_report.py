@@ -1213,7 +1213,6 @@ def build_ips_compliance(
                     f"{budget}% — trim position"
                     " size, or roll to a less expensive structure, to"
                     " bring theta back within budget."
-                    + ("" if remedy is None else f" {remedy}")
                 )
             ),
             remedy=remedy,

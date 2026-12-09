@@ -43,7 +43,7 @@ class TestTheBookLevelRally:
         reason = rally_reason((12.0, "PUT 4,000"), HedgeTriggerThresholds())
 
         assert reason.status is TriggerStatus.MONITOR
-        assert "10-15% review band, shown as MONITOR here" in reason.reason
+        assert "in the 10-15% review band" in reason.reason
 
     @pytest.mark.parametrize(
         ("rally", "band"),

@@ -241,7 +241,8 @@ class TestEachSource:
         (item,) = [i for i in queue.items if i.source is ItemSource.ROLL]
         assert item.level is Level.DO
         assert item.key == roll_key(None, record.position.position_id)
-        assert item.what.endswith("now (1st week)")
+        assert item.what.endswith("now")
+        assert item.weeks == 1
 
     def test_a_dated_roll_is_worth_a_look_with_its_date(self) -> None:
         record = _roll_record(RollVerdict.REVIEW, days_to_maturity=200)
@@ -675,8 +676,17 @@ class TestTheSizeOfATrim:
 
         item = _by_key(queue)[CONFLICT_KEY]
 
-        assert item.how is not None
-        assert item.how.endswith(self._SIZE)
+        # Under the choice it sizes, and nowhere else (#593).
+        assert item.how == ""
+        assert self._SIZE.rstrip(".") in item.choices[0].detail
+
+    def test_a_decision_says_what_choosing_nothing_does(self) -> None:
+        queue = _q(rows=[self._carry(), row(CONVEXITY, False, ADD)])
+
+        assert _by_key(queue)[CONFLICT_KEY].default == (
+            "If you choose nothing, the book does not change, and this stays "
+            "under Do this with its week count growing."
+        )
 
     def test_a_row_with_nothing_to_size_adds_nothing(self) -> None:
         item = _by_key(_q(rows=[row(CARRY, False, REDUCE)]))[breach_key(CARRY)]
@@ -887,7 +897,7 @@ class TestTheHeadline:
         assert queue.items[0].key == key
         assert queue.items[0].level is Level.DO
         assert queue.items[0].weeks == 4
-        assert "4th week" in queue.headline()
+        assert "4th week" in " ".join(item_facts(queue.items[0], None))
 
     def test_grouping_lots_does_not_restart_the_queue_count(self) -> None:
         """#565: the weeks recorded under a lot's own key carry to its tag."""
@@ -947,9 +957,9 @@ class TestTheHeadline:
 
         (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
         assert item.weeks == 10
-        assert "10th week" in queue.headline()
-        assert "1st week" in queue.headline()  # the new one, named as itself
-        assert queue.headline().index("10th") < queue.headline().index("1st")
+        assert "10th week" in " ".join(item_facts(item, None))
+        # Each row says its own run where they differ, oldest first.
+        assert [r.run for r in item.readings] == ["10th week", "new this week"]
 
     def test_a_missing_week_is_counted_and_said(self) -> None:
         """9d.3 (#548): a roll held on both sides of a missing digest."""
@@ -962,7 +972,6 @@ class TestTheHeadline:
         (item,) = queue.items
         assert (item.weeks, item.unrecorded_weeks) == (4, 1)
         assert item.since == _weeks_ago(3)
-        assert "4th week, 1 not recorded" in queue.headline()
         facts = item_facts(item, None)
         assert (
             f"Standing since {_weeks_ago(3)} (4th week, 1 not recorded)."
@@ -985,7 +994,7 @@ class TestTheHeadline:
 
         (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
         assert (item.weeks, item.unrecorded_weeks) == (5, 1)
-        assert "5th week, 1 not recorded" in item.what
+        assert "5th week, 1 not recorded" in [r.run for r in item.readings]
 
     def test_two_expiries_at_one_strike_keep_separate_runs(self) -> None:
         """The 9c.1 reduction: a label (type, strike) named both lots."""

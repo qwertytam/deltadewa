@@ -79,7 +79,7 @@ def app(tmp_path: Path) -> ProgramDashApp:
 
 @pytest.mark.parametrize("page", [monitor, design], ids=["monitor", "design"])
 class TestEveryPageOpensWithTheQueue:
-    def test_the_block_is_there_and_says_the_headline(
+    def test_the_block_is_there_and_says_the_answer(
         self,
         app: ProgramDashApp,
         page: Any,
@@ -88,7 +88,7 @@ class TestEveryPageOpensWithTheQueue:
 
         text = _text(_block(layout))
         assert "Does anything need doing?" in text
-        assert queue_block.build_queue(app, app.ips_config).headline() in text
+        assert queue_block.build_queue(app, app.ips_config).summary() in text
 
     def test_it_comes_before_the_panels(
         self,

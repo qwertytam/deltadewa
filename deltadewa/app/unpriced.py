@@ -77,7 +77,7 @@ def with_unpriced_note(
 
     Args:
         portfolio: The priced book.
-        lead: How the note opens, before the lots ("No roll verdict for").
+        lead: How the note opens, before the lots ("No roll action for").
         view: Builds the panel from the priced lots.
 
     Returns:

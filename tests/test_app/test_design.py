@@ -61,6 +61,7 @@ from deltadewa.analysis.position_aging import (
     SignedTotals,
     expiry_boundaries,
 )
+from deltadewa.analysis.queue_items import ActionQueue
 from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
 from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.analysis.sizing import size_hedge
@@ -88,6 +89,7 @@ from deltadewa.portfolio.book_record import BookRecord, LegRecord
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
+from tests.queue_helpers import NO_QUEUE
 from tests.state_helpers import FlatFeedState
 
 from .conftest import open_sections, wait_until_usable
@@ -1598,7 +1600,7 @@ class TestRollStatusTable:
     (see :class:`TestRollPlanPanel`).
     """
 
-    def test_all_three_trigger_reasons_appear(self, tmp_path: Path) -> None:
+    def test_the_legs_own_trigger_reasons_appear(self, tmp_path: Path) -> None:
         app = _app_with_ips(tmp_path)
         state = app.program_state
         state.add_position(
@@ -1614,14 +1616,16 @@ class TestRollStatusTable:
         panel = design._render_roll_panel_logic(
             portfolio=state.portfolio,
             ips_config=ips_config,
+            queue=lambda: NO_QUEUE,
         )
 
         text = _collect_text(panel)
         assert expected.time_trigger.reason in text
-        assert expected.convexity_trigger.reason in text
         assert expected.rally_trigger.reason in text
-        # 9c.7: the table's cost is no answer to a time trigger.
-        assert "does not answer a time trigger" in text
+        # #583: the book's convexity is checked once, under Compliance, and
+        # a cost is the roll plan's to say.
+        assert expected.convexity_trigger.reason not in text
+        assert "Est. roll-up cost" not in text
 
     def test_crash_valuation_matches_engine_on_mixed_leg_book(
         self,
@@ -1669,6 +1673,7 @@ class TestRollStatusTable:
         panel = design._render_roll_panel_logic(
             portfolio=state.portfolio,
             ips_config=ips_config,
+            queue=lambda: NO_QUEUE,
         )
         assert "traceback" not in _collect_text(panel).lower()
 
@@ -1698,6 +1703,7 @@ class TestRollStatusTable:
         panel = design._render_roll_panel_logic(
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
+            queue=lambda: NO_QUEUE,
         )
 
         assert "no positions in the book yet" in _collect_text(panel).lower()
@@ -1735,6 +1741,7 @@ class TestRollPlanPanel:
         return design._render_roll_plan_panel_logic(
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
+            queue=lambda: NO_QUEUE,
         )
 
     def test_a_lone_leg_says_what_its_figures_assume(
@@ -2635,6 +2642,7 @@ class TestHedgeTriggersPanel:
         return design._render_hedge_triggers_panel_logic(
             portfolio=app.program_state.portfolio,
             ips_config=ips_config,
+            queue=lambda: NO_QUEUE,
         )
 
     @staticmethod
@@ -2650,13 +2658,15 @@ class TestHedgeTriggersPanel:
         _add_starter_position(app.program_state)
         return app
 
-    def test_renders_all_four_triggers(self, tmp_path: Path) -> None:
+    def test_renders_every_trigger_it_owns(self, tmp_path: Path) -> None:
         text = _collect_text(self._panel(self._hedged_app(tmp_path)))
 
         assert "Net delta vs target" in text
-        assert "Expiry" in text
         assert "Theta cost" in text
         assert "Gamma drift" in text
+        assert "Rally since entry" in text
+        # #583: days to expiry are the roll panels'.
+        assert "to the nearest expiry" not in text
 
     def test_each_trigger_shows_its_reasoning(self, tmp_path: Path) -> None:
         """Same treatment as the roll table: never a bare verdict word."""
@@ -2669,8 +2679,10 @@ class TestHedgeTriggersPanel:
         assert (
             f"{ips_config.triggers.target_delta_ratio_pct:.0f}% target" in text
         )
-        assert "to the nearest expiry" in text
-        assert "of the book per year" in text
+        assert "of the book a year" in text
+        # Theta has no band of its own here: one check, one place.
+        assert "checked once, against the carry budget" in text
+        assert "acceptable under" not in text
         assert "per 1% spot move" in text
 
     def test_says_it_is_not_the_roll_planner(self, tmp_path: Path) -> None:
@@ -2693,43 +2705,50 @@ class TestHedgeTriggersPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert text.count("not measured") >= 3
+        assert text.lower().count("not measured") >= 3
         assert "no underlying quantity set" in text
 
-    def test_fired_triggers_produce_a_ranked_action_list(
+    def test_a_fired_trigger_points_at_its_queue_item(
         self,
         tmp_path: Path,
     ) -> None:
-        """A table of statuses with no "so what" is half an answer.
+        """#583: the table says no urgency; the queue's item carries it.
 
         This fixture's book is deliberately under-hedged (1,000 shares
-        against one put), so the delta and theta triggers both fire.
+        against one put), so the delta trigger is past its outer line.
         """
-        text = _collect_text(self._panel(self._hedged_app(tmp_path)))
+        app = self._hedged_app(tmp_path)
+        ips_config = app.program_state.ips_config
+        assert ips_config is not None
+        outcome = build_queue(app, ips_config)
+        assert isinstance(outcome, ActionQueue)
+        (item,) = [i for i in outcome.items if i.key == "trigger:delta"]
 
-        assert "Rebalance delta" in text
-        # The priority tag is not printed: it is not a status word (B3).
-        assert "URGENT" not in text
+        panel = design._render_hedge_triggers_panel_logic(
+            portfolio=app.program_state.portfolio,
+            ips_config=ips_config,
+            queue=lambda: outcome,
+        )
+        text = _collect_text(panel)
+
+        assert "Past its outer line" in text
+        assert f"{item.level.value}: {item.what}" in text
+        for urgency in ("URGENT", "ACTION", "Rebalance delta"):
+            assert urgency not in text
 
     def test_unread_triggers_are_not_called_inside_their_bands(
         self,
         tmp_path: Path,
     ) -> None:
-        """An empty book on no equity fires nothing and reads little.
-
-        The panel must still conclude, without claiming that the triggers
-        it could not read are inside their bands.
-        """
+        """An empty book on no equity reads little, and says so."""
         app = _app_with_ips(tmp_path)
 
         text = _collect_text(self._panel(app))
 
-        assert "none of those that could be read" in text
-        assert "each is inside its band" not in text
+        assert "Not fully checked" in text
+        assert "reading is past an outer line" not in text
 
-    def test_quiet_book_says_so_rather_than_showing_an_empty_list(
-        self,
-    ) -> None:
+    def test_quiet_book_says_so(self) -> None:
         quiet = HedgeTriggerReason("A trigger", TriggerStatus.OK, "inside")
         triggers = HedgeTriggerSet(
             delta=quiet,
@@ -2738,16 +2757,18 @@ class TestHedgeTriggersPanel:
             gamma=quiet,
             rally=quiet,
             metrics=HedgeTriggerResult(0.0, 365, 0, 0.5, 0.0, 0.0),
-            actions=[],
         )
 
         text = _collect_text(
             hedge_triggers_panel._hedge_triggers_panel_view(
                 triggers,
-            )
+                [],
+                NO_QUEUE,
+            ),
         )
 
-        assert "Triggers only: each is inside its band" in text
+        assert "No delta, gamma or rally reading is past" in text
+        assert "Not queued." in text
 
 
 class TestDeltaDriftPanel:

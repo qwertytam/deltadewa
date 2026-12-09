@@ -26,6 +26,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
+from deltadewa.analysis.breach_text import breach_reading, breach_values
 from deltadewa.analysis.queue_items import ActionQueue
 from deltadewa.analysis.queue_sources import LAPSED_WORDS
 from deltadewa.analysis.vocabulary import say
@@ -166,20 +167,28 @@ def _overrides(
 
 
 def _breaches(queue: ActionQueue) -> tuple[BreachRow, ...]:
-    """List the breaches that ask for a decision or follow one."""
+    """List the breaches that ask for a decision or follow one.
+
+    Every row of an item that asks for a decision is listed, not only the
+    rows that reached that step: the queue names them together, so the form
+    must be able to answer each of them (#593).
+    """
     rows = {row.metric: row for row in queue.compliance_rows}
+    asked = {
+        reading.metric
+        for item in queue.items
+        if item.needs_decision
+        for reading in item.readings
+    }
     return tuple(
         BreachRow(
             metric=standing.metric,
-            reading=(
-                f"{rows[standing.metric].actual} against "
-                f"{rows[standing.metric].target}"
-            ),
+            reading=breach_values(breach_reading(rows[standing.metric])),
             standing=standing,
             row=rows[standing.metric],
         )
         for standing in queue.breaches
-        if standing.needs_decision or standing.held
+        if standing.needs_decision or standing.held or standing.metric in asked
     )
 
 
