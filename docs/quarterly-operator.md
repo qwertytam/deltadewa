@@ -1112,24 +1112,28 @@ About 30 minutes, unaided, ending in the review-session confirm:
 - **Re-baseline before 9c.3** on a realistic invented book: an invented
   18-month put spread plus an invented outright put tranche, with at least six
   weekly snapshots (so "for how long" is answerable).
-- Produce three dumps: feed healthy, feed down (chain four sessions old,
-  refresh failing), and one override active.
-- **Pass, after 9c.5 and again after 9c.6:** every checklist step ANSWERED (no
-  GUESSED, no STUCK) on all three dumps, and no contradiction between surfaces.
+- Produce four dumps (`tests/cold_read.py`): feed healthy, feed down (chain
+  four sessions old, refresh failing), one override active, and the day after
+  a recorded time roll.
+- **The published yield.** Step 7 asks the reader to compare the program's
+  dividend yield with a figure published outside it, which no screen can
+  show. Each dump therefore carries `published-yield.txt`, an invented
+  published figure equal to the book's typed yield, as a person looking it up
+  would find. The reader is graded on what the program owns: finding the
+  figure shown, comparing the two, and what Confirm records.
+- **Pass, after 9c.5, 9c.6 and the B10 close-out:** every checklist step
+  ANSWERED (no GUESSED, no STUCK) on all four dumps, and no contradiction
+  between surfaces.
 
-**Partner test (after 9c.6), the continuity annex's method:**
-
-- **Setup:** a scratch copy of the host's `exports/` (so the confirm journals
-  into a copy), the three URLs, and `docs/quarterly-review.md` only. No
-  briefing. The observer is silent and answers at most one question.
-- **Pass:**
-  1. All eight steps done within 30 minutes.
-  2. The review confirm recorded.
-  3. Correct answers to four questions: what needs doing, by when, is the book
-     inside policy (and if not, since when), and what has the program cost.
-  4. No step where the partner says two surfaces disagree.
-- **Recorded:** pass or fail per step, and where they hesitated, in words.
-  Never a figure from the book.
+**The partner test is retired from B10 (2026-12-09).** It was never run with a
+partner, and the operator decided the cold reader alone is the bar. Nothing
+then tests a real first-time reader; `docs/implementation-plan.md` ("Partner
+test") says so. Its method, kept here for anyone who runs it: a scratch copy
+of the host's `exports/`, the three URLs and `docs/quarterly-review.md` only,
+no briefing, and a silent observer; pass is all eight steps in 30 minutes, the
+confirm recorded, four questions answered correctly (what needs doing, by when,
+inside policy and since when, what it has cost), and no two surfaces said to
+disagree. Record it in words, never as a figure from the book.
 
 ---
 

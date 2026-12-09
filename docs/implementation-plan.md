@@ -2815,7 +2815,8 @@ with where it came from (the reader's state, or an auditor):
    book is priced on the feed again.
 7. **Urgency that disagrees with its own text (healthy, feed down).** A
    reading past its outer line is queued **Worth a look**, while its How says
-   to rebalance. The 9e.5 trigger-table change should cover this; confirm.
+   to rebalance. **Corrected in the B10 close-out:** 9e.5 did not cover this.
+   The level is right by design; the How reads as an order.
 8. **ROLL means two things (digest, every state).** "Worst roll verdict: ROLL"
    can be a convexity shortfall, which is ROLL IF ADDING. Fix: the digest
    prints the convexity case as ROLL IF ADDING (vocabulary collision C1).
@@ -2834,9 +2835,10 @@ with where it came from (the reader's state, or an auditor):
     and "not measured" all say the same thing. Fix: one word for one state.
 13. **The clock on `/health` and on the pages (every state).** `/health`
     reads the wall clock; the pages read the program's pinned day. The
-    harness pins the day, so part of this is the harness. Part may be
-    `health_checks.py` reading wall time, which the plan already lists to
-    check. Fix: confirm, and state the reason at the site.
+    harness pins the day, so part of this is the harness. **Corrected in the
+    B10 close-out:** the stamps are product code reading `datetime.now`, not
+    `clock.py` (the cache manifest's write time, its age, and the saved book's
+    export stamp), so the harness's one pin could not cover them.
 14. **Feed down, outside its own state (Q8 guessed in three states).** Only
     the feed-down state answers "what if the feed is down". Fix: a pointer on
     the healthy pages to what the book is priced on if the feed stops.
@@ -2863,20 +2865,12 @@ are not tracked here.
 
 ### Partner test
 
-**Not yet run with a partner.** On 2026-12-04 the operator ran the setup and
-the steps themselves and reported a pass. That checks the setup, not what a
-first-time reader can do, so it is not the partner test; development carries
-on meanwhile. The method and pass criteria are the design's B10. Record the
-partner's run here, in words and never as a figure from the book:
-
-- Date:
-- All eight steps within 30 minutes (time taken):
-- Review confirm recorded:
-- Four questions answered correctly (what needs doing; by when; inside
-  policy, and since when; what it has cost):
-- No step where two surfaces were said to disagree:
-- Where they hesitated, by step:
-- Result (pass or fail):
+**Retired from B10 (2026-12-09), by the operator's decision.** It was never
+run with a partner: on 2026-12-04 the operator ran the setup and the steps
+themselves, which checks the setup and not what a first-time reader can do.
+B10 is now the cold reader alone, so nothing tests a real first-time reader.
+The method is kept in the design's history, not as a gate. If a partner does
+run it, record it here in words and never as a figure from the book.
 
 ---
 
@@ -3325,12 +3319,215 @@ What the orient found, so it is not re-derived:
   nowhere: where the budget is above `theta_cost_acceptable_pct`, a reading
   between the two is flagged by nothing.
 - **9e.7** — the cold re-read, run on `main` at 9e.5: **B10 not met**; the
-  fixes and the decision are in "Cold read (9e.7, 2026-12-09)". The partner
-  test waits. **9e.8** — release 5.0.0, not started.
+  fixes are in "Cold read (9e.7, 2026-12-09)", and what follows is decided in
+  "Batch 9e — B10 Close out Decisions". **9e.8** — release 5.0.0, not
+  started.
 
-Also open under #558: the dividend-yield check needs a figure published
-outside the program, so either the checklist changes or B10 is amended; and
-the partner test has not been run.
+The two questions left open under #558 are decided there: the harness
+supplies the dividend-yield figure, and the partner test is retired from B10.
+
+---
+
+## Batch 9e — B10 Close out Decisions
+
+**Status: decided; PR 1 in progress.** It covers everything left before 9e.8,
+done now:
+
+- the B10 fixes;
+- 9e.6;
+- the verdict moves 9e.5 left;
+- a format pass;
+- the vocabulary registry.
+
+Nothing waits for the live roll, and nothing is deferred past 5.0.0.
+
+**B10, as amended (2026-12-09):** every checklist step is ANSWERED on all four
+dumps (feed healthy, feed down, override, after a time roll), and no two
+surfaces contradict each other.
+
+- The partner test is no longer part of B10. This was the operator's
+  decision: nothing now tests a real first-time reader, and the plan says so.
+- The eight questions help diagnose, but they are not the bar.
+
+The 9e.7 read failed 8 of 32 step readings (4 stuck, 4 guessed) and found
+contradictions in every state.
+
+### Why B10 is not met
+
+| Cause | What it failed | Kind |
+| --- | --- | --- |
+| A. The yield check needs a figure from outside the program | step 7, all four states | the bar |
+| B. A grouped breach says one run for rows whose runs differ | step 4 (feed down, after a roll); a contradiction | words |
+| C. "At the next roll" names no roll and no date, and the harness typed an unrelated act-by date | a contradiction in three states | words, harness |
+| D. `/health` stamps come from the wall clock, while the pages read `clock.py` | step 1 (feed healthy); a contradiction in every state | the clock rule |
+| E. A choice's figure is not labelled as its cost | step 6 (override) | words |
+| F. Sentences that are true but read as contradictions (decision 7) | one contradiction each | words |
+| G. Words on the checklist's path have no gloss | no failed step; the reader hesitated | glossary |
+
+### Decisions
+
+1. **The bar.** B10 is the cold reader alone, as amended above.
+   - Not chosen: *keep the partner test as a release gate* (the code is not
+     blocked, but the tag would wait on a person); *release without it and
+     leave it open* (the bar stays half met, with no end date).
+
+2. **The yield check (A).** The harness gives the reader an invented
+   published yield, as a partner would look it up. The reader is then graded
+   on what the program owns: finding the figure shown, comparing the two, and
+   what Confirm records.
+   - Not chosen: *count the step answered once the reader can say where to
+     look* (grades a step the reader did not finish); *move the check to the
+     operator* (the review loses its only check of the one typed pricing
+     input); *show the published figure* (a new source with no API, and the
+     feed rule keeps the yield typed).
+
+3. **Four PRs, in order**, then the re-read and the release. Each has its own
+   gate and auditors:
+   1. **B10 fixes** (decisions 4–9): words and harness only, so no verdict
+      moves.
+   2. **9e.6 and the verdict moves** (decision 10): breaking.
+   3. **The format pass** (decision 11).
+   4. **The vocabulary registry** (decision 12).
+
+   The breaking change goes second, so the format and vocabulary passes run
+   over the final code.
+   - Not chosen: *two PRs* (the words PR would be too large to review);
+     *one PR* (a verdict move would hide among word changes).
+
+4. **The run (B).** When the rows' runs agree, the item says "both readings
+   have stood since <date>". When they differ, it names its oldest row ("the
+   oldest, <metric>, has stood since <date>"), and each row keeps its own.
+   Keys and runs are unchanged.
+   - Not chosen: *drop the item's line when the rows differ* (the queue
+     ranks by the item's age); *always give a run per row* (repeats a run
+     9e.3 says once).
+
+5. **The decision's date (C).** "At the next roll" names the roll: the leg
+   class and its roll-by date, from one function that both the headline's
+   next roll date and the queue read. The act-by help gives that date, and the
+   harness types it.
+   - Not chosen: *prefill the act-by box* (a value the operator did not type
+     would be recorded as theirs); *give the item its own due date* (changes
+     what a decision is due by).
+
+6. **The clock (D).** Every stamp a reader sees on `/health` or a page comes
+   from `clock.program_now()`: the cache manifest's write time, its age, and
+   the saved book's export stamp. In production that is the same instant, and
+   the harness's one pin then covers them. Pure TTL and file-age arithmetic
+   that never prints stays, each with a one-line reason.
+   - Not chosen: *patch more `datetime` names in the harness* (the rule
+     stays broken in product modules).
+
+7. **The contradictions in F, worded away. A choice's cost (E).**
+   - FAIL's gloss: "outside policy; once accepted, listed quietly".
+   - The realized cost names its basis: value lost between weekly marks, with
+     any trades. The empty Book changes panel says weekly marks are not
+     listed there.
+   - After Confirm: "Override cleared: the book is priced on the feed again."
+   - `/health` emits counts and no sentence, so its old-quote count has no
+     text to reword. The contradiction is the per-leg flag "quote past the
+     feed-down limit", which fires on a lot priced from the newest close,
+     while the count excludes it. The leg reads its age instead, and RUNBOOK
+     §12 says what the count counts.
+   - A trigger item's How reads "If you rebalance, …" under Worth a look
+     (9c.4's level, unchanged).
+   - The header drops the quality word (CACHED, LIVE) for the origin and the
+     age, as 9e.2 decided. The quality words stay on `/health`.
+   - A choice leads with what it costs now, then what it does.
+
+8. **Glossary (G).** The words on the checklist's path get a gloss where they
+   are shown: Keep, Leave it, not renewed, Revisit if, Decide later, marks,
+   before monetization, and not graded yet. PRICING FEED DOWN joins the word
+   key.
+
+9. **"ATTRACTIVE" beside a multiple above its band.** `false-green-auditor`
+   runs in PR 1. It is fixed there if the word is false; if not, the result
+   is recorded.
+
+10. **9e.6 and the verdict moves (PR 2, breaking).**
+    - **9e.6:** #587 (the twelve keys lose their code defaults);
+      `triggers.theta_cost_*` are retired and `HedgeTriggerThresholds`' defaults
+      removed; and #543. `upgrade_to_5` converts a 4.x `ips.yaml` once
+      (RUNBOOK §9), and is deleted once the host is converted. `upgrade_to_4`
+      goes with it.
+    - **The roll check:** "after the roll" is read on the harness's invented
+      time roll. `history-auditor` runs on the harness's copy, not on the live
+      history.
+    - **The verdict moves:**
+      - the rally review recheck rolls strikes up only below the convexity
+        floor;
+      - a leg's verdict no longer takes the book's convexity trigger, so a
+        shortfall alone reads HOLD;
+      - Roll status no longer counts a short put that only the shortfall
+        graded;
+      - the digest prints the worst leg's plan action, not "Worst roll verdict:
+        ROLL" (vocabulary collision C1).
+    - `verdict-diff-reporter` lists each move on an invented book holding each
+      case.
+    - Not chosen: *wait for the live roll.* This was the operator's decision.
+
+11. **The format pass (PR 3).**
+    - Percentage-point moves go through `format_pp`. The digest's "What
+      changed" prints them as "%" today.
+    - Instants print in `program.timezone`. Callers of `describe_stamp` pass
+      the IPS zone, and `program_report`'s fixed New York zone goes.
+    - **"days" stays calendar days by convention** (9e.2 decision 4). Every
+      surface's legend says so once. Not chosen: *"calendar days" at every
+      site* (thirteen sites, repeating the legend).
+    - **The second percent formatters** (`convexity_band`, `carry` and
+      `drawdown` display helpers) call `format_pct` for the sign and basis,
+      keeping their #493 precision. This reverses 9e.4's "left on purpose", so
+      that one function writes "%". Not chosen: *keep them as named
+      exceptions* (two routes to "%" remain).
+    - The remaining reader-facing bypasses go through `formatters/values.py`,
+      with units on the five unitless sites. `/health`'s JSON keeps machine
+      values, which is sanctioned.
+    - `tests/test_reader_formats.py` gains a strict rule: no inline "%" or
+      "days" literal beside a number outside the formatters. It starts at
+      zero.
+    - `format-auditor` runs before and after.
+
+12. **The vocabulary registry (PR 4).**
+    - Every status word prints through `say()`. The typed copies go: the
+      queue's breach words, the "Decision needed" prefix, the origin panel's
+      words, the header's quality word, and the efficiency verdict.
+    - `ACT_OVERDUE` is rendered where an act-by date has passed.
+      `UNGRADED` gets a word. Not chosen: *delete `ACT_OVERDUE`* (the registry
+      would then not name a state the queue has).
+    - **Collisions fixed:** LOST gets a second word for trades with no mark;
+      ACTING and AMENDING get distinct words; `/health`'s UNAVAILABLE chain
+      uses the feed alarm's word; "cached readings" in the decision matrix
+      reads "old readings".
+    - **Accepted, with the reason recorded:** "live book", Yes / Not yet,
+      "Action", and "checked". Context tells each pair apart, and renaming
+      them moves no reading. Not chosen: *fix all eleven collisions* (churns
+      words a reader did not stop on).
+    - **Synonyms: one word each.** "not measured" for a lot or a history
+      nothing measures; "N sessions old" for a price's age; "not fully
+      checked" for a missing reading; "outside policy" as FAIL's gloss,
+      everywhere; FAIL for "over budget". The digest subject stays upper case,
+      as an email subject. The two spread thresholds keep two glossed words.
+    - The digest glossary gains the verdict and market words it prints.
+      `/health`'s status words are glossed in RUNBOOK §12, its reader.
+    - `vocabulary-auditor` runs before and after.
+
+13. **The re-read, then the release.** The 9e.7 method runs on all four
+    states, against the amended B10. If it is met, 9e.8 tags 5.0.0. If not,
+    the fixes are listed and the release waits.
+
+### Checks per PR
+
+- **All four PRs:** the gate, `dash-smoke-runner`, a CHANGELOG entry, and a
+  field test in the PR body.
+- **PR 1:** `false-green-auditor`, `vocabulary-auditor` on the changed words,
+  `agreement-auditor` on the roll date's source, and `verdict-diff-reporter`
+  showing nothing moved.
+- **PR 2:** `consumer-tracer` before each removal; `boot-wiring-checker`;
+  `policy-leak-checker`; `verdict-diff-reporter`; `golden-diff-reporter`;
+  `ips_config --check` on both shipped files; `history-auditor` on the
+  harness's rolled copy; `runbook-auditor` on §9.
+- **PR 3:** `format-auditor` and `golden-diff-reporter`.
+- **PR 4:** `vocabulary-auditor`.
 
 ---
 
