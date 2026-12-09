@@ -515,8 +515,6 @@ class ScenariosMixin:
             self.portfolio.positions,
             valuation_date=self.portfolio.valuation_date,
         )
-        underlying_quantity = self.portfolio.underlying_quantity
-
         if baseline_value is None:
             baseline_value = sum(pos.position_value() for pos in positions)
 
@@ -593,12 +591,12 @@ class ScenariosMixin:
                     )
 
                 if metric == "net_delta":
-                    total += underlying_quantity
+                    total += self.portfolio.underlying_quantity
                 elif metric == "pnl":
-                    underlying_pnl = (
-                        spot - state.spot_price
-                    ) * underlying_quantity
-                    total = (total - baseline_value) + underlying_pnl
+                    total = (total - baseline_value) + (
+                        (spot - state.spot_price)
+                        * self.portfolio.underlying_quantity
+                    )
                 elif metric == "value":
                     # #329: STRESS_METRICS["value"]'s label says "incl.
                     # underlying" -- without this, this heatmap's "value"
@@ -607,7 +605,7 @@ class ScenariosMixin:
                     # scenario_grid's BatchPricer-backed "value", which
                     # both already include it), making that label false
                     # for this heatmap specifically.
-                    total += underlying_quantity * spot
+                    total += self.portfolio.underlying_quantity * spot
 
                 results.append(
                     {
