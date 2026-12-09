@@ -470,6 +470,7 @@ def create_app(
             return build_no_policy_chrome()
         return build_chrome(
             ledger,
+            state.program_timezone,
             newer_session=newer_cached_session(
                 market_data,
                 ips_config,

@@ -50,7 +50,7 @@ from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     ConvexityGrade,
     display_matching,
-    display_places,
+    matching_places,
 )
 from deltadewa.analysis.roll_status import (
     TRIGGER_PRECEDENCE,
@@ -724,7 +724,7 @@ def _delay_rationale(
     nearer = format_pp(
         nearer_pct,
         of="OTM",
-        places=display_places(nearer_pct, lambda value: value > 0.0),
+        places=matching_places(nearer_pct, lambda value: value > 0.0),
         signed=False,
     )
     window = ips_triggers.roll_at_months_remaining

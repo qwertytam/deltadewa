@@ -36,12 +36,12 @@ from typing import TYPE_CHECKING, Final
 
 from dash import dcc, html
 
-from deltadewa.clock import describe_stamp, program_now
+from deltadewa.clock import describe_stamp
 from deltadewa.formatters.values import format_date
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import date, datetime
+    from datetime import date, datetime, tzinfo
 
     from dash.development.base_component import Component
 
@@ -128,7 +128,7 @@ def build_page_nav(
     )
 
 
-def priced_notice(read_at: datetime) -> str:
+def priced_notice(read_at: datetime, zone: tzinfo) -> str:
     """Say when the prices were read, and that a reload does not re-read them.
 
     The app reads the feed **once, at start** (9b, D1-B): a page reload
@@ -136,7 +136,7 @@ def priced_notice(read_at: datetime) -> str:
     the refresh) reads new ones. A viewer who reloads expecting fresh prices
     must be told they will not get them, on every page that shows a price.
     """
-    read = describe_stamp(read_at, program_now().tzinfo)
+    read = describe_stamp(read_at, zone)
     return (
         f"Prices read at {read}. The app reads new prices "
         "only when it restarts (nightly, after the refresh); refreshing this "
@@ -153,7 +153,7 @@ def newer_close_notice(session: date) -> str:
     )
 
 
-def _market_stamp(ledger: ProvenanceLedger) -> str | None:
+def _market_stamp(ledger: ProvenanceLedger, zone: tzinfo) -> str | None:
     """Return the market readings' quiet as-of line, while they are current."""
     if ledger.market_readings_note is not None:
         return None
@@ -165,7 +165,7 @@ def _market_stamp(ledger: ProvenanceLedger) -> str | None:
     # from and how old, not a grade: the quality word is /health's.
     line = (
         "Market readings as of "
-        f"{describe_stamp(ledger.market_data_as_of, program_now().tzinfo)}"
+        f"{describe_stamp(ledger.market_data_as_of, zone)}"
     )
     # #368: as_of is the *oldest* series' observation date. Naming when the
     # pipeline last ran, and which series lags, tells a normal lag apart
@@ -174,10 +174,7 @@ def _market_stamp(ledger: ProvenanceLedger) -> str | None:
         ledger.market_data_fetched_at is not None
         and ledger.oldest_series is not None
     ):
-        refreshed = describe_stamp(
-            ledger.market_data_fetched_at,
-            program_now().tzinfo,
-        )
+        refreshed = describe_stamp(ledger.market_data_fetched_at, zone)
         return (
             f"{line} (refreshed {refreshed} · oldest series: "
             f"{ledger.oldest_series})."
@@ -202,6 +199,7 @@ def build_no_policy_chrome() -> html.Div:
 
 def build_chrome(
     ledger: ProvenanceLedger,
+    zone: tzinfo,
     *,
     newer_session: date | None = None,
 ) -> html.Div:
@@ -210,6 +208,8 @@ def build_chrome(
     Args:
         ledger: The provenance ledger for this request — see
             ``analysis.provenance.build_provenance_ledger``.
+        zone: The program's timezone (``ips.program.timezone``), which every
+            instant in the header is shown in.
         newer_session: A cached close newer than the priced one, or ``None``.
 
     Returns:
@@ -232,7 +232,7 @@ def build_chrome(
     if ledger.priced and ledger.priced_at is not None:
         children.append(
             html.Div(
-                priced_notice(ledger.priced_at),
+                priced_notice(ledger.priced_at, zone),
                 className="chrome-priced",
             ),
         )
@@ -265,7 +265,7 @@ def build_chrome(
     if ledger.market_readings_note is not None:
         children.append(_warning(ledger.market_readings_note, "market"))
     else:
-        stamp = _market_stamp(ledger)
+        stamp = _market_stamp(ledger, zone)
         if stamp is not None:
             children.append(html.Div(stamp, className="chrome-priced"))
     if ledger.dividend is not None and ledger.dividend.due:

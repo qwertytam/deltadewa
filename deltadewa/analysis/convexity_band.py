@@ -55,7 +55,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.formatters.values import EDGE_MAX_PLACES, format_band_edge
+from deltadewa.formatters.values import (
+    EDGE_MAX_PLACES,
+    format_band_edge,
+    format_number,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -177,31 +181,16 @@ def matching_places(
     classify: Callable[[float], object],
     *,
     places: int = 1,
-) -> int | None:
+) -> int:
     """Return the fewest decimals at which *value* is judged as the raw one.
 
-    From *places* up to :data:`EDGE_MAX_PLACES`; ``None`` if rounding still
-    changes what *classify* says even then.
+    From *places* up to :data:`EDGE_MAX_PLACES`. If rounding still changes
+    what *classify* says at that many, the number prints at its fullest.
     """
     for digits in range(places, EDGE_MAX_PLACES + 1):
-        if classify(float(f"{value:.{digits}f}")) == classify(value):
+        if classify(float(round(value, digits))) == classify(value):
             return digits
-    return None
-
-
-def display_places(
-    value: float,
-    classify: Callable[[float], object],
-    *,
-    places: int = 1,
-) -> int:
-    """Return the decimals to print *value* with, for a unit-bearing formatter.
-
-    :func:`matching_places`, and :data:`EDGE_MAX_PLACES` where no rounding
-    keeps the judgement (the number then prints at its fullest).
-    """
-    found = matching_places(value, classify, places=places)
-    return EDGE_MAX_PLACES if found is None else found
+    return EDGE_MAX_PLACES
 
 
 def display_matching(
@@ -225,14 +214,14 @@ def display_matching(
         signed: Print a leading ``+`` on a positive reading.
 
     Returns:
-        The number as text, with no unit. If four decimals still round across
-        the decision, the shortest text that round-trips the value.
+        The number as text, with no unit.
 
     """
-    found = matching_places(value, classify, places=places)
-    if found is None:
-        return f"{value:{'+' if signed else ''}}"
-    return f"{value:{'+' if signed else ''}.{found}f}"
+    return format_number(
+        value,
+        places=matching_places(value, classify, places=places),
+        signed=signed,
+    )
 
 
 def display_graded(

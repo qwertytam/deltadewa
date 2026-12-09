@@ -184,7 +184,7 @@ _DATE_FIELDS: Final[dict[_Key, str]] = {
 #: Numeric format specs outside the formatters, per file. Lower it, never
 #: raise it: a new figure goes through ``formatters/values.py``.
 _NUMERIC_SPECS: Final[dict[str, int]] = {
-    "analysis/convexity_band.py": 5,
+    "analysis/convexity_band.py": 4,
     "analysis/hedge_triggers.py": 17,
     "analysis/summary.py": 26,
     "app/pages/design/planning/ladder_composer.py": 1,

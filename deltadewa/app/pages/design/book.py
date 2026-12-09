@@ -59,6 +59,7 @@ from deltadewa.state import ConfirmationRequiredError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from datetime import tzinfo
 
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.portfolio.book_record import LegRecord
@@ -438,7 +439,10 @@ def _import_picker_field(state: ProgramState) -> html.Div:
     """Build the server-file picker; uploading works even if listing fails."""
     unlisted: list[dict[str, str]] = []
     options, notice = safe_value(
-        lambda: _import_picker_options(state.list_import_candidates()),
+        lambda: _import_picker_options(
+            state.list_import_candidates(),
+            state.program_timezone,
+        ),
         unlisted,
         failed=(
             "The files on the server could not be listed. Uploading one "
@@ -783,6 +787,7 @@ def _export_logic(
 
 def _import_picker_options(
     candidates: Sequence[ImportCandidate],
+    zone: tzinfo,
 ) -> list[dict[str, str]]:
     """Format :meth:`ProgramState.list_import_candidates` for a Dropdown.
 
@@ -793,7 +798,7 @@ def _import_picker_options(
         {
             "label": (
                 f"{candidate.path.name} — modified "
-                f"{describe_stamp(candidate.modified_at, program_now().tzinfo)}"
+                f"{describe_stamp(candidate.modified_at, zone)}"
             ),
             "value": str(candidate.path),
         }

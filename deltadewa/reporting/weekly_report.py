@@ -186,6 +186,7 @@ from deltadewa.state import ProgramState
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from datetime import tzinfo
 
     from deltadewa.analysis.history_health import HistoryHealth
     from deltadewa.analysis.queue_items import QueueOutcome
@@ -1245,7 +1246,7 @@ def _write_snapshot(export_dir: Path, snapshot: WeeklySnapshot) -> Path:
 _BACKUP_HEARTBEAT_STATUS_FILENAME: Final[str] = ".backup-heartbeat-status.json"
 
 
-def _said_failure_stamp(failed_at: str) -> str:
+def _said_failure_stamp(failed_at: str, zone: tzinfo) -> str:
     """Say the backup script's UTC stamp in the program's zone.
 
     A stamp that will not parse is quoted as written: it is evidence.
@@ -1256,10 +1257,13 @@ def _said_failure_stamp(failed_at: str) -> str:
         return failed_at
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
-    return describe_stamp(parsed, program_now().tzinfo)
+    return describe_stamp(parsed, zone)
 
 
-def _read_backup_heartbeat_warning(export_dir: Path) -> str | None:
+def _read_backup_heartbeat_warning(
+    export_dir: Path,
+    zone: tzinfo,
+) -> str | None:
     """Surface ``ops/backup-exports.sh``'s last heartbeat failure (#252).
 
     That script runs as root, outside this app's Python environment
@@ -1295,7 +1299,7 @@ def _read_backup_heartbeat_warning(export_dir: Path) -> str | None:
         return None
     return (
         "Offsite backup heartbeat ping failed as of "
-        f"{_said_failure_stamp(str(failed_at))} (see "
+        f"{_said_failure_stamp(str(failed_at), zone)} (see "
         "ops/backup-exports.sh, RUNBOOK.md §13) — the nightly exports/ "
         "backup itself may still be fine; only the dead-man's-switch "
         "ping did not go through."
@@ -1553,7 +1557,10 @@ def build_and_render(
         worst_rally_pct=worst_rally[0] if worst_rally is not None else None,
         history=history,
         as_of=as_of,
-        backup_heartbeat_warning=_read_backup_heartbeat_warning(export_dir),
+        backup_heartbeat_warning=_read_backup_heartbeat_warning(
+            export_dir,
+            ips_config.program.timezone,
+        ),
         realized=_realized_section(
             state,
             mark_outcome,
@@ -1659,7 +1666,10 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
     )
     if mark_outcome is not None:
         facts.append(f"Position history: {mark_outcome.message}.")
-    backup = _read_backup_heartbeat_warning(export_dir)
+    backup = _read_backup_heartbeat_warning(
+        export_dir,
+        ips_config.program.timezone,
+    )
     if backup is not None:
         facts.append(backup)
     footer = _footer_facts(glossary=False)

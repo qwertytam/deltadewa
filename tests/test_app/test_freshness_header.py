@@ -49,7 +49,7 @@ _HEALTHY = BookRecord(
 
 
 def _chrome(ledger: ProvenanceLedger, **kwargs: object) -> Component:
-    return build_chrome(ledger, **kwargs)  # type: ignore[arg-type]
+    return build_chrome(ledger, _NEW_YORK, **kwargs)  # type: ignore[arg-type]
 
 
 def _lines(chrome: Component) -> list[tuple[str, str]]:

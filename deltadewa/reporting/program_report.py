@@ -14,7 +14,6 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from html import escape
 from typing import TYPE_CHECKING, Any, Final
-from zoneinfo import ZoneInfo
 
 from deltadewa.analysis.carry import (
     NO_NOTIONAL,
@@ -106,9 +105,6 @@ if TYPE_CHECKING:
     from deltadewa.ips_config import IpsConfig, IpsVega
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.history import PositionHistory
-
-#: The exchange's zone: the release rule a priced close is explained by.
-_NEW_YORK: Final[ZoneInfo] = ZoneInfo("America/New_York")
 
 #: ``date.weekday()`` of a Saturday; this and Sunday's are the weekend.
 _SATURDAY: Final = 5
@@ -797,7 +793,11 @@ def build_program_report(  # pylint: disable=too-many-arguments
         sufficiency_pct=vega_sufficiency_pct,
         ips_vega=ips_config.vega,
     )
-    market_context = _build_market_context(market_env, provenance_ledger)
+    market_context = _build_market_context(
+        market_env,
+        provenance_ledger,
+        ips_config.program.timezone,
+    )
     ips_compliance = build_ips_compliance(cost, protection, vega, crash_loss)
     decision = _build_decision(
         ips_config=ips_config,
@@ -1074,6 +1074,7 @@ def build_vega_section(
 def _build_market_context(
     market_env: MarketEnvironment,
     provenance_ledger: ProvenanceLedger,
+    zone: datetime.tzinfo,
 ) -> MarketContextSection:
     """Build the MarketContextSection from a MarketEnvironment.
 
@@ -1100,13 +1101,14 @@ def _build_market_context(
         freshness=provenance_ledger.freshness_sentence,
         priced_session=provenance_ledger.priced_session,
         skew_lookback_days=market_env.skew_lookback_days,
-        input_lines=_input_lines(provenance_ledger),
+        input_lines=_input_lines(provenance_ledger, zone),
     )
 
 
 def _priced_close_line(
     session: datetime.date,
     priced_at: datetime.datetime,
+    zone: datetime.tzinfo,
 ) -> str:
     """Name the close the book was priced on, and why it is not a later one.
 
@@ -1119,6 +1121,8 @@ def _priced_close_line(
     Args:
         session: The session of the close priced on.
         priced_at: When the process read the feed (aware).
+        zone: The program's timezone: the day the run is on, and so whether
+            it is a weekend day or a market holiday, is its day.
 
     Returns:
         One or two sentences.
@@ -1131,7 +1135,7 @@ def _priced_close_line(
             f"{plain} It is {describe_sessions_behind(behind)} the newest "
             "close the source had released: check the refresh log."
         )
-    run_day = priced_at.astimezone(_NEW_YORK).date()
+    run_day = priced_at.astimezone(zone).date()
     last_session = previous_trading_day(run_day)
     if is_trading_day(run_day) or session >= last_session:
         return plain
@@ -1148,7 +1152,10 @@ def _priced_close_line(
     )
 
 
-def _input_lines(ledger: ProvenanceLedger) -> tuple[str, ...]:
+def _input_lines(
+    ledger: ProvenanceLedger,
+    zone: datetime.tzinfo,
+) -> tuple[str, ...]:
     """Say what else a reader must know about what priced the book.
 
     The digest is its own fresh process, so "priced on the <close>" is
@@ -1160,7 +1167,11 @@ def _input_lines(ledger: ProvenanceLedger) -> tuple[str, ...]:
     lines: list[str] = []
     if ledger.priced_at is not None and ledger.priced_session is not None:
         lines.append(
-            _priced_close_line(ledger.priced_session, ledger.priced_at),
+            _priced_close_line(
+                ledger.priced_session,
+                ledger.priced_at,
+                zone,
+            ),
         )
     lines.extend(note.sentence() for note in ledger.overrides)
     lines.extend(ledger.unmeasured)

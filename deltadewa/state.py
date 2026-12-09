@@ -147,7 +147,11 @@ from deltadewa.analysis.pricing_resolution import (
 )
 from deltadewa.analysis.quarterly_review import review_by
 from deltadewa.analysis.vol_source import ChainVolSource
-from deltadewa.clock import program_now, program_trading_date
+from deltadewa.clock import (
+    DEFAULT_PROGRAM_TIMEZONE,
+    program_now,
+    program_trading_date,
+)
 from deltadewa.formatters.values import format_date, format_number
 from deltadewa.history_store import HISTORY_DIRNAME, HistoryStore
 from deltadewa.ips_config import IpsConfigError, load_ips_config
@@ -1053,6 +1057,15 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             return None, f"{type(exc).__name__}: {exc}"
 
     # ── Position history (#313) ─────────────────────────────────────────
+
+    @property
+    def program_timezone(self) -> ZoneInfo:
+        """The program's zone: the IPS's, or the exchange's with no IPS.
+
+        What every instant a reader sees is shown in, so a surface asks the
+        state rather than reaching for a module default.
+        """
+        return self._timezone() or DEFAULT_PROGRAM_TIMEZONE
 
     def _timezone(self) -> ZoneInfo | None:
         if self._ips_config is None:

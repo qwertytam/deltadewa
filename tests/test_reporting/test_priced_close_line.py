@@ -7,8 +7,11 @@ are public market holidays and ordinary weeks.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 from deltadewa.reporting.program_report import _priced_close_line
+
+_NEW_YORK = ZoneInfo("America/New_York")
 
 
 def _digest_run(day: date) -> datetime:
@@ -19,7 +22,7 @@ def _digest_run(day: date) -> datetime:
 class TestTheMondayDigest:
     def test_an_ordinary_monday_names_friday_and_adds_nothing(self) -> None:
         line = _priced_close_line(
-            date(2027, 2, 5), _digest_run(date(2027, 2, 8))
+            date(2027, 2, 5), _digest_run(date(2027, 2, 8)), _NEW_YORK
         )
 
         assert line == (
@@ -30,8 +33,7 @@ class TestTheMondayDigest:
         self,
     ) -> None:
         line = _priced_close_line(
-            date(2027, 1, 14),
-            _digest_run(date(2027, 1, 18)),
+            date(2027, 1, 14), _digest_run(date(2027, 1, 18)), _NEW_YORK
         )
 
         assert line == (
@@ -42,8 +44,7 @@ class TestTheMondayDigest:
 
     def test_the_tuesday_after_names_friday_plainly(self) -> None:
         line = _priced_close_line(
-            date(2027, 1, 15),
-            _digest_run(date(2027, 1, 19)),
+            date(2027, 1, 15), _digest_run(date(2027, 1, 19)), _NEW_YORK
         )
 
         assert line == (
@@ -55,16 +56,14 @@ class TestTheMondayDigest:
     ) -> None:
         """The index close can hold Friday's on the Monday holiday."""
         line = _priced_close_line(
-            date(2027, 1, 15),
-            _digest_run(date(2027, 1, 18)),
+            date(2027, 1, 15), _digest_run(date(2027, 1, 18)), _NEW_YORK
         )
 
         assert "holiday" not in line
 
     def test_a_weekend_run_is_not_called_a_holiday(self) -> None:
         line = _priced_close_line(
-            date(2027, 2, 4),
-            _digest_run(date(2027, 2, 7)),
+            date(2027, 2, 4), _digest_run(date(2027, 2, 7)), _NEW_YORK
         )
 
         assert line.startswith("Sunday 7 Feb 2027 is a weekend day, so")
@@ -75,7 +74,7 @@ class TestALateOrFailedRefresh:
         self,
     ) -> None:
         line = _priced_close_line(
-            date(2027, 2, 4), _digest_run(date(2027, 2, 8))
+            date(2027, 2, 4), _digest_run(date(2027, 2, 8)), _NEW_YORK
         )
 
         assert line == (
@@ -86,8 +85,7 @@ class TestALateOrFailedRefresh:
 
     def test_behind_on_a_holiday_is_reported_as_behind(self) -> None:
         line = _priced_close_line(
-            date(2027, 1, 12),
-            _digest_run(date(2027, 1, 18)),
+            date(2027, 1, 12), _digest_run(date(2027, 1, 18)), _NEW_YORK
         )
 
         assert "2 sessions behind" in line

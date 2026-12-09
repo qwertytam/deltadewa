@@ -118,7 +118,7 @@ def is_date_only(stamp: dt) -> bool:
     return stamp.time() == dt.min.time() and (offset is None or not offset)
 
 
-def describe_stamp(stamp: dt, tz: tzinfo | None = None) -> str:
+def describe_stamp(stamp: dt, tz: tzinfo) -> str:
     """Return *stamp* as a reader sees it: a date, or an instant with zone.
 
     A date-only value is its date and nothing else. A real instant is shown
@@ -128,8 +128,9 @@ def describe_stamp(stamp: dt, tz: tzinfo | None = None) -> str:
 
     Args:
         stamp: An observation date or an instant.
-        tz: The program's timezone. Defaults to
-            :data:`DEFAULT_PROGRAM_TIMEZONE`.
+        tz: The program's timezone (``ips.program.timezone``), which the
+            caller says: there is no default, so a surface cannot show an
+            instant in a zone the program did not choose.
 
     Returns:
         ``"21 Aug 2026"`` or ``"22 Aug 2026, 09:14 EDT"``.
@@ -139,7 +140,7 @@ def describe_stamp(stamp: dt, tz: tzinfo | None = None) -> str:
         return format_date(stamp)
     if stamp.tzinfo is None:
         return f"{format_date(stamp)}, {stamp:%H:%M}"
-    local = stamp.astimezone(tz if tz is not None else DEFAULT_PROGRAM_TIMEZONE)
+    local = stamp.astimezone(tz)
     return f"{format_date(local)}, {local:%H:%M %Z}"
 
 

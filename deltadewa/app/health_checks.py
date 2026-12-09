@@ -162,6 +162,7 @@ from deltadewa.marketdata import read_cache_manifest
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from datetime import tzinfo
     from pathlib import Path
 
     from deltadewa.state import ProgramState
@@ -270,6 +271,7 @@ def check_state_file_undisturbed(state: ProgramState) -> CheckResult:
     the CLI importer writes with ``confirm=True`` by design.
     """
     disturbed = state.external_write_detected()
+    zone = state.program_timezone
     detail = (
         "state file matches what this worker last loaded or saved"
         if not disturbed
@@ -277,7 +279,7 @@ def check_state_file_undisturbed(state: ProgramState) -> CheckResult:
             f"{state.state_path} has changed since this worker last read "
             "it (this worker's own last known write: "
             f"written by {state.written_by}, "
-            f"loaded {_said_stamp(state.loaded_at or 'never')}) — this "
+            f"loaded {_said_stamp(state.loaded_at or 'never', zone)}) — this "
             "worker has not reloaded; a restart is required to pick up "
             "whatever wrote it"
         )
@@ -338,7 +340,10 @@ def check_cache_dir_writable(cache_dir: Path) -> CheckResult:
     )
 
 
-def check_cache_manifest_matches(cache_dir: Path) -> CheckResult:
+def check_cache_manifest_matches(
+    cache_dir: Path,
+    zone: tzinfo,
+) -> CheckResult:
     """#377/#378: confirm the refresh job's manifest matches this resolution.
 
     One small file read plus one ``Path.exists()`` — no fetch, no
@@ -379,7 +384,7 @@ def check_cache_manifest_matches(cache_dir: Path) -> CheckResult:
     if matches:
         detail = (
             "refresh manifest matches this app's resolved cache_dir "
-            f"(written {_said_stamp(manifest.written_at)}"
+            f"(written {_said_stamp(manifest.written_at, zone)}"
             f"{_age_suffix(manifest.written_at)})"
         )
     else:
@@ -407,7 +412,7 @@ def check_cache_manifest_matches(cache_dir: Path) -> CheckResult:
     )
 
 
-def _said_stamp(written_at: str) -> str:
+def _said_stamp(written_at: str, zone: tzinfo) -> str:
     """Say a manifest's ``written_at`` as a reader reads an instant.
 
     A stamp that will not parse is quoted as written: it is evidence.
@@ -418,7 +423,7 @@ def _said_stamp(written_at: str) -> str:
         return written_at
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
-    return describe_stamp(parsed, program_now().tzinfo)
+    return describe_stamp(parsed, zone)
 
 
 def _age_suffix(written_at: str) -> str:
@@ -466,7 +471,7 @@ def run_checks(
         check_state_persisted(state),
         check_state_file_undisturbed(state),
         check_cache_dir_writable(cache_dir),
-        check_cache_manifest_matches(cache_dir),
+        check_cache_manifest_matches(cache_dir, state.program_timezone),
     )
 
 
