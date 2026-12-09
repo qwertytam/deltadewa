@@ -29,9 +29,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.pricing_resolution import OverrideKind
-from deltadewa.formatters.values import format_index, format_number, format_pct
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_index,
+    format_number,
+    format_pct,
+)
 from deltadewa.portfolio.book_record import (
     MAX_OVERRIDE_REASON,
     MAX_OVERRIDE_VOLATILITY,

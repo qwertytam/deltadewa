@@ -50,7 +50,6 @@ from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     ConvexityGrade,
     display_matching,
-    format_band_edge,
 )
 from deltadewa.analysis.roll_status import (
     TRIGGER_PRECEDENCE,
@@ -78,7 +77,12 @@ from deltadewa.analysis.roll_target import (
 from deltadewa.analysis.runs import roll_key
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
-from deltadewa.formatters.values import format_count, format_date, format_index
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_count,
+    format_date,
+    format_index,
+)
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 from deltadewa.marketdata.releases import previous_trading_day
 from deltadewa.portfolio.position import OptionPosition

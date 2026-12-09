@@ -51,10 +51,11 @@ band reading for a reader: crash convexity, and vega sufficiency since #469.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
+
+from deltadewa.formatters.values import EDGE_MAX_PLACES, format_band_edge
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -65,7 +66,6 @@ if TYPE_CHECKING:
 # four decimal places, so 1e-6 float noise from a percent round trip is not a
 # different depth, while -24.9999 is.
 _DEPTH_PLACES: Final[int] = 4
-_EDGE_MAX_PLACES: Final[int] = 4
 
 _UNMEASURED_TEXT: Final[str] = "—"
 """What a surface prints for a reading it could not take (an em dash)."""
@@ -122,30 +122,6 @@ def format_depth(depth_pct: float, *, signed: bool = False) -> str:
     label so a depth cannot read differently beside the grade it belongs to.
     """
     return f"{depth_pct:+g}" if signed else f"{depth_pct:g}"
-
-
-def format_band_edge(value: float, *, min_places: int = 0) -> str:
-    """Format a band edge without rounding it away.
-
-    Shows at least *min_places* decimals and as many more (up to four) as it
-    takes to represent *value* exactly: a 10.0 floor is "10" (or "10.0" with
-    ``min_places=1``), a 10.5 floor is "10.5", and a 10.04 floor is "10.04",
-    where ``:.1f`` would have printed it as the 10.0 it is not. A band edge
-    printed wrong is the same defect as a reading printed wrong.
-
-    Args:
-        value: The edge, in percent.
-        min_places: The fewest decimals to show.
-
-    Returns:
-        The number as text, with no percent sign.
-
-    """
-    for places in range(min_places, _EDGE_MAX_PLACES + 1):
-        text = f"{value:.{places}f}"
-        if math.isclose(float(text), value, rel_tol=0.0, abs_tol=1e-12):
-            return text
-    return f"{value:.{_EDGE_MAX_PLACES}f}"
 
 
 class ConvexityGrade(StrEnum):
@@ -222,7 +198,7 @@ def display_matching(
 
     """
     sign = "+" if signed else ""
-    for digits in range(places, _EDGE_MAX_PLACES + 1):
+    for digits in range(places, EDGE_MAX_PLACES + 1):
         text = f"{value:{sign}.{digits}f}"
         if classify(float(text)) == classify(value):
             return text

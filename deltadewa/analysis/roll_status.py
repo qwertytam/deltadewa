@@ -24,7 +24,6 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
     display_matching,
-    format_band_edge,
     grade_convexity,
 )
 from deltadewa.analysis.crash_repricing import (
@@ -35,7 +34,11 @@ from deltadewa.analysis.crash_repricing import (
 )
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
-from deltadewa.formatters.values import format_date, format_days
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_date,
+    format_days,
+)
 from deltadewa.portfolio.vol_quote import (
     BeyondChainError,
     ChainGapError,

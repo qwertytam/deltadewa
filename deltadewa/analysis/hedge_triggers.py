@@ -31,7 +31,6 @@ import deltadewa.constants as const
 from deltadewa.analysis.convexity_band import (
     UNMEASURED_NOT_BREACHING,
     display_matching,
-    format_band_edge,
 )
 from deltadewa.analysis.crash_repricing import is_expired
 from deltadewa.analysis.health import delta_deviation_from_target
@@ -40,6 +39,7 @@ from deltadewa.analysis.roll_status import rally_from_entry_pct
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
+    format_band_edge,
     format_days,
     format_pct,
     format_pp,

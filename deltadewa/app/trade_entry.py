@@ -46,7 +46,6 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any, Final
 
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.crash_repricing import is_expiry_reached
 from deltadewa.analysis.roll_planner import (
     build_roll_plan,
@@ -55,6 +54,7 @@ from deltadewa.analysis.roll_planner import (
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.formatters.values import (
+    format_band_edge,
     format_count,
     format_date,
     format_money,

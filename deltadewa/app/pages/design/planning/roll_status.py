@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Final
 from dash import Input, Output, html
 
 from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.queue_items import convexity_waits_on, keys_reading
 from deltadewa.analysis.roll_planner import (
     RollAction,
@@ -41,6 +40,7 @@ from deltadewa.app.queue_block import build_queue, queue_pointer
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
 from deltadewa.formatters.values import (
+    format_band_edge,
     format_date,
     format_days,
     format_pct,

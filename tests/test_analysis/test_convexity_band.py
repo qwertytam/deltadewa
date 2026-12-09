@@ -17,10 +17,10 @@ import pytest
 from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
-    format_band_edge,
     grade_convexity,
     same_crash_depth,
 )
+from deltadewa.formatters.values import format_band_edge
 from deltadewa.ips_config import IpsConvexity
 
 _MIN = 10.0

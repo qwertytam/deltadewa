@@ -42,7 +42,6 @@ from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
-    format_band_edge,
     format_depth,
     unmeasured_candidate,
 )
@@ -72,6 +71,7 @@ from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.formatters.values import (
     PER_YEAR,
+    format_band_edge,
     format_count,
     format_index,
     format_money,

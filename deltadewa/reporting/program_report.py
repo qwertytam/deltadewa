@@ -36,7 +36,6 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     classify_band,
     display_graded,
-    format_band_edge,
     format_depth,
     grade_convexity,
     same_crash_depth,
@@ -65,6 +64,7 @@ from deltadewa.analysis.realized_carry import (
 from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.formatters.values import (
+    format_band_edge,
     format_carry_cost,
     format_count,
     format_date,

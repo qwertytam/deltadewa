@@ -9,11 +9,14 @@ from deltadewa.formatters import dataframes
 from deltadewa.formatters.values import (
     PER_DAY,
     PER_YEAR,
+    format_band_edge,
     format_carry_cost,
     format_count,
     format_date,
     format_day,
+    format_day_range,
     format_days,
+    format_hours_ago,
     format_index,
     format_money,
     format_multiple,
@@ -22,10 +25,13 @@ from deltadewa.formatters.values import (
     format_ordinal,
     format_ordinal_percentile,
     format_pct,
+    format_pct_band,
     format_pp,
     format_price,
     format_sessions,
     format_strike,
+    format_vol_points,
+    format_years,
 )
 
 
@@ -309,3 +315,56 @@ class TestFormatOrdinalPercentile:
     def test_ordinal(self, fraction: float, expected: str) -> None:
         """Each rank gets the English suffix, rounded half up."""
         assert format_ordinal_percentile(fraction) == expected
+
+
+class TestBandForms:
+    """The band edge, the percent band, days, years and vol points (9e.8)."""
+
+    @pytest.mark.parametrize(
+        ("edge", "min_places", "expected"),
+        [
+            (10.0, 0, "10"),
+            (10.0, 1, "10.0"),
+            (10.5, 0, "10.5"),
+            (10.04, 0, "10.04"),
+            (10.04, 2, "10.04"),
+            (0.00004, 0, "0.0000"),
+        ],
+    )
+    def test_an_edge_keeps_every_decimal_it_has(
+        self, edge: float, min_places: int, expected: str
+    ) -> None:
+        """An edge is never rounded away, and never over-padded."""
+        assert format_band_edge(edge, min_places=min_places) == expected
+
+    def test_a_percent_band_is_one_form(self) -> None:
+        """The same band reads the same, with its basis or without."""
+        assert format_pct_band(10, 20, of=None) == "10\u201320%"
+        assert format_pct_band(10.5, 20, of="book") == "10.5\u201320% of book"
+        assert format_pct_band(10, 20, of=None, sep="-") == "10-20%"
+
+    def test_a_whole_day_count_is_a_count(self) -> None:
+        """One day is singular; a policy edge that is not whole is plural."""
+        assert format_days(1) == "1 day"
+        assert format_days(12.0) == "12 days"
+        assert format_days(1.5) == "1.5 days"
+        assert format_days(0) == "0 days"
+
+    def test_a_day_range(self) -> None:
+        """A range says its unit once; a one-day range is a count."""
+        assert format_day_range(31, 60) == "31-60 days"
+        assert format_day_range(181, None) == "181+ days"
+        assert format_day_range(1, 1) == "1 day"
+
+    def test_years_and_vol_points(self) -> None:
+        """A span and a volatility gap each carry their own unit."""
+        assert format_years(0.5) == "0.50 years"
+        assert format_years(1.0) == "1.00 year"
+        assert format_vol_points(2.54) == "2.5 vol points"
+        assert format_vol_points(1.0) == "1.0 vol point"
+        assert format_vol_points(2.0, signed=True) == "+2.0 vol points"
+
+    def test_an_age_in_hours(self) -> None:
+        """A wall-clock age reads "about N hours ago"."""
+        assert format_hours_ago(3.46) == "about 3.5 hours ago"
+        assert format_hours_ago(1.0) == "about 1.0 hour ago"

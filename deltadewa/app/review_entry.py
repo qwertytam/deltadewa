@@ -27,11 +27,14 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_reading, breach_values
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.queue_items import ActionQueue
 from deltadewa.analysis.queue_sources import LAPSED_WORDS, next_roll_words
 from deltadewa.analysis.vocabulary import say
-from deltadewa.formatters.values import format_date, format_days
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_date,
+    format_days,
+)
 from deltadewa.portfolio.decisions import (
     BreachChoice,
     DecisionDraft,

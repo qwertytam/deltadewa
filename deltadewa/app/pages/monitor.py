@@ -39,7 +39,6 @@ from deltadewa.analysis.carry import NO_NOTIONAL, display_carry
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     ConvexityGrade,
-    format_band_edge,
 )
 from deltadewa.analysis.crash_payoff import book_convexity_grading
 from deltadewa.analysis.crash_repricing import (
@@ -115,6 +114,7 @@ from deltadewa.app.unpriced import (
 )
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.formatters.values import (
+    format_band_edge,
     format_carry_cost,
     format_count,
     format_date,
