@@ -473,10 +473,12 @@ def convexity_unchecked(
 def _convexity_trigger_verdict(convexity: ConvexityGrading) -> TriggerReason:
     """Grade the convexity trigger from the referee's grading.
 
-    Below the floor is under-hedged and grades ``ROLL``; above the ceiling is
-    over-hedged and grades ``MONITOR``; inside the band (inclusive) is
-    ``HOLD``. An unmeasured reading is ``HOLD`` with a reason saying so: it
-    is neither a breach nor a pass (#433).
+    Below the floor is under-hedged and reads ``ROLL``; above the ceiling is
+    over-hedged and reads ``MONITOR``; inside the band (inclusive) is
+    ``HOLD``. The reading is shown and drives ``ON_BREACH``; it is not part
+    of the leg's verdict, which is the worst of the time and rally triggers.
+    An unmeasured reading is ``HOLD`` with a reason saying so: it is neither
+    a breach nor a pass (#433).
     """
     if convexity.grade is ConvexityGrade.UNMEASURED:
         return TriggerReason(
@@ -572,9 +574,20 @@ def _convexity_recheck(convexity: ConvexityGrading) -> str:
             f"Recomputed: crash convexity {convexity.display()} is"
             f" still inside the {band}, so the protection target is met."
         )
+    if convexity.grade is ConvexityGrade.ABOVE:
+        # Rule 2 asks a roll up only when protection fell short. Over the
+        # ceiling the target is met with room to spare, so this band asks
+        # for no roll; the excess is a compliance breach, which the action
+        # queue asks about (5.0.0).
+        return (
+            f"Recomputed: crash convexity {convexity.display()} is above"
+            f" the {band}, so the target is not short: this band asks a roll"
+            " up only below its floor. Being over the band is a compliance"
+            " breach, which the action queue asks about."
+        )
     return (
         f"Recomputed: crash convexity {convexity.display()} is"
-        f" outside the {band}, so the target is no longer met — roll"
+        f" below the {band}, so the target is no longer met — roll"
         " strikes up."
     )
 
@@ -816,7 +829,8 @@ def driving_trigger(record: RollStatusRecord) -> RollTriggerName | None:
     """Name the trigger that earned the record's verdict (#461).
 
     The first trigger, in :data:`TRIGGER_PRECEDENCE`, graded at the verdict:
-    the verdict is the worst of the three, so at least one always matches.
+    the verdict is the worst of the time and rally triggers (the convexity
+    trigger grades the book, not the leg), so one of them always matches.
     ``None`` for an ``EXPIRED`` leg, whose triggers were never run.
 
     This names the cause of a *verdict*. The roll plan asks a different
@@ -828,9 +842,11 @@ def driving_trigger(record: RollStatusRecord) -> RollTriggerName | None:
     if record.verdict is RollVerdict.EXPIRED:
         return None
     for name in TRIGGER_PRECEDENCE:
+        if name == "convexity":
+            continue
         if trigger_reading(record, name).verdict == record.verdict:
             return name
-    return None  # pragma: no cover - the verdict is the max of the three
+    return None  # pragma: no cover - the verdict is the max of the two
 
 
 def roll_window_opens(record: RollStatusRecord) -> date:
@@ -981,15 +997,11 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
             triggers,
             convexity=convexity_grading,
         )
-        time_verdict = time_trigger.verdict
-        convexity_verdict = convexity_trigger.verdict
-
+        # The convexity trigger is read, shown and acted on (ON_BREACH), but
+        # it is the book's outcome, not the leg's: a shortfall is one breach
+        # decided once, so it does not grade each leg (#587, 9e.6).
         verdict = max(
-            (
-                time_verdict,
-                convexity_verdict,
-                rally_trigger.verdict,
-            ),
+            (time_trigger.verdict, rally_trigger.verdict),
             key=lambda v: _SEVERITY[v],
         )
 

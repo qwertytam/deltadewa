@@ -1561,8 +1561,8 @@ Where this changes the text above. Nothing here reopens a decision.
   are four.
 - **An override carries a reason**, required (Part A's override gained it).
 - **The weekly snapshot's `first_as_of` is `carry_since`** (#555).
-- Saved books and snapshots are converted by `upgrade_to_4`; `upgrade_to_3` is
-  deleted, and tag `v3.0.0` holds it.
+- Saved books and snapshots were converted by `upgrade_to_4`; it and
+  `upgrade_to_3` are deleted, and tags `v4.0.0` and `v3.0.0` hold them.
 - **The cold-read harness is in the repo**: `tests/cold_read.py`
   (`python -m tests.cold_read <dir>`).
 - **One date to roll by** (B1, #522's wording). `roll_by_day` moved to

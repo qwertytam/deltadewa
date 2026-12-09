@@ -15,11 +15,12 @@ from deltadewa.analysis.hedge_triggers import (
     rally_reason,
     worst_rally_from_entry,
 )
-from deltadewa.constants import DAYS_PER_YEAR, ExerciseStyle, OptionType
+from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsTriggers, load_ips_config
 from deltadewa.portfolio.core import OptionPortfolio
 from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
+from tests.ips_sections import hedge_thresholds
 
 EXAMPLE_IPS_YAML = (
     Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
@@ -125,19 +126,25 @@ class TestValuationDateDrivesExpiry:
 
     def test_far_valuation_date_is_not_urgent(self) -> None:
         """100 days out -> nearest expiry 100 days, nothing near-expiry."""
-        result = evaluate_hedge_triggers(self._portfolio_asof(100), Mock())
+        result = evaluate_hedge_triggers(
+            self._portfolio_asof(100), Mock(), hedge_thresholds()
+        )
         assert result.days_to_nearest_expiry == 100
         assert result.near_expiry_count == 0
 
     def test_soon_window_exercises_the_dataframe_dte_path(self) -> None:
         """15 days out (soon-but-not-urgent) uses the valuation-date DTE."""
-        result = evaluate_hedge_triggers(self._portfolio_asof(15), Mock())
+        result = evaluate_hedge_triggers(
+            self._portfolio_asof(15), Mock(), hedge_thresholds()
+        )
         assert result.days_to_nearest_expiry == 15
         assert result.near_expiry_count == 0
 
     def test_near_valuation_date_is_urgent(self) -> None:
         """5 days out (< 7-day urgent window) counts as near-expiry."""
-        result = evaluate_hedge_triggers(self._portfolio_asof(5), Mock())
+        result = evaluate_hedge_triggers(
+            self._portfolio_asof(5), Mock(), hedge_thresholds()
+        )
         assert result.days_to_nearest_expiry == 5
         assert result.near_expiry_count == 1
 
@@ -163,16 +170,8 @@ class TestHedgeTriggerThresholdsFromIpsConfig:
             thresholds.delta_ratio_deviation_action_pct
             == ips.triggers.delta_ratio_deviation_action_pct
         )
-        assert (
-            thresholds.theta_cost_acceptable_pct
-            == ips.triggers.theta_cost_acceptable_pct
-        )
         assert thresholds.expiry_urgent_days == ips.triggers.expiry_urgent_days
         assert thresholds.expiry_soon_days == ips.triggers.expiry_soon_days
-        assert (
-            thresholds.theta_cost_excellent_pct
-            == ips.triggers.theta_cost_excellent_pct
-        )
 
     def test_maps_gamma_drift_bands(self) -> None:
         """The gamma-drift bands are mapped too — nothing stays unmapped now."""
@@ -202,10 +201,6 @@ class TestHedgeTriggerThresholdsFromIpsConfig:
             thresholds.delta_ratio_deviation_action_pct
             == ips.triggers.delta_ratio_deviation_action_pct
         )
-        assert (
-            thresholds.theta_cost_acceptable_pct
-            == ips.triggers.theta_cost_acceptable_pct
-        )
 
 
 class TestIpsThresholdsMoveTriggers:
@@ -216,7 +211,6 @@ class TestIpsThresholdsMoveTriggers:
         triggers = IpsTriggers(
             delta_ratio_deviation_warn_pct=5.0,
             delta_ratio_deviation_action_pct=10.0,
-            theta_cost_acceptable_pct=2.0,
             roll_at_months_remaining=9.0,
             rally_monitor_pct=5.0,
             rally_review_pct=10.0,
@@ -224,17 +218,16 @@ class TestIpsThresholdsMoveTriggers:
             rally_urgent_pct=20.0,
             expiry_urgent_days=9,
             expiry_soon_days=40,
-            theta_cost_excellent_pct=0.5,
             roll_review_buffer=1.5,
+            target_delta_ratio_pct=90.0,
+            gamma_drift_moderate_pct=2.0,
+            gamma_drift_high_pct=5.0,
         )
 
         thresholds = HedgeTriggerThresholds.from_ips(triggers)
 
         assert thresholds.expiry_urgent_days == 9
         assert thresholds.expiry_soon_days == 40
-        assert thresholds.theta_cost_excellent_pct == pytest.approx(
-            0.5, rel=1e-4
-        )
 
     def test_expiry_soon_days_moves_the_soon_action(self) -> None:
         """A wider soon window turns a 25-DTE book into a SOON action."""
@@ -243,12 +236,12 @@ class TestIpsThresholdsMoveTriggers:
         narrow = evaluate_hedge_triggers(
             portfolio,
             Mock(),
-            HedgeTriggerThresholds(expiry_soon_days=21),
+            hedge_thresholds(expiry_soon_days=21),
         )
         wide = evaluate_hedge_triggers(
             portfolio,
             Mock(),
-            HedgeTriggerThresholds(expiry_soon_days=30),
+            hedge_thresholds(expiry_soon_days=30),
         )
 
         # The expiry-specific SOON action (distinct from a delta-drift one).
@@ -262,43 +255,16 @@ class TestIpsThresholdsMoveTriggers:
         narrow = evaluate_hedge_triggers(
             portfolio,
             Mock(),
-            HedgeTriggerThresholds(expiry_urgent_days=3),
+            hedge_thresholds(expiry_urgent_days=3),
         )
         wide = evaluate_hedge_triggers(
             portfolio,
             Mock(),
-            HedgeTriggerThresholds(expiry_urgent_days=7),
+            hedge_thresholds(expiry_urgent_days=7),
         )
 
         assert narrow.near_expiry_count == 0  # 5 is not < 3
         assert wide.near_expiry_count == 1  # 5 < 7
-
-    def test_theta_cost_excellent_pct_moves_the_label(self) -> None:
-        """The EXCELLENT cutoff decides the theta label for a 1.5% cost book."""
-        # annual theta 150 on 10,000 notional -> theta_cost_pct == 1.5%.
-        portfolio = _mock_portfolio(
-            net_delta=90.0,
-            underlying_qty=100.0,
-            total_theta=-150.0 / DAYS_PER_YEAR,
-        )
-
-        below = Mock()
-        evaluate_hedge_triggers(
-            portfolio,
-            below,
-            HedgeTriggerThresholds(theta_cost_excellent_pct=1.0),
-        )
-        above = Mock()
-        evaluate_hedge_triggers(
-            portfolio,
-            above,
-            HedgeTriggerThresholds(theta_cost_excellent_pct=1.8),
-        )
-
-        # 1.5% > 1.0 cutoff -> ACCEPTABLE; 1.5% < 1.8 cutoff -> EXCELLENT.
-        assert "ACCEPTABLE" in _reporter_text(below)
-        assert "EXCELLENT" not in _reporter_text(below)
-        assert "EXCELLENT" in _reporter_text(above)
 
 
 class TestGammaDriftTrigger:
@@ -320,7 +286,9 @@ class TestGammaDriftTrigger:
         )
         reporter = Mock()
 
-        result = evaluate_hedge_triggers(portfolio, reporter)
+        result = evaluate_hedge_triggers(
+            portfolio, reporter, hedge_thresholds()
+        )
 
         assert result.gamma_drift_pct == pytest.approx(
             1.0, rel=1e-4
@@ -341,7 +309,9 @@ class TestGammaDriftTrigger:
         )
         reporter = Mock()
 
-        result = evaluate_hedge_triggers(portfolio, reporter)
+        result = evaluate_hedge_triggers(
+            portfolio, reporter, hedge_thresholds()
+        )
 
         assert result.gamma_drift_pct == pytest.approx(6.0, rel=1e-7)
         assert "HIGH RISK" in _reporter_text(reporter)
@@ -359,7 +329,7 @@ class TestGammaDriftTrigger:
         evaluate_hedge_triggers(
             portfolio,
             wide,
-            HedgeTriggerThresholds(
+            hedge_thresholds(
                 gamma_drift_moderate_pct=2.0,
                 gamma_drift_high_pct=5.0,
             ),
@@ -368,7 +338,7 @@ class TestGammaDriftTrigger:
         evaluate_hedge_triggers(
             portfolio,
             narrow,
-            HedgeTriggerThresholds(
+            hedge_thresholds(
                 gamma_drift_moderate_pct=1.0,
                 gamma_drift_high_pct=2.5,
             ),
@@ -386,56 +356,64 @@ class TestGammaDriftTrigger:
         )
         reporter = Mock()
 
-        result = evaluate_hedge_triggers(portfolio, reporter)
+        result = evaluate_hedge_triggers(
+            portfolio, reporter, hedge_thresholds()
+        )
 
         assert result.gamma_drift_pct is None
         assert "Gamma drift: unavailable" in _reporter_text(reporter)
 
 
-class TestThetaUnavailableWithoutUnderlying:
-    """Theta cost reports unavailable (None) when the underlying is unset."""
+class TestThetaHasNoBand:
+    """Annual theta is checked once, against the carry budget (5.0.0, #587).
 
-    def test_theta_cost_none_and_unavailable(self) -> None:
+    The trigger set holds the reading and, when it cannot be read, why. It
+    asks nothing of a reader and adds no action, whatever the cost.
+    """
+
+    def test_theta_cost_none_and_says_why(self) -> None:
         """No equity position -> theta_cost_pct None, no fabricated 0."""
         portfolio = _mock_portfolio(
             net_delta=0.0,
             underlying_qty=0.0,
             total_theta=-100.0,
         )
-        reporter = Mock()
 
-        result = evaluate_hedge_triggers(portfolio, reporter)
+        triggers = evaluate_hedge_trigger_set(
+            portfolio,
+            hedge_thresholds(),
+        )
 
-        assert result.theta_cost_pct is None
-        assert "Theta cost: unavailable" in _reporter_text(reporter)
-        # No theta REVIEW action is emitted on an unavailable cost.
-        assert "Theta cost is high" not in _action_text(result.actions)
+        assert triggers.metrics.theta_cost_pct is None
+        assert triggers.theta_unmeasured is not None
+        assert "no underlying quantity set" in triggers.theta_unmeasured
 
-
-class TestThetaAboveAcceptable:
-    """The action names the reading by the trigger row's own name."""
-
-    def test_it_says_theta_cost_is_high(self) -> None:
+    def test_a_high_cost_reads_and_asks_nothing(self) -> None:
+        """A cost far past any old band adds no action and no band."""
         portfolio = _mock_portfolio(
             net_delta=90.0,
             underlying_qty=100.0,
             total_theta=-10_000.0,
         )
 
-        result = evaluate_hedge_triggers(portfolio, Mock())
+        result = evaluate_hedge_triggers(
+            portfolio,
+            Mock(),
+            hedge_thresholds(),
+        )
+        triggers = evaluate_hedge_trigger_set(portfolio, hedge_thresholds())
 
-        assert "Theta cost is high" in _action_text(result.actions)
+        assert result.theta_cost_pct is not None
+        assert triggers.theta_unmeasured is None
+        assert "Theta cost" not in _action_text(result.actions)
+        assert "Theta" not in [t.label for t in triggers]
 
 
 class TestEvaluateDeltaDriftTrigger:
     """Delta-drift banding, unavailability, and messaging (M1)."""
 
     def _thresholds(self, target: float = 90.0) -> HedgeTriggerThresholds:
-        return HedgeTriggerThresholds(
-            target_delta_ratio_pct=target,
-            delta_ratio_deviation_warn_pct=5.0,
-            delta_ratio_deviation_action_pct=10.0,
-        )
+        return hedge_thresholds(target_delta_ratio_pct=target)
 
     def test_at_target_holds(self) -> None:
         """A book at target reads 0.0 drift and triggers no delta action."""
@@ -552,16 +530,7 @@ class TestEvaluateHedgeTriggerSet:
 
     @staticmethod
     def _thresholds(**overrides: float) -> HedgeTriggerThresholds:
-        defaults: dict[str, float] = {
-            "target_delta_ratio_pct": 90.0,
-            "delta_ratio_deviation_warn_pct": 5.0,
-            "delta_ratio_deviation_action_pct": 10.0,
-            "theta_cost_excellent_pct": 1.0,
-            "theta_cost_acceptable_pct": 2.0,
-            "gamma_drift_moderate_pct": 2.0,
-            "gamma_drift_high_pct": 5.0,
-        }
-        return HedgeTriggerThresholds(**{**defaults, **overrides})  # type: ignore[arg-type]
+        return hedge_thresholds(**overrides)
 
     def test_returns_every_trigger_in_report_order(self) -> None:
         triggers = evaluate_hedge_trigger_set(
@@ -572,7 +541,6 @@ class TestEvaluateHedgeTriggerSet:
         assert [t.label for t in triggers] == [
             "Net delta vs target",
             "Expiry",
-            "Theta cost",
             "Gamma drift",
             # Names its basis (#412): this row is the book's worst-rallied
             # leg, not the per-tranche reading the roll-status table shows.
@@ -653,10 +621,11 @@ class TestEvaluateHedgeTriggerSet:
         )
 
         assert triggers.delta.status is TriggerStatus.UNAVAILABLE
-        assert triggers.theta.status is TriggerStatus.UNAVAILABLE
         assert triggers.gamma.status is TriggerStatus.UNAVAILABLE
-        for trigger in (triggers.delta, triggers.theta, triggers.gamma):
+        for trigger in (triggers.delta, triggers.gamma):
             assert "no underlying quantity set" in trigger.reason
+        assert triggers.theta_unmeasured is not None
+        assert "no underlying quantity set" in triggers.theta_unmeasured
 
     def test_every_reason_states_the_reading_and_the_threshold(self) -> None:
         """A verdict word alone is not a reason — the roll table's rule."""
@@ -674,7 +643,6 @@ class TestEvaluateHedgeTriggerSet:
             "+7.0 pp from the 90% delta-ratio target" in triggers.delta.reason
         )
         assert "inner line 5 pp, outer line 10 pp" in triggers.delta.reason
-        assert "excellent under 1%" in triggers.theta.reason
         assert "inner line 2%" in triggers.gamma.reason
 
     def test_thresholds_come_from_the_ips(self) -> None:
@@ -776,7 +744,7 @@ class TestBookLevelRallyTrigger:
         assert worst[0] == pytest.approx(20.0)
 
     def test_bands_map_onto_three_statuses_and_name_the_band(self) -> None:
-        t = HedgeTriggerThresholds()
+        t = hedge_thresholds()
 
         assert rally_reason((2.0, "PUT 90"), t).status is TriggerStatus.OK
         assert rally_reason((7.0, "PUT 90"), t).status is TriggerStatus.MONITOR
@@ -786,7 +754,7 @@ class TestBookLevelRallyTrigger:
 
     def test_unavailable_is_not_reported_as_ok(self) -> None:
         """A metric that could not be measured must never read as fine."""
-        reason = rally_reason(None, HedgeTriggerThresholds())
+        reason = rally_reason(None, hedge_thresholds())
 
         assert reason.status is not TriggerStatus.OK
         assert "cannot be measured" in reason.reason
@@ -811,5 +779,5 @@ class TestBookLevelRallyTrigger:
 
         assert thresholds.rally_monitor_pct == pytest.approx(6.5)
         assert thresholds.rally_action_pct == pytest.approx(17.5)
-        assert HedgeTriggerThresholds().rally_monitor_pct != pytest.approx(6.5)
-        assert HedgeTriggerThresholds().rally_action_pct != pytest.approx(17.5)
+        assert hedge_thresholds().rally_monitor_pct != pytest.approx(6.5)
+        assert hedge_thresholds().rally_action_pct != pytest.approx(17.5)

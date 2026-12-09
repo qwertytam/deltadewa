@@ -45,7 +45,6 @@ _STORAGE: Final = (
     "history_store.py",
     "portfolio/book_record.py",
     "marketdata/",
-    "upgrade_to_4.py",
 )
 
 #: The formatters themselves: rule A and C do not apply to them.
@@ -186,7 +185,7 @@ _DATE_FIELDS: Final[dict[_Key, str]] = {
 #: raise it: a new figure goes through ``formatters/values.py``.
 _NUMERIC_SPECS: Final[dict[str, int]] = {
     "analysis/convexity_band.py": 7,
-    "analysis/hedge_triggers.py": 27,
+    "analysis/hedge_triggers.py": 17,
     "analysis/summary.py": 26,
     "app/pages/design/planning/ladder_composer.py": 1,
     "app/review_entry.py": 1,

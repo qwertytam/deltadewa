@@ -459,6 +459,9 @@ class TestCrashRepricingBasis:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
         rows = crash_scenario_table(
             portfolio,

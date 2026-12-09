@@ -101,7 +101,11 @@ class TestAShortfallQueuesNoLeg:
             _quiet_put(strike=5_000.0),
         )
 
-        assert {r.verdict for r in records} == {RollVerdict.ROLL}
+        # The shortfall is the book's: no leg's verdict carries it (9e.6).
+        assert {r.verdict for r in records} == {RollVerdict.HOLD}
+        assert {r.convexity_trigger.verdict for r in records} == {
+            RollVerdict.ROLL,
+        }
         assert _roll_items(records) == []
         assert roll_now_keys(records, _POLICY.triggers, _TODAY) == ()
 

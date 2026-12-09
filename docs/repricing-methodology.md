@@ -56,7 +56,7 @@ construct the crash state:
 | Quantity | Rule | Source |
 |---|---|---|
 | Crash spot | $S_{\text{crash}} = S_0 (1 + m)$ | `convexity.crash_scenario_pct` — signed **percent** of spot (e.g. **-25.0**, *not* a decimal fraction); required, no default. $m$ is the decimal fraction $m = \text{crash\_scenario\_pct} / 100$. |
-| Crash vol (per leg) | $\sigma_{i,\text{crash}} = \sigma_{i,\text{today}} + \Delta\sigma + \kappa\, w_i$ | `convexity.crash_vol_shock` — additive **decimal** vol (default **0.15**, flat ATM base) + `convexity.skew_steepening` — additive **decimal** vol (default **0.0**, deep-OTM tail; the §4 worked example sets it to **0.10**) anchored at `convexity.skew_reference_delta` — **decimal** put-delta magnitude in (0, 0.5) (default **0.10**) |
+| Crash vol (per leg) | $\sigma_{i,\text{crash}} = \sigma_{i,\text{today}} + \Delta\sigma + \kappa\, w_i$ | `convexity.crash_vol_shock` — additive **decimal** vol (required, no default; the example file sets **0.15**, flat ATM base) + `convexity.skew_steepening` — additive **decimal** vol (required, no default; the example file sets **0.08**, **0.0** is none; the §4 worked example sets it to **0.10**) anchored at `convexity.skew_reference_delta` — **decimal** put-delta magnitude in (0, 0.5) (required, no default; **0.10** in the example file) |
 | Rate / dividend | held at today's values | — |
 | Time to maturity | **unchanged** ($t_0$ fixed) | — |
 | Engine | European closed form (QuantLib `AnalyticEuropeanEngine` = Black–Scholes) | README: American forbidden for SPX |

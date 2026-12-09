@@ -21,6 +21,7 @@ from dash import Input, Output, html
 
 from deltadewa.analysis.breach_text import CARRY_BUDGET_KEY
 from deltadewa.analysis.hedge_triggers import (
+    THETA_LABEL,
     HedgeTriggerThresholds,
     TriggerStatus,
     evaluate_hedge_trigger_set,
@@ -72,8 +73,11 @@ def _theta_text(triggers: HedgeTriggerSet) -> str:
     shows no band of its own (#583).
     """
     pct = triggers.metrics.theta_cost_pct
-    if pct is None:
-        return _banded(triggers.theta)
+    if triggers.theta_unmeasured is not None or pct is None:
+        return (
+            f"{say(TriggerStatus.UNAVAILABLE).capitalize()}: "
+            f"{triggers.theta_unmeasured}"
+        )
     return (
         f"{format_pct(pct, of='the book', places=2)} a year. It is checked "
         "once, against the carry budget: the Annual carry cost row under "
@@ -108,7 +112,7 @@ def _hedge_triggers_panel_view(
     rows: list[tuple[str, str, Sequence[str]]] = [
         (triggers.delta.label, _banded(triggers.delta), ("trigger:delta",)),
         (
-            triggers.theta.label,
+            THETA_LABEL,
             _theta_text(triggers),
             keys_reading(outcome, CARRY_BUDGET_KEY),
         ),

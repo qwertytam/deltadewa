@@ -542,7 +542,7 @@ def _rung_iv_text(quote: VolQuote | None) -> str:
     return f"{iv} ({vol_origin_words(quote.origin)})"
 
 
-def _rung_table(sized: SizedLadder, *, floor: bool = False) -> html.Table:
+def _rung_table(sized: SizedLadder, *, floor: bool) -> html.Table:
     """Tabulate the sized rungs: one contract of each, then the position.
 
     Args:

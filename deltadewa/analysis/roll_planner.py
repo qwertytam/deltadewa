@@ -109,11 +109,10 @@ class RollAction(StrEnum):
     order is written, because a leg's action is the most urgent of what each
     of its triggers resolves to (:func:`leg_action`).
 
-    This scale is reduced once, per leg, there. The digest's worst-verdict
-    line and its crossing reduce
-    :class:`~deltadewa.analysis.roll_status.RollVerdict` instead and never
-    see an action as a rank, so a ROLL_BY leg beside a ROLL leg reports the
-    ROLL (#461).
+    This scale is reduced once, per leg, there. The digest picks its worst
+    leg by :class:`~deltadewa.analysis.roll_status.RollVerdict` and never
+    sees an action as a rank, so a ROLL_BY leg beside a ROLL leg names the
+    ROLL leg (#461); it then *prints* that leg's action (9e.6).
     """
 
     ROLL_NOW = "ROLL_NOW"
@@ -639,6 +638,23 @@ def rally_review_unchecked(record: RollStatusRecord) -> bool:
     )
 
 
+def rally_review_over(record: RollStatusRecord) -> bool:
+    """Return True when a rally REVIEW meets a book over its convexity band.
+
+    The REVIEW band says "roll strikes up if the convexity target is no
+    longer met". Over the ceiling the target is not short, so the condition
+    is false and Rule 2 asks for no roll (5.0.0). Being over is a compliance
+    breach, which the action queue asks about on its own. This is not
+    :func:`rally_review_cleared`, whose CHECKED says the target is met within
+    its band, and not :func:`rally_review_unchecked`, whose words say the
+    reading could not be taken.
+    """
+    return (
+        record.rally_trigger.verdict is RollVerdict.REVIEW
+        and record.convexity.grade is ConvexityGrade.ABOVE
+    )
+
+
 def _unchecked_rationale(record: RollStatusRecord) -> str:
     """Say a fired trigger gave no action because it could not be checked.
 
@@ -650,8 +666,13 @@ def _unchecked_rationale(record: RollStatusRecord) -> str:
     return f"Rally trigger: {_sentence(record.rally_trigger.reason)}"
 
 
-def _unchecked_note() -> str:
+def _unchecked_note(record: RollStatusRecord) -> str:
     """Return the sentence for a leg whose other trigger decided its action."""
+    if rally_review_over(record):
+        return (
+            "The rally trigger is also at REVIEW; crash convexity is above"
+            " its band, which asks no roll up, so it adds no roll action."
+        )
     return (
         "The rally trigger is also at REVIEW; its condition could not be"
         f" checked because crash convexity {COULD_NOT_BE_MEASURED}, so it"
@@ -1394,11 +1415,13 @@ def _if_acting(record: RollStatusRecord) -> str:
 
 
 def _resolve_rally(record: RollStatusRecord) -> _Resolution | None:
-    """Rule 2: ACTION/URGENT roll; REVIEW rolls only if convexity left the band.
+    """Rule 2: ACTION/URGENT roll; REVIEW rolls only if convexity fell short.
 
-    Three outcomes for a REVIEW, one per answer to "is the convexity target
-    still met?": met is CHECKED, not met is ROLL NOW, and **no answer** (crash
-    convexity unmeasured) is no action from this trigger (#471).
+    Four outcomes for a REVIEW, one per answer to "is the convexity target
+    still met?": inside the band is CHECKED, below its floor is ROLL NOW,
+    over its ceiling is no action from this trigger (the target is not short;
+    the excess is the queue's breach, 5.0.0), and **no answer** (crash
+    convexity unmeasured) is no action from this trigger too (#471).
 
     The trigger's own reason already carries the resolved conditional
     (``roll_status._convexity_recheck``), so it is quoted, not reworded.
@@ -1408,10 +1431,11 @@ def _resolve_rally(record: RollStatusRecord) -> _Resolution | None:
         return None
     if rally_review_cleared(record):
         return RollAction.CHECKED, _checked_rationale(record)
-    if rally_review_unchecked(record):
-        # No answer to "if the convexity target is no longer met": no roll
-        # action from this trigger (#471), neither CHECKED nor ROLL NOW. The
-        # leg's other triggers still decide; see :func:`leg_action`.
+    if rally_review_unchecked(record) or rally_review_over(record):
+        # No answer to "if the convexity target is no longer met" (#471), or
+        # the answer is that it is not short (over the band, 5.0.0): no roll
+        # action from this trigger, neither CHECKED nor ROLL NOW. The leg's
+        # other triggers still decide; see :func:`leg_action`.
         return None
     rationale = f"Rally trigger: {_sentence(record.rally_trigger.reason)}"
     return RollAction.ROLL_NOW, rationale
@@ -1537,7 +1561,7 @@ def leg_action(
         resolution = _resolve(name, record, ips_triggers)
         if resolution is not None:
             fired.append((name, *resolution))
-    unchecked = rally_review_unchecked(record)
+    unchecked = rally_review_unchecked(record) or rally_review_over(record)
     if not fired:
         # HOLD, but not "no trigger active" if the rally REVIEW fired and its
         # condition could not be checked: that leg needs the sentence saying
@@ -1562,7 +1586,7 @@ def leg_action(
         if name != driver
     ]
     if unchecked:
-        notes.append(_unchecked_note())
+        notes.append(_unchecked_note(record))
     return LegAction(
         action=action,
         rationale=" ".join([rationale, *notes]),

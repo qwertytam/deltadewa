@@ -22,7 +22,6 @@ from deltadewa.analysis.crash_payoff import (
     PremiumBasis,
     compute_crash_convexity,
     crash_scenario_table,
-    default_crash_shock,
     payoff_vs_premium_multiple,
 )
 from deltadewa.analysis.crash_repricing import CrashShock, crash_skew_vol
@@ -218,7 +217,6 @@ __all__ = [
     "crash_skew_vol",
     "days_to_max_maturity",
     "decision_matrix",
-    "default_crash_shock",
     "entry_timing_tree",
     "evaluate_candidate",
     "evaluate_hedge_trigger_set",

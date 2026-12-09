@@ -2760,9 +2760,9 @@ class TestHedgeTriggersPanel:
         triggers = HedgeTriggerSet(
             delta=quiet,
             expiry=quiet,
-            theta=quiet,
             gamma=quiet,
             rally=quiet,
+            theta_unmeasured=None,
             metrics=HedgeTriggerResult(0.0, 365, 0, 0.5, 0.0, 0.0),
         )
 

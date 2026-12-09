@@ -454,24 +454,6 @@ def _worst_roll_record(
     return max(gradable, key=rank)
 
 
-def _worst_roll_verdict(records: Sequence[RollStatusRecord]) -> str:
-    """Return the worst gradable RollVerdict, or ``"N/A"``.
-
-    ``"N/A"`` now means "no leg carries a roll grade" — an empty book, or
-    one where every leg has expired (#373). Either way no position has a
-    roll verdict, which is what the word reports.
-
-    Mirrors ``roll_status._SEVERITY`` locally rather than importing that
-    module's private name — a trivial constant duplicated per-module,
-    unlike the feed alarm (``analysis.pricing_resolution.feed_alarm``),
-    which is genuine decision logic and is shared, not mirrored.
-    """
-    worst = _worst_roll_record(records)
-    if worst is None:
-        return _NO_POSITIONS_ROLL_VERDICT
-    return worst.verdict.value
-
-
 def _expired_leg_count(records: Sequence[RollStatusRecord]) -> int:
     """Count legs already past maturity (#373)."""
     return sum(1 for record in records if record.verdict is RollVerdict.EXPIRED)

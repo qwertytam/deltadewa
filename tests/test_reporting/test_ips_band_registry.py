@@ -130,8 +130,6 @@ _CLASSIFICATION: Final[dict[str, BandKind]] = {
     "triggers.expiry_soon_days": BandKind.TRIGGER,
     # Carry's per-trigger reading. Distinct from budget.annual_carry_pct
     # above, which is the standing ceiling the compliance row grades.
-    "triggers.theta_cost_excellent_pct": BandKind.TRIGGER,
-    "triggers.theta_cost_acceptable_pct": BandKind.TRIGGER,
     "triggers.gamma_drift_moderate_pct": BandKind.TRIGGER,
     "triggers.gamma_drift_high_pct": BandKind.TRIGGER,
     # The gamma-runway threshold, graded by health.calculate_convexity_

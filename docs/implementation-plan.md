@@ -758,7 +758,7 @@ changed how parameters travel, never what is computed.
 | Item | Status |
 | --- | --- |
 | **Crash-shock term structure** — one cross-sectional slope, no tenor dependence | Open (methodology §8) |
-| **`default_crash_shock()`** — prices `0.15 / 0.0 / 0.10` when `ips_convexity is None` | Open by decision: a named, documented fallback so the pre-IPS crash panel renders at all. Not a parameter default, so out of the new guard's scope. Removing it would change public behaviour of `crash_scenario_table` and `CrashPayoffDisplay`. |
+| **`default_crash_shock()`** — prices `0.15 / 0.0 / 0.10` when `ips_convexity is None` | ✅ Closed in 5.0.0 (#587): deleted. It restated three `ips.yaml` keys that now have no code default, so `crash_scenario_table` takes the IPS and there is no pre-IPS crash basis. |
 | **`_shock_to_multiplier`** (`crash_payoff.py`) — defined and tested, called nowhere | ✅ Closed: function and its test deleted in `4ed97bf` |
 | **Tier-4 metrics** #12 Liquidity Risk, #13 Delta Drift, #14 Vega Term Exposure | Open. **Corrected by the 2026-08-06 Part X re-audit:** only #12 is data-blocked. #13 (`Δ(−5%) − Δ(0)`) and #14 (vega by maturity bucket) are surfacing gaps the engine already supports — see `part-x-coverage.md`. |
 
@@ -3313,11 +3313,12 @@ What the orient found, so it is not re-derived:
   - Not taken from the list above: the rally recheck direction, the leg
     verdict's convexity trigger and the short-put row count, because each
     moves a verdict.
-- **9e.6** — policy without code defaults (#587, with `upgrade_to_5` and
-  #543), **after the roll**. Breaking: it takes decision 6's key removal and
-  `HedgeTriggerThresholds`' defaults. Until then the theta lines are shown
-  nowhere: where the budget is above `theta_cost_acceptable_pct`, a reading
-  between the two is flagged by nothing.
+- **9e.6** — **built (PR 2).** Policy without code defaults (#587, with
+  `upgrade_to_5` and #543). Breaking: eleven `ips.yaml` keys are required,
+  `triggers.theta_cost_*` are removed and `HedgeTriggerThresholds` has no
+  defaults. The four verdict moves went in with it (see decision 10). The
+  digest's hedge-efficiency line, which PR 1 noted as absent, is not built
+  here: it adds a surface decision 10 does not name, and is filed instead.
 - **9e.7** — the cold re-read, run on `main` at 9e.5: **B10 not met**; the
   fixes are in "Cold read (9e.7, 2026-12-09)", and what follows is decided in
   "Batch 9e — B10 Close out Decisions". **9e.8** — release 5.0.0, not

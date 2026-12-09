@@ -59,18 +59,28 @@ def _make_ips_config(
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(
             delta_ratio_deviation_warn_pct=5.0,
             delta_ratio_deviation_action_pct=10.0,
-            theta_cost_acceptable_pct=2.0,
             roll_at_months_remaining=roll_at_months_remaining,
             rally_monitor_pct=5.0,
             rally_review_pct=10.0,
             rally_action_pct=15.0,
             rally_urgent_pct=20.0,
             roll_review_buffer=roll_review_buffer,
+            target_delta_ratio_pct=90.0,
+            expiry_urgent_days=7,
+            expiry_soon_days=21,
+            gamma_drift_moderate_pct=2.0,
+            gamma_drift_high_pct=5.0,
         ),
         monetization=IpsMonetization(schedule=()),
         **policy_sections(),
@@ -209,6 +219,12 @@ def _grading(
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         ),
         at_shock_pct=-25.0,
     )
@@ -421,11 +437,15 @@ class TestEvaluateRollStatus:
         assert whatif_rec.days_to_maturity == 10
         assert whatif_rec.verdict == RollVerdict.ROLL
 
-    def test_roll_from_convexity_below_min_alone(
+    def test_convexity_below_min_alone_does_not_grade_the_leg(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Test ROLL driven purely by insufficient crash convexity."""
+        """A shortfall alone is HOLD for the leg; the trigger still reads ROLL.
+
+        The shortfall is the book's, decided once as ON_BREACH (9e.6); it is
+        not any leg's verdict.
+        """
         self._patch_convexity(monkeypatch, 5.0)
         position = _make_position(days_to_maturity=200, entry_spot=100.0)
         portfolio = self._portfolio_with(position)
@@ -433,13 +453,14 @@ class TestEvaluateRollStatus:
 
         records = evaluate_roll_status(portfolio, ips, current_spot=100.0)
 
-        assert records[0].verdict == RollVerdict.ROLL
+        assert records[0].verdict == RollVerdict.HOLD
+        assert records[0].convexity_trigger.verdict == RollVerdict.ROLL
 
-    def test_monitor_from_convexity_above_max_alone(
+    def test_convexity_above_max_alone_does_not_grade_the_leg(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Test MONITOR driven purely by over-hedged crash convexity."""
+        """Over-hedged crash convexity alone is HOLD for the leg (9e.6)."""
         self._patch_convexity(monkeypatch, 40.0)
         position = _make_position(days_to_maturity=200, entry_spot=100.0)
         portfolio = self._portfolio_with(position)
@@ -447,7 +468,8 @@ class TestEvaluateRollStatus:
 
         records = evaluate_roll_status(portfolio, ips, current_spot=100.0)
 
-        assert records[0].verdict == RollVerdict.MONITOR
+        assert records[0].verdict == RollVerdict.HOLD
+        assert records[0].convexity_trigger.verdict == RollVerdict.MONITOR
 
     def test_no_entry_data_does_not_crash(
         self,

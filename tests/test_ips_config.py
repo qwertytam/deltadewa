@@ -13,6 +13,7 @@ from deltadewa.constants import ExerciseStyle
 from deltadewa.ips_config import (
     REMOVED_KEYS,
     IpsConfigError,
+    _loader_keys,
     load_ips_config,
     main,
 )
@@ -30,21 +31,40 @@ _CLIFF: dict[str, int] = {
     "cliff_urgent_days": 30,
 }
 
+# The keys that lost their code default in 5.0.0 (#587): the section holds
+# them all, and a test drops one to see it named.
+_CONVEXITY_KNOBS: dict[str, Any] = {
+    "crash_vol_shock": 0.15,
+    "skew_steepening": 0.0,
+    "skew_reference_delta": 0.10,
+    "crash_floor_reported": True,
+    "efficiency_min_ratio": 3.0,
+    "efficiency_max_ratio": 6.0,
+}
+_TRIGGER_KNOBS: dict[str, Any] = {
+    "target_delta_ratio_pct": 90.0,
+    "expiry_urgent_days": 7,
+    "expiry_soon_days": 21,
+    "gamma_drift_moderate_pct": 2.0,
+    "gamma_drift_high_pct": 5.0,
+}
+
 _VALID_CONFIG: dict[str, Any] = {
     "program": {"name": "SPX tail hedge", "instrument": "SPX"},
     "pricing": {"exercise_style": "EUROPEAN"},
     "budget": {"annual_carry_pct": 2.0},
     "convexity": {
         **_CLIFF,
+        **_CONVEXITY_KNOBS,
         "crash_scenario_pct": -25.0,
         "target_min_pct": 10.0,
         "target_max_pct": 20.0,
     },
     "drawdown": {"max_tolerance_pct": 20.0},
     "triggers": {
+        **_TRIGGER_KNOBS,
         "delta_ratio_deviation_warn_pct": 5.0,
         "delta_ratio_deviation_action_pct": 10.0,
-        "theta_cost_acceptable_pct": 2.0,
         "roll_at_months_remaining": 9.0,
         "rally_monitor_pct": 5.0,
         "rally_review_pct": 10.0,
@@ -227,6 +247,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 30.0,
                 "target_max_pct": 25.0,
@@ -243,6 +264,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": 25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -253,26 +275,13 @@ class TestLoadIpsConfig:
         with pytest.raises(IpsConfigError, match="crash_scenario_pct"):
             load_ips_config(path)
 
-    def test_crash_knobs_default_when_omitted(self, tmp_path: Path) -> None:
-        """Omitted crash_vol_shock / crash_floor_reported fall back."""
-        # _VALID_CONFIG's convexity section carries no crash knobs.
-        path = _write_yaml(tmp_path, _VALID_CONFIG)
-
-        ips = load_ips_config(path)
-
-        assert ips.convexity.crash_vol_shock == pytest.approx(0.15, rel=1e-4)
-        assert ips.convexity.skew_steepening == pytest.approx(0.0, rel=1e-8)
-        assert ips.convexity.skew_reference_delta == pytest.approx(
-            0.10, rel=1e-8
-        )
-        assert ips.convexity.crash_floor_reported is True
-
     def test_crash_knobs_round_trip_when_set(self, tmp_path: Path) -> None:
         """Explicit crash_vol_shock / crash_floor_reported are honoured."""
         config = {
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -299,6 +308,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -316,6 +326,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -338,6 +349,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -349,18 +361,27 @@ class TestLoadIpsConfig:
         with pytest.raises(IpsConfigError, match="skew_reference_delta"):
             load_ips_config(path)
 
-    def test_efficiency_band_defaults_to_the_handbook_reading(
+    def test_a_zero_efficiency_ceiling_raises(self, tmp_path: Path) -> None:
+        """A band whose top is zero grades nothing, so it is refused."""
+        config = deepcopy(_VALID_CONFIG)
+        config["convexity"]["efficiency_min_ratio"] = 0.0
+        config["convexity"]["efficiency_max_ratio"] = 0.0
+
+        with pytest.raises(IpsConfigError, match="efficiency_max_ratio"):
+            load_ips_config(_write_yaml(tmp_path, config))
+
+    @pytest.mark.parametrize("value", ["false", 0, 1, None])
+    def test_the_crash_floor_switch_must_be_a_real_boolean(
         self,
         tmp_path: Path,
+        value: object,
     ) -> None:
-        """Omitted efficiency bands fall back to the handbook's 3 / 6."""
-        # _VALID_CONFIG's convexity section carries no efficiency band.
-        path = _write_yaml(tmp_path, _VALID_CONFIG)
+        """A quoted "false" used to read as True; it is now refused."""
+        config = deepcopy(_VALID_CONFIG)
+        config["convexity"]["crash_floor_reported"] = value
 
-        ips = load_ips_config(path)
-
-        assert ips.convexity.efficiency_min_ratio == pytest.approx(3.0)
-        assert ips.convexity.efficiency_max_ratio == pytest.approx(6.0)
+        with pytest.raises(IpsConfigError, match="crash_floor_reported"):
+            load_ips_config(_write_yaml(tmp_path, config))
 
     def test_efficiency_band_round_trips_when_set(
         self,
@@ -371,6 +392,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -391,6 +413,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -409,6 +432,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -427,6 +451,9 @@ class TestLoadIpsConfig:
             ("convexity", "cliff_review_days"),
             ("convexity", "cliff_urgent_days"),
             ("triggers", "roll_review_buffer"),
+            # 5.0.0 (#587): these had a default in code until then.
+            *[("convexity", key) for key in _CONVEXITY_KNOBS],
+            *[("triggers", key) for key in _TRIGGER_KNOBS],
         ],
     )
     def test_a_policy_key_with_no_default_is_required(
@@ -451,6 +478,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -477,6 +505,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -495,6 +524,7 @@ class TestLoadIpsConfig:
             **_VALID_CONFIG,
             "convexity": {
                 **_CLIFF,
+                **_CONVEXITY_KNOBS,
                 "crash_scenario_pct": -25.0,
                 "target_min_pct": 10.0,
                 "target_max_pct": 20.0,
@@ -533,14 +563,6 @@ class TestLoadIpsConfig:
         with pytest.raises(IpsConfigError, match="sell_pct"):
             load_ips_config(path)
 
-    def test_review_buffer_defaults_when_omitted(self, tmp_path: Path) -> None:
-        """Test that an omitted roll_review_buffer falls back to default."""
-        path = _write_yaml(tmp_path, _VALID_CONFIG)
-
-        ips = load_ips_config(path)
-
-        assert ips.triggers.roll_review_buffer == pytest.approx(1.5, rel=1e-7)
-
     def test_review_buffer_round_trips_when_set(self, tmp_path: Path) -> None:
         """Test that an explicit roll_review_buffer is loaded as given."""
         config = {
@@ -569,20 +591,6 @@ class TestLoadIpsConfig:
 
         with pytest.raises(IpsConfigError, match="roll_review_buffer"):
             load_ips_config(path)
-
-    def test_target_delta_ratio_default_when_omitted(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """Omitted target_delta_ratio_pct falls back to 90.0."""
-        # _VALID_CONFIG's triggers section carries no target_delta_ratio_pct.
-        path = _write_yaml(tmp_path, _VALID_CONFIG)
-
-        ips = load_ips_config(path)
-
-        assert ips.triggers.target_delta_ratio_pct == pytest.approx(
-            90.0, rel=1e-4
-        )
 
     def test_target_delta_ratio_round_trip_when_set(
         self,
@@ -826,43 +834,30 @@ class TestMarketEnvironment:
             load_ips_config(_write_yaml(tmp_path, config))
 
 
-class TestExpiryThetaTriggers:
-    """Tests for the expiry / theta-excellent trigger thresholds (Mo3)."""
+class TestExpiryTriggers:
+    """Tests for the expiry trigger thresholds (Mo3)."""
 
-    def test_defaults_when_absent(self, tmp_path: Path) -> None:
-        """A triggers section without the new keys uses the defaults."""
-        # _VALID_CONFIG's triggers omit the new keys.
-        ips = load_ips_config(_write_yaml(tmp_path, _VALID_CONFIG))
-        triggers = ips.triggers
-
-        assert triggers.expiry_urgent_days == 7
-        assert triggers.expiry_soon_days == 21
-        assert triggers.theta_cost_excellent_pct == pytest.approx(1.0, rel=1e-7)
-
-    def test_example_ips_yaml_expiry_theta(self) -> None:
+    def test_example_ips_yaml_expiry(self) -> None:
         """The tracked config/ips.example.yaml carries the trigger keys."""
         triggers = load_ips_config(EXAMPLE_IPS_YAML).triggers
 
         assert triggers.expiry_urgent_days == 7
         assert triggers.expiry_soon_days == 21
-        assert triggers.theta_cost_excellent_pct == pytest.approx(1.0, rel=1e-7)
 
     def test_round_trips_custom_values(self, tmp_path: Path) -> None:
-        """Custom expiry / theta-excellent values round-trip."""
+        """Custom expiry values round-trip."""
         config = {
             **_VALID_CONFIG,
             "triggers": {
                 **_VALID_CONFIG["triggers"],
                 "expiry_urgent_days": 10,
                 "expiry_soon_days": 40,
-                "theta_cost_excellent_pct": 0.5,
             },
         }
         triggers = load_ips_config(_write_yaml(tmp_path, config)).triggers
 
         assert triggers.expiry_urgent_days == 10
         assert triggers.expiry_soon_days == 40
-        assert triggers.theta_cost_excellent_pct == pytest.approx(0.5, rel=1e-4)
 
     def test_urgent_not_below_soon_raises(self, tmp_path: Path) -> None:
         """expiry_urgent_days >= expiry_soon_days raises IpsConfigError."""
@@ -877,32 +872,9 @@ class TestExpiryThetaTriggers:
         with pytest.raises(IpsConfigError, match="expiry_urgent_days"):
             load_ips_config(_write_yaml(tmp_path, config))
 
-    def test_theta_excellent_not_below_acceptable_raises(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """theta_cost_excellent_pct >= theta_cost_acceptable_pct raises."""
-        config = {
-            **_VALID_CONFIG,
-            "triggers": {
-                **_VALID_CONFIG["triggers"],
-                "theta_cost_excellent_pct": 3.0,  # acceptable is 2.0
-            },
-        }
-        with pytest.raises(IpsConfigError, match="theta_cost_excellent_pct"):
-            load_ips_config(_write_yaml(tmp_path, config))
-
 
 class TestGammaDriftBands:
     """Tests for the gamma-drift trigger bands (Mo3)."""
-
-    def test_defaults_when_absent(self, tmp_path: Path) -> None:
-        """A triggers section without the gamma keys uses the defaults."""
-        ips = load_ips_config(_write_yaml(tmp_path, _VALID_CONFIG))
-        triggers = ips.triggers
-
-        assert triggers.gamma_drift_moderate_pct == pytest.approx(2.0, rel=1e-7)
-        assert triggers.gamma_drift_high_pct == pytest.approx(5.0, rel=1e-7)
 
     def test_round_trips_custom_values(self, tmp_path: Path) -> None:
         """Custom gamma-drift bands round-trip."""
@@ -1287,6 +1259,26 @@ class TestReview:
         ):
             assert key in said
 
+    def test_check_names_the_keys_that_lost_their_default_at_once(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A 4.x file that leaned on the defaults is told every key (#587)."""
+        config = deepcopy(_VALID_CONFIG)
+        for key in _CONVEXITY_KNOBS:
+            del config["convexity"][key]
+        for key in _TRIGGER_KNOBS:
+            del config["triggers"][key]
+
+        assert main(["--check", str(_write_yaml(tmp_path, config))]) == 1
+
+        said = capsys.readouterr().err
+        for key in _CONVEXITY_KNOBS:
+            assert f"convexity.{key}" in said
+        for key in _TRIGGER_KNOBS:
+            assert f"triggers.{key}" in said
+
 
 #: One value per removed key, as a 2.x file would carry it.
 _REMOVED_SAMPLES: dict[str, object] = {
@@ -1296,11 +1288,13 @@ _REMOVED_SAMPLES: dict[str, object] = {
     "pricing_feed.max_quote_age_sessions": 3,
     "liquidity.observation_max_age_days": 30,
     "market_environment.spot_divergence_warn_pct": 2.0,
+    "triggers.theta_cost_excellent_pct": 1.0,
+    "triggers.theta_cost_acceptable_pct": 1.5,
 }
 
 
 class TestRemovedKeysAreRefused:
-    """A 2.x key fails the load by name: it never reads as policy quietly."""
+    """A removed key fails the load by name, never reading as policy."""
 
     def test_every_removed_key_has_a_sample(self) -> None:
         assert set(_REMOVED_SAMPLES) == set(REMOVED_KEYS)
@@ -1612,6 +1606,72 @@ class TestCheckCli:
         exit_code = main(["--check", "--strict", str(path)])
 
         assert exit_code == 2
+
+    def test_a_key_the_loader_reads_is_not_called_ignored(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#543: ``liquidity.open_interest_min`` is a comment in the example.
+
+        The loader reads it and applies it, so ``--check --strict`` must
+        pass a file that sets it, with no warning.
+        """
+        config = {
+            **deepcopy(_VALID_CONFIG),
+            "liquidity": {"spread_warn_pct": 10.0, "open_interest_min": 100},
+        }
+        path = _write_yaml(tmp_path, config)
+
+        exit_code = main(["--check", "--strict", str(path)])
+
+        assert exit_code == 0
+        assert "warnings:" not in capsys.readouterr().out
+        assert load_ips_config(path).liquidity is not None
+        assert load_ips_config(path).liquidity.open_interest_min == 100  # type: ignore[union-attr]
+
+    def test_a_key_nothing_reads_still_warns(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#543: recognising what the loader reads does not silence the rest."""
+        config = {
+            **deepcopy(_VALID_CONFIG),
+            "liquidity": {
+                "spread_warn_pct": 10.0,
+                "open_interest_maximum": 100,
+            },
+        }
+        path = _write_yaml(tmp_path, config)
+
+        exit_code = main(["--check", "--strict", str(path)])
+
+        assert exit_code == 2
+        assert "liquidity.open_interest_maximum" in capsys.readouterr().out
+
+    def test_every_key_the_example_carries_is_one_the_loader_reads(
+        self,
+    ) -> None:
+        """The loader's own key list covers the example, so the two agree.
+
+        Without this the list could drift behind the file it stands beside.
+        A section the example carries as a list (``strike_ladder.rungs``)
+        is a leaf, as ``--check`` treats it.
+        """
+        example = yaml.safe_load(EXAMPLE_IPS_YAML.read_text(encoding="utf-8"))
+
+        known = _loader_keys()
+        unread = [
+            f"{section}.{key}"
+            for section, body in example.items()
+            if isinstance(body, dict)
+            for key in body
+            if f"{section}.{key}" not in known
+        ]
+
+        assert not unread
+        assert set(example) <= known
 
     def test_the_shipped_example_has_no_warnings_under_strict(self) -> None:
         """The template every operator's real file starts from must

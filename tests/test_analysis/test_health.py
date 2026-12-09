@@ -487,14 +487,12 @@ class TestCalculateNetCarryPct:
         # DAYS_PER_YEAR = 365: (-10*365/10_000)*100 = -36.5
         assert result == pytest.approx(-36.5)
 
-    def test_boundary_at_ips_theta_cost_acceptable_pct(self) -> None:
-        """Result landing exactly at IPS acceptable threshold (2.0 pct).
+    def test_a_round_two_percent_carry_is_exact(self) -> None:
+        """A carry of exactly 2.0 pct comes back as 2.0 (an exact boundary).
 
-        Note: This threshold is consumed downstream by hedge_triggers.py,
-        not by calculate_net_carry_pct itself, but the crossing is the
-        policy-meaningful point to pin.
+        There is no IPS theta band any more (5.0.0): annual theta is checked
+        once, against the carry budget. 2.0 stays a round figure to pin.
 
-        IPS theta_cost_acceptable_pct = 2.0 from the retired setup suite
         For 2.0 pct: theta = 2.0 * underlying / DAYS_PER_YEAR / 100
         = 2.0 * 10_000 / 365 / 100 ≈ 0.548
         """

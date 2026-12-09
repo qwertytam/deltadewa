@@ -67,6 +67,8 @@ portfolio_config.yaml
 # Copy config/ips.example.yaml to this path and fill in your own program's
 # numbers (#245). The companion config/dashboard.yaml was retired in #279.
 config/ips.yaml
+# The 4.x-to-5.0.0 converter's copy of it (RUNBOOK §9): your own policy.
+config/upgrade-backup-*/
 
 # PyInstaller
 #  Usually these files are written by a python script from a template

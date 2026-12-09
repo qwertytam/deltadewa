@@ -34,7 +34,7 @@ Compared against the snapshot from 29 Jul 2026.
 
 **Threshold crossings:**
 
-- **Worst roll verdict:** MONITOR → ROLL (PUT 4,150, ROLL NOW, 28d to maturity — inside the 180d roll window)
+- **Worst leg's plan action:** HOLD → ROLL NOW (PUT 4,150, 28d to maturity — inside the 180d roll window)
 - **Expired legs:** 0 → 1 leg past maturity
 - **Carry budget:** within budget → over budget
 - **IPS compliance (overall):** all pass → a metric failing

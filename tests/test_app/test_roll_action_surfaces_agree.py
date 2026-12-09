@@ -230,7 +230,10 @@ class TestTheReasonBesideAnActionIsTheTriggerThatDecidedIt:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         ips = _ips()
-        _convexity(monkeypatch, 25.0)  # above the 10-20% band
+        # Below the 10-20% band: the rally REVIEW's condition is true. The
+        # convexity trigger reads ROLL but grades no leg (9e.6), so the leg's
+        # verdict is the time trigger's REVIEW and the rally rolls it.
+        _convexity(monkeypatch, 5.0)
         (status,) = evaluate_roll_status(_book(_put(days=233)), ips)
         (planned,) = build_roll_plan(_book(_put(days=233)), ips)
 
@@ -307,8 +310,10 @@ class TestARallyReviewAcrossTheConvexityGrid:
     """{rally REVIEW} x {convexity WITHIN, BELOW, ABOVE, UNMEASURED} (#471).
 
     The REVIEW band says "roll strikes up if the convexity target is no longer
-    met". The answer decides the action: met is CHECKED, not met is ROLL NOW,
-    and no answer (crash convexity unmeasured) is **no roll action**, with the
+    met". The answer decides the action: inside the band is CHECKED, below its
+    floor is ROLL NOW, over its ceiling is **no roll action** (the target is
+    not short; the excess is the queue's breach, 5.0.0), and no answer (crash
+    convexity unmeasured) is **no roll action**, with the
     sentence saying the condition could not be checked. It is not CHECKED,
     which asserts the condition was checked and holds, and not ROLL NOW, which
     would repeat the failure #433 removed (an unmeasurable reading producing
@@ -325,14 +330,17 @@ class TestARallyReviewAcrossTheConvexityGrid:
     # from what convexity does to the convexity trigger itself.
     _DAYS = 400
     _CHECKED_SENTENCE = "this band's condition could not be checked"
+    _OVER_SENTENCE = "this band asks a roll up only below its floor"
 
     @pytest.mark.parametrize(
         ("convexity", "verdict", "label"),
         [
             (15.0, "REVIEW", "CHECKED"),
-            # Below the band the convexity trigger itself grades ROLL.
-            (5.0, "ROLL", "ROLL NOW"),
-            (25.0, "REVIEW", "ROLL NOW"),
+            # Below the band the target is short: the rally rolls the leg.
+            # The convexity trigger grades no leg, so the verdict stays REVIEW.
+            (5.0, "REVIEW", "ROLL NOW"),
+            # Over the ceiling the target is not short: no roll up (5.0.0).
+            (25.0, "REVIEW", None),
             (None, "REVIEW", None),
         ],
         ids=["within", "below", "above", "unmeasured"],
@@ -389,8 +397,11 @@ class TestARallyReviewAcrossTheConvexityGrid:
                 monitor_row,
                 row.reason,
             ):
-                assert self._CHECKED_SENTENCE in text
-                assert "gives no roll action" in text
+                if convexity is None:
+                    assert self._CHECKED_SENTENCE in text
+                    assert "gives no roll action" in text
+                else:
+                    assert self._OVER_SENTENCE in text
             assert "ROLL NOW" not in table + monitor_row + markdown
             assert "CHECKED" not in table + monitor_row + markdown
         else:

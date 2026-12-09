@@ -140,8 +140,9 @@ with a test — not in a page callback.
   is in `docs/RELEASING.md`. #527 removed the compatibility code there was.
   The one-time converters for 1.x and 2.x files are deleted too, now that the
   host is converted; the tags `v2.0.1` and `v3.0.0` still hold them
-  (RUNBOOK §7). 3.x files are converted once by `deltadewa/upgrade_to_4.py`
-  (RUNBOOK §9); delete it when the host is converted.
+  (RUNBOOK §7), and `v4.0.0` holds the 3.x one. A 4.x `ips.yaml` is converted
+  once by `deltadewa/upgrade_to_5.py` (RUNBOOK §9); delete it when the host
+  is converted.
 - **A date or a figure a person reads goes through
   `deltadewa/formatters/values.py`** (#594, #584): `format_date` ("6 Dec 2026"),
   `format_money`, `format_pct(..., of=)`, `format_count`, `format_multiple` and
