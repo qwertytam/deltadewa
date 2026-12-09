@@ -177,6 +177,12 @@ _UNDERLYING_LOSS_HELP: Final = (
     "How much the underlying shares alone would lose under this "
     "scenario's spot move — the exposure the hedge exists to offset."
 )
+#: Said where the net would be, for a scenario holding no underlying (#591).
+_NO_UNDERLYING_NET: Final = (
+    "There is no underlying to net the hedge against, so the net is not "
+    "measured. The hedge's gain alone is not hedge and underlying together."
+)
+
 _NET_HELP: Final = (
     "Hedge gain plus underlying loss combined — the bottom line for "
     "hedge and underlying together under this scenario."
@@ -332,8 +338,14 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
                     title=_NET_HELP,
                 ),
                 html.Span(
-                    format_money(result.net, compact=True, signed=True),
-                    title=format_money(result.net, signed=True),
+                    NOT_MEASURED
+                    if result.net is None
+                    else format_money(result.net, compact=True, signed=True),
+                    title=(
+                        _NO_UNDERLYING_NET
+                        if result.net is None
+                        else format_money(result.net, signed=True)
+                    ),
                     className="big-number",
                 ),
             ],
@@ -629,14 +641,21 @@ def _headline_sentence(
     )
     spot_move = format_pct(result.spot_pct, of=None, signed=True)
     vol_shock = format_number(result.vol_points, places=2, signed=True)
-    net, gain, loss = (
+    gain, loss = (
         format_money(value, compact=True, signed=True)
-        for value in (result.net, result.hedge_gain, result.underlying_loss)
+        for value in (result.hedge_gain, result.underlying_loss)
     )
+    move = f"A {spot_move} SPX move with a {vol_shock} vol-point shock"
+    if result.net is None:
+        return html.P(
+            f"{move}: the hedge gains {gain}. {_NO_UNDERLYING_NET}",
+            className="plain-language plain-language--headline",
+        )
+    net = format_money(result.net, compact=True, signed=True)
     return html.P(
-        f"A {spot_move} SPX move with a {vol_shock} vol-point shock nets "
-        f"{net}: the hedge gains {gain} against an underlying loss of {loss} "
-        f"on {format_count(result.quantity, 'share')}.{beta_note}",
+        f"{move} nets {net}: the hedge gains {gain} against an underlying "
+        f"loss of {loss} on {format_count(result.quantity, 'share')}."
+        f"{beta_note}",
         className="plain-language plain-language--headline",
     )
 

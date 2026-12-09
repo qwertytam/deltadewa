@@ -166,7 +166,9 @@ class TestSharedBookAcrossPages:
         state = app.program_state
 
         before_text = _collect_text(monitor.render(app)).lower()
-        assert "no entry price is recorded" in before_text
+        # No long put yet: its own sentence, not a missing entry price (#589).
+        assert "holds no long put" in before_text
+        assert "no entry price is recorded" not in before_text
 
         # entry_premium (Mo3/F2/B0) had no write path before this
         # milestone — this is what unblocks /monitor's monetization
@@ -180,6 +182,7 @@ class TestSharedBookAcrossPages:
         )
 
         after_text = _collect_text(monitor.render(app)).lower()
+        assert "holds no long put" not in after_text
         assert "no entry price is recorded" not in after_text
         assert "current hedge gain" in after_text
 

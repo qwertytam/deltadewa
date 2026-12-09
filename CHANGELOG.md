@@ -82,6 +82,10 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **With no underlying, the crash explorer says the net is not measured**
+  (#591), as the net-loss row does. It used to show the hedge's gain alone as
+  "net", described as hedge and underlying together. The headline still says
+  what the hedge gains; the net figure and the chart's net line are blank.
 - **The spot/vol grid leaves out expired lots, as the crash figures do**
   (#590). A put that expired before the fall no longer adds a gain it can no
   longer pay to the grid's P&L, and its value is out of the baseline too. The

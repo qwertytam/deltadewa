@@ -1131,10 +1131,12 @@ class TestCallbacksFireAndReturnValues:
         open_sections(page)
         page.wait_for_selector("#payoff-curve", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
+        # The hedge-value trace: the net is unmeasured on this book, which
+        # holds no underlying (#591), so it cannot show a vol move.
         before_numbers = page.inner_text("#scenario-numbers")
         before_curve = page.evaluate(
             "() => document.querySelector("
-            "'#payoff-curve .js-plotly-plot').data[0].y",
+            "'#payoff-curve .js-plotly-plot').data[1].y",
         )
 
         slider = page.locator('#vol-slider [role="slider"]')
@@ -1151,7 +1153,7 @@ class TestCallbacksFireAndReturnValues:
         after_numbers = page.inner_text("#scenario-numbers")
         after_curve = page.evaluate(
             "() => document.querySelector("
-            "'#payoff-curve .js-plotly-plot').data[0].y",
+            "'#payoff-curve .js-plotly-plot').data[1].y",
         )
 
         assert after_numbers != before_numbers
@@ -1802,7 +1804,7 @@ class TestHedgeEfficiencySentence:
     def test_stays_a_sentence_not_a_sixth_headline(
         self,
         page: Page,
-        monitor_app: MonitorAppHandle,
+        monitor_app_conforming: MonitorAppHandle,
     ) -> None:
         """M2.4's through-line: /monitor must read legibly cold.
 
@@ -1810,7 +1812,10 @@ class TestHedgeEfficiencySentence:
         competing headline — so it gets no ``big-number`` and no band bar of
         its own. Pinned because "just make it a gauge" is the natural drift.
         """
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        page.goto(
+            f"{monitor_app_conforming.url}/monitor",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
         open_sections(page)
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 

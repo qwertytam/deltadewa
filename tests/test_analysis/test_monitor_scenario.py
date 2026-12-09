@@ -578,3 +578,50 @@ class TestBuildScenarioCurve:
                     large_point.underlying_loss,
                 )
                 assert small_point.net != pytest.approx(large_point.net)
+
+
+class TestNoUnderlyingIsNoNet:
+    """With no shares there is nothing to net the hedge against (#591).
+
+    The net-loss compliance row reads unmeasured for such a book; the explorer
+    used to show the hedge's gain alone as "net".
+    """
+
+    def test_the_net_is_unmeasured_not_the_hedge_gain(self) -> None:
+        result = build_scenario(
+            _make_mixed_leg_book(),
+            _make_ips_config(),
+            spot_pct=_CRASH_PCT,
+            vol_points=_VOL_SHOCK,
+            quantity=0.0,
+        )
+
+        assert result.net is None
+        assert result.hedge_gain > 0  # the hedge's own figure is still real
+        assert result.underlying_loss == pytest.approx(0.0)
+
+    def test_every_curve_point_is_unmeasured_too(self) -> None:
+        curve = build_scenario_curve(
+            _make_mixed_leg_book(),
+            _make_ips_config(),
+            vol_points=_VOL_SHOCK,
+            quantity=0.0,
+        )
+
+        assert curve
+        assert all(point.net is None for point in curve)
+        assert all(point.hedge_value is not None for point in curve)
+
+    def test_with_shares_the_net_is_the_sum(self) -> None:
+        result = build_scenario(
+            _make_mixed_leg_book(),
+            _make_ips_config(),
+            spot_pct=_CRASH_PCT,
+            vol_points=_VOL_SHOCK,
+            quantity=1000.0,
+        )
+
+        assert result.net is not None
+        assert result.net == pytest.approx(
+            result.hedge_gain + result.underlying_loss,
+        )
