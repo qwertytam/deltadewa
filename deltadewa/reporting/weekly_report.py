@@ -116,9 +116,10 @@ from deltadewa.analysis.pricing_resolution import (
     feed_alarm,
     stale_verdict_mark,
 )
-from deltadewa.analysis.queue_items import ActionQueue
+from deltadewa.analysis.queue_items import ActionQueue, convexity_waits_on
 from deltadewa.analysis.queue_sources import REFRESH_HOW, snapshot_roll_keys
 from deltadewa.analysis.roll_planner import (
+    ROLL_IF_ADDING,
     leg_action_label,
     leg_action_rank,
     leg_reason,
@@ -126,8 +127,8 @@ from deltadewa.analysis.roll_planner import (
 )
 from deltadewa.analysis.runs import WEEK_DAYS, roll_key
 from deltadewa.analysis.vocabulary import (
+    leg_word,
     legend_lines,
-    roll_word,
 )
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.heartbeat import ping
@@ -158,7 +159,11 @@ from deltadewa.reporting.program_report import (
     render_markdown,
 )
 from deltadewa.reporting.queue_inputs import assemble_queue
-from deltadewa.reporting.queue_render import queue_html, queue_markdown
+from deltadewa.reporting.queue_render import (
+    on_breach_sentence,
+    queue_html,
+    queue_markdown,
+)
 from deltadewa.reporting.weekly_snapshot import (
     SnapshotChange,
     SnapshotDiff,
@@ -265,7 +270,8 @@ class RollLegRow:
     reaches back into the analysis layer to format a number.
 
     Attributes:
-        verdict: The leg's ``RollVerdict`` value, ``EXPIRED`` included.
+        word: What every surface says of the leg (``vocabulary.leg_word``):
+            ``EXPIRED``, the plan's action, or a dash (#583).
         leg: ``"PUT 4150"`` — the same label ``/monitor`` uses.
         reason: The plain-language reason from
             ``roll_status.verdict_reason``.
@@ -276,7 +282,7 @@ class RollLegRow:
 
     """
 
-    verdict: str
+    word: str
     leg: str
     reason: str
     action: str | None = None
@@ -331,7 +337,7 @@ def _roll_leg_rows(
     """
     return tuple(
         RollLegRow(
-            verdict=roll_word(record),
+            word=leg_word(record, _leg_action(record, ips_triggers)),
             leg=_leg_label(record),
             reason=_with_note(
                 _leg_reason(record, ips_triggers),
@@ -807,7 +813,21 @@ def _changes_markdown(title: str, changes: tuple[SnapshotChange, ...]) -> str:
     return "\n".join(lines)
 
 
-def _roll_legs_markdown(rows: tuple[RollLegRow, ...]) -> list[str]:
+def _waiting_note(
+    rows: tuple[RollLegRow, ...],
+    queue: QueueOutcome,
+) -> str | None:
+    """Say what the legs that roll only on adding convexity wait for."""
+    waiting = sum(r.action == ROLL_IF_ADDING for r in rows)
+    if not waiting:
+        return None
+    return on_breach_sentence(waiting, waits_on=convexity_waits_on(queue))
+
+
+def _roll_legs_markdown(
+    rows: tuple[RollLegRow, ...],
+    queue: QueueOutcome,
+) -> list[str]:
     """Render the per-leg roll table (#374), or nothing for an empty book."""
     if not rows:
         return []
@@ -820,14 +840,16 @@ def _roll_legs_markdown(rows: tuple[RollLegRow, ...]) -> list[str]:
         ),
         "",
     ]
+    if (note := _waiting_note(rows, queue)) is not None:
+        lines += [note, ""]
     # The column appears only when some leg moves out to a later expiry.
     moving = any(r.rolls_to for r in rows)
-    head = ["Verdict", "Action", "Leg", *(["Rolls to"] if moving else [])]
+    head = ["Action", "Leg", *(["Rolls to"] if moving else [])]
     head.append("Reason")
     lines.append(f"| {' | '.join(head)} |")
     lines.append(f"| {' | '.join('---' for _ in head)} |")
     for r in rows:
-        cells = [r.verdict, r.action or _NO_ACTION, r.leg]
+        cells = [r.word, r.leg]
         if moving:
             cells.append(r.rolls_to or _NO_ACTION)
         cells.append(r.reason)
@@ -840,12 +862,12 @@ def _roll_unpriced_note(count: int) -> str:
     """Say which lots the roll table cannot grade."""
     if count == 1:
         rest = (
-            "no roll verdict is given for it. Check its roll date by hand; "
+            "no roll action is given for it. Check its roll date by hand; "
             "section 3 names it."
         )
     else:
         rest = (
-            "no roll verdict is given for them. Check their roll dates by "
+            "no roll action is given for them. Check their roll dates by "
             "hand; section 3 names them."
         )
     return f"{lots_not_priced(count)}, so {rest}"
@@ -860,7 +882,10 @@ def _roll_unpriced_html(count: int) -> str:
     )
 
 
-def _roll_legs_html(rows: tuple[RollLegRow, ...]) -> str:
+def _roll_legs_html(
+    rows: tuple[RollLegRow, ...],
+    queue: QueueOutcome,
+) -> str:
     """HTML counterpart of :func:`_roll_legs_markdown` (#374).
 
     Every cell is escaped: ``reason`` is engine-built prose today, but it
@@ -870,9 +895,10 @@ def _roll_legs_html(rows: tuple[RollLegRow, ...]) -> str:
     if not rows:
         return ""
     moving = any(r.rolls_to for r in rows)
+    note = _waiting_note(rows, queue)
+    waiting = "" if note is None else f"<p>{escape(note)}</p>\n"
     body = "\n".join(
-        f"<tr><td>{escape(r.verdict)}</td>"
-        f"<td>{escape(r.action or _NO_ACTION)}</td>"
+        f"<tr><td>{escape(r.word)}</td>"
         f"<td>{escape(r.leg)}</td>"
         + (f"<td>{escape(r.rolls_to or _NO_ACTION)}</td>" if moving else "")
         + f"<td>{escape(r.reason)}</td></tr>"
@@ -882,8 +908,8 @@ def _roll_legs_html(rows: tuple[RollLegRow, ...]) -> str:
         "<h2>Roll status by leg</h2>\n"
         "<p>Where each leg stands right now. The crossing above reports "
         "what <em>changed</em>; this is the standing state behind it.</p>\n"
-        "<table>\n"
-        "<tr><th>Verdict</th><th>Action</th><th>Leg</th>"
+        f"{waiting}<table>\n"
+        "<tr><th>Action</th><th>Leg</th>"
         + ("<th>Rolls to</th>" if moving else "")
         + "<th>Reason</th></tr>\n"
         f"{body}\n"
@@ -1084,7 +1110,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
         if not diff.crossings and not diff.material_moves and not diff.error:
             lines += [_quiet_week(digest), ""]
 
-    lines += _roll_legs_markdown(digest.roll_legs)
+    lines += _roll_legs_markdown(digest.roll_legs, digest.queue)
     unpriced = digest.report.cost.unpriced_lots
     if unpriced:
         lines += [f"> ⚠ {_roll_unpriced_note(unpriced)}", ""]
@@ -1171,7 +1197,7 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
 {_standing_html(digest)}
 <h2>What changed</h2>
 {change_html}
-{_roll_legs_html(digest.roll_legs)}
+{_roll_legs_html(digest.roll_legs, digest.queue)}
 {_roll_unpriced_html(digest.report.cost.unpriced_lots)}
 <hr>"""
 

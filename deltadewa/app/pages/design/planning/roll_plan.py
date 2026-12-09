@@ -20,6 +20,7 @@ from dash import Input, Output, html
 
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.queue_items import convexity_waits_on
 from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
 from deltadewa.analysis.roll_status import RollVerdict, convexity_unchecked
 from deltadewa.analysis.roll_target import target_detail, target_line
@@ -28,15 +29,19 @@ from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
-from deltadewa.app.queue_block import on_breach_sentence
+from deltadewa.app.queue_block import build_queue
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
+from deltadewa.reporting.queue_render import on_breach_sentence
 
 from ..book import BOOK_VERSION_STORE
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from dash.development.base_component import Component
 
+    from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_planner import RollPlanRecord
     from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.app.factory import ProgramDashApp
@@ -297,6 +302,7 @@ def _plan_answer(
     *,
     unpriced: int,
     unchecked: str | None = None,
+    waits_on: str | None = None,
 ) -> str:
     """Count what the plan's own rows below say.
 
@@ -309,7 +315,11 @@ def _plan_answer(
     dated = sum(r.action is RollAction.ROLL_BY for r in records)
     deferred = sum(r.action is RollAction.DELAY for r in records)
     on_breach = sum(r.action is RollAction.ON_BREACH for r in records)
-    acting = f" {on_breach_sentence(on_breach, more=True)}" if on_breach else ""
+    acting = (
+        f" {on_breach_sentence(on_breach, more=True, waits_on=waits_on)}"
+        if on_breach
+        else ""
+    )
     asks = [
         f"{count} {'leg' if count == 1 else 'legs'} {phrase}"
         for count, phrase in (
@@ -330,7 +340,7 @@ def _plan_answer(
             f"Not yet, but watch: {deferred} {noun} deferred.{acting}{unread}"
         )
     if on_breach:
-        shortfall = on_breach_sentence(on_breach)
+        shortfall = on_breach_sentence(on_breach, waits_on=waits_on)
         # A leg the plan has nothing for can still have fired its own.
         if any(r.action is None and r.own_trigger_fired for r in records):
             return (
@@ -360,6 +370,7 @@ def _roll_plan_panel_view(
     records: list[RollPlanRecord],
     *,
     unpriced: int = 0,
+    waits_on: str | None = None,
 ) -> Component:
     """Render the per-put roll plan: action, proposal, and reasoning.
 
@@ -382,9 +393,9 @@ def _roll_plan_panel_view(
         "band — can have that condition come back false, in which case no "
         "roll is warranted at all (CHECKED). A convexity shortfall is the "
         "whole book's, so it asks for no roll of a leg on its own: the leg "
-        "reads ON BREACH, the shortfall is one decision on the compliance "
-        "breach, and the target here is what acting on it by rolling would "
-        "look like. A leg in the review buffer "
+        f"reads {say(RollAction.ON_BREACH)}, the shortfall is one decision in "
+        "the action queue, and the target here is what acting on it by "
+        "rolling would look like. A leg in the review buffer "
         "before the roll window, approaching it but not yet inside it, is "
         "due rather than overdue: it reads ROLL BY the date the window "
         "opens (or the last session before it, when the market is closed "
@@ -407,6 +418,7 @@ def _roll_plan_panel_view(
                 (r.convexity for r in records),
                 unpriced=unpriced,
             ),
+            waits_on=waits_on,
         ),
     )
     if not records:
@@ -457,6 +469,7 @@ def _render_roll_plan_panel_logic(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
+    queue: Callable[[], QueueOutcome],
 ) -> Component:
     """Render the roll plan for every long put in the book."""
     return _safe_render(
@@ -466,6 +479,7 @@ def _render_roll_plan_panel_logic(
             lambda: _roll_plan_panel_view(
                 build_roll_plan(portfolio, ips_config),
                 unpriced=len(portfolio.unpriced_legs),
+                waits_on=convexity_waits_on(queue()),
             ),
         ),
     )
@@ -476,6 +490,7 @@ def layout(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     basis_crash_skew: str,
+    queue: Callable[[], QueueOutcome],
 ) -> html.Div:
     """Build the Roll Plan panel."""
     return html.Div(
@@ -488,6 +503,7 @@ def layout(
                 _render_roll_plan_panel_logic(
                     portfolio=portfolio,
                     ips_config=ips_config,
+                    queue=queue,
                 ),
                 id="plan-roll-plan-panel",
             ),
@@ -504,7 +520,10 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Input(BOOK_VERSION_STORE, "data"),
     )
     def _render_roll_plan_panel(_version: int) -> Component:
-        return _render_roll_plan_panel_logic(
-            portfolio=app.program_state.portfolio,
-            ips_config=ips_config,
+        return _safe_render(
+            lambda: _render_roll_plan_panel_logic(
+                portfolio=app.program_state.portfolio,
+                ips_config=ips_config,
+                queue=lambda: build_queue(app, ips_config),
+            ),
         )

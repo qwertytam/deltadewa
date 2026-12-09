@@ -74,8 +74,8 @@ book review. Three sections plus a collapsed table:
   shock, underlying quantity), the payoff curve, the scenario numbers
   (`_scenario_numbers`), and the **cost panel** (`_cost_panel`), which since
   M2.7 also carries the hedge-efficiency sentence.
-- *Decisions* — per-position roll verdicts with reasons and convexity band
-  bars, plus the monetization schedule at the current mark.
+- *Decisions* — each position's roll plan action with its reason and the
+  convexity band bar, plus the monetization schedule at the current mark.
 - *Position detail* — a collapsed `<details>` per-leg ledger.
 
 **`/design`** (`deltadewa/app/pages/design/` — a package since #308) —
@@ -1445,7 +1445,7 @@ not sized.
 ## The queue and the feed say what is true (#564, #567, #541, #542)
 
 A convexity shortfall is queued once, as the compliance breach; a leg it alone
-asks about reads **ON BREACH** wherever its action is shown ("As built (queue
+asks about reads **ROLL IF ADDING** wherever its action is shown ("As built (queue
 and feed honesty)" in `docs/quarterly-operator.md`). The refresh job fails, and
 does not ping, when no usable pricing feed arrived (exit `4`) or the chain
 lists none of the held contracts (exit `5`); RUNBOOK §11.

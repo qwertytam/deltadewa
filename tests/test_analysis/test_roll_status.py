@@ -18,7 +18,7 @@ from deltadewa.analysis.roll_status import (
     evaluate_roll_status,
     verdict_reason,
 )
-from deltadewa.analysis.vocabulary import roll_word
+from deltadewa.analysis.vocabulary import NO_WORD, leg_word
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import (
     IpsBudget,
@@ -898,12 +898,12 @@ class TestRallyTrigger:
         assert record.rally_trigger.verdict is RollVerdict.EXPIRED
 
 
-class TestAVerdictSaysWhenPartOfItWasNotRead:
+class TestAWordSaysWhenPartOfItWasNotRead:
     """An unread trigger does not fire, which is not clear (9c.6)."""
 
     @pytest.mark.parametrize(
         ("entry_spot", "word"),
-        [(5000.0, "HOLD"), (None, "HOLD, not all measured")],
+        [(5000.0, NO_WORD), (None, f"{NO_WORD}, not all measured")],
         ids=["every trigger read", "no entry spot"],
     )
     def test_the_printed_word(
@@ -923,4 +923,4 @@ class TestAVerdictSaysWhenPartOfItWasNotRead:
         (record,) = evaluate_roll_status(_hedged_portfolio(position), ips)
 
         assert record.verdict is RollVerdict.HOLD, verdict_reason(record)
-        assert roll_word(record) == word
+        assert leg_word(record, None) == word

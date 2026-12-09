@@ -1,4 +1,4 @@
-# Weekly Digest — DO THIS: Reduce the hedge: Annual carry cost out of policy (1st week) (+2 more)
+# Weekly Digest — DO THIS: Reduce the hedge: it costs more than the budget allows (+2 more)
 
 **As of:** 2026-08-05
 
@@ -6,13 +6,13 @@
 
 **Do this**
 
-- **Reduce the hedge: Annual carry cost out of policy (1st week)**
-  - Annual carry cost a reading vs a band
-  - Standing since 2026-08-05 (1st week).
+- **Reduce the hedge: it costs more than the budget allows**
+  - Annual carry cost a reading against a band, needs less hedge
+  - Standing since 2026-08-05 (new this week).
   - How: Trim at the next roll rather than sell now.
-- **Roll long PUT 4,150 2026-12-31 now (1st week)**
+- **Roll long PUT 4,150 2026-12-31 now**
   - Time trigger: 28d to maturity — inside the 180d roll window. Rally trigger also at ROLL.
-  - Standing since 2026-08-05 (1st week).
+  - Standing since 2026-08-05 (new this week).
   - How: Open the Roll plan for the target strike and the cost of rolling, then place the roll on /design.
 - **Settle 1 lot that expired 2026-07-06**
   - Still in the book past expiry: long PUT 150 2026-07-06.
@@ -21,7 +21,7 @@
 
 ## Where the program stands
 
-IPS compliance: FAIL — Annual carry cost 1.15% vs. target ≤ 1.00% of notional.
+IPS compliance: FAIL — Annual carry cost 1.15% against ≤ 1.00% of notional.
 
 | Reading | Value | |
 |---|---|---|
@@ -50,10 +50,10 @@ Compared against the snapshot from 2026-07-29.
 
 Where each leg stands right now. The crossing above reports what *changed*; this is the standing state behind it.
 
-| Verdict | Action | Leg | Reason |
-| --- | --- | --- | --- |
-| ROLL | ROLL NOW | PUT 4,150 | 28d to maturity — inside the 180d roll window |
-| EXPIRED | — | PUT 150 | expired 2026-07-06 (30d ago) — no roll recommendation |
+| Action | Leg | Reason |
+| --- | --- | --- |
+| ROLL NOW | PUT 4,150 | 28d to maturity — inside the 180d roll window |
+| EXPIRED | PUT 150 | expired 2026-07-06 (30d ago) — no roll recommendation |
 
 ---
 
@@ -143,7 +143,7 @@ Running v4.0.0
 Dashboard: bookmark this program's own /monitor page — ask the operator for the address if you don't already have it saved.
 No digest for two weeks usually means the system itself is down, not a quiet market — see the continuity annex: https://qwertytam.github.io/deltadewa-handbook/part-7/continuity-planning/
 Do this — something needs a decision or an action, by its date where one is shown.
-Worth a look — something changed or is coming due; no action required yet.
+Worth a look — something changed or is coming due; it can wait.
 Nothing needs you — nothing is asked of you. A breach you accepted is still listed, and is still outside policy.
 Theta: the ongoing daily cost of holding this hedge in a normal market — like an insurance premium (§1 Cost, above).
 Convexity: how much value the hedge itself gains if a crash happens — the reason it's held (§2 Protection, above).

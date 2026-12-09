@@ -206,8 +206,12 @@ def describe_skipped(skipped: Sequence[SkippedSnapshot]) -> str:
 
 
 def describe_weeks(weeks: int, unrecorded: int) -> str:
-    """Say a run's length: ``"3rd week"``, ``"5th week, 1 not recorded"``."""
-    said = f"{format_ordinal(weeks)} week"
+    """Say a run's length: ``"new this week"``, then ``"3rd week"``.
+
+    A run with weeks no snapshot recorded says how many:
+    ``"5th week, 1 not recorded"``.
+    """
+    said = "new this week" if weeks == 1 else f"{format_ordinal(weeks)} week"
     return f"{said}, {unrecorded} not recorded" if unrecorded else said
 
 

@@ -131,12 +131,16 @@ class TestDecisionNeeded:
         )
 
         assert item.what == (
-            "Decision needed: Vega sufficiency out of policy (3rd week)"
+            "Decision needed: the hedge has less vega than policy requires"
         )
         assert item.weeks == 3
-        for words in ("Act: ", "Amend: ", "Accept: "):
-            assert words in item.how
-        assert "vega.sufficiency_min_pct" in item.how
+        assert [choice.label for choice in item.choices] == [
+            "Act",
+            "Amend a band",
+            "Accept until the next quarterly review",
+        ]
+        assert "vega.sufficiency_min_pct" in item.choices[1].detail
+        assert item.default
         assert item.where == Where.REVIEW
 
 
@@ -247,7 +251,7 @@ class TestActingAndAmending:
 
         assert queue.headline() == (
             "DO THIS: Act on Vega sufficiency, still outside its band, as you "
-            "decided (1st week) by 2026-09-01"
+            "decided by 2026-09-01"
         )
 
     def test_past_the_date_it_asks_again_loudly(self) -> None:

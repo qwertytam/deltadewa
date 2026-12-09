@@ -140,6 +140,14 @@ def _shown_labels() -> list[str]:
     ]
 
 
+def _badges() -> list[str]:
+    """One badge per leg, upper-cased by its style; a quiet leg is a dash."""
+    quiet = [label for label in _expected_labels().values() if label is None]
+    return sorted(
+        label.upper() for label in [*_shown_labels(), *["—"] * len(quiet)]
+    )
+
+
 class TestRollSurfacesRenderInTheBrowser:
     """With an IPS, the roll surfaces render and print every action (#476)."""
 
@@ -157,11 +165,11 @@ class TestRollSurfacesRenderInTheBrowser:
         open_sections(page)
         page.wait_for_selector(".decision-row", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
-        printed = page.locator(".decision-action").all_inner_texts()
+        printed = page.locator(".decision-row .verdict-badge")
         rows = page.locator(".decision-row").all_inner_texts()
 
-        assert sorted(printed) == sorted(_shown_labels())
-        # One row per leg, and the HOLD leg prints no action beside it.
+        # One row per leg, each wearing one word: the plan's action.
+        assert sorted(printed.all_inner_texts()) == _badges()
         assert len(rows) == len(LEGS)
         assert errors == []
         assert "Traceback" not in page.content()
@@ -183,12 +191,9 @@ class TestRollSurfacesRenderInTheBrowser:
         panel = page.locator("#plan-roll-plan-panel")
         badges = panel.locator(".verdict-badge").all_inner_texts()
 
-        # A leg with no trigger gets a dash in the plan and nothing on the
-        # other two surfaces: HOLD is not printed at page level (B3).
-        # The badge style upper-cases its text.
-        assert sorted(badges) == sorted(
-            label.upper() for label in [*_shown_labels(), "—"]
-        )
+        # A leg with no trigger gets a dash on all three surfaces: HOLD is
+        # not printed at page level (B3).
+        assert sorted(badges) == _badges()
         assert "Traceback" not in page.content()
 
     def test_design_roll_status_table_prints_each_action(
@@ -200,16 +205,17 @@ class TestRollSurfacesRenderInTheBrowser:
             f"{live_app_with_ips_url}/design",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
+        open_sections(page)
         page.wait_for_selector(
-            "#plan-roll-panel .roll-action",
+            "#plan-roll-panel .verdict-badge",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
 
         printed = page.locator(
-            "#plan-roll-panel .roll-action"
+            "#plan-roll-panel .verdict-badge"
         ).all_inner_texts()
 
-        assert sorted(printed) == sorted(_shown_labels())
+        assert sorted(printed) == _badges()
         assert "Traceback" not in page.content()
 
     @pytest.mark.parametrize("route", ["/monitor", "/design"])

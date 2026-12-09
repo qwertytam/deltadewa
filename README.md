@@ -130,7 +130,7 @@ it:
 
 - Crash scenario — spot/vol/quantity dials, payoff curve, scenario numbers,
   cost and the hedge-efficiency reading
-- Roll status — per-position roll verdicts with reasons, monetization schedule
+- Roll status — each position's roll action with reasons, monetization schedule
 - Position detail ledger and Market data
 
 ### 🛠️ `/design` — Hedge Design

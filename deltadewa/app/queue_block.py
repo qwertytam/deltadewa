@@ -1,8 +1,8 @@
 """The action queue block both pages show (9c.4, B1).
 
-``/monitor`` and ``/design`` open with the same block: one line saying what
-the program needs (the digest's subject, word for word), then each item the
-queue holds, Do this first. It is not a panel: it has no table-of-contents
+``/monitor`` and ``/design`` open with the same block: one line answering
+whether anything needs doing, then each item the queue holds, Do this
+first. It is not a panel: it has no table-of-contents
 entry and no zone, so neither page gains a panel for it.
 
 The queue itself is :func:`~deltadewa.reporting.queue_inputs.assemble_queue`'s,
@@ -22,21 +22,31 @@ from dash import html
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.priced_book import lots_not_priced
-from deltadewa.analysis.queue_items import ActionQueue, ItemSource, Level
+from deltadewa.analysis.queue_items import (
+    ActionQueue,
+    ItemSource,
+    Level,
+    convexity_waits_on,
+)
 from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting.queue_inputs import assemble_queue
 from deltadewa.reporting.queue_render import (
+    CHOICES_HEADING,
     QUIET_HEADING,
+    READING_COLUMNS,
     item_facts,
+    link_label,
+    on_breach_sentence,
     quiet_line,
+    reading_cells,
 )
 from deltadewa.reporting.weekly_snapshot import read_snapshot_history
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from dash.development.base_component import Component
 
@@ -53,6 +63,7 @@ __all__ = [
     "build_queue",
     "queue_block",
     "queue_body",
+    "queue_pointer",
     "roll_answer",
 ]
 
@@ -144,14 +155,51 @@ def _data_key(item: ActionItem) -> dict[str, Any]:
     return {"data-key": item.key}
 
 
+def _readings_table(item: ActionItem) -> Component:
+    """Draw each breached reading beside the policy it breaks."""
+    return html.Table(
+        [
+            html.Thead(html.Tr([html.Th(c) for c in READING_COLUMNS])),
+            html.Tbody(
+                [
+                    html.Tr([html.Td(cell) for cell in cells])
+                    for cells in reading_cells(item)
+                ],
+            ),
+        ],
+        className="queue-readings",
+    )
+
+
+def _choices(item: ActionItem) -> list[Component]:
+    """Draw what a decision offers, each with what it costs."""
+    if not item.choices:
+        return []
+    return [
+        html.P(CHOICES_HEADING, className="queue-item__choices-head"),
+        html.Ol(
+            [
+                html.Li([html.Strong(f"{choice.label}. "), choice.detail])
+                for choice in item.choices
+            ],
+            className="queue-item__choices",
+        ),
+    ]
+
+
 def _item(item: ActionItem, stale_mark: str | None) -> Component:
-    """Draw one item: the verdict, its facts, and where to act on it."""
+    """Draw one item: title, why, readings, facts, choices and one link."""
+    facts = item_facts(item, stale_mark)
     return html.Li(
         [
             html.Strong(item.what),
-            html.Ul([html.Li(fact) for fact in item_facts(item, stale_mark)]),
+            *([html.P(item.why)] if item.why else []),
+            *([_readings_table(item)] if item.readings else []),
+            *([html.Ul([html.Li(fact) for fact in facts])] if facts else []),
+            *_choices(item),
+            *([html.P(item.default)] if item.default else []),
             html.A(
-                "Open on /design",
+                link_label(item),
                 href=f"{_DESIGN_PATH}#{item.where}",
                 className="queue-item__link",
             ),
@@ -209,18 +257,7 @@ def render_queue(outcome: QueueOutcome) -> Component:
             ),
         )
     return html.Div(
-        [html.P(outcome.headline(), className="queue-headline"), *groups],
-    )
-
-
-def on_breach_sentence(legs: int, *, more: bool = False) -> str:
-    """Say how many legs read ON BREACH, for both pages' roll answers."""
-    noun = "leg" if legs == 1 else "legs"
-    verb = "reads" if legs == 1 else "read"
-    extra = " more" if more else ""
-    return (
-        f"{legs} {noun}{extra} {verb} ON BREACH: roll only if you act on the"
-        " convexity breach."
+        [html.P(outcome.summary(), className="queue-headline"), *groups],
     )
 
 
@@ -238,10 +275,10 @@ def roll_answer(
 
     Args:
         outcome: The queue, or why there is none.
-        unpriced_lots: Held lots with no roll verdict. With any, the answer
+        unpriced_lots: Held lots with no roll action. With any, the answer
             is never "no".
-        on_breach_legs: Legs reading ON BREACH. They are not roll items, and
-            with any the answer is not a bare "no" either.
+        on_breach_legs: Legs reading ROLL IF ADDING. They are not roll
+            items, and with any the answer is not a bare "no" either.
         unchecked: A trigger that could not be read and why
             (:func:`~deltadewa.analysis.roll_status.convexity_unchecked`).
             With one, the answer is never "no".
@@ -264,10 +301,11 @@ def roll_answer(
                 if unpriced_lots
                 else ""
             )
-            return (
-                "Not on their own triggers. "
-                f"{on_breach_sentence(on_breach_legs)}{unchecked}"
+            waiting = on_breach_sentence(
+                on_breach_legs,
+                waits_on=convexity_waits_on(outcome),
             )
+            return f"Not on their own triggers. {waiting}{unchecked}"
         if unpriced_lots:
             why = lots_not_priced(unpriced_lots)
             return f"{NOT_MEASURED.capitalize()}: {why}."
@@ -289,11 +327,49 @@ def roll_answer(
     if unchecked:
         unread = f" Not checked: {unchecked}."
     acting = (
-        f" {on_breach_sentence(on_breach_legs, more=True)}"
+        " "
+        + on_breach_sentence(
+            on_breach_legs,
+            more=True,
+            waits_on=convexity_waits_on(outcome),
+        )
         if on_breach_legs
         else ""
     )
     return f"{lead}: {first.what}{by}{more}.{acting}{unread}"
+
+
+def _pointer_key(key: str) -> dict[str, Any]:
+    """Name the item a pointer points at, apart from the item's own key."""
+    return {"data-queue-key": key}
+
+
+def queue_pointer(
+    outcome: QueueOutcome,
+    keys: Sequence[str],
+) -> Component | str:
+    """Point from a table row to the queue items that act on its reading.
+
+    A table says a reading and its band; only the queue says how urgent
+    anything is (#583). So the cell is that item's level and title, linking to
+    the queue above, or says that nothing is queued.
+    """
+    if not isinstance(outcome, ActionQueue):
+        return "The action queue could not be built."
+    found = [item for item in outcome.items if item.key in keys]
+    if not found:
+        return "Not queued."
+    return html.Div(
+        [
+            html.A(
+                f"{item.level.value}: {item.what}",
+                href=f"#{QUEUE_ANCHOR_ID}",
+                className="queue-pointer",
+                **_pointer_key(item.key),
+            )
+            for item in found
+        ],
+    )
 
 
 def queue_body(

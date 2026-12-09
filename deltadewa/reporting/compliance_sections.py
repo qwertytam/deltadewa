@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.breach_text import breach_line, breach_reading
 from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
@@ -164,12 +165,7 @@ def compliance_sentence(
         )
     accepted = {} if accepted is None else accepted
     clauses = [
-        f"{row.metric} {row.actual} vs. target {row.target}"
-        + (
-            f" (accepted {accepted[row.metric].isoformat()})"
-            if row.metric in accepted
-            else ""
-        )
+        breach_line(breach_reading(row, accepted=accepted.get(row.metric)))
         for row in compliance.rows
         if row.passes is False
     ]

@@ -285,13 +285,6 @@ body {
   line-height: 1.5;
 }
 
-.verdict-legend {
-  color: #666;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  margin: 4px 0 12px;
-}
-
 .plain-language--headline {
   font-size: 1.05rem;
   font-weight: 500;
@@ -440,22 +433,10 @@ body {
   background: #4a7fb5;
 }
 
-.verdict-badge--monitor {
-  background: #d3a300;
-}
-
-.verdict-badge--review {
-  background: #e07b00;
-}
-
-.verdict-badge--roll {
-  background: #c62828;
-}
-
 /* EXPIRED (#373) is a lifecycle fact, not a rung on the urgency scale, so
-   it is deliberately off the hold-to-roll colour ramp: slate, not red. An
-   expired leg is gone, not urgent, and must not compete visually with a
-   real ROLL sitting next to it in the same list. */
+   it is deliberately off the action colours: slate, not red. An expired leg
+   is gone, not urgent, and must not compete visually with a real ROLL NOW
+   sitting next to it in the same list. */
 
 .verdict-badge--expired {
   background: #55606b;
@@ -468,11 +449,9 @@ body {
   flex-shrink: 0;
 }
 
-/* Hedge rebalance triggers (TriggerStatus). Shares the roll badge's shape
-   deliberately — same visual grammar — but MONITOR is the only value the
-   two enums have in common, so the rest get their own rules. UNAVAILABLE is
-   grey rather than green: a metric that could not be measured must not read
-   as one that is fine. */
+/* A ladder composer reading against its band. UNAVAILABLE is grey rather
+   than green: a metric that could not be measured must not read as one that
+   is fine. */
 
 .verdict-badge--ok {
   background: #2e7d4f;
@@ -486,8 +465,7 @@ body {
   background: #767676;
 }
 
-/* Roll plan actions (RollAction). Same badge grammar again. ROLL_NOW
-   shares the roll table's red because it is the same call. DELAY is
+/* Roll plan actions (RollAction), the one word a leg wears. DELAY is
    deliberately NOT green: it defers a trigger that really did fire, so
    it must not read as "all clear" — it is a considered pause, and the
    reasoning cell beside it says on what grounds. */
@@ -509,9 +487,7 @@ body {
 }
 
 /* ROLL_BY (#461): a roll that is due but not overdue, dated to the day the
-   roll window opens. It is the roll status table's REVIEW, as an action,
-   so it takes REVIEW's orange: the same call in the same colour, one rung
-   below ROLL NOW's red. Not DELAY's purple, because nothing is deferred. */
+   roll window opens. Orange, one rung below ROLL NOW's red. Not DELAY's purple, because nothing is deferred. */
 
 .verdict-badge--roll_by {
   background: #e07b00;
@@ -521,11 +497,7 @@ body {
   white-space: pre;
 }
 
-/* The action line under a verdict (/monitor, the roll status table): the
-   plan's own words, so the verdict and the action it leads to read as one
-   statement. Recessive: the badge is the verdict, this is what follows. */
-
-/* The plan's "no recommendation" beside a ROLL or REVIEW badge (#495), and
+/* The plan's "no recommendation" beside a leg's badge (#495), and
    the caption naming the book-level bar (#473). */
 .roll-unplanned {
   font-size: 0.8rem;
@@ -535,23 +507,6 @@ body {
 
 .decision-band {
   flex-shrink: 0;
-}
-
-.roll-action {
-  display: block;
-  margin-top: 0.15rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #4a5560;
-  white-space: pre;
-}
-
-.decision-action {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #4a5560;
-  flex-shrink: 0;
-  white-space: pre;
 }
 
 /* CHECKED (#408): a trigger fired, its own stated condition was evaluated,
@@ -597,15 +552,6 @@ body {
   font-size: 0.85rem;
   line-height: 1.45;
   min-width: 22ch;
-}
-
-.trigger-actions {
-  margin: 12px 0 0;
-  padding-left: 20px;
-}
-
-.trigger-actions li {
-  margin-bottom: 4px;
 }
 
 .monetization-panel {
@@ -951,8 +897,9 @@ fieldset.editor-form {
 }
 
 /* The action queue block (9c.4): the one place either page says "do this".
- * Do this carries the same red edge as an error notice; Worth a look the
- * amber one; the headline is the digest's subject, word for word. */
+ * Do this carries the same red edge as an error notice and Worth a look the
+ * amber one. The level is the group's heading and that edge, not a fill, so
+ * an item's own table and choices stay readable (#593). */
 .action-queue {
   margin: 12px 0 20px;
 }
@@ -998,7 +945,6 @@ fieldset.editor-form {
 
 .queue-item--do {
   border-left-color: #b02a2a;
-  background: #fdecec;
 }
 
 /* The quarterly review, under the queue (9c.6). */
@@ -1031,7 +977,6 @@ fieldset.editor-form {
 
 .queue-item--look {
   border-left-color: #7a5b00;
-  background: #fff8e6;
 }
 
 .queue-item ul {
@@ -1044,6 +989,47 @@ fieldset.editor-form {
 
 .queue-item__link {
   font-size: 0.82rem;
+}
+
+/* A decision as readings and choices (#593). Prose is held to a readable
+ * measure; the readings line up as figures. */
+.queue-item p,
+.queue-item li {
+  max-width: 72ch;
+}
+
+.queue-readings {
+  margin: 6px 0;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-readings th,
+.queue-readings td {
+  padding: 2px 14px 2px 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.queue-item__choices-head {
+  margin: 8px 0 2px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.queue-item__choices {
+  margin: 0 0 4px 18px;
+  padding: 0;
+  font-size: 0.88rem;
+  color: #333;
+}
+
+/* A table row pointing at the queue item that acts on its reading (#583). */
+.queue-pointer {
+  display: block;
+  max-width: 36ch;
+  font-size: 0.85rem;
 }
 
 /* The one shared legend (9c.5), under the queue it explains. */

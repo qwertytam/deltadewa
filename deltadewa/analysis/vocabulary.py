@@ -9,9 +9,10 @@ It lives in ``analysis/`` because the weekly digest needs the same words and
 legend as the pages, and ``reporting/`` never imports ``app/``.
 
 A word with no level of its own (``level=None``) is a **detail reading**: it
-describes something (the term-structure shape, a spread's width) and asks
-nothing. Whatever it implies for the program reaches a level through a
-compliance row or a queue item.
+describes something (the term-structure shape, a spread's width, where a
+trigger's reading sits in its band) and asks nothing. Whatever it implies for
+the program reaches a level through a compliance row or a queue item: the
+queue alone says how urgent anything is (#583).
 
 ``tests/test_level_registry.py`` fails when a ``StrEnum`` in the package is
 neither classified here nor listed in :data:`NOT_STATUS`, so a new status
@@ -43,7 +44,7 @@ from deltadewa.analysis.market_environment import (
 )
 from deltadewa.analysis.pricing_resolution import InputOrigin
 from deltadewa.analysis.queue_items import Level
-from deltadewa.analysis.roll_planner import RollAction
+from deltadewa.analysis.roll_planner import ROLL_IF_ADDING, RollAction
 from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.marketdata import Source
 from deltadewa.portfolio.decisions import BreachChoice
@@ -60,9 +61,9 @@ __all__ = [
     "PARTLY_UNMEASURED",
     "VOCABULARY",
     "Word",
+    "leg_word",
     "legend_lines",
     "level_of",
-    "roll_word",
     "say",
     "word_key",
 ]
@@ -103,7 +104,7 @@ LEGEND: Final[tuple[tuple[Level, str], ...]] = (
     ),
     (
         Level.LOOK,
-        "something changed or is coming due; no action required yet.",
+        "something changed or is coming due; it can wait.",
     ),
     (
         Level.NOTHING,
@@ -185,24 +186,24 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "change the band in ips.yaml, with a written rationale",
         ),
     },
+    # A leg's grade, said in words about its triggers. What to do, and how
+    # soon, is the roll plan's action and the queue's level (#583).
     RollVerdict: {
         RollVerdict.HOLD: Word(
             "HOLD",
-            _QUIET,
+            None,
             "no trigger has fired; one that cannot be measured does not fire",
         ),
         RollVerdict.MONITOR: Word(
             "MONITOR",
-            _QUIET,
-            "worth watching, near a trigger or over the convexity band; no "
-            "roll is asked",
+            None,
+            "near a trigger, or over the convexity band",
         ),
-        RollVerdict.REVIEW: Word("REVIEW", _LOOK, "a trigger has fired"),
+        RollVerdict.REVIEW: Word("REVIEW", None, "a trigger has fired"),
         RollVerdict.ROLL: Word(
             "ROLL",
-            _DO,
-            "a trigger says replace this leg; the action beside it says "
-            "when, or why there is none",
+            None,
+            "a trigger is past its roll line",
         ),
         RollVerdict.EXPIRED: Word(
             "EXPIRED",
@@ -224,10 +225,10 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "a roll is warranted but not worth making yet",
         ),
         RollAction.ON_BREACH: Word(
-            "ON BREACH",
+            ROLL_IF_ADDING,
             _QUIET,
-            "no roll of its own: the book is short of convexity, which is "
-            "decided once on that breach",
+            "no roll of its own: roll it only if you decide to add crash "
+            "convexity, which is decided once on that breach",
         ),
         RollAction.CHECKED: Word(
             "CHECKED",
@@ -257,18 +258,23 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             COULD_NOT_BE_MEASURED,
         ),
     },
+    # Where a rebalance trigger's reading sits. Its queue item, when it has
+    # one, carries the level (#583).
     TriggerStatus: {
-        TriggerStatus.OK: Word("OK", _QUIET, "inside its band"),
-        TriggerStatus.MONITOR: Word("MONITOR", _QUIET, "approaching its band"),
+        TriggerStatus.OK: Word("inside its band", None, "inside both lines"),
+        TriggerStatus.MONITOR: Word(
+            "past its inner line",
+            None,
+            "past the nearer of the trigger's two lines",
+        ),
         TriggerStatus.ACTION: Word(
-            "ACTION",
-            _LOOK,
-            "past the trigger's action line; the action queue says whether "
-            "anything is asked of you",
+            "past its outer line",
+            None,
+            "past the further of the trigger's two lines",
         ),
         TriggerStatus.UNAVAILABLE: Word(
             NOT_MEASURED,
-            _LOOK,
+            None,
             COULD_NOT_BE_MEASURED,
         ),
     },
@@ -352,32 +358,34 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         ),
     },
     Source: {Source(key): word for key, word in _MARKET_QUALITY.items()},
+    # Where a price came from: a detail. How old is too old is the feed
+    # alarm's to say, so no origin carries a level of its own.
     InputOrigin: {
-        InputOrigin.FETCHED: Word("Fetched", _QUIET, "from the feed"),
+        InputOrigin.FETCHED: Word("Fetched", None, "from the feed"),
         InputOrigin.LAST_GOOD: Word(
             "Last good",
-            _QUIET,
+            None,
             "the last close the feed gave; a mark or PRICING FEED DOWN says "
             "when it is too old",
         ),
         InputOrigin.FILL: Word(
             "From your fill",
-            _QUIET,
+            None,
             "never quoted, so solved from its opening price",
         ),
         InputOrigin.OVERRIDE: Word(
             "Override",
-            _LOOK,
+            None,
             "a value you set in place of the feed's",
         ),
         InputOrigin.EXPIRED: Word(
             "Expired",
-            _DO,
+            None,
             "priced at intrinsic value until settled",
         ),
         InputOrigin.UNMEASURED: Word(
             NOT_MEASURED,
-            _LOOK,
+            None,
             "nothing can price it",
         ),
     },
@@ -492,13 +500,18 @@ def say(member: StrEnum) -> str:
     return VOCABULARY[type(member)][member].text
 
 
-def roll_word(record: RollStatusRecord) -> str:
-    """Return a leg's verdict word, saying when it rests on less than all.
+def leg_word(record: RollStatusRecord, action: str | None) -> str:
+    """Return the one word a surface says of a leg (#583).
 
-    A trigger that cannot be read does not fire, so a leg can read ``HOLD``
-    with one of its three never checked; the word says so.
+    ``EXPIRED`` for a lot to settle, else the roll plan's *action* (from
+    ``roll_planner.leg_action_label``), else nothing. A trigger's grade is not
+    said: it is not an urgency. A trigger that cannot be read does not fire,
+    so the word also says when it rests on less than all of them.
     """
-    word = say(record.verdict)
+    if record.verdict is RollVerdict.EXPIRED:
+        word = say(record.verdict)
+    else:
+        word = NO_WORD if action is None else action
     if record.partly_unmeasured:
         return f"{word}, {PARTLY_UNMEASURED}"
     return word
@@ -542,8 +555,8 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
     spelt[PARTLY_UNMEASURED] = PARTLY_UNMEASURED
     levels[PARTLY_UNMEASURED] = {None: None}
     glosses[PARTLY_UNMEASURED] = {
-        "one of the leg's triggers could not be read, so the verdict beside "
-        "it rests on the others": None,
+        "one of the leg's triggers could not be read, so what is said of the "
+        "leg rests on the others": None,
     }
     return tuple(
         (spelt[key], tuple(levels[key]), "; or ".join(glosses[key]))

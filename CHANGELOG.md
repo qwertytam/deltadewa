@@ -26,6 +26,10 @@ under "Changed"; #618 lists what a conversion must handle).
   `PERIOD NOT RECONCILED` finding with the count and the first three periods,
   also on `/health`. It does not degrade anything or change an exit code.
   `history_cli status` now lists every such period, not only the latest.
+- **A decision in the action queue is laid out as readings and choices**
+  (#593): each broken limit as a row (reading, now, policy, needs), what each
+  choice costs, and what happens if you choose none. The Quarterly review form
+  lists every breach a decision names.
 - **A time roll now has figures for the later expiry** (#585). When a tranche's
   time trigger has flagged it, the Roll plan, the action queue and the digest
   give the expiry it would move to (a listed standard monthly near the IPS
@@ -36,6 +40,20 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Changed
 
+- **Only the action queue says how urgent anything is** (#583). Roll status,
+  Hedge rebalance triggers, `/monitor`'s Decisions and the digest's roll table
+  no longer show their own verdict badges or action lists: a leg shows the
+  roll plan's action, and a trigger row shows its reading, its band and the
+  queue item that acts on it. Roll status dropped its book-level convexity and
+  roll-cost columns (the Compliance row and the Roll plan say those), and the
+  trigger panel its Expiry row. No verdict, grade or figure moves.
+- **ON BREACH now reads ROLL IF ADDING** (#592), with the shortfall, its
+  `ips.yaml` key and the queue item whose decision it waits on.
+- **A page's answer counts the queue's items** (#593), such as "Yes: 1
+  decision and 2 tasks". The digest subject still names the top item.
+- **Item titles say what is wrong with the hedge** ("costs more than the
+  budget allows") and no longer carry a week count; "1st week" reads "new this
+  week".
 - **Breaking: the position history takes only real numbers** (#596). A fill,
   edit or mark with a number written as text or as true/false, or a fraction
   where a whole number belongs, is now an unreadable line. 4.0.0 read it as a

@@ -36,9 +36,10 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.app import queue_block
 from deltadewa.app.pages import monitor as monitor_page
-from deltadewa.app.pages.design.planning import roll_plan
+from deltadewa.app.pages.design.planning import roll_plan, roll_status
 from deltadewa.portfolio.decisions import BreachChoice
 from deltadewa.reporting import headline_numbers
+from tests.layout_helpers import collect_text
 from tests.queue_helpers import CARRY, CONVEXITY, VEGA, queue_of, row
 
 from .test_queue_ladder import _decision
@@ -195,7 +196,8 @@ class TestTheBreachItemPointsToTheRollPlan:
             runs={},
         )
 
-        assert ROLL_PLAN_NOTE in item.why
+        said = " ".join([item.why, *(c.detail for c in item.choices)])
+        assert said.count(ROLL_PLAN_NOTE) == 1
 
     @pytest.mark.parametrize("choice", list(BreachChoice))
     def test_a_decided_breach_still_says_it(
@@ -316,7 +318,7 @@ class TestBothPagesAnswerAShortfallAlone:
         )
 
         assert answer.startswith(lead)
-        assert "1 leg reads ON BREACH" in answer
+        assert "1 leg reads ROLL IF ADDING" in answer
 
 
 def _next_roll(
@@ -337,3 +339,49 @@ def _next_roll(
         _POLICY,
         as_of=as_of,
     )
+
+
+class TestTheRollTablePointsAtWhatItWaitsOn:
+    """#592: a leg with no roll item of its own is not "Not queued"."""
+
+    def test_the_row_and_the_answer_name_the_breach(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        records = _records(monkeypatch, _quiet_put(strike=5_300.0))
+        outcome = queue_of(
+            _POLICY,
+            rows=[_below_floor_row()],
+            records=records,
+            as_of=_TODAY,
+        )
+        (item,) = [i for i in outcome.items if i.readings]
+
+        text = collect_text(
+            roll_status._roll_panel_view(records, _POLICY.triggers, outcome),
+        )
+
+        assert f"{item.level.value}: {item.what}" in text
+        assert "Not queued." not in text
+        assert f"It waits on the breach in “{item.what}”" in text
+
+
+def test_acting_on_a_conflict_says_a_roll_is_not_worked_out() -> None:
+    """A row's own remedy must not hide what the roll leaves unworked."""
+    queue = queue_of(
+        _POLICY,
+        rows=[
+            replace(
+                row(CARRY, False, HedgeDirection.REDUCE),
+                remedy="Trim an invented amount",
+            ),
+            _below_floor_row(),
+        ],
+        as_of=_TODAY,
+    )
+    (item,) = [i for i in queue.items if i.choices]
+
+    act = item.choices[0].detail
+
+    assert "Trim an invented amount" in act
+    assert "What a roll for convexity does to the other readings" in act

@@ -398,7 +398,10 @@ class TestWhatDoesNotMove:
 
         assert record.action is RollAction.ON_BREACH
         assert record.driver == "convexity"
-        assert record.rationale.startswith("No roll of its own.")
+        assert record.action_label == "ROLL IF ADDING"
+        assert record.rationale.startswith("No roll of its own:")
+        # #592: the row names the threshold its shortfall is measured by.
+        assert "(convexity.target_min_pct)" in record.rationale
         assert "would not move its strike up" in record.rationale
         assert record.target_strike is not None
 

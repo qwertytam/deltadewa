@@ -244,6 +244,9 @@ class HedgeTriggerSet:
     whether Rule 2 is per-tranche or book-level: per-tranche is where the
     re-strike decision is made, book-level is what the digest reports.
 
+    A set recommends nothing: how urgent anything is, is the action queue's
+    to say (#583).
+
     Attributes:
         delta: Net delta's deviation vs the IPS target hedge ratio.
         expiry: Nearest expiry vs the URGENT / SOON windows.
@@ -253,7 +256,6 @@ class HedgeTriggerSet:
             bands (#297), naming the leg it came from.
         metrics: The raw figures behind the four readings — the same
             values :class:`HedgeTriggerResult` carries.
-        actions: Priority-ordered ``(label, description)`` recommendations.
 
     """
 
@@ -263,7 +265,6 @@ class HedgeTriggerSet:
     gamma: HedgeTriggerReason
     rally: HedgeTriggerReason
     metrics: HedgeTriggerResult
-    actions: list[tuple[str, str]]
 
     def __iter__(self) -> Iterator[HedgeTriggerReason]:
         """Iterate the triggers in the order the report prints them."""
@@ -358,8 +359,8 @@ def _delta_reason(
 
     reason = (
         f"{delta_ratio_deviation_pct:+.1f}pp from the "
-        f"{t.target_delta_ratio_pct:.0f}% target; monitor past "
-        f"{t.delta_ratio_deviation_warn_pct:.0f}pp, act past "
+        f"{t.target_delta_ratio_pct:.0f}% target; inner line "
+        f"{t.delta_ratio_deviation_warn_pct:.0f}pp, outer line "
         f"{t.delta_ratio_deviation_action_pct:.0f}pp"
     )
     drift = abs(delta_ratio_deviation_pct)
@@ -432,8 +433,8 @@ def _gamma_reason(
         )
 
     reason = (
-        f"{gamma_drift_pct:.2f}% of equity per 1% spot move; moderate past "
-        f"{t.gamma_drift_moderate_pct:.1f}%, high past "
+        f"{gamma_drift_pct:.2f}% of equity per 1% spot move; inner line "
+        f"{t.gamma_drift_moderate_pct:.1f}%, outer line "
         f"{t.gamma_drift_high_pct:.1f}%"
     )
     if gamma_drift_pct < t.gamma_drift_moderate_pct:
@@ -567,8 +568,8 @@ def rally_reason(
             status=TriggerStatus.MONITOR,
             reason=(
                 f"{reading}, in the {t.rally_review_pct:g}-"
-                f"{t.rally_action_pct:g}% review band, shown as MONITOR here;"
-                " Roll status by tranche shows each such leg as REVIEW"
+                f"{t.rally_action_pct:g}% review band, where each such leg's"
+                " crash convexity is rechecked (Roll status by tranche)"
             ),
         )
     if rally >= t.rally_monitor_pct:
@@ -607,8 +608,7 @@ def evaluate_hedge_trigger_set(
             threshold comes from a dataclass literal.
 
     Returns:
-        The four triggers, the raw metrics behind them, and the
-        priority-ordered action list.
+        The triggers and the raw metrics behind them.
 
     """
     t = thresholds or HedgeTriggerThresholds()
@@ -703,7 +703,6 @@ def evaluate_hedge_trigger_set(
             gamma_drift_pct=gamma_drift,
             actions=actions,
         ),
-        actions=actions,
     )
 
 
@@ -792,7 +791,7 @@ def evaluate_hedge_triggers(
         unpriced,
     )
     _print_rally_trigger(triggers.rally, reporter)
-    _print_action_summary(triggers.actions, reporter, t)
+    _print_action_summary(metrics.actions, reporter, t)
 
     return metrics
 

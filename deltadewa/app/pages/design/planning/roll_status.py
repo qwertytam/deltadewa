@@ -1,7 +1,9 @@
 """PLANNING zone: the Roll Status by Tranche panel.
 
 The evidence layer under the Roll Plan panel above it: every position
-(not just long puts) and every trigger reading behind its verdict. See
+(not just long puts) and each of its own trigger readings. It says no
+urgency of its own: a leg's one word is the plan's action, and the queue
+says how soon (#583). See
 ``roll_plan.py`` for why the two are deliberately separate panels
 rather than a second opinion on the same question.
 
@@ -16,29 +18,38 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
+from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY
+from deltadewa.analysis.queue_items import convexity_waits_on, keys_reading
 from deltadewa.analysis.roll_planner import (
+    RollAction,
     leg_action,
-    leg_action_label,
     unplanned_note,
 )
-from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
-from deltadewa.analysis.vocabulary import (
-    NO_WORD,
-    roll_word,
-    say,
+from deltadewa.analysis.roll_status import (
+    RollVerdict,
+    convexity_unchecked,
+    evaluate_roll_status,
 )
+from deltadewa.analysis.runs import roll_key
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
+from deltadewa.app.leg_badge import leg_badge
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
+from deltadewa.app.queue_block import build_queue, queue_pointer
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
+from deltadewa.reporting.queue_render import on_breach_sentence
 
 from ..book import BOOK_VERSION_STORE
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from dash.development.base_component import Component
 
+    from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_planner import LegAction
     from deltadewa.analysis.roll_status import MoneynessDrift, RollStatusRecord
     from deltadewa.app.factory import ProgramDashApp
@@ -109,72 +120,67 @@ def _decided_elsewhere(
     return f" The {decided.driver} trigger decides this leg."
 
 
+def _action_cell(
+    record: RollStatusRecord,
+    ips_triggers: IpsTriggers,
+    unplanned: str | None,
+) -> html.Td:
+    """Say the plan's action for a leg, or that it is expired.
+
+    The same call the roll plan above makes (#461), and the only word the
+    row says of what to do: a trigger's grade is not an urgency (#583).
+    """
+    note = (
+        []
+        if unplanned is None
+        else [html.Div(unplanned, className="roll-unplanned")]
+    )
+    return html.Td([leg_badge(record, ips_triggers), *note])
+
+
+def _item_keys(
+    record: RollStatusRecord,
+    ips_triggers: IpsTriggers,
+    outcome: QueueOutcome,
+) -> list[str]:
+    """Return the queue items that would act on this leg.
+
+    A leg that rolls only on adding convexity has no roll item of its own:
+    what it waits on is the item carrying that breach (#592).
+    """
+    if record.verdict is RollVerdict.EXPIRED:
+        expiry = record.position.option.maturity_date.date()
+        return [f"expiry:{expiry.isoformat()}"]
+    own = roll_key(record.position.structure_id, record.position.position_id)
+    decided = leg_action(record, ips_triggers=ips_triggers)
+    if decided is None or decided.action is not RollAction.ON_BREACH:
+        return [own]
+    return [own, *keys_reading(outcome, CONVEXITY_FLOOR_KEY)]
+
+
 def _roll_record_row(
     record: RollStatusRecord,
     ips_triggers: IpsTriggers,
     *,
     unplanned: str | None = None,
+    queued: Component | str = NO_WORD,
 ) -> html.Tr:
-    """One position's roll status, with all three trigger reasons (G3).
-
-    The verdict cell carries the plan's action under the badge (#461), from
-    the same call the roll plan above makes, so a REVIEW leg reads
-    ``ROLL BY <date>`` here exactly as it does there.
-    """
+    """One position: its action, its queue item and its own readings."""
     position = record.position
-    action = leg_action_label(record, ips_triggers=ips_triggers)
     decided = leg_action(record, ips_triggers=ips_triggers)
-    cost_text = fmt.roll_cost(
-        record.estimated_roll_up_cost,
-        record.roll_cost_gap,
-        show=lambda cost: fmt.currency(cost, decimals=2),
-    )
     return html.Tr(
         [
-            html.Td(
-                [
-                    html.Span(
-                        roll_word(record),
-                        className=(
-                            "verdict-badge verdict-badge--"
-                            f"{record.verdict.value.lower()}"
-                        ),
-                    ),
-                    *(
-                        [
-                            html.Span(
-                                fmt.action_lines(action),
-                                className="roll-action",
-                            ),
-                        ]
-                        if action is not None
-                        else []
-                    ),
-                    *(
-                        [html.Div(unplanned, className="roll-unplanned")]
-                        if unplanned is not None
-                        else []
-                    ),
-                ],
-            ),
+            _action_cell(record, ips_triggers, unplanned),
+            html.Td(queued),
             html.Td(
                 f"{position.option.option_type.value} "
                 f"{position.option.strike_price:,.0f}",
             ),
             html.Td(_otm_pair_text(record.moneyness)),
             html.Td(_dte_text(record)),
-            html.Td(cost_text),
             html.Td(_leg_convexity_text(record)),
+            html.Td(record.time_trigger.reason),
             html.Td(
-                f"Time: {say(record.time_trigger.verdict)} — "
-                f"{record.time_trigger.reason}"
-            ),
-            html.Td(
-                f"Convexity (book): {say(record.convexity_trigger.verdict)}"
-                f" — {record.convexity_trigger.reason}",
-            ),
-            html.Td(
-                f"Rally: {say(record.rally_trigger.verdict)} — "
                 f"{record.rally_trigger.reason}"
                 f"{_decided_elsewhere(record, decided)}",
             ),
@@ -182,34 +188,64 @@ def _roll_record_row(
     )
 
 
+def _roll_answer(
+    records: list[RollStatusRecord],
+    ips_triggers: IpsTriggers,
+    outcome: QueueOutcome,
+) -> str:
+    """Count the legs the plan asks something of, from the rows below."""
+    actions = [
+        leg_action(record, ips_triggers=ips_triggers) for record in records
+    ]
+    asking = {RollAction.ROLL_NOW, RollAction.ROLL_BY, RollAction.DELAY}
+    flagged = sum(
+        record.verdict is RollVerdict.EXPIRED
+        or (decided is not None and decided.action in asking)
+        or unplanned_note(record, records) is not None
+        for record, decided in zip(records, actions, strict=True)
+    )
+    waiting = sum(
+        decided is not None and decided.action is RollAction.ON_BREACH
+        for decided in actions
+    )
+    answer = (
+        f"{flagged} of {len(records)} priced legs."
+        if flagged
+        else f"None of the {len(records)} priced legs."
+    )
+    if waiting:
+        waits_on = convexity_waits_on(outcome)
+        answer = f"{answer} {on_breach_sentence(waiting, waits_on=waits_on)}"
+    # An unread trigger grades HOLD, which is not a "none" (#577). A lot
+    # nothing prices is named above the table.
+    unchecked = convexity_unchecked(
+        (record.convexity for record in records),
+        unpriced=0,
+    )
+    return f"{answer} Not checked: {unchecked}." if unchecked else answer
+
+
 def _roll_panel_view(
     records: list[RollStatusRecord],
     ips_triggers: IpsTriggers,
+    outcome: QueueOutcome,
 ) -> Component:
     """Render the per-position roll table.
 
     The evidence layer under the roll plan above: every position (not
-    just long puts) and every trigger reading behind its verdict.
+    just long puts), its time and rally readings, and its queue item.
     """
     intro = html.P(
-        "The evidence behind the roll plan above — every position in "
-        "the book, and how each of its three IPS triggers reads. The "
-        "plan turns these results into an action; this table is where "
-        "you check one. Its roll-up cost is a re-strike of that leg at its "
-        "held expiry with the same contracts, which does not answer a time "
-        "trigger; for a leg the time trigger has flagged, the roll plan "
-        "works out the later expiry.",
+        "The evidence behind the roll plan above — every position in the "
+        "book, with its own time and rally readings. Each row's word is the "
+        "plan's action; the action queue says how soon. Crash convexity is "
+        "the whole book's reading, checked once, under Compliance; what a "
+        "roll would cost is in the plan.",
         className="plain-language",
-    )
-    flagged = sum(
-        r.verdict in {RollVerdict.REVIEW, RollVerdict.ROLL, RollVerdict.EXPIRED}
-        for r in records
     )
     question = question_line(
         "Which legs have a trigger asking for attention?",
-        f"{flagged} of {len(records)} priced legs."
-        if flagged
-        else f"None of the {len(records)} priced legs.",
+        _roll_answer(records, ips_triggers, outcome),
     )
     if not records:
         return html.Div(
@@ -225,20 +261,17 @@ def _roll_panel_view(
 
     header = html.Tr(
         [
-            html.Th("Verdict"),
+            html.Th("Plan's action"),
+            html.Th("Queue"),
             html.Th("Position"),
-            # The basis travels with the header (#412). "(book)" was
-            # already on the convexity column; these two are the per-leg
-            # counterparts, and the book's legs currently share one
-            # entry_spot, which makes every row's rally read identically —
-            # indistinguishable from a book-level figure broadcast down the
-            # column unless the header says which it is.
+            # The basis travels with the header (#412): the book's legs may
+            # share one entry_spot, which makes every row's rally read
+            # identically — indistinguishable from a book-level figure
+            # broadcast down the column unless the header says which it is.
             html.Th("OTM entry / now (this leg)"),
             html.Th("DTE / window"),
-            html.Th("Est. roll-up cost (this leg alone)"),
             html.Th("This leg's convexity"),
             html.Th("Time trigger"),
-            html.Th("Convexity trigger (book)"),
             html.Th("Rally trigger (this leg)"),
         ],
     )
@@ -247,6 +280,10 @@ def _roll_panel_view(
             record,
             ips_triggers,
             unplanned=unplanned_note(record, records),
+            queued=queue_pointer(
+                outcome,
+                _item_keys(record, ips_triggers, outcome),
+            ),
         )
         for record in records
     ]
@@ -266,15 +303,17 @@ def _render_roll_panel_logic(
     *,
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
+    queue: Callable[[], QueueOutcome],
 ) -> Component:
     """Render the roll status table for every position in the book."""
     return _safe_render(
         lambda: with_unpriced_note(
             portfolio,
-            "No roll verdict for",
+            "No roll action for",
             lambda: _roll_panel_view(
                 evaluate_roll_status(portfolio, ips_config),
                 ips_config.triggers,
+                queue(),
             ),
         ),
     )
@@ -285,6 +324,7 @@ def layout(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
     basis_crash_skew: str,
+    queue: Callable[[], QueueOutcome],
 ) -> html.Div:
     """Build the Roll Status by Tranche panel."""
     return html.Div(
@@ -300,6 +340,7 @@ def layout(
                 _render_roll_panel_logic(
                     portfolio=portfolio,
                     ips_config=ips_config,
+                    queue=queue,
                 ),
                 id="plan-roll-panel",
             ),
@@ -316,7 +357,10 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         Input(BOOK_VERSION_STORE, "data"),
     )
     def _render_roll_panel(_version: int) -> Component:
-        return _render_roll_panel_logic(
-            portfolio=app.program_state.portfolio,
-            ips_config=ips_config,
+        return _safe_render(
+            lambda: _render_roll_panel_logic(
+                portfolio=app.program_state.portfolio,
+                ips_config=ips_config,
+                queue=lambda: build_queue(app, ips_config),
+            ),
         )

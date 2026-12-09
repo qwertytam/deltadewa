@@ -45,6 +45,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeVar
 
 from deltadewa import constants as const
+from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     ConvexityGrade,
@@ -183,16 +184,21 @@ def roll_by_day(window_opens: date) -> date:
     return previous_trading_day(window_opens)
 
 
+#: What ``ON_BREACH`` reads as: the roll waits on a decision to add crash
+#: convexity, and the word says so (#592).
+ROLL_IF_ADDING: Final = "ROLL IF ADDING"
+
+
 def action_label(action: RollAction, window_opens: date | None = None) -> str:
     """Return the words every surface prints for an action (#461).
 
-    ``ROLL BY 2026-10-23`` for a dated action, the plain upper-case name
-    otherwise. The date is :func:`roll_by_day`, the one the action queue is
-    due by, so a plan and its queue item never name two days to roll by.
-    When the window opens on a day the market is closed, the label says that
-    too (#522). One function, so the roll plan, ``/monitor``, the roll
-    status table and the digest cannot word the same action, or its date,
-    differently.
+    ``ROLL BY 2026-10-23`` for a dated action, :data:`ROLL_IF_ADDING` for
+    ``ON_BREACH``, the plain upper-case name otherwise. The date is
+    :func:`roll_by_day`, the one the action queue is due by, so a plan and
+    its queue item never name two days to roll by. When the window opens on a
+    day the market is closed, the label says that too (#522). One function,
+    so the roll plan, ``/monitor``, the roll status table and the digest
+    cannot word the same action, or its date, differently.
     """
     if action is RollAction.ROLL_BY and window_opens is not None:
         due = roll_by_day(window_opens)
@@ -202,6 +208,8 @@ def action_label(action: RollAction, window_opens: date | None = None) -> str:
             f"ROLL BY {due.isoformat()}; the window opens "
             f"{window_opens.isoformat()}, a closed day"
         )
+    if action is RollAction.ON_BREACH:
+        return ROLL_IF_ADDING
     return action.value.replace("_", " ")
 
 
@@ -1236,8 +1244,10 @@ def _resolve_convexity(record: RollStatusRecord) -> _Resolution | None:
     if record.convexity_trigger.verdict is not RollVerdict.ROLL:
         return None
     rationale = (
-        f"No roll of its own. {_shortfall(record)}, which is one decision, on"
-        f" the compliance breach. {_if_acting(record)}"
+        "No roll of its own: roll it only if you decide to add crash"
+        f" convexity. {_shortfall(record)} ({CONVEXITY_FLOOR_KEY}), which is"
+        " one decision, on that breach in the action queue."
+        f" {_if_acting(record)}"
     )
     return RollAction.ON_BREACH, rationale
 

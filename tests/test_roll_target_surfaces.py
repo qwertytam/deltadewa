@@ -125,6 +125,7 @@ def test_the_three_surfaces_say_the_same_figures(tmp_path: Path) -> None:
         _render_roll_plan_panel_logic(
             portfolio=state.portfolio,
             ips_config=ips,
+            queue=lambda: queue,
         ),
     )
     digest = _digest(state, tmp_path)

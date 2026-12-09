@@ -20,6 +20,12 @@ from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.breach_escalation import BreachState, Lapse
+from deltadewa.analysis.breach_text import (
+    CONVEXITY_FLOOR_KEY,
+    breach_line,
+    breach_reading,
+    hedge_phrase,
+)
 from deltadewa.analysis.compliance import HedgeDirection
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
@@ -32,6 +38,7 @@ from deltadewa.analysis.hedge_triggers import TriggerStatus
 from deltadewa.analysis.history_health import HistoryCondition
 from deltadewa.analysis.queue_items import (
     ActionItem,
+    Choice,
     ItemSource,
     Level,
     Where,
@@ -62,6 +69,7 @@ if TYPE_CHECKING:
     from datetime import date
 
     from deltadewa.analysis.breach_escalation import BreachStanding
+    from deltadewa.analysis.breach_text import BreachReading
     from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.analysis.decision_matrix import DecisionResult
     from deltadewa.analysis.health import ConvexityCliff
@@ -83,6 +91,7 @@ __all__ = [
     "CONFLICT_KEY",
     "FEED_DOWN_KEY",
     "LAPSED_WORDS",
+    "NOTHING_CHOSEN",
     "REFRESH_HOW",
     "cliff_items",
     "combine_verdict",
@@ -112,13 +121,6 @@ REFRESH_HOW: Final = (
 
 
 # ── Words ────────────────────────────────────────────────────────────────
-
-
-def _weeks(run: Run | None) -> str:
-    """Say a run's length as ``" (3rd week)"``, or nothing without one."""
-    if run is None:
-        return ""
-    return f" ({describe_weeks(run.weeks, run.unrecorded_weeks)})"
 
 
 def describe_leg(position: OptionPosition) -> str:
@@ -513,11 +515,6 @@ def _sized(act: str, rows: Sequence[IpsComplianceRow]) -> str:
     return " ".join([act, *(row.remedy for row in rows if row.remedy)])
 
 
-def _readings(rows: Sequence[IpsComplianceRow]) -> str:
-    """Quote each row's reading against its band."""
-    return "; ".join(f"{r.metric} {r.actual} vs {r.target}" for r in rows)
-
-
 def _may_be_longer(
     rows: Sequence[IpsComplianceRow],
     runs: Mapping[str, Run],
@@ -537,27 +534,38 @@ ROLL_PLAN_NOTE: Final = (
     "The Roll plan shows which legs, if any, would roll up if you act on "
     "convexity"
 )
-#: The IPS key of the edge a short book is beyond: only that row can be acted
-#: on by rolling strikes up.
-_CONVEXITY_FLOOR_KEY: Final = "convexity.target_min_pct"
+
+
+def _short_of_convexity(rows: Sequence[IpsComplianceRow]) -> bool:
+    """Whether a row can be acted on by rolling strikes up."""
+    return any(
+        row.direction is HedgeDirection.ADD
+        and row.band_key == CONVEXITY_FLOOR_KEY
+        for row in rows
+    )
+
+
+def _sentences(parts: Sequence[str]) -> str:
+    """Join sentences, closing the last."""
+    joined = ". ".join(part.rstrip(".") for part in parts if part)
+    return f"{joined}." if joined else ""
 
 
 def _breach_why(
     rows: Sequence[IpsComplianceRow],
     runs: Mapping[str, Run],
     *extra: str,
+    roll_note: bool = True,
 ) -> str:
-    """Quote the readings, then anything else a reader should weigh.
+    """Say what a reader should weigh beside the readings.
 
-    *extra* is said first (the market verdict that joined the item), then, if
-    a run may be longer than counted, that.
+    The readings themselves are the item's :attr:`ActionItem.readings`.
+    *extra* is said first (why a decision is needed, the market verdict that
+    joined the item), then where rolling would apply, unless a choice says it,
+    then, if a run may be longer than counted, that.
     """
     notes = list(extra)
-    if any(
-        row.direction is HedgeDirection.ADD
-        and row.band_key == _CONVEXITY_FLOOR_KEY
-        for row in rows
-    ):
+    if roll_note and _short_of_convexity(rows):
         notes.append(ROLL_PLAN_NOTE)
     short = _may_be_longer(rows, runs)
     if short:
@@ -571,7 +579,30 @@ def _breach_why(
                 "unmeasured, or was not tracked."
             ),
         )
-    return ". ".join([_readings(rows), *notes])
+    return _sentences(notes)
+
+
+def _item_readings(
+    rows: Sequence[IpsComplianceRow],
+    runs: Mapping[str, Run],
+) -> tuple[BreachReading, ...]:
+    """Return each row's reading, with its run only where the runs differ.
+
+    One run for all of them is said once, by the item (#593).
+    """
+    found = [runs.get(breach_key(row.metric)) for row in rows]
+    differ = len({0 if run is None else run.weeks for run in found}) > 1
+    return tuple(
+        breach_reading(
+            row,
+            run=(
+                describe_weeks(run.weeks, run.unrecorded_weeks)
+                if differ and run is not None
+                else ""
+            ),
+        )
+        for row, run in zip(rows, found, strict=True)
+    )
 
 
 def _oldest_first(
@@ -655,17 +686,57 @@ def _needs_decision(
     )
 
 
-def _options(
-    rows: Sequence[IpsComplianceRow],
+#: What a decision item says happens when nothing is chosen.
+NOTHING_CHOSEN: Final = (
+    "If you choose nothing, the book does not change, and this stays under "
+    "Do this with its week count growing."
+)
+
+_RESTRUCTURE: Final = Choice(
+    "Restructure the hedge",
+    "Not costed here; the Ladder composer prices a structure against the "
+    "same bands. Record it in the review as Act.",
+)
+
+
+def _act_choice(
+    label: str,
     act: str,
-) -> str:
-    """Spell out the three choices a decision-needed item offers."""
+    rows: Sequence[IpsComplianceRow],
+) -> Choice:
+    """Return the choice to trade, with what each row says it would take."""
+    remedies = [row.remedy for row in rows if row.remedy]
+    parts = [act, *remedies]
+    short = _short_of_convexity(rows)
+    if short:
+        parts.append(ROLL_PLAN_NOTE)
+    if not remedies:
+        parts.append("What it does to the other readings is not worked out")
+    elif short:
+        # A row's remedy speaks for its own trade, not for a roll.
+        parts.append(
+            "What a roll for convexity does to the other readings is not "
+            "worked out",
+        )
+    return Choice(label, _sentences(parts))
+
+
+def _amend_choice(rows: Sequence[IpsComplianceRow]) -> Choice:
+    """Return the choice to change a band in the policy."""
     keys = ", ".join(row.band_key for row in rows if row.band_key is not None)
-    band = keys or "the band"
-    return (
-        f"Act: {act} Amend: change {band} in ips.yaml with a written "
-        "rationale. Accept: record that you accept it until the next "
-        "quarterly review. Record the choice in the Quarterly review."
+    return Choice(
+        "Amend a band",
+        f"No cash. Change {keys or 'the band'} in ips.yaml with a written "
+        "rationale; the breach stands until the new band is loaded and the "
+        "app restarted.",
+    )
+
+
+def _accept_choice() -> Choice:
+    """Return the choice to live with a breach until the next review."""
+    return Choice(
+        "Accept until the next quarterly review",
+        "Nothing to pay now. The row still reads FAIL, marked accepted.",
     )
 
 
@@ -691,23 +762,16 @@ def _group_item(
     keys = [breach_key(row.metric) for row in rows]
     longest = _longest(keys, runs)
     needed = _needs_decision(rows, standings)
-    verb = (
-        "Decision needed"
+    readings = _item_readings(rows, runs)
+    phrase = hedge_phrase(readings)
+    title = (
+        f"Decision needed: the hedge {phrase}"
         if needed
-        else "Add to the hedge"
+        else f"Add to the hedge: it {phrase}"
         if direction is HedgeDirection.ADD
-        else "Reduce the hedge"
-    )
-    phrases = ", ".join(
-        f"{row.metric} out of policy{_weeks(runs.get(key))}"
-        for row, key in zip(rows, keys, strict=True)
+        else f"Reduce the hedge: it {phrase}"
     )
     act = _how(direction, decision, plan)
-    if len(rows) > 1:
-        # The reader must learn which way every row in the item goes.
-        way = "more" if direction is HedgeDirection.ADD else "less"
-        act = f"{act} Each of these breaches wants {way} hedge."
-    act = _sized(act, rows)
     return ActionItem(
         key=(
             keys[0]
@@ -715,23 +779,35 @@ def _group_item(
             else "breach:" + "+".join(sorted(row.metric for row in rows))
         ),
         level=Level.DO,
-        what=f"{verb}: {phrases}",
+        what=title,
         why=_breach_why(
             rows,
             runs,
             *_joined_verdict(direction, decision),
             *_ladder_notes(rows, standings),
             *beside,
+            roll_note=not needed,
         ),
         by=None,
         since=None if longest is None else longest.since,
         weeks=None if longest is None else longest.weeks,
         unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
-        how=_options(rows, act) if needed else act,
+        how="" if needed else _sized(act, rows),
         source=ItemSource.BREACH,
         where=Where.REVIEW if needed else Where.COMPLIANCE,
         stale=stale,
         needs_decision=needed,
+        readings=readings,
+        choices=(
+            (
+                _act_choice("Act", act, rows),
+                _amend_choice(rows),
+                _accept_choice(),
+            )
+            if needed
+            else ()
+        ),
+        default=NOTHING_CHOSEN if needed else "",
     )
 
 
@@ -752,16 +828,11 @@ def _conflict_item(
     rows = _oldest_first(rows, runs)
     keys = [breach_key(row.metric) for row in rows]
     longest = _longest(keys, runs)
-    wants = ", ".join(
-        f"{row.metric} wants "
-        f"{'more' if row.direction is HedgeDirection.ADD else 'less'} hedge"
-        f"{_weeks(runs.get(key))}"
-        for row, key in zip(rows, keys, strict=True)
-    )
+    readings = _item_readings(rows, runs)
     return ActionItem(
         key=CONFLICT_KEY,
         level=Level.DO,
-        what=f"Decision needed: {wants}",
+        what=f"Decision needed: the hedge {hedge_phrase(readings)}",
         why=_breach_why(
             rows,
             runs,
@@ -769,21 +840,25 @@ def _conflict_item(
             "meet them all",
             *_ladder_notes(rows, standings),
             *beside,
+            roll_note=False,
         ),
         by=None,
         since=None if longest is None else longest.since,
         weeks=None if longest is None else longest.weeks,
         unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
-        how=_sized(
-            "Act on one band, restructure, or amend a band in ips.yaml with "
-            "a written rationale; or accept one until the next quarterly "
-            "review. Record the choice in the Quarterly review.",
-            rows,
-        ),
+        how="",
         source=ItemSource.BREACH,
         where=Where.REVIEW,
         stale=stale,
         needs_decision=True,
+        readings=readings,
+        choices=(
+            _act_choice("Act on one band", "Move the hedge one way", rows),
+            _RESTRUCTURE,
+            _amend_choice(rows),
+            _accept_choice(),
+        ),
+        default=NOTHING_CHOSEN,
     )
 
 
@@ -809,11 +884,10 @@ def _held_item(
     key = breach_key(row.metric)
     run = runs.get(key)
     decided = recorded.decided_at.date().isoformat()
-    said = f"Decided {decided}: {recorded.reason}"
     why = _breach_why(
         [row],
         runs,
-        said,
+        f"Decided {decided}: {recorded.reason}",
         f"Revisit if: {recorded.revisit_if}",
     )
     by = None
@@ -831,16 +905,12 @@ def _held_item(
         )
     elif standing.state is BreachState.ACTING:
         level, by = Level.DO, recorded.act_by
-        what = (
-            f"Act on {row.metric}, still outside its band, as you "
-            f"decided{_weeks(run)}"
-        )
+        what = f"Act on {row.metric}, still outside its band, as you decided"
         how = _sized(_how(row.direction, decision, plan), [row])
     else:
         level = Level.DO
         what = (
-            f"Amend the band for {row.metric}, still outside it, as you "
-            f"decided{_weeks(run)}"
+            f"Amend the band for {row.metric}, still outside it, as you decided"
         )
         how = (
             f"Change {row.band_key} in ips.yaml with a written rationale, "
@@ -860,6 +930,17 @@ def _held_item(
         where=Where.REVIEW,
         stale=stale,
         deferred=deferred,
+        readings=tuple(
+            replace(
+                reading,
+                accepted=(
+                    recorded.decided_at.date()
+                    if standing.state is BreachState.ACCEPTED
+                    else None
+                ),
+            )
+            for reading in _item_readings([row], runs)
+        ),
     )
 
 
@@ -880,11 +961,11 @@ def _no_direction_item(
     return ActionItem(
         key=key,
         level=Level.DO,
-        what=f"Fix {row.metric}: out of policy{_weeks(run)}",
+        what=f"Fix {row.metric}: out of policy",
         why=" ".join(
             part
             for part in (
-                row.action or f"{row.metric} {row.actual} vs {row.target}",
+                row.action or breach_line(breach_reading(row)),
                 BREACH_MAY_BE_LONGER_NOTE
                 if run is not None and run.may_be_longer
                 else "",
@@ -1273,7 +1354,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
     action = decided.action
     reason = decided.rationale
     if action is RollAction.ROLL_NOW:
-        level, what, by = Level.DO, f"Roll {label} now{_weeks(run)}", None
+        level, what, by = Level.DO, f"Roll {label} now", None
     elif action is RollAction.ROLL_BY:
         by = (
             None
