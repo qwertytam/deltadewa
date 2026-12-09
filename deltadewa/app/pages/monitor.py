@@ -124,6 +124,7 @@ from deltadewa.formatters.values import (
     format_number,
     format_pct,
     format_strike,
+    format_vol_points,
 )
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
@@ -646,12 +647,12 @@ def _headline_sentence(
         )
     )
     spot_move = format_pct(result.spot_pct, of=None, signed=True)
-    vol_shock = format_number(result.vol_points, places=2, signed=True)
+    vol_shock = format_vol_points(result.vol_points, places=2, signed=True)
     gain, loss = (
         format_money(value, compact=True, signed=True)
         for value in (result.hedge_gain, result.underlying_loss)
     )
-    move = f"A {spot_move} SPX move with a {vol_shock} vol-point shock"
+    move = f"A {spot_move} SPX move with a {vol_shock} shock"
     if result.net is None:
         return html.P(
             f"{move}: the hedge gains {gain}. {_NO_UNDERLYING_NET}",

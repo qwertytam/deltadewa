@@ -157,7 +157,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.clock import describe_stamp, program_now
-from deltadewa.formatters.values import format_number
+from deltadewa.formatters.values import format_count, format_hours_ago
 from deltadewa.marketdata import read_cache_manifest
 
 if TYPE_CHECKING:
@@ -332,10 +332,11 @@ def check_cache_dir_writable(cache_dir: Path) -> CheckResult:
         # failure into an unhandled 500 on top of it.
         with contextlib.suppress(OSError):
             probe_path.unlink(missing_ok=True)
+    entries = format_count(entry_count, "cache entry", plural="cache entries")
     return CheckResult(
         name="cache_dir_writable",
         ok=True,
-        detail=f"{cache_dir} is writable ({entry_count} cache entries)",
+        detail=f"{cache_dir} is writable ({entries})",
         value=str(cache_dir),
     )
 
@@ -446,7 +447,7 @@ def _age_suffix(written_at: str) -> str:
         parsed = parsed.replace(tzinfo=UTC)
     age_hours = (program_now(UTC) - parsed).total_seconds() / 3600
     # Wall time since a file was written, not a count of program days.
-    return f", about {format_number(age_hours, places=1)} hours ago"
+    return f", {format_hours_ago(age_hours)}"
 
 
 def run_checks(

@@ -777,7 +777,11 @@ def review_close(
     moved = -direction * entry.contracts
     terms = ContractTerms.from_leg(position)
     remaining = abs(held) - entry.contracts
-    left = f"{remaining} remain" if remaining else "the lot is closed"
+    left = (
+        f"{format_count(remaining, 'contract')} remain"
+        if remaining
+        else "the lot is closed"
+    )
     return Review(
         summary=(
             f"Close {entry.contracts} of "
@@ -921,7 +925,7 @@ def review_roll(
     count = len(entry.legs)
     return Review(
         summary=(
-            f"Roll {count} leg{'s' if count != 1 else ''} "
+            f"Roll {format_count(count, 'leg')} "
             f"({entry.reason.value}), each as a close and an open at its own "
             f"price and fees. Dated {_when(entry.trade_date, today)}. "
             "All legs are recorded together, or none are."

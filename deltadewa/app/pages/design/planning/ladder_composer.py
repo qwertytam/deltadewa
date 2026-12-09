@@ -78,6 +78,7 @@ from deltadewa.formatters.values import (
     format_multiple,
     format_number,
     format_pct,
+    format_years,
 )
 
 from ..book import BOOK_VERSION_STORE
@@ -394,7 +395,7 @@ def _otm_text(pct_otm: float) -> str:
 
 
 def _years_text(years: float) -> str:
-    return f"{format_number(years, places=2)} years"
+    return format_years(years)
 
 
 def _efficiency_text(efficiency: HedgeEfficiency) -> str:

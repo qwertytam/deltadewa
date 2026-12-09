@@ -110,7 +110,7 @@ def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
         # both read 0 against a 180-day region. Saying "already inside"
         # rather than "0 days" keeps the panel from implying the two are the
         # same decision, without claiming a number it doesn't have.
-        answer = f"Runway: 0 days, already inside — {level.value}."
+        answer = f"Runway: {format_days(0)}, already inside — {level.value}."
         detail = (
             lead + "the nearest long put in the book is already inside it. "
             "Convexity is already decaying; the roll trigger should have "

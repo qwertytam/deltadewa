@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Final
 import pandas as pd
 
 from deltadewa.clock import days_between
+from deltadewa.formatters.values import format_day_range
 
 if TYPE_CHECKING:
     from deltadewa.ips_config import IpsMaturityBuckets
@@ -82,9 +83,9 @@ class MaturityBuckets:
         out: list[str] = []
         lower = 0
         for edge in self.edges_days:
-            out.append(f"{lower}-{edge} days")
+            out.append(format_day_range(lower, edge))
             lower = edge + 1
-        out.append(f"{self.edges_days[-1]}+ days")
+        out.append(format_day_range(self.edges_days[-1], None))
         return tuple(out)
 
     def classify(self, days_to_expiry: int) -> str:

@@ -187,7 +187,6 @@ _NUMERIC_SPECS: Final[dict[str, int]] = {
     "analysis/hedge_triggers.py": 17,
     "analysis/summary.py": 26,
     "app/pages/design/planning/ladder_composer.py": 1,
-    "app/review_entry.py": 1,
     "portfolio/core.py": 10,
     "reporting/audit.py": 1,
     "reporting/console.py": 1,

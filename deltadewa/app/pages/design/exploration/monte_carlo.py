@@ -124,7 +124,10 @@ def _diffusion_vol(
         gap = (
             "the chain is unavailable"
             if isinstance(exc, NoSurfaceError)
-            else f"the chain cannot price at the money {horizon_days} days out"
+            else (
+                "the chain cannot price at the money "
+                f"{format_days(horizon_days)} out"
+            )
         )
     else:
         close = (

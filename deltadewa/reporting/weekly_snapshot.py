@@ -25,6 +25,7 @@ from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.runs import SkippedSnapshot
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
+    format_count,
     format_number,
     format_ordinal_percentile,
     format_pct,
@@ -810,12 +811,11 @@ def _expired_leg_crossing(
     """
     if prior.expired_leg_count == current.expired_leg_count:
         return None
-    noun = "leg" if current.expired_leg_count == 1 else "legs"
     return SnapshotChange(
         label="Expired legs",
         detail=(
-            f"{prior.expired_leg_count} → {current.expired_leg_count} "
-            f"{noun} past maturity"
+            f"{prior.expired_leg_count} → "
+            f"{format_count(current.expired_leg_count, 'leg')} past maturity"
         ),
     )
 

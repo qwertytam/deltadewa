@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from tests.book_helpers import FlatVolPortfolio, FlatVolPortfolioBase
 
 
@@ -610,7 +611,7 @@ class TestAddPositionRejectExpired:
 
         # maturity_date == valuation_date here, so both dates are the same
         # string — see the next test for the two-distinct-dates case.
-        assert str(portfolio.valuation_date.date()) in str(exc_info.value)
+        assert format_date(portfolio.valuation_date) in str(exc_info.value)
 
     def test_refuses_maturity_before_the_valuation_date(self) -> None:
         """A maturity strictly before the valuation date also raises."""
@@ -628,8 +629,8 @@ class TestAddPositionRejectExpired:
             )
 
         message = str(exc_info.value)
-        assert str(past_maturity.date()) in message
-        assert str(portfolio.valuation_date.date()) in message
+        assert format_date(past_maturity) in message
+        assert format_date(portfolio.valuation_date) in message
 
     def test_accepts_expired_maturity_when_disabled(self) -> None:
         """reject_expired=False accepts an already-expired maturity."""

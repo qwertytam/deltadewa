@@ -7,6 +7,7 @@ import pandas as pd
 
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, FDGridResolution, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.greeks import GreeksMixin
 from deltadewa.portfolio.monte_carlo import MonteCarloMixin
 from deltadewa.portfolio.pnl import PnLMixin
@@ -273,8 +274,8 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
             valuation_date=self.valuation_date,
         ):
             raise ValueError(
-                f"maturity {maturity_date.date()} is at or before the "
-                f"book's valuation date {self.valuation_date.date()} — "
+                f"maturity {format_date(maturity_date)} is at or before the "
+                f"book's valuation date {format_date(self.valuation_date)} — "
                 "refusing to add an already-expired position",
             )
         self.positions.append(position)

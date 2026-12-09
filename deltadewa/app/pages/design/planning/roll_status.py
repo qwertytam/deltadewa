@@ -40,7 +40,6 @@ from deltadewa.app.queue_block import build_queue, queue_pointer
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
 from deltadewa.formatters.values import (
-    format_band_edge,
     format_date,
     format_days,
     format_pct,
@@ -89,8 +88,8 @@ def _dte_text(record: RollStatusRecord) -> str:
     """
     if record.verdict is RollVerdict.EXPIRED:
         return f"expired {format_date(record.position.option.maturity_date)}"
-    window = format_band_edge(record.roll_window_days)
-    return f"{format_days(record.days_to_maturity)} / {window} days"
+    window = format_days(record.roll_window_days)
+    return f"{format_days(record.days_to_maturity)} / {window}"
 
 
 def _leg_convexity_text(record: RollStatusRecord) -> str:

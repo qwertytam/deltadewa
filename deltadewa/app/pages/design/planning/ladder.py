@@ -49,6 +49,7 @@ from deltadewa.formatters.values import (
     format_money,
     format_number,
     format_pct,
+    format_years,
 )
 
 from ..book import BOOK_VERSION_STORE
@@ -287,7 +288,7 @@ def _cell_name(target_delta: float, maturity_years: float) -> str:
     """Name a grid cell by its target delta and years to maturity."""
     return (
         f"{format_number(target_delta, places=2)} delta, "
-        f"{format_number(maturity_years, places=2)} years"
+        f"{format_years(maturity_years)}"
     )
 
 

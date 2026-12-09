@@ -38,6 +38,7 @@ from deltadewa.formatters.values import (
     format_number,
     format_pct,
     format_price,
+    format_sessions,
 )
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -111,9 +112,11 @@ def origin_words(value: ResolvedValue, *, now: datetime) -> str:
         case InputOrigin.FETCHED if not behind:
             return f"Fetched, {format_date(value.session)} close"
         case InputOrigin.FETCHED | InputOrigin.LAST_GOOD:
-            unit = "session" if behind == 1 else "sessions"
             close = format_date(value.session)
-            return f"Last good, {close} close ({behind} {unit} old)"
+            return (
+                f"Last good, {close} close "
+                f"({format_sessions(behind or 0, old=True)})"
+            )
         case InputOrigin.FILL:
             return f"From your fill, {format_date(value.session)}"
         case InputOrigin.OVERRIDE:
@@ -131,9 +134,8 @@ def rate_words(value: ResolvedValue, *, now: datetime) -> str:
     behind = rate_sessions_behind(value.session, now=now)
     if not behind:
         return f"Fetched, observed {format_date(value.session)}"
-    unit = "session" if behind == 1 else "sessions"
     seen = format_date(value.session)
-    return f"Last good, observed {seen} ({behind} {unit} old)"
+    return f"Last good, observed {seen} ({format_sessions(behind, old=True)})"
 
 
 def _rate_class(rate: ResolvedValue | None, *, now: datetime) -> str:

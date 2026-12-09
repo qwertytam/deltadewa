@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Final
 
 from dash import dcc, html
 
+from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.clock import describe_stamp
 from deltadewa.formatters.values import format_date
 
@@ -246,9 +247,8 @@ def build_chrome(
     if ledger.unmeasured:
         count = len(ledger.unmeasured)
         counted = (
-            "1 lot not priced: every total leaves it out"
-            if count == 1
-            else f"{count} lots not priced: every total leaves them out"
+            f"{lots_not_priced(count)}: every total leaves "
+            f"{'it' if count == 1 else 'them'} out"
         )
         children.append(
             _warning(
