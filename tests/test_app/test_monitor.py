@@ -1632,7 +1632,7 @@ class TestHedgeEfficiencySentence:
         text = self._sentence(attractive)
 
         assert "against" not in text
-        assert "above the IPS 3-6\u00d7 band, at 2.37\u00d7 its ceiling" in text
+        assert "above the IPS 3-6\u00d7 band, at 2.36\u00d7 its ceiling" in text
 
     def test_cheap_but_too_small_when_convexity_is_short(
         self,

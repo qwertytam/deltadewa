@@ -566,11 +566,11 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
     # of any table row, so the registry has no member for it (B10).
     alarm = "PRICING FEED DOWN"
     spelt[alarm.casefold()] = alarm
-    levels[alarm.casefold()] = {None: None}
+    levels[alarm.casefold()] = {_DO: None}
     glosses[alarm.casefold()] = {
-        "the feed has not delivered a new close inside the policy limit, or "
-        "nothing can be priced; the book is still priced on the last good "
-        "close, and every verdict says its prices are old": None,
+        "the feed has not delivered a new close or rate inside the policy "
+        "limit, or nothing can be priced; the book is still priced on the "
+        "last good close, and every verdict says its prices are old": None,
     }
     return tuple(
         (spelt[key], tuple(levels[key]), "; or ".join(glosses[key]))
