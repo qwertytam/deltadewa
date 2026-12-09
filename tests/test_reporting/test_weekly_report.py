@@ -161,6 +161,9 @@ def _make_report(
             budget_annual_pct=1.0,
             within_budget=within_budget,
             unpriced_lots=0,
+            earned_pct_of_notional=0.0,
+            long_theta_annual=-73_000.0,
+            short_theta_annual=0.0,
         ),
         protection=ProtectionSection(
             payoff_vs_premium=8.5,

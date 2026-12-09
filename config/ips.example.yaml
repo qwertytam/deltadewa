@@ -44,7 +44,11 @@ pricing:
 budget:
   # "Handbook" in the comments below is
   # https://qwertytam.github.io/deltadewa-handbook/
-  # Premium budget, % of portfolio / yr. Handbook family-office benchmark is
+  # Net theta the hedge may spend, % of notional / yr. Notional is the
+  # underlying's size times spot (the holding the hedge protects), and net
+  # theta counts every leg: short legs earn theta, which offsets the long
+  # legs' cost. A net gain spends nothing. With no underlying the budget
+  # is not measured. Handbook family-office benchmark is
   # 0.5-1.5%, with 1% "a practical ceiling". EXAMPLE VALUE sits at that
   # ceiling as a reasonable starting point — raise or lower deliberately in
   # policy for your own program's carry tolerance.

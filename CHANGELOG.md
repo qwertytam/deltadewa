@@ -82,6 +82,18 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **A book that earns theta no longer reads FAIL on carry** (#588). The budget
+  is written against net carry, short legs included, so a net gain spends
+  nothing: the row passes, says it earns the figure, asks for no trim and
+  queues nothing. The digest says how the net came about (what the long legs
+  cost and the short legs earn). `CarryTrim`'s gain branch is gone.
+- **One carry denominator, and zero notional is not measured** (#607). The
+  theta row and the realized-cost gauge are both a share of notional a year
+  (the underlying's size times spot), said in those words beside each figure;
+  the gauge's rate is taken on each period's own starting notional. A book
+  with no underlying read 0.00% and within budget on the row: it now reads
+  not measured, and the section cannot read PASS. The two shipped IPS files
+  say what the budget is a share of.
 - **An unmeasured row in the Ladder composer's scorecard says why in text**
   (#533), under the table, and not only in a badge's hover title, which a
   touch screen and a printout lose.

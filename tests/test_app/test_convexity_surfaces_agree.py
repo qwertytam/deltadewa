@@ -614,7 +614,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
 
         assert verdict.children.startswith("IPS compliance: FAIL")
         assert verdict.children.endswith(
-            "Not measured: Crash convexity (-25% shock), "
+            "Not measured: Annual carry cost, Crash convexity (-25% shock), "
             "Net loss (-25% shock).",
         )
         assert "compliance-verdict--fail" in verdict.className
@@ -669,6 +669,7 @@ class TestAnEmptyBookIsUnmeasuredOnVegaToo:
         assert compliance.failing_metrics == ()
         assert set(compliance.unmeasured_metrics) == {
             vega.metric,
+            "Annual carry cost",
             "Crash convexity (-25% shock)",
             "Net loss (-25% shock)",
         }
@@ -1061,6 +1062,9 @@ class TestUnmeasuredIsSaidTheSameWayEverywhere:
                 budget_annual_pct=2.0,
                 within_budget=True,
                 unpriced_lots=0,
+                earned_pct_of_notional=0.0,
+                long_theta_annual=-1.0,
+                short_theta_annual=0.0,
             ),
             protection,
             VegaSection(

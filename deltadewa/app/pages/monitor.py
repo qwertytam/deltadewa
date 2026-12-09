@@ -35,7 +35,7 @@ from dash.exceptions import PreventUpdate
 
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.carry import display_carry
+from deltadewa.analysis.carry import NO_NOTIONAL, display_carry
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     ConvexityGrade,
@@ -510,8 +510,14 @@ def _cost_panel(
     """
     budget_pct = ips_config.budget.annual_carry_pct
     if result.carry.within_budget is None:
-        verdict = f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}"
+        verdict = (
+            f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}"
+            if result.unpriced_lots
+            else NO_NOTIONAL
+        )
         verdict_class = "unmeasured"
+    elif result.carry.earns:
+        verdict, verdict_class = "within budget: it spends nothing", "within"
     elif result.carry.within_budget:
         verdict, verdict_class = "within budget", "within"
     else:
@@ -542,10 +548,7 @@ def _cost_panel(
             [
                 html.Span("Carry", className="big-number-label"),
                 html.Span(
-                    display_carry(
-                        result.carry.carry_pct_of_notional,
-                        budget_pct,
-                    ),
+                    _carry_figure(result, budget_pct),
                     className="big-number",
                 ),
                 html.Span(
@@ -554,25 +557,34 @@ def _cost_panel(
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
-                band_bar(
-                    value=result.carry.carry_pct_of_notional,
-                    low=0.0,
-                    high=budget_pct,
-                    # The strip's own two decimals, and its text (#545).
-                    fmt=partial(format_pct, of=None, places=2),
-                    value_text=display_carry(
-                        result.carry.carry_pct_of_notional,
-                        budget_pct,
-                    ),
+                *(
+                    # A reading that was not taken has no place on a bar.
+                    []
+                    if result.carry.within_budget is None
+                    else [
+                        band_bar(
+                            value=result.carry.carry_pct_of_notional,
+                            low=0.0,
+                            high=budget_pct,
+                            # The strip's own two decimals, and its text
+                            # (#545).
+                            fmt=partial(format_pct, of=None, places=2),
+                            value_text=display_carry(
+                                result.carry.carry_pct_of_notional,
+                                budget_pct,
+                            ),
+                        ),
+                    ]
                 ),
             ],
         ),
         html.P(
             f"This "
             f"{format_money(abs(result.carry.theta_annual), compact=True)} "
-            "a year carry cost doesn't change with the quantity dial — "
+            f"a year {'net theta gain' if result.carry.earns else 'carry cost'}"
+            " doesn't change with the quantity dial — "
             "only the percentage of book (and the budget verdict) does, "
-            "since a smaller book turns the same dollar cost into a "
+            "since a smaller book turns the same dollars into a "
             "bigger share.",
             className="plain-language",
         ),
@@ -583,6 +595,17 @@ def _cost_panel(
             vega_sufficiency_min_pct=ips_config.vega.sufficiency_min_pct,
         ),
     ]
+
+
+def _carry_figure(result: ScenarioResult, budget_pct: float) -> str:
+    """Say the carry share: what is spent, what is earned, or not measured."""
+    carry = result.carry
+    if carry.within_budget is None and not result.unpriced_lots:
+        return NOT_MEASURED
+    if carry.earns:
+        earned = format_pct(carry.earned_pct_of_notional, of=None, places=2)
+        return f"earns {earned}"
+    return display_carry(carry.carry_pct_of_notional, budget_pct)
 
 
 def _headline_sentence(

@@ -1286,20 +1286,23 @@ class TestCostSection:
     def test_cost_panel_band_bar_matches_within_budget(
         self,
         page: Page,
-        monitor_app: MonitorAppHandle,
+        monitor_app_conforming: MonitorAppHandle,
     ) -> None:
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        page.goto(
+            f"{monitor_app_conforming.url}/monitor",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
         open_sections(page)
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
-        ips_config = monitor_app.state.ips_config
+        ips_config = monitor_app_conforming.state.ips_config
         assert ips_config is not None
         result = build_scenario(
-            monitor_app.state.portfolio,
+            monitor_app_conforming.state.portfolio,
             ips_config,
             spot_pct=ips_config.convexity.crash_scenario_pct,
             vol_points=ips_config.convexity.crash_vol_shock,
-            quantity=monitor_app.state.portfolio.underlying_quantity,
+            quantity=monitor_app_conforming.state.portfolio.underlying_quantity,
         )
 
         marker_class = page.get_attribute(
@@ -1313,6 +1316,21 @@ class TestCostSection:
             else "band-marker--outside"
         )
         assert expected_modifier in marker_class
+
+    def test_a_book_with_no_underlying_draws_no_carry_bar(
+        self,
+        page: Page,
+        monitor_app: MonitorAppHandle,
+    ) -> None:
+        """No notional, so no share: no bar is drawn, and it says why (#607)."""
+        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
+        page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
+
+        text = page.inner_text("#cost-panel")
+
+        assert "not measured: the book holds no underlying" in text
+        assert page.locator("#cost-panel .band-marker").count() == 0
 
     def test_qty_dial_changes_cost_panel_but_not_dollar_carry(
         self,

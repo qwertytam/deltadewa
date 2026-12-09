@@ -9,6 +9,8 @@ from __future__ import annotations
 import dataclasses
 from datetime import date, timedelta
 
+import pytest
+
 from deltadewa.analysis.realized_carry import (
     Break,
     BreakKind,
@@ -270,7 +272,7 @@ class TestTheGauge:
 
         assert within is not None
         assert over is not None
-        assert "0.04% a year of the portfolio's value on 7 Nov 2026" in within
+        assert "0.04% of notional a year, over 365 days" in within
         assert within.endswith(
             "within it. The theta carry row stays the budget's one grade.",
         )
@@ -283,6 +285,101 @@ class TestTheGauge:
         lines = _lines(self._span(365))
 
         assert lines.detail == (lines.budget,)
+
+
+class TestTheGaugeAndTheRowShareOneBasis:
+    """A share of notional a year, said one way beside the budget (#607)."""
+
+    @staticmethod
+    def _spot_moves() -> PositionHistory:
+        return PositionHistory(
+            marks=(
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    spot=5000.0,
+                ),
+                mark(
+                    D0 + timedelta(days=182),
+                    (leg("a", 10, 9.0),),
+                    spot=6000.0,
+                ),
+                mark(
+                    D0 + timedelta(days=365),
+                    (leg("a", 10, 8.0),),
+                    spot=6000.0,
+                ),
+            ),
+        )
+
+    def test_each_period_is_carried_on_its_own_notional(self) -> None:
+        """A rise in spot between marks is in the rate, not averaged away."""
+        cost = cost_since_inception(self._spot_moves())
+
+        assert cost.carry is not None
+        # 1000 shares: 5,000,000 for 182 days, then 6,000,000 for 183.
+        expected = 5_000_000 * 182 / 365 + 6_000_000 * 183 / 365
+        assert cost.carry.notional_years == pytest.approx(expected)
+        assert cost.carry.gross_annual_pct == pytest.approx(
+            cost.carry.gross / expected * 100,
+        )
+
+    def test_every_percentage_names_its_basis(self) -> None:
+        lines = _lines(self._spot_moves())
+
+        assert lines.annualised is not None
+        assert lines.annualised.endswith("of notional a year")
+        assert lines.budget is not None
+        assert "% of notional a year, over 365 days" in lines.budget
+        assert "starting value" not in lines.annualised + lines.budget
+
+    def test_no_underlying_is_not_measured(self) -> None:
+        history = PositionHistory(
+            marks=(
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    underlying_quantity=0.0,
+                ),
+                mark(
+                    D0 + timedelta(days=365),
+                    (leg("a", 10, 8.0),),
+                    underlying_quantity=0.0,
+                ),
+            ),
+        )
+
+        lines = _lines(history)
+
+        assert lines.annualised is None
+        assert lines.budget is not None
+        assert "not measured: the book held no underlying on" in lines.budget
+        assert "within" not in lines.budget
+
+    def test_a_short_holding_is_measured_by_its_size(self) -> None:
+        history = PositionHistory(
+            marks=(
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    underlying_quantity=-1000.0,
+                ),
+                mark(
+                    D0 + timedelta(days=365),
+                    (leg("a", 10, 8.0),),
+                    underlying_quantity=-1000.0,
+                ),
+            ),
+        )
+
+        cost = cost_since_inception(history)
+
+        assert cost.carry is not None
+        assert cost.carry.notional_years == pytest.approx(5_000_000.0)
+        assert cost.carry.gross_annual_pct is not None
 
 
 class TestGroupedReasons:
@@ -327,7 +424,7 @@ class TestTheGaugeIsHonestAboutWhatItGrades:
         lines = _lines(self._year(start_price=60.1), budget_pct=1.0)
 
         assert lines.budget is not None
-        assert "1.002% a year" in lines.budget
+        assert "1.002% of notional a year" in lines.budget
         assert ": over it." in lines.budget
 
     def test_a_changed_holding_is_not_graded(self) -> None:

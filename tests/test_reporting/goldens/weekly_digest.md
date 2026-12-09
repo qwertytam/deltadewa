@@ -76,6 +76,8 @@ _Priced on the 4 Aug 2026 close._
 | IPS budget | ≤ 1.00% |
 | Status | ✗ FAIL |
 
+> Net carry is the whole structure's theta: long legs cost $73,000 a year, short legs: $0 a year.
+
 ## 2. Protection
 
 _Priced on the 4 Aug 2026 close._

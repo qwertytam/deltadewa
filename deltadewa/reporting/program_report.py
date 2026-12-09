@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, Final
 from zoneinfo import ZoneInfo
 
 from deltadewa.analysis.carry import (
+    NO_NOTIONAL,
+    carry_split,
     carry_trim,
     carry_vs_budget,
     display_carry,
@@ -177,12 +179,18 @@ class CostSection:
     Attributes:
         total_theta_annual: Net annual theta in dollars (negative = cost).
         book_notional: Protected book notional in dollars.
-        carry_pct_of_notional: ``abs(total_theta_annual) / book_notional``
-            expressed as a percentage.
+        carry_pct_of_notional: What the book spends a year, as a percentage
+            of notional: zero when net theta is a gain (it spends nothing).
         budget_annual_pct: IPS carry budget in percent of notional.
         within_budget: True when carry_pct_of_notional <=
             budget_annual_pct. ``None`` (unmeasured) while any held lot is
-            unpriced.
+            unpriced, and when there is no notional to set the budget
+            against.
+        earned_pct_of_notional: What the book earns a year as a percentage
+            of notional when its net theta is a gain; otherwise zero.
+        long_theta_annual: Annual theta of the long legs (a cost).
+        short_theta_annual: Annual theta of the short legs (what they
+            earn). The two sum to ``total_theta_annual``.
         unpriced_lots: How many held lots nothing prices. While it is not
             zero the dollar figures leave them out, and
             :func:`build_ips_compliance` reads every row as unmeasured.
@@ -195,6 +203,9 @@ class CostSection:
     budget_annual_pct: float
     within_budget: bool | None
     unpriced_lots: int
+    earned_pct_of_notional: float
+    long_theta_annual: float
+    short_theta_annual: float
 
 
 @dataclass(frozen=True)
@@ -933,6 +944,9 @@ def build_cost_section(
         budget_annual_pct=budget_annual_pct,
         within_budget=None if unpriced_lots else status.within_budget,
         unpriced_lots=unpriced_lots,
+        earned_pct_of_notional=status.earned_pct_of_notional,
+        long_theta_annual=carry_metrics.get("long_theta_annual", 0.0),
+        short_theta_annual=carry_metrics.get("short_theta_annual", 0.0),
     )
 
 
@@ -1206,25 +1220,46 @@ def build_ips_compliance(
         else None
     )
     remedy = None if trim is None else trim.sentence()
+    unmeasured_here = cost.within_budget is None and not cost.unpriced_lots
+    if unmeasured_here:
+        carry_actual = NOT_MEASURED
+        carry_action: str | None = (
+            f"Annual carry cost: {NO_NOTIONAL}. A budget written as a share "
+            "of notional has nothing to be a share of."
+        )
+    elif cost.within_budget is True:
+        carry_action = None
+        earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
+        carry_actual = (
+            f"earns {earned}"
+            if cost.earned_pct_of_notional > 0
+            else display_carry(
+                cost.carry_pct_of_notional,
+                cost.budget_annual_pct,
+            )
+        )
+    else:
+        carry_actual = display_carry(
+            cost.carry_pct_of_notional,
+            cost.budget_annual_pct,
+        )
+        carry_action = (
+            None
+            if cost.within_budget is None
+            else (
+                "Carry is above the IPS budget of "
+                f"{budget} a year — trim position"
+                " size, or roll to a less expensive structure, to"
+                " bring theta back within budget."
+            )
+        )
     rows: list[IpsComplianceRow] = [
         IpsComplianceRow(
             metric="Annual carry cost",
             target=f"≤ {budget}",
-            actual=display_carry(
-                cost.carry_pct_of_notional,
-                cost.budget_annual_pct,
-            ),
+            actual=carry_actual,
             passes=cost.within_budget,
-            action=(
-                None
-                if cost.within_budget is True
-                else (
-                    "Carry is above the IPS budget of "
-                    f"{budget} a year — trim position"
-                    " size, or roll to a less expensive structure, to"
-                    " bring theta back within budget."
-                )
-            ),
+            action=carry_action,
             remedy=remedy,
             direction=(
                 HedgeDirection.REDUCE if cost.within_budget is False else None
@@ -1471,8 +1506,8 @@ def _convexity_text(protection: ProtectionSection) -> str:
 
 def _carry_text(cost: CostSection) -> str:
     """Section 1's carry, printed as the budget test judges it (#493)."""
-    if cost.carry_pct_of_notional is None:
-        return "—"
+    if cost.within_budget is None and not cost.unpriced_lots:
+        return NOT_MEASURED
     return display_carry(cost.carry_pct_of_notional, cost.budget_annual_pct)
 
 
@@ -1708,7 +1743,7 @@ def _measured_rows(
                     ""
                     if section.latest.gross_annual_pct is None
                     else f" ({_signed_rate(section.latest.gross_annual_pct)} "
-                    "annualised)"
+                    "of notional a year)"
                 ),
             ),
         )
@@ -1903,6 +1938,28 @@ def _unpriced_cost_note(count: int) -> str:
         f"{lots_not_priced(count)}: no figure for the whole book is shown, "
         "and carry is not checked against its budget."
     )
+
+
+def _carry_notes(cost: CostSection) -> list[str]:
+    """Say how §1's net carry came about, and what it spends (#588, #607).
+
+    The budget is graded on net carry, so a reader is shown the split behind
+    it, and a book that earns theta is told it spends nothing. With no
+    notional there is no share to take, which is said and not shown as 0%.
+    """
+    if cost.unpriced_lots:
+        return []
+    if cost.within_budget is None:
+        return [f"Carry against the budget: {NO_NOTIONAL}."]
+    split = carry_split(cost.long_theta_annual, cost.short_theta_annual)
+    notes = [f"Net carry is the whole structure's theta: {split}."]
+    if cost.earned_pct_of_notional > 0:
+        earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
+        notes.append(
+            f"The book earns {earned} of notional a year; nothing is spent "
+            "against the budget."
+        )
+    return notes
 
 
 def _pass_fail_md(value: bool | None) -> str:
@@ -2273,6 +2330,9 @@ def render_markdown(report: ProgramReport) -> str:
     ]
     if c.unpriced_lots:
         lines += [f"> {_unpriced_cost_note(c.unpriced_lots)}", ""]
+    lines += [f"> {note}" for note in _carry_notes(c)]
+    if _carry_notes(c):
+        lines.append("")
 
     # ── 2. Protection ───────────────────────────────────────────────────
     p = report.protection
@@ -2532,7 +2592,7 @@ def render_html_body(report: ProgramReport) -> str:
         f'<p class="note">{escape(_unpriced_cost_note(c.unpriced_lots))}</p>'
         if c.unpriced_lots
         else ""
-    )
+    ) + _notes_html(_carry_notes(c))
     protection_left_out_html = (
         _notes_html([_section_unmeasured_note(c.unpriced_lots)])
         if c.unpriced_lots
