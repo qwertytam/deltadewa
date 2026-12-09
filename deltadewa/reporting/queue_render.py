@@ -120,17 +120,17 @@ def _run_fact(item: ActionItem) -> str | None:
     """
     if item.weeks is None or item.since is None:
         return None
-    since = format_date(item.since)
+    stood = format_date(item.since)
     weeks = describe_weeks(item.weeks, item.unrecorded_weeks)
     rows = item.readings
     if len(rows) < 2:
-        return f"Standing since {since} ({weeks})."
+        return f"Standing since {stood} ({weeks})."
     if any(reading.run for reading in rows):
         return (
-            f"The oldest, {rows[0].metric}, has stood since {since} ({weeks})."
+            f"The oldest, {rows[0].metric}, has stood since {stood} ({weeks})."
         )
     which = "Both" if len(rows) == 2 else f"All {len(rows)}"
-    return f"{which} readings have stood since {since} ({weeks})."
+    return f"{which} readings have stood since {stood} ({weeks})."
 
 
 def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:

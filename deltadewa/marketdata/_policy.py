@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.clock import program_now
 from deltadewa.ips_config import NO_POLICY_MARKET_ENVIRONMENT
 
 if TYPE_CHECKING:
@@ -85,7 +86,7 @@ def write_cache_manifest(
     cache_dir.mkdir(parents=True, exist_ok=True)
     manifest = {
         "cache_dir": str(cache_dir),
-        "written_at": datetime.now(tz=UTC).isoformat(),
+        "written_at": program_now(UTC).isoformat(),
         "series": {name: at.isoformat() for name, at in series.items()},
     }
     (cache_dir / CACHE_MANIFEST_FILENAME).write_text(

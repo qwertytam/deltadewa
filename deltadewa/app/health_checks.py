@@ -422,16 +422,16 @@ def _said_stamp(written_at: str) -> str:
 
 
 def _age_suffix(written_at: str) -> str:
-    """Render ``", ~Nh ago"`` for a manifest's ``written_at``, or ``""``.
+    """Render ``", about N hours ago"`` for a manifest's ``written_at``.
 
-    Wall-clock provenance display — exactly like
-    ``cboe_fred_provider.py``'s own ``fetched_at`` staleness math, not a
-    ``clock.py`` program-day computation — so ``datetime.now()`` is
-    correct here, not a violation of the program-clock rule. Never
-    raises: a malformed ``written_at`` (the manifest file itself is only
-    tolerantly parsed, not validated) degrades to no age shown rather
-    than a broken ``/health``. One with no offset is read as UTC, the zone
-    ``write_cache_manifest`` writes in (#597).
+    The instant comes from ``clock.program_now`` (the program's one clock,
+    so a pinned program day pins this age too), and the result is a
+    duration of wall time, not a count of program days. Returns ``""``
+    when there is nothing to show. Never raises: a malformed
+    ``written_at`` (the manifest file itself is only tolerantly parsed, not
+    validated) degrades to no age shown rather than a broken ``/health``. One
+    with no offset is read as UTC, the zone ``write_cache_manifest`` writes
+    in (#597).
     """
     try:
         parsed = datetime.fromisoformat(written_at)
@@ -439,7 +439,7 @@ def _age_suffix(written_at: str) -> str:
         return ""
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
-    age_hours = (datetime.now(tz=UTC) - parsed).total_seconds() / 3600
+    age_hours = (program_now(UTC) - parsed).total_seconds() / 3600
     # Wall time since a file was written, not a count of program days.
     return f", about {format_number(age_hours, places=1)} hours ago"
 

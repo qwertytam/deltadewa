@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -84,6 +84,36 @@ def test_the_day_after_a_time_roll_the_queue_has_dropped_it(
             ],
         )
     assert code == 0
+
+
+def test_the_act_by_date_is_the_next_rolls_not_an_invented_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The harness types the date the queue and the headline name."""
+    monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+    built = cold_read.build(tmp_path, "healthy")
+
+    with cold_read.program_day(cold_read.READ_ON):
+        day = cold_read._next_roll_day(built.state)
+
+    assert day != cold_read.READ_ON + timedelta(days=30)
+    assert format_date(day) in built.digest
+
+
+def test_the_manifest_is_written_on_the_day_of_reading(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """/health's age is then about zero, never negative or a real week old."""
+    monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
+    cold_read.build(tmp_path, "healthy")
+
+    path = tmp_path / "cache" / "refresh-manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+
+    stamp = datetime.fromisoformat(manifest["written_at"])
+    assert stamp.date() == cold_read.READ_ON
 
 
 def test_an_unknown_state_is_refused(tmp_path: Path) -> None:

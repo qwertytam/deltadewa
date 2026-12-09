@@ -28,7 +28,12 @@ def test_the_dump_reaches_a_recorded_review(
         cold_read.program_day(cold_read.READ_ON),
         cold_read.serve(built.app) as url,
     ):
-        cold_read.dump(page, url, out)
+        cold_read.dump(
+            page,
+            url,
+            out,
+            cold_read._next_roll_day(built.state),
+        )
 
     after = (out / "design-after-confirm.txt").read_text(encoding="utf-8")
     assert "Review recorded." in after

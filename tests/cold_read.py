@@ -45,9 +45,12 @@ from werkzeug.serving import make_server
 
 from deltadewa import clock
 from deltadewa.analysis.pricing_resolution import OverrideKind
+from deltadewa.analysis.roll_planner import find_next_roll
+from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages import design
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_pct
 from deltadewa.history_cli import take_mark
 from deltadewa.marketdata import (
     Source,
@@ -274,8 +277,11 @@ def build(root: Path, name: str) -> Built:
         raise ValueError(f"unknown state {name!r}")
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True)
-    write_cache_manifest(default_cache_dir(), {})
     mondays = _mondays()
+    # Written on the day of reading: /health's age and the pages then share
+    # one clock.
+    with program_day(READ_ON):
+        write_cache_manifest(default_cache_dir(), {})
 
     with program_day(mondays[0]):
         write_book(root, _record())
@@ -388,13 +394,32 @@ def _open_all(page: Page) -> None:
     page.wait_for_timeout(_SETTLE_MS)
 
 
-def _review(page: Page, out: Path) -> None:
-    """Fill the Quarterly review with made-up choices, then confirm it."""
+def _next_roll_day(state: ProgramState) -> date:
+    """The next roll's date, read as the queue and the headline read it.
+
+    Called inside ``program_day(READ_ON)``. With no dated roll, a month on.
+    """
+    ips = state.ips_config
+    assert ips is not None
+    found = find_next_roll(
+        evaluate_roll_status(state.portfolio, ips),
+        ips_triggers=ips.triggers,
+    )
+    if found is None or found.by is None:
+        return READ_ON + timedelta(days=30)
+    return found.by
+
+
+def _review(page: Page, out: Path, act_by: date) -> None:
+    """Fill the Quarterly review with made-up choices, then confirm it.
+
+    *act_by* is the next roll's date, which is what a person would type for
+    "at the next roll".
+    """
     form = page.locator(_REVIEW_FORM)
     for clear in form.locator("input[type=radio][value=clear]").all():
         clear.check()
     breaches = form.locator(".review-breach").all()
-    act_by = (READ_ON + timedelta(days=30)).isoformat()
     for number, breach in enumerate(breaches):
         choice = "Act" if number == 0 and len(breaches) > 1 else "Accept"
         breach.get_by_text(choice, exact=True).click()
@@ -402,7 +427,7 @@ def _review(page: Page, out: Path) -> None:
         boxes.nth(0).fill("an invented reason")
         boxes.nth(1).fill("something invented")
         if choice == "Act":
-            boxes.nth(2).fill(act_by)
+            boxes.nth(2).fill(act_by.isoformat())
     page.click("#review-check")
     page.wait_for_selector(
         "#review-confirm-row:not([hidden])",
@@ -416,7 +441,7 @@ def _review(page: Page, out: Path) -> None:
     (out / "design-after-confirm.txt").write_text(_text(page), encoding="utf-8")
 
 
-def dump(page: Page, url: str, out: Path) -> None:
+def dump(page: Page, url: str, out: Path, act_by: date) -> None:
     """Write both pages, ``/health`` and the review's two steps into *out*."""
     out.mkdir(parents=True, exist_ok=True)
     for name in ("monitor", "design"):
@@ -428,7 +453,7 @@ def dump(page: Page, url: str, out: Path) -> None:
         (out / "health.txt").write_bytes(response.read())
     _load(page, f"{url}/design")
     _open_all(page)
-    _review(page, out)
+    _review(page, out, act_by)
 
 
 def _page_errors(page: Page) -> list[str]:
@@ -465,8 +490,15 @@ def main(argv: list[str] | None = None) -> int:
                         viewport={"width": 1280, "height": 900},
                     )
                     errors = _page_errors(page)
+                    # What a partner would look up: the index's published
+                    # yield, equal to the one the book types.
+                    published = format_pct(DIVIDEND * 100, of="index", places=2)
+                    (pages / "published-yield.txt").write_text(
+                        f"Published dividend yield: {published} a year\n",
+                        encoding="utf-8",
+                    )
                     with program_day(READ_ON), serve(built.app) as url:
-                        dump(page, url, pages)
+                        dump(page, url, pages, _next_roll_day(built.state))
                     page.close()
                 print(f"{name}: {built.headline} (page errors: {len(errors)})")
         finally:

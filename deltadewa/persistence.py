@@ -22,7 +22,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final
 
-from deltadewa.clock import program_trading_date
+from deltadewa.clock import program_now, program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.portfolio.book_record import (
     BookRecord,
@@ -393,7 +393,7 @@ class PortfolioSerializer:
         """Return the whole saved document for *record*."""
         return {
             "metadata": {
-                "exported_at": dt.now(tz=datetime.UTC).isoformat(),
+                "exported_at": program_now(datetime.UTC).isoformat(),
                 "version": FORMAT_VERSION,
                 "written_by": self.writer_label,
             },

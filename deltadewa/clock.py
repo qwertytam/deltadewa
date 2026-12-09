@@ -79,7 +79,7 @@ def program_trading_date(
     return moment.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def program_now(tz: ZoneInfo | None = None) -> dt:
+def program_now(tz: tzinfo | None = None) -> dt:
     """Return the current instant, expressed in the program's timezone.
 
     For timestamps a human reads or sorts by — export filenames, the
@@ -88,7 +88,8 @@ def program_now(tz: ZoneInfo | None = None) -> dt:
     calculation consumes.
 
     Args:
-        tz: The program's timezone. Defaults to
+        tz: The zone to express the instant in: the program's, or ``UTC``
+            for a stamp that is stored. Defaults to
             :data:`DEFAULT_PROGRAM_TIMEZONE`.
 
     Returns:
