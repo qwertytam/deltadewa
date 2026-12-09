@@ -680,6 +680,14 @@ class TestTheSizeOfATrim:
         assert item.how == ""
         assert self._SIZE.rstrip(".") in item.choices[0].detail
 
+    def test_a_decision_says_what_choosing_nothing_does(self) -> None:
+        queue = _q(rows=[self._carry(), row(CONVEXITY, False, ADD)])
+
+        assert _by_key(queue)[CONFLICT_KEY].default == (
+            "If you choose nothing, the book does not change, and this stays "
+            "under Do this with its week count growing."
+        )
+
     def test_a_row_with_nothing_to_size_adds_nothing(self) -> None:
         item = _by_key(_q(rows=[row(CARRY, False, REDUCE)]))[breach_key(CARRY)]
 

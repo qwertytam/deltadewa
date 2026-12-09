@@ -46,7 +46,9 @@ under "Changed"; #618 lists what a conversion must handle).
   roll plan's action, and a trigger row shows its reading, its band and the
   queue item that acts on it. Roll status dropped its book-level convexity and
   roll-cost columns (the Compliance row and the Roll plan say those), and the
-  trigger panel its Expiry row. No verdict, grade or figure moves.
+  trigger panel its Expiry row. No verdict, grade or figure moves. The theta
+  row no longer shows its two `triggers.theta_cost_*` lines; the carry budget
+  is the line it is read against.
 - **ON BREACH now reads ROLL IF ADDING** (#592), with the shortfall, its
   `ips.yaml` key and the queue item whose decision it waits on.
 - **A page's answer counts the queue's items** (#593), such as "Yes: 1
