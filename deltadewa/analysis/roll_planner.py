@@ -109,11 +109,10 @@ class RollAction(StrEnum):
     order is written, because a leg's action is the most urgent of what each
     of its triggers resolves to (:func:`leg_action`).
 
-    This scale is reduced once, per leg, there. The digest's worst-verdict
-    line and its crossing reduce
-    :class:`~deltadewa.analysis.roll_status.RollVerdict` instead and never
-    see an action as a rank, so a ROLL_BY leg beside a ROLL leg reports the
-    ROLL (#461).
+    This scale is reduced once, per leg, there. The digest picks its worst
+    leg by :class:`~deltadewa.analysis.roll_status.RollVerdict` and never
+    sees an action as a rank, so a ROLL_BY leg beside a ROLL leg names the
+    ROLL leg (#461); it then *prints* that leg's action (9e.6).
     """
 
     ROLL_NOW = "ROLL_NOW"

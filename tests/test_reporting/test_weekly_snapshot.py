@@ -376,7 +376,7 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
         assert snap.worst_roll_action == "ROLL BY 2026-10-23"
 
     def test_a_crossing_names_the_action_beside_the_leg(self) -> None:
-        prior = _snapshot()
+        prior = replace(_snapshot(), worst_roll_action="HOLD")
         current = replace(
             prior,
             worst_roll_verdict="REVIEW",
@@ -388,12 +388,40 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
         (change,) = [
             c
             for c in diff_snapshots(prior, current).crossings
-            if c.label == "Worst roll verdict"
+            if c.label == "Worst leg's plan action"
         ]
 
         assert change.detail == (
-            "HOLD \u2192 REVIEW "
-            "(PUT 5,300, ROLL BY 2026-10-23, 233d to maturity)"
+            "HOLD \u2192 ROLL BY 2026-10-23 (PUT 5,300, 233d to maturity)"
+        )
+
+    def test_an_unchanged_action_is_said_once(self) -> None:
+        prior = replace(_snapshot(), worst_roll_action="ROLL NOW")
+        current = replace(
+            prior,
+            worst_roll_verdict="ROLL",
+            worst_roll_leg="PUT 5,300",
+            worst_roll_reason="150d to maturity",
+        )
+
+        (change,) = diff_snapshots(prior, current).crossings[:1]
+
+        assert change.detail == "ROLL NOW (PUT 5,300, 150d to maturity)"
+
+    def test_a_leg_the_plan_has_no_action_for_says_so(self) -> None:
+        prior = replace(_snapshot(), worst_roll_action="ROLL NOW")
+        current = replace(
+            prior,
+            worst_roll_verdict="REVIEW",
+            worst_roll_leg="PUT 5,300",
+            worst_roll_reason="short put",
+            worst_roll_action=None,
+        )
+
+        (change,) = diff_snapshots(prior, current).crossings[:1]
+
+        assert change.detail == (
+            "ROLL NOW \u2192 no plan action (PUT 5,300, short put)"
         )
 
     def test_a_changed_action_on_an_unchanged_verdict_is_not_a_crossing(
@@ -404,7 +432,7 @@ class TestTheWorstLegsActionIsCarriedNotDiffed:
 
         diff = diff_snapshots(prior, current)
 
-        assert all(c.label != "Worst roll verdict" for c in diff.crossings)
+        assert all(c.label != "Worst leg's plan action" for c in diff.crossings)
 
 
 class TestDiffSnapshotsFirstRun:
@@ -438,7 +466,7 @@ class TestDiffSnapshotsCrossings:
 
         diff = diff_snapshots(prior, current)
 
-        assert any(c.label == "Worst roll verdict" for c in diff.crossings)
+        assert any(c.label == "Worst leg's plan action" for c in diff.crossings)
 
     def test_convexity_band_exit_is_a_crossing(self) -> None:
         prior = _snapshot(meets_target=True)

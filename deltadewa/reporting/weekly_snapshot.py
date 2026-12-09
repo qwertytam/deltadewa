@@ -45,6 +45,7 @@ _CONVEXITY_MATERIAL_MOVE_PP: Final[float] = 0.5
 _VIX_MATERIAL_MOVE_PTS: Final[float] = 3.0
 _CARRY_MATERIAL_MOVE_REL: Final[float] = 0.05
 _SKEW_MATERIAL_MOVE_FRACTION: Final[float] = 0.10
+_NO_PLAN_ACTION: Final = "no plan action"
 
 
 @dataclass(frozen=True)
@@ -726,34 +727,33 @@ def _worst_roll_crossing(
     prior: WeeklySnapshot,
     current: WeeklySnapshot,
 ) -> SnapshotChange | None:
-    """Build the worst-roll crossing, leg and reason attached (#374).
+    """Build the worst-leg crossing, printing its plan action (#374, 9e.6).
 
-    Before this, a crossing rendered as a bare ``"HOLD → ROLL"`` and
-    nothing anywhere in the digest's output path said *which* leg or
-    *why* — the digest is the surface a non-technical partner reads, and
-    per-leg detail existed only on ``/monitor``.
+    The change is *found* on the verdict word, which is stable week to week,
+    but it is *said* as the plan's action for the worst leg: "ROLL" alone
+    was a word two things shared (a leg's own trigger, and the book's
+    convexity shortfall, which is ROLL IF ADDING), and a reader of the
+    digest needs what to do, not a grade. The leg and the reason are
+    attached, because the digest is the surface a non-technical partner
+    reads and per-leg detail existed only on ``/monitor``.
 
-    Only the verdict word is compared. The attribution is appended to the
-    already-decided change: ``worst_roll_reason`` carries a live day
-    count, so comparing it would fire a crossing every week on a book that
-    had not moved.
+    Only the verdict word is compared. The action is not: a ROLL BY date
+    moves with the window and ``worst_roll_reason`` carries a live day
+    count, so comparing either would fire a crossing every week on a book
+    that had not moved. A leg the plan makes no recommendation for prints
+    as "no plan action".
 
     Where either week left a lot unpriced, the change says so: the word is
     then the worst of the others, and a fall may be the lot going unpriced
     rather than its roll being resolved.
     """
-    change = _str_crossing(
-        "Worst roll verdict",
-        prior.worst_roll_verdict,
-        current.worst_roll_verdict,
-    )
-    if change is None:
+    if prior.worst_roll_verdict == current.worst_roll_verdict:
         return None
-    detail = change.detail
+    before = prior.worst_roll_action or _NO_PLAN_ACTION
+    now = current.worst_roll_action or _NO_PLAN_ACTION
+    detail = now if before == now else f"{before} → {now}"
     if current.worst_roll_leg is not None:
         attribution = current.worst_roll_leg
-        if current.worst_roll_action:
-            attribution = f"{attribution}, {current.worst_roll_action}"
         if current.worst_roll_reason:
             attribution = f"{attribution}, {current.worst_roll_reason}"
         detail = f"{detail} ({attribution})"
@@ -766,7 +766,7 @@ def _worst_roll_crossing(
                 f"{detail}; {when} {lots_not_priced(count)}, so its roll "
                 "verdict is not among these"
             )
-    return SnapshotChange(label=change.label, detail=detail)
+    return SnapshotChange(label="Worst leg's plan action", detail=detail)
 
 
 def _expired_leg_crossing(

@@ -65,7 +65,6 @@ from deltadewa.reporting.weekly_report import (
     _monitor_url,
     _read_backup_heartbeat_warning,
     _worst_roll_record,
-    _worst_roll_verdict,
     build_weekly_digest,
     main,
     render_weekly_digest_html,
@@ -351,34 +350,6 @@ def _roll_record(
     )
 
 
-class TestWorstRollVerdict:
-    """_worst_roll_verdict() — the local severity mirror of RollVerdict."""
-
-    def test_no_records_is_not_applicable(self) -> None:
-        assert _worst_roll_verdict(()) == "N/A"
-
-    def test_picks_the_most_severe_verdict(self) -> None:
-        records = [
-            _roll_record(RollVerdict.HOLD),
-            _roll_record(RollVerdict.ROLL),
-            _roll_record(RollVerdict.MONITOR),
-        ]
-
-        assert _worst_roll_verdict(records) == "ROLL"
-
-    def test_single_record_is_its_own_worst(self) -> None:
-        """Degenerate case: one leg."""
-        assert _worst_roll_verdict([_roll_record(RollVerdict.REVIEW)]) == (
-            "REVIEW"
-        )
-
-    def test_all_identical_verdicts_reduce_to_that_verdict(self) -> None:
-        """Degenerate case: nothing to choose between."""
-        records = [_roll_record(RollVerdict.MONITOR) for _ in range(3)]
-
-        assert _worst_roll_verdict(records) == "MONITOR"
-
-
 class TestWorstRollRecordExcludesExpired:
     """#373/#374: EXPIRED has no severity, so it cannot win the reduction."""
 
@@ -410,7 +381,6 @@ class TestWorstRollRecordExcludesExpired:
         records = [_roll_record(RollVerdict.EXPIRED) for _ in range(2)]
 
         assert _worst_roll_record(records) is None
-        assert _worst_roll_verdict(records) == "N/A"
 
     def test_expired_legs_are_counted_separately(self) -> None:
         records = [
@@ -560,7 +530,9 @@ class TestTheDigestCarriesTheRollPlansAction:
             assert digest.snapshot.worst_roll_leg == "PUT 5,700"
             assert digest.snapshot.worst_roll_action == "ROLL NOW"
             assert crossing is not None
-            assert crossing.detail.startswith("HOLD \u2192 ROLL (PUT 5,700")
+            assert crossing.label == "Worst leg's plan action"
+            assert crossing.detail.endswith(")")
+            assert crossing.detail.split(" (")[0].endswith("→ ROLL NOW")
             assert "ROLL BY" not in crossing.detail
             # Both legs are still listed, each with its own action.
             actions = {row.leg: row.action for row in digest.roll_legs}
@@ -757,7 +729,9 @@ class TestDigestNamesTheLegAndReason:
         rendered = render_weekly_digest_markdown(digest)
 
         crossing = next(
-            c for c in digest.diff.crossings if c.label == "Worst roll verdict"
+            c
+            for c in digest.diff.crossings
+            if c.label == "Worst leg's plan action"
         )
         assert "PUT 4,150" in crossing.detail
         assert "28d to maturity" in crossing.detail
@@ -825,7 +799,7 @@ class TestDigestNamesTheLegAndReason:
         )
 
         labels = [c.label for c in current.diff.crossings]
-        assert "Worst roll verdict" not in labels
+        assert "Worst leg's plan action" not in labels
 
     def test_a_leg_expiring_is_reported_as_its_own_crossing(self) -> None:
         """Otherwise ROLL -> N/A reads as the problem solving itself."""
@@ -836,16 +810,17 @@ class TestDigestNamesTheLegAndReason:
             roll_records=[_roll_record(RollVerdict.ROLL)],
             as_of=_AS_OF,
         )
+        prior = replace(prior_digest.snapshot, worst_roll_action="ROLL NOW")
         current = build_weekly_digest(
             queue=NO_QUEUE,
             report=report,
             roll_records=[_roll_record(RollVerdict.EXPIRED)],
             as_of=_AS_OF,
-            history=(prior_digest.snapshot,),
+            history=(prior,),
         )
 
         details = {c.label: c.detail for c in current.diff.crossings}
-        assert details["Worst roll verdict"].endswith("ROLL → N/A")
+        assert details["Worst leg's plan action"] == "ROLL NOW → no plan action"
         assert "0 → 1" in details["Expired legs"]
 
 
@@ -1170,7 +1145,7 @@ class TestGoldenMarkdown:
             queue=queue,
             report=report,
             roll_records=records,
-            history=(_prior_snapshot(),),
+            history=(replace(_prior_snapshot(), worst_roll_action="HOLD"),),
             as_of=_AS_OF,
             # The shipped example's triggers: the golden shows the plan's
             # action for the ROLL leg (#461), where the roll window is the

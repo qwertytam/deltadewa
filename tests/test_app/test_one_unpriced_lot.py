@@ -533,17 +533,18 @@ class TestWeekOverWeek:
             week,
             as_of=week.as_of - timedelta(days=7),
             worst_roll_verdict="ROLL",
+            worst_roll_action="ROLL NOW",
             unpriced_lots=0,
         )
-        now = replace(week, worst_roll_verdict="HOLD")
+        now = replace(week, worst_roll_verdict="HOLD", worst_roll_action="HOLD")
 
         (crossing,) = [
             change
             for change in diff_snapshots(before, now).crossings
-            if change.label == "Worst roll verdict"
+            if change.label == "Worst leg's plan action"
         ]
 
-        assert crossing.detail.startswith("ROLL \u2192 HOLD")
+        assert crossing.detail.startswith("ROLL NOW \u2192 HOLD")
         assert "this week 1 lot is not priced" in crossing.detail
         assert "the week before" not in crossing.detail
 
