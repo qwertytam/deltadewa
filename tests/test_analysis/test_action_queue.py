@@ -320,6 +320,18 @@ class TestEachSource:
         assert _keys(queue) == ["trigger:gamma"]
         assert queue.items[0].level is Level.LOOK
 
+    def test_a_trigger_item_reads_as_a_choice_not_an_order(self) -> None:
+        """B10: Worth a look, so its How must not read as 'do this now'."""
+        reading = HedgeTriggerReason("Gamma drift", TriggerStatus.ACTION, "why")
+        ok = HedgeTriggerReason("Net delta vs target", TriggerStatus.OK, "ok")
+        triggers = SimpleNamespace(delta=ok, gamma=reading)
+
+        (item,) = _q(triggers=triggers).items
+
+        assert item.level is Level.LOOK
+        assert item.how.startswith("If you rebalance, ")
+        assert item.how.endswith("This can wait.")
+
     def test_theta_expiry_and_rally_are_never_queued(self) -> None:
         """They repeat carry and roll, which the queue already says."""
         action = HedgeTriggerReason("x", TriggerStatus.ACTION, "why")

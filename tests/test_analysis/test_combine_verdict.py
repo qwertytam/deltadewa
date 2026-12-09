@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from deltadewa.analysis.breach_escalation import BreachStanding, BreachState
 from deltadewa.analysis.breach_text import needs_word
 from deltadewa.analysis.compliance import HedgeDirection
 from deltadewa.analysis.decision_matrix import DecisionResult, DecisionVerdict
@@ -393,3 +394,43 @@ class TestARunThatMayBeLonger:
 
         assert f"The count for {CONVEXITY} may be longer" in item.why
         assert "this row" not in item.why
+
+
+class TestTheActChoiceLeadsWithItsCost:
+    """B10: 'about $X less theta' is what a trim does, not what it costs."""
+
+    @staticmethod
+    def _act(direction: HedgeDirection, verdict: DecisionVerdict) -> str:
+        metric = CARRY if direction is REDUCE else VEGA
+        standing = BreachStanding(metric, BreachState.DECISION_NEEDED)
+        (item,) = _combine(
+            [row(metric, False, direction)],
+            verdict,
+            standings={metric: standing},
+        )
+        return item.choices[0].detail
+
+    def test_a_trim_at_a_roll_costs_nothing_today(self) -> None:
+        detail = self._act(REDUCE, DecisionVerdict.MAINTAIN)
+
+        assert detail.startswith("Costs nothing today. Trim at the next roll")
+
+    def test_an_add_costs_the_premium(self) -> None:
+        detail = self._act(ADD, DecisionVerdict.MAINTAIN)
+
+        assert detail.startswith("Costs the premium of the protection added.")
+
+    def test_selling_into_strength_costs_the_protection_sold(self) -> None:
+        detail = self._act(REDUCE, DecisionVerdict.MONETIZE)
+
+        assert detail.startswith("Costs the protection you sell.")
+
+    def test_a_conflict_says_the_cost_depends_on_the_band(self) -> None:
+        (item,) = _combine(
+            [row(CONVEXITY, False, ADD), row(CARRY, False, REDUCE)],
+        )
+
+        assert item.key == CONFLICT_KEY
+        assert item.choices[0].detail.startswith(
+            "What it costs depends on the band",
+        )

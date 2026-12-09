@@ -729,14 +729,36 @@ _RESTRUCTURE: Final = Choice(
 )
 
 
+def _act_cost(
+    direction: HedgeDirection | None,
+    decision: DecisionResult | None,
+) -> str:
+    """Say what acting costs *now*, before what it does (B10 close-out).
+
+    The trim's own figure ("about $X a year less theta") is what acting
+    *does*, not what it costs, and a reader took it for the cost.
+    """
+    if direction is None:
+        return (
+            "What it costs depends on the band: adding costs premium, "
+            "trimming at a roll costs nothing today"
+        )
+    if direction is HedgeDirection.ADD:
+        return "Costs the premium of the protection added"
+    if decision is not None and decision.verdict is DecisionVerdict.MONETIZE:
+        return "Costs the protection you sell"
+    return "Costs nothing today"
+
+
 def _act_choice(
     label: str,
     act: str,
     rows: Sequence[IpsComplianceRow],
+    cost: str,
 ) -> Choice:
     """Return the choice to trade, with what each row says it would take."""
     remedies = [row.remedy for row in rows if row.remedy]
-    parts = [act, *remedies]
+    parts = [cost, act, *remedies]
     short = _short_of_convexity(rows)
     if short:
         parts.append(ROLL_PLAN_NOTE)
@@ -831,7 +853,7 @@ def _group_item(
         readings=readings,
         choices=(
             (
-                _act_choice("Act", act, rows),
+                _act_choice("Act", act, rows, _act_cost(direction, decision)),
                 _amend_choice(rows),
                 _accept_choice(),
             )
@@ -884,7 +906,12 @@ def _conflict_item(
         needs_decision=True,
         readings=readings,
         choices=(
-            _act_choice("Act on one band", "Move the hedge one way", rows),
+            _act_choice(
+                "Act on one band",
+                "Move the hedge one way",
+                rows,
+                _act_cost(None, None),
+            ),
             _RESTRUCTURE,
             _amend_choice(rows),
             _accept_choice(),
@@ -1689,8 +1716,9 @@ def trigger_items(
             since=None,
             weeks=None,
             how=(
-                "Rebalance the hedge back inside its band; the Hedge "
-                "triggers panel shows the reading and its threshold."
+                "If you rebalance, bring the hedge back inside its band; "
+                "the Hedge triggers panel shows the reading and its "
+                "threshold. This can wait."
             ),
             source=ItemSource.TRIGGER,
             where=Where.HEDGE_TRIGGERS,
