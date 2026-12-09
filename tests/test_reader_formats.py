@@ -45,7 +45,6 @@ _STORAGE: Final = (
     "history_store.py",
     "portfolio/book_record.py",
     "marketdata/",
-    "upgrade_to_4.py",
 )
 
 #: The formatters themselves: rule A and C do not apply to them.

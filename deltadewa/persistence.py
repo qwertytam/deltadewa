@@ -212,7 +212,7 @@ def _override_from_dict(raw: object, where: str) -> Override | None:
         raise ValueError(
             f"{where} must be null or a mapping with 'value', 'set_at' and "
             f"'reason', got {raw!r}. A 3.x book is converted with "
-            "`python -m deltadewa.upgrade_to_4` (docs/RUNBOOK.md §9).",
+            "the script in tag `v4.0.0` (that tag's docs/RUNBOOK.md §9).",
         )
     if not isinstance(raw["reason"], str):
         raise ValueError(f"{where}.reason must be text")

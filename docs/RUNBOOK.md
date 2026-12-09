@@ -211,15 +211,14 @@ docker compose build app jobs   # COPY config ./config bakes the restored
 docker compose up -d
 ```
 
-**Moving a 3.x host to 4.0.0 is not this procedure.** Follow §9, "Upgrading
-3.x to 4.0.0", instead: the saved files have to be converted with the app
-stopped. A 2.x host goes to `v3.0.0` first, by that tag's own RUNBOOK §9.
+**Moving a 4.x host to 5.0.0 is not this procedure.** Follow §9, "Upgrading
+4.x to 5.0.0", instead: `config/ips.yaml` has to be converted before the new
+image will load it. A 3.x host goes to `v4.0.0` first, by that tag's own
+RUNBOOK §9, and a 2.x host to `v3.0.0` before that.
 
-**Going back from 4.0.0 to 3.0.0** is described with the upgrade (§9). Beyond
-the files the converter changed, 3.0.0 cannot read a position history that
-holds a **grouping** or a **correction of a strike, expiry or quantity**
-(§6.1): it treats the history as unreadable and refuses changes to the book.
-Ungrouping does not undo this, since the history is only added to.
+**Going back from 5.0.0 to 4.0.0** is described with the upgrade (§9). Only
+`config/ips.yaml` changes, and its backup is the way back; the saved books,
+snapshots and position history are read by both.
 
 ```bash
 # Deploy an update — pull a TAG, not main, so what's running is
@@ -490,8 +489,8 @@ docker compose restart app
 underlying holding, the contract size, the dividend yield and its
 confirmation) and a `positions:` list. A file that names a spot, a rate or a
 volatility is refused by name, and so is an override that gives no reason. A
-3.x JSON book with such an override is converted first (§9, "Upgrading 3.x to
-4.0.0"); a YAML book is not converted, so add the reason by hand. A 2.x book
+3.x JSON book with such an override is converted first, by `v4.0.0`'s own §9;
+a YAML book is not converted, so add the reason by hand. A 2.x book
 does not import. An imported lot has no recorded opening fill, so
 it is priced only if the chain or the chain history quotes its contract
 (§4.1).
@@ -1014,7 +1013,8 @@ or the backup cron can run on this new droplet.
 **A backup taken under an earlier major version** loads on the commit it was
 captured under (step 2b). Upgrading it afterwards is a normal deploy, one
 major version at a time: a 2.x backup goes to `v3.0.0` by that tag's RUNBOOK
-§9, then to 4.0.0 by this one's "Upgrading 3.x to 4.0.0".
+§9, then to `v4.0.0` by that tag's own §9, then to 5.0.0 by this one's
+"Upgrading 4.x to 5.0.0".
 
 **A backup taken under 1.x needs converting first.** No later version can
 read a book or weekly snapshot that 1.x saved. The converter was removed
@@ -1470,31 +1470,29 @@ The first period after the move is **8 days**. Weekly and realized carry use
 the actual number of days, and the "Nth week" counts count digests, so
 neither needs adjusting.
 
-### Upgrading 3.x to 4.0.0 (once)
+### Upgrading 4.x to 5.0.0 (once)
 
-4.0.0 asks an override why it was set, and dates the digest's carry total from
-the first week it covers. It keeps no reader for the old form of either, so
-saved books and weekly snapshots are converted once. The converter backs up
-every file it changes and checks that each one loads. It prints file names
-and counts, never a value. A `PROBLEM:` line also names the kind of error.
-The position history needs no change. **`ips.yaml` needs one new section by
-hand**, `history:` (step 1a below): the policy does not load without it.
+5.0.0 takes the last code defaults out of `ips.yaml` (#587). Eleven keys a 4.x
+file could leave out must now be written, and the two theta cost bands
+(`triggers.theta_cost_excellent_pct` and `theta_cost_acceptable_pct`) are
+gone: annual theta is checked once, against the carry budget. A file that
+lacks one of the eleven does not load. The converter writes each missing key
+with the value 4.x ran it on, so the policy the program loads does not move,
+and removes the two retired keys. It edits `config/ips.yaml` as text, so your
+comments stay, backs it up first, and loads the result with 5.0.0's own
+loader. It prints key names and counts, never a value. Saved books, weekly
+snapshots and the position history need no change.
 
-A host on 2.x goes to `v3.0.0` first, by that tag's own copy of this section.
+A host on 3.x goes to `v4.0.0` first, by that tag's own §9.
 
 **Before you start:**
 
-- Pick a time when no weekly digest is due, and convert before the next one:
-  an unconverted weekly snapshot is skipped, so a digest sent first starts
-  its carry total and its week-over-week comparison again.
-- Note what `history_cli status` prints: the start date, and the counts of
-  marks, fills and book edits.
-- **Pause both crontabs** until the end: comment out the refresh and digest
-  lines (`crontab -e`) and the backup line (`sudo crontab -e`). The refresh
-  line ends in `restart app`, which starts a stopped app, here against files
-  half converted, and the backup would push a half-converted tree. Check
-  with `crontab -l` and `sudo crontab -l` that all three lines are commented
-  out. A heartbeat alarm (§13) for a job you paused is expected.
+- Pick a time when no weekly digest or refresh is due. Between step 2 and
+  step 5 the new image holds the old policy and will not load it, so a job
+  that runs in between fails. Or **pause both crontabs** (`crontab -e`, and
+  `sudo crontab -e` for the backup) until the end, and check with `crontab -l`
+  and `sudo crontab -l`. A heartbeat alarm (§13) for a job you paused is
+  expected.
 - `jobs` needs `.env`'s SMTP block to start, as for any `jobs` command.
 
 Run one block at a time, and read what it prints before the next.
@@ -1505,121 +1503,80 @@ cd ~/deltadewa
 git fetch --tags
 git checkout <tag>
 
-# 1a. Add the history: section to config/ips.yaml (it is gitignored, so the
-#     checkout does not bring it, and the policy does not load without it).
-#     Print the example, then paste it at the top level of config/ips.yaml
-#     with your editor.
-grep -A6 '^history:' config/ips.example.yaml
-#     Set mark_late_after_days: how many days old the newest weekly mark
-#     may be before /health reads degraded and the queue asks for it
-#     (9d.3). Leave room for a digest a few days late. Then, still before
-#     step 2, confirm the file you edited is the one step 2 checks:
-grep -c '^history:' config/ips.yaml     # prints 1
-
-# 2. Build both, and check the baked policy before cutover.
+# 2. Build both. The image still holds the old policy: step 5 fixes that.
 docker compose build app jobs
-docker compose run --rm app python -m deltadewa.ips_config \
-    --check config/ips.yaml
-# STOP here if this exits non-zero or names a missing key: fix
-# config/ips.yaml and run it again. Do not go on to step 3.
 
-# 3. Stop the app, so nothing writes the files while they are converted.
-docker compose stop app
-
-# 4. Dry run: writes nothing.
-docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_4
+# 3. Dry run. The mount lets the converter read the host's config/ips.yaml
+#    (the image holds a baked copy). It writes nothing.
+docker compose run --rm --no-deps -v "$PWD/config:/app/config" jobs \
+    python -m deltadewa.upgrade_to_5
 ```
 
 Only if it printed no `PROBLEM:` line:
 
 ```bash
-# 5. Convert. Backs up first, into exports/upgrade-backup-4.0.0/.
-docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_4 \
-    --write
+# 4. Convert. Backs the file up first, into config/upgrade-backup-5.0.0/.
+docker compose run --rm --no-deps -v "$PWD/config:/app/config" jobs \
+    python -m deltadewa.upgrade_to_5 --write
 ```
 
-Only if step 5 exited `0`:
+Only if step 4 exited `0`:
 
 ```bash
+# 5. Rebuild, so the image holds the converted policy, then check it.
+docker compose build app jobs
+docker compose run --rm app python -m deltadewa.ips_config \
+    --check --strict config/ips.yaml
+# STOP here if this exits non-zero: fix config/ips.yaml and run it again.
+
 # 6. Cut over.
 docker compose up -d
-# Every weekly snapshot is converted: this prints nothing. A file it names
-# would be skipped by the digest without saying so.
-sudo sh -c 'grep -L carry_since exports/reports/weekly/snapshot-*.json'
 ```
 
-- Step 4 ends "Dry run: nothing was written". It exits `0` when it prints no
-  `PROBLEM:` line and `1` when it does. A `PROBLEM:` line names a file it
-  cannot convert, and step 5 then writes nothing.
-- Step 4 may say "would convert: 0 file(s)" only if no weekly digest has ever
-  run and no override is active. Otherwise check that `exports/` is the
-  directory the app uses.
-- A file listed as "not converted" is a YAML export holding an override. It
-  will not import until you add a `reason:` line to that override.
-- Step 5 exits `0`. If it exits `1` with "Converted, but some files do not
-  load", **do not start the app**: keep the printed names and go back, below.
+- Step 3 prints "keys to add" and "keys to remove" with counts and names. It
+  exits `0` when it prints no `PROBLEM:` line and `1` when it does. A
+  `PROBLEM:` line says why a file cannot be converted (a section missing,
+  or written in a form it cannot place a key in), and step 4 then writes
+  nothing.
+- A file that is already converted prints "Nothing to convert". Running it
+  twice changes nothing and keeps the first backup.
+- Step 4 exits `0`. If it exits `1` with "Converted, but the file does not
+  load", **do not start the app**: run `ips_config --check` on the file to
+  read why, then go back, below.
 
 **Verify:**
 
-1. `curl http://<tailscale-ip>:8050/health`: `state_loaded: true` (`false`
-   means the app started an empty book, which `status` does not show),
+1. `curl http://<tailscale-ip>:8050/health`: `state_loaded: true`,
    `pricing.priced: true` and `boot_wiring.ips_loaded.ok: true`.
-2. `docker compose run --rm --no-deps jobs python -m deltadewa.history_cli
-   status`: the same start date and the same counts as before. Then run
-   `... history_cli check` and read its exit code (§13's backup entry has the codes):
-   `0` nothing degrades, though it may still print a line (a gap, say); `10`
-   something degrades (a late mark, which Monday's digest mends, or a lot the
-   history does not explain); `20` damaged, so restore the file named above
-   it (§7) and do not go on; any other code means the check did not run.
-   `jobs` reads the policy baked into its image at step 2. If `check`
-   prints "no policy loaded", the late-mark check did not run: the image
-   was built before step 1a, or `config/ips.yaml` did not load, so run
-   step 2 again. From 4.0.0 only `history_cli init` starts a history. Decide whether to run it from `check`, not from
-   `status` alone: run §5.1's `init` only if `check` says the history has
-   **not started**. If it says marks were lost, restore (§7); `init`
-   would refuse, and must not be forced.
-3. Step 6's `grep` printed nothing. (With no weekly digest ever run it
-   reports no such file, which is also right.)
-4. **Restore both crontabs.**
+2. **Read the keys step 4 named, and set each on purpose.** The converter
+   wrote the number 4.x used when the file said nothing. That is the safe
+   choice, not necessarily yours: the shipped `config/ips.example.yaml` shows
+   a starting point for each, and some differ (`convexity.skew_steepening` is
+   `0.0` in a converted file and `0.08` there). Edit `config/ips.yaml`, rebuild
+   (step 5) and restart.
+3. **Restore both crontabs.**
 
-Then, once you are staying on 4.0.0: an active override shows "Reason given:
-not recorded" on `/design`. Clear it, or set it again to give the reason.
-That is a change, so it ends the no-change way back below.
+**Expect in the first digest:** "What changed" may show one crossing you have
+not seen, on the worst leg's plan action. A leg graded only by the book's
+convexity shortfall no longer reads ROLL, because a leg's verdict is its own
+triggers' (the shortfall is still a breach, and the queue still asks about
+it). `/design` Roll status counts fewer legs asking, for the same reason.
 
-**Expect in the first digest:** a fourth compliance row, the book's net loss
-in the IPS crash against `drawdown.max_tolerance_pct`, and it can add a
-breach to decide at the next review. `/health` and the queue now grade the
-position history (§12); converted snapshots hold no record counts yet, so a
-lost record can be seen only from the first 4.0.0 digest's snapshot on. "Cumulative carry cost since" moves
-about a week earlier, with the same total.
-
-**Going back** is safe only before the first change under 4.0.0 (a trade, an
-override, a grouping or correction, a quarterly review or a weekly mark).
+**Going back** is safe at any time: nothing but `config/ips.yaml` changed.
 With the crontabs still paused:
 
 ```bash
 cd ~/deltadewa
 docker compose stop app
-# The files under exports/ belong to the container's user (§1), so copy as
-# root. -a keeps their owner. Skip this if nothing was converted.
-sudo cp -a exports/upgrade-backup-4.0.0/. exports/
-git checkout v3.0.0
+cp config/upgrade-backup-5.0.0/ips.yaml config/ips.yaml
+git checkout v4.0.0
 docker compose build app jobs
 docker compose up -d
-# No snapshot is left in the 4.0.0 form: this prints nothing. 3.x skips
-# such a file without saying so.
-sudo sh -c 'grep -l carry_since exports/reports/weekly/snapshot-*.json'
 ```
 
-After a change, restore all of `exports/` instead of copying the originals
-back, from the last backup made **before the upgrade** (§7 "2a-decrypt", §8):
-a later one holds the 4.0.0 form, which 3.x cannot read. Everything recorded
-after that backup is lost and has to be entered again: trades, weekly marks,
-and quarterly reviews and breach decisions.
-
-Either way, then check `/health` reads `state_loaded: true` and that §5.1's
-`history_cli status` runs, and **restore both crontabs**. Once you are
-satisfied with 4.0.0, delete `exports/upgrade-backup-4.0.0/` (with `sudo`).
+Then check `/health` reads `state_loaded: true` and **restore both
+crontabs**. Once you are satisfied with 5.0.0, delete
+`config/upgrade-backup-5.0.0/`: it holds your old policy.
 
 **Log rotation (#244)** — install once, as root:
 
