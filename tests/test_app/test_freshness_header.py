@@ -133,7 +133,10 @@ class TestWhatMustNotHide:
 
         assert (
             "chrome-notice chrome-notice--unmeasured",
-            "2 lots not priced: every total leaves them out. See Market data.",
+            (
+                "2 lots are not priced: every total leaves them out. "
+                "See Market data."
+            ),
         ) in lines
 
     def test_every_override_has_its_own_line(self) -> None:

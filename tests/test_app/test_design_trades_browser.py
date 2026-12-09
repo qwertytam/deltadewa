@@ -191,7 +191,7 @@ class TestClose:
         page.wait_for_selector("#close-confirm-row:not([hidden])")
         review = page.inner_text("#close-review-text")
         assert "Close 4 of 10 contracts of PUT 4,500" in review
-        assert "6 remain" in review
+        assert "6 contracts remain" in review
         # Nothing is written until the confirm.
         assert _held_quantity(trade_app) == 10
         assert _fills(trade_app) == []

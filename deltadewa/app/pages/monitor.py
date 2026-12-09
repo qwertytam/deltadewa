@@ -652,7 +652,7 @@ def _headline_sentence(
         format_money(value, compact=True, signed=True)
         for value in (result.hedge_gain, result.underlying_loss)
     )
-    move = f"A {spot_move} SPX move with a {vol_shock} shock"
+    move = f"A {spot_move} SPX move with a vol shock of {vol_shock}"
     if result.net is None:
         return html.P(
             f"{move}: the hedge gains {gain}. {_NO_UNDERLYING_NET}",

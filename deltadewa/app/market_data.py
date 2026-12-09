@@ -187,7 +187,7 @@ def _spread_text(
     if quote is None or quote.spread_pct is None:
         return _DASH
     return _graded(
-        format_pct(quote.spread_pct, of=None),
+        format_pct(quote.spread_pct, of="the mid"),
         say(grade_spread(quote, policy)),
     )
 

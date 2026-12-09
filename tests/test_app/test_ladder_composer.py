@@ -431,7 +431,7 @@ class TestRender:
         labels = composer._rung_labels(sized)
 
         assert len(set(labels)) == 2
-        assert "1.00 years" in labels[0]
+        assert "1.00 year" in labels[0]
         assert "2.00 years" in labels[1]
 
     def test_a_zero_offset_says_no_contracts_are_needed(self) -> None:
