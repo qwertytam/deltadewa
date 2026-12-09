@@ -233,6 +233,27 @@ class TestTheRun:
             for value in keys.values():
                 assert f": {value}" not in out
 
+    def test_an_unwritable_folder_is_a_problem_line_not_a_traceback(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        path = _write(tmp_path, _four_x())
+        before = path.read_text(encoding="utf-8")
+
+        def refuse(*_args: object, **_kwargs: object) -> None:
+            raise PermissionError
+
+        monkeypatch.setattr("deltadewa.upgrade_to_5.shutil.copy2", refuse)
+
+        code = main(["--ips", str(path), "--write"])
+
+        out = capsys.readouterr().out
+        assert code == 1
+        assert "PROBLEM: ips.yaml: cannot write (PermissionError)" in out
+        assert path.read_text(encoding="utf-8") == before
+
     def test_a_second_write_changes_nothing_and_keeps_the_first_backup(
         self,
         tmp_path: Path,

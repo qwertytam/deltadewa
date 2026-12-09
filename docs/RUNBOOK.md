@@ -1224,7 +1224,9 @@ one problem per run; work through it rather than guessing:
    program on numbers that are not this program's, and nothing in the
    app says so. Keep the restored file as the source of truth throughout.
 3. **Add only the fields the error names, one at a time, re-running
-   `--check --strict` after each.** For a genuinely new required field
+   `--check --strict` after each.** A pre-5.0.0 backup on 5.0.0 with the old
+   tag unavailable: run the §9 converter instead, which holds the 4.x value
+   for each of the eleven keys. For a genuinely new required field
    (#297/#344-class), there is no correct value to invent — mark it
    plainly and move on:
 
@@ -1527,9 +1529,17 @@ Only if step 4 exited `0`:
 docker compose build app jobs
 docker compose run --rm app python -m deltadewa.ips_config \
     --check --strict config/ips.yaml
-# STOP here if this exits non-zero: fix config/ips.yaml and run it again.
+# STOP here if this exits non-zero: fix config/ips.yaml, run
+# `docker compose build app jobs` again (the check reads the image's copy),
+# and rerun the check.
 
-# 6. Cut over.
+# 6. Check the position history with the image just built, before cutover
+#    (§4 explains the exit codes; 5.0.0 refuses a history record 4.0.0 read
+#    as a number, #596). Go on only on 0 or 10. On 20, do NOT run `up -d`.
+docker compose run --rm --no-deps jobs python -m deltadewa.history_cli check
+echo $?
+
+# 7. Cut over.
 docker compose up -d
 ```
 
@@ -1541,19 +1551,30 @@ docker compose up -d
 - A file that is already converted prints "Nothing to convert". Running it
   twice changes nothing and keeps the first backup.
 - Step 4 exits `0`. If it exits `1` with "Converted, but the file does not
-  load", **do not start the app**: run `ips_config --check` on the file to
-  read why, then go back, below.
+  load", **do not start the app**: read why with the same mount, so the check
+  reads the host's file and not the image's copy:
+
+  ```bash
+  docker compose run --rm --no-deps -v "$PWD/config:/app/config" jobs \
+      python -m deltadewa.ips_config --check config/ips.yaml
+  ```
+
+  then go back, below. If it exits `1` with "cannot write", `config/` is not
+  writable by the container's user (§1): nothing was changed.
 
 **Verify:**
 
 1. `curl http://<tailscale-ip>:8050/health`: `state_loaded: true`,
-   `pricing.priced: true` and `boot_wiring.ips_loaded.ok: true`.
+   `pricing.priced: true` and `boot_wiring.ips_loaded.ok: true`, and
+   `status` not degraded with no `history.findings` (§12): `state_loaded`
+   covers the book only.
 2. **Read the keys step 4 named, and set each on purpose.** The converter
    wrote the number 4.x used when the file said nothing. That is the safe
    choice, not necessarily yours: the shipped `config/ips.example.yaml` shows
    a starting point for each, and some differ (`convexity.skew_steepening` is
    `0.0` in a converted file and `0.08` there). Edit `config/ips.yaml`, rebuild
-   (step 5) and restart.
+   (step 5) and run `docker compose up -d` (a `restart` reuses the old
+   image and keeps the old policy).
 3. **Restore both crontabs.**
 
 **Expect in the first digest:** "What changed" may show one crossing you have
@@ -1574,8 +1595,9 @@ docker compose build app jobs
 docker compose up -d
 ```
 
-Then check `/health` reads `state_loaded: true` and **restore both
-crontabs**. Once you are satisfied with 5.0.0, delete
+Then check `/health` reads `state_loaded: true`,
+`boot_wiring.ips_loaded.ok: true` and a `status` that is not degraded, and
+**restore both crontabs**. Once you are satisfied with 5.0.0, delete
 `config/upgrade-backup-5.0.0/`: it holds your old policy.
 
 **Log rotation (#244)** — install once, as root:

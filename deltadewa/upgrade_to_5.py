@@ -7,9 +7,14 @@ bands. A 4.x file that left a key out was running on the code's value, and a
 two keys 5.0.0 no longer reads. Run it once on the host, after building 5.0.0
 and before the first digest (RUNBOOK §9, "Upgrading 4.x to 5.0.0"):
 
-    docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_5
-    docker compose run --rm --no-deps jobs python -m deltadewa.upgrade_to_5 \
-        --write
+    docker compose run --rm --no-deps -v "$PWD/config:/app/config" jobs \
+        python -m deltadewa.upgrade_to_5
+    docker compose run --rm --no-deps -v "$PWD/config:/app/config" jobs \
+        python -m deltadewa.upgrade_to_5 --write
+
+The mount matters: the image holds only a baked copy of ``config/``, so
+without it the converter edits the container's copy and the host file stays
+as it was.
 
 The first command is a dry run: it names the keys it would add and remove and
 changes nothing. ``--write`` copies the file to
@@ -331,9 +336,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Dry run: nothing was written. Rerun with --write to convert.")
         return _EXIT_OK
     if converted.text != text:
-        backup = _back_up(path)
-        print(f"backed up the file to {backup}")
-        _rewrite(path, converted.text)
+        try:
+            backup = _back_up(path)
+            print(f"backed up the file to {backup}")
+            _rewrite(path, converted.text)
+        except OSError as exc:
+            print(f"PROBLEM: {path.name}: cannot write ({type(exc).__name__})")
+            print(
+                "Nothing was converted. Check that the folder is writable "
+                "by the app's user (RUNBOOK §1).",
+            )
+            return _EXIT_FAILED
     problems = _verify(path)
     for problem in problems:
         print(f"PROBLEM: {problem}")
