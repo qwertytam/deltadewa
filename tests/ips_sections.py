@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from deltadewa.analysis.hedge_triggers import HedgeTriggerThresholds
 from deltadewa.ips_config import (
     IpsBreachEscalation,
     IpsHistory,
@@ -137,3 +138,26 @@ def policy_sections(**overrides: object) -> dict[str, Any]:
         raise TypeError(msg)
     sections.update(overrides)
     return sections
+
+
+def hedge_thresholds(**overrides: float) -> HedgeTriggerThresholds:
+    """Every hedge-trigger threshold, stated, for a test that builds one.
+
+    ``HedgeTriggerThresholds`` has no defaults (5.0.0, #587). These are the
+    values it carried before, which are also the shipped example's. Vary one
+    with a keyword.
+    """
+    values: dict[str, float] = {
+        "target_delta_ratio_pct": 90.0,
+        "delta_ratio_deviation_warn_pct": 5.0,
+        "delta_ratio_deviation_action_pct": 10.0,
+        "expiry_urgent_days": 7,
+        "expiry_soon_days": 21,
+        "gamma_drift_moderate_pct": 2.0,
+        "gamma_drift_high_pct": 5.0,
+        "rally_monitor_pct": 5.0,
+        "rally_review_pct": 10.0,
+        "rally_action_pct": 15.0,
+        "rally_urgent_pct": 20.0,
+    }
+    return HedgeTriggerThresholds(**{**values, **overrides})  # type: ignore[arg-type]

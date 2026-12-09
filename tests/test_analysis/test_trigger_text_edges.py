@@ -24,7 +24,6 @@ import pytest
 
 from deltadewa import constants as const
 from deltadewa.analysis.hedge_triggers import (
-    HedgeTriggerThresholds,
     TriggerStatus,
     rally_reason,
 )
@@ -46,6 +45,7 @@ from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
 from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
+from tests.ips_sections import hedge_thresholds
 
 from .test_roll_by import _book, _convexity, _ips, _put
 
@@ -206,7 +206,7 @@ class TestTheRallyBandsPrintTheirEdges:
 class TestTheBookLevelRallySentenceDoesToo:
     """``hedge_triggers.rally_reason`` bands on the outer two edges."""
 
-    _T = HedgeTriggerThresholds(rally_monitor_pct=2.5, rally_action_pct=7.5)
+    _T = hedge_thresholds(rally_monitor_pct=2.5, rally_action_pct=7.5)
 
     def test_the_action_band(self) -> None:
         reason = rally_reason((7.6, "PUT 5,300"), self._T)

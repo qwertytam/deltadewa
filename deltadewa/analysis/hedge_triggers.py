@@ -97,8 +97,9 @@ THETA_LABEL: Final = "Theta cost"
 class HedgeTriggerThresholds:
     """Configurable thresholds for each hedge decision trigger.
 
-    All values use the same units as the notebook defaults so existing
-    callers get identical output without passing any arguments.
+    Every field is required and has no default: a threshold is policy, and
+    policy is in ``ips.yaml`` alone (5.0.0, #587). Production builds this
+    with :meth:`from_ips`; a test states the values it means.
 
     Parameters
     ----------
@@ -108,27 +109,24 @@ class HedgeTriggerThresholds:
         from "delta drift" (4.2, #335) — the handbook's own "Delta Drift" is
         a different metric (Part X §13, ``scenarios.calculate_delta_drift``).
     delta_ratio_deviation_warn_pct:
-        Deviation (pp from target) at which a MONITOR warning is raised
-        (default 5 pp).
+        Deviation (pp from target) at which a MONITOR warning is raised.
     delta_ratio_deviation_action_pct:
         Deviation (pp from target) at which an ACTION REQUIRED alert is
-        raised (default 10 pp).
+        raised.
     expiry_urgent_days:
-        Days-to-expiry below which a position is classified as URGENT
-        (default 7 days).
+        Days-to-expiry below which a position is classified as URGENT.
     expiry_soon_days:
-        Days-to-expiry below which a position is classified as SOON
-        (default 21 days).
+        Days-to-expiry below which a position is classified as SOON.
     gamma_drift_moderate_pct:
         Gamma drift (% of hedged equity that net delta shifts per 1% spot move)
-        below which gamma risk is LOW (default 2 %).
+        below which gamma risk is LOW.
     gamma_drift_high_pct:
-        Gamma drift above which gamma risk is HIGH (default 5 %).
+        Gamma drift above which gamma risk is HIGH.
     rally_monitor_pct:
         Rally since a tranche's entry at or above which the book is put on
-        MONITOR — the handbook's Rule 2 first band (default 5 %).
+        MONITOR — the handbook's Rule 2 first band.
     rally_action_pct:
-        Rally at or above which the reading is ACTION (default 15 %). The
+        Rally at or above which the reading is ACTION. The
         handbook's URGENT band sits above this and is named in the reason;
         ``TriggerStatus`` has three gradable levels on purpose, and
         inventing a fourth would imply an action this book-level evaluation
@@ -136,17 +134,17 @@ class HedgeTriggerThresholds:
 
     """
 
-    target_delta_ratio_pct: float = 90.0
-    delta_ratio_deviation_warn_pct: float = 5.0
-    delta_ratio_deviation_action_pct: float = 10.0
-    expiry_urgent_days: int = 7
-    expiry_soon_days: int = 21
-    gamma_drift_moderate_pct: float = 2.0
-    gamma_drift_high_pct: float = 5.0
-    rally_monitor_pct: float = 5.0
-    rally_action_pct: float = 15.0
-    rally_review_pct: float = 10.0
-    rally_urgent_pct: float = 20.0
+    target_delta_ratio_pct: float
+    delta_ratio_deviation_warn_pct: float
+    delta_ratio_deviation_action_pct: float
+    expiry_urgent_days: int
+    expiry_soon_days: int
+    gamma_drift_moderate_pct: float
+    gamma_drift_high_pct: float
+    rally_monitor_pct: float
+    rally_action_pct: float
+    rally_review_pct: float
+    rally_urgent_pct: float
 
     @classmethod
     def from_ips(cls, triggers: IpsTriggers) -> HedgeTriggerThresholds:
@@ -594,7 +592,7 @@ def rally_reason(
 
 def evaluate_hedge_trigger_set(
     portfolio: OptionPortfolio,
-    thresholds: HedgeTriggerThresholds | None = None,
+    thresholds: HedgeTriggerThresholds,
 ) -> HedgeTriggerSet:
     """Evaluate every hedge rebalance trigger for *portfolio*.
 
@@ -605,16 +603,15 @@ def evaluate_hedge_trigger_set(
 
     Args:
         portfolio: Live ``OptionPortfolio``. Never mutated.
-        thresholds: Optional :class:`HedgeTriggerThresholds`. Pass ``None``
-            for the built-in defaults; production callers should pass
-            ``HedgeTriggerThresholds.from_ips(ips_config.triggers)`` so no
-            threshold comes from a dataclass literal.
+        thresholds: Every threshold, from
+            ``HedgeTriggerThresholds.from_ips(ips_config.triggers)``. There
+            is no default.
 
     Returns:
         The triggers and the raw metrics behind them.
 
     """
-    t = thresholds or HedgeTriggerThresholds()
+    t = thresholds
     # Evaluate DTE/expiry against the portfolio's (what-if) valuation date, not
     # the wall clock, so a moved valuation date moves the trigger logic.
     now = portfolio.valuation_date
@@ -709,7 +706,7 @@ def evaluate_hedge_trigger_set(
 def evaluate_hedge_triggers(
     portfolio: OptionPortfolio,
     reporter: ConsoleReporter,
-    thresholds: HedgeTriggerThresholds | None = None,
+    thresholds: HedgeTriggerThresholds,
 ) -> HedgeTriggerResult:
     """Evaluate hedge decision triggers and print a formatted alert report.
 
@@ -727,8 +724,8 @@ def evaluate_hedge_triggers(
     reporter:
         ``ConsoleReporter`` for headers, status messages, and dividers.
     thresholds:
-        Optional :class:`HedgeTriggerThresholds` to override the defaults.
-        Pass ``None`` (or omit) to use the built-in defaults.
+        Every threshold, as :class:`HedgeTriggerThresholds`. There is no
+        default.
 
     Returns
     -------
@@ -737,7 +734,7 @@ def evaluate_hedge_triggers(
         The function also prints the full formatted report as a side-effect.
 
     """
-    t = thresholds or HedgeTriggerThresholds()
+    t = thresholds
     triggers = evaluate_hedge_trigger_set(portfolio, t)
     metrics = triggers.metrics
     now = portfolio.valuation_date

@@ -11,10 +11,10 @@ import pytest
 from deltadewa.analysis.carry import display_carry
 from deltadewa.analysis.convexity_band import display_matching
 from deltadewa.analysis.hedge_triggers import (
-    HedgeTriggerThresholds,
     TriggerStatus,
     rally_reason,
 )
+from tests.ips_sections import hedge_thresholds
 
 
 class TestCarryAgainstItsBudget:
@@ -40,7 +40,7 @@ class TestTheBookLevelRally:
     """The comment on #493: the review band is named where it is shown."""
 
     def test_a_leg_in_the_review_band_is_named_as_such(self) -> None:
-        reason = rally_reason((12.0, "PUT 4,000"), HedgeTriggerThresholds())
+        reason = rally_reason((12.0, "PUT 4,000"), hedge_thresholds())
 
         assert reason.status is TriggerStatus.MONITOR
         assert "in the 10-15% review band" in reason.reason
@@ -50,12 +50,12 @@ class TestTheBookLevelRally:
         [(17.0, "15% action band"), (22.0, "20% urgent band")],
     )
     def test_the_bands_above_are_named(self, rally: float, band: str) -> None:
-        reason = rally_reason((rally, "PUT 4,000"), HedgeTriggerThresholds())
+        reason = rally_reason((rally, "PUT 4,000"), hedge_thresholds())
 
         assert reason.status is TriggerStatus.ACTION
         assert band in reason.reason
 
     def test_under_the_review_band_reads_as_before(self) -> None:
-        reason = rally_reason((7.0, "PUT 4,000"), HedgeTriggerThresholds())
+        reason = rally_reason((7.0, "PUT 4,000"), hedge_thresholds())
 
         assert "past the 5% monitor band" in reason.reason
