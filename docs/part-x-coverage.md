@@ -1014,6 +1014,13 @@ the IPS target band, so the target IS met…"). The verdict is
   source is what makes the roll-status table, `/monitor`'s Decisions and
   the roll plan's rationale agree by construction: all three render this
   one string.
+
+  *Changed in 5.0.0 (#587):* the band asks a roll up only **below its
+  floor**. Over the ceiling the target is not short, so the recheck says so
+  and the rally trigger gives no roll action; the excess is a compliance
+  breach, which the action queue asks about. A leg's verdict is also its
+  time and rally triggers alone, so the book's convexity shortfall no longer
+  grades each leg (it is decided once, as the breach).
 - `roll_planner` gained `RollAction.CHECKED` and `rally_review_cleared`.
   `CHECKED` is distinct from `HOLD` (nothing fired) and from `DELAY` (a
   warranted roll, deferred): a trigger fired, its own stated condition was

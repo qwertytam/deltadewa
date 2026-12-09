@@ -17,8 +17,10 @@ history for that record instead.
 
 ## [Unreleased]
 
-**The next release is 5.0.0, not a 4.x.** It carries a breaking change (#596,
-under "Changed"; #618 lists what a conversion must handle).
+**The next release is 5.0.0, not a 4.x.** It carries breaking changes (#596
+and #587, under "Changed"; #618 lists what a conversion must handle). **Before
+deploying, run `python -m deltadewa.upgrade_to_5` on `config/ips.yaml`**
+(RUNBOOK §9): without it the app will not start.
 
 ### Added
 
@@ -79,6 +81,50 @@ under "Changed"; #618 lists what a conversion must handle).
   is no longer written. **Before deploying:** build the new image, run
   `history_cli check`, and do not start the app if it names an unreadable
   line. The one-time converter is not written yet (#618).
+- **Breaking: eleven `ips.yaml` keys have no code default, and the theta
+  bands are gone** (#587). Required now, by name, under `convexity:`:
+  `crash_vol_shock`, `skew_steepening`, `skew_reference_delta`,
+  `crash_floor_reported` (a real true/false), `efficiency_min_ratio` and
+  `efficiency_max_ratio` (above zero); and under `triggers:`:
+  `target_delta_ratio_pct`, `expiry_urgent_days`, `expiry_soon_days`,
+  `gamma_drift_moderate_pct` and `gamma_drift_high_pct`. A file missing one is
+  refused, naming it; `ips_config --check` lists every missing one at once.
+  `triggers.theta_cost_excellent_pct` and `theta_cost_acceptable_pct` are
+  removed (the file is refused while it carries them): they fed a status no
+  page printed, and the carry budget is the only theta policy. The theta row
+  on `/design` keeps its figure; it says "not measured" when the book cannot
+  express it. `HedgeTriggerThresholds` takes every value from the IPS, and
+  `default_crash_shock()` is deleted, so the crash scenario table prices
+  nothing without an IPS. **`python -m deltadewa.upgrade_to_5`** (a dry run
+  until `--write`) adds each missing key with the value 4.x was running on,
+  so nothing moves, removes the two theta lines, backs the file up first and
+  loads the result; it prints key names and counts, never a value. The shipped
+  `ips.example.yaml` carries `skew_steepening` at a value that is not the one
+  4.x ran on when the key was omitted; the converter writes the old value.
+  `deltadewa/upgrade_to_4.py` is deleted (the `v4.0.0` tag holds it).
+- **Breaking: four verdicts move** (#587, decision 10 of 9e). Nothing else
+  that a reader sees changes meaning, but a leg, a count or a digest line you
+  read last week can read differently:
+  - **A rally review rolls strikes up only below the convexity floor.** With
+    crash convexity over the band's ceiling the target is not short, so the
+    leg gets no roll action from the rally trigger and says why; the excess is
+    a compliance breach, which the action queue asks about.
+  - **A leg's verdict no longer takes the book's convexity trigger.** A
+    shortfall alone reads HOLD for every leg (it read ROLL, and over the
+    ceiling MONITOR). The shortfall is still decided once, as the one
+    breach, and still shows in the status table.
+  - **Roll status no longer counts a short put that only the shortfall
+    graded.** A short put graded by its own time or rally trigger is still
+    counted.
+  - **The digest prints the worst leg's plan action.** "Worst roll verdict:
+    MONITOR → ROLL" is now "Worst leg's plan action: HOLD → ROLL NOW (leg,
+    reason)", and "no plan action" for a leg the plan makes no
+    recommendation for. The first digest after the upgrade may show one
+    crossing for a leg whose verdict changed under the move above. The stored
+    snapshot fields are unchanged.
+- **`ips_config --check` no longer calls a key the app reads "ignored"**
+  (#543). A key the loader reads is known whether or not the shipped example
+  carries it uncommented; a key nothing reads still warns.
 
 ### Fixed
 
