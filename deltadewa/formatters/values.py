@@ -114,7 +114,7 @@ def format_pct(
     value: float,
     *,
     of: str | None,
-    places: int = 1,
+    places: int | None = 1,
     signed: bool = False,
 ) -> str:
     """Return a percentage: ``2.8% of notional``.
@@ -123,10 +123,13 @@ def format_pct(
         value: A percent number (``12.3`` for 12.3%), never a fraction.
         of: What it is a percentage of. ``None`` only where the sentence or
             the column header already says.
-        places: Decimal places.
+        places: Decimal places; ``None`` for a policy edge, which keeps every
+            decimal it has (:func:`edge_places`).
         signed: Lead a positive value with ``+``.
 
     """
+    if places is None:
+        places = edge_places(value)
     text = f"{format_number(value, places=places, signed=signed)}%"
     return text if of is None else f"{text} of {of}"
 
@@ -135,10 +138,15 @@ def format_pp(
     value: float,
     *,
     of: str | None = None,
-    places: int = 1,
+    places: int | None = 1,
     signed: bool = True,
 ) -> str:
-    """Return a difference between percentages: ``+1.2 pp of OTM``."""
+    """Return a difference between percentages: ``+1.2 pp of OTM``.
+
+    ``places=None`` is as :func:`format_pct`'s: a policy edge, every decimal.
+    """
+    if places is None:
+        places = edge_places(value)
     text = f"{format_number(value, places=places, signed=signed)} pp"
     return text if of is None else f"{text} of {of}"
 

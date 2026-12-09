@@ -360,11 +360,17 @@ def _delta_reason(
             ),
         )
 
+    target = format_pct(t.target_delta_ratio_pct, of=None, places=None)
+    inner = format_pp(
+        t.delta_ratio_deviation_warn_pct, signed=False, places=None
+    )
+    outer = format_pp(
+        t.delta_ratio_deviation_action_pct, signed=False, places=None
+    )
     reason = (
         f"{format_pp(delta_ratio_deviation_pct)} from the "
-        f"{format_band_edge(t.target_delta_ratio_pct)}% delta-ratio target; "
-        f"inner line {format_band_edge(t.delta_ratio_deviation_warn_pct)} pp, "
-        f"outer line {format_band_edge(t.delta_ratio_deviation_action_pct)} pp"
+        f"{target} delta-ratio target; "
+        f"inner line {inner}, outer line {outer}"
     )
     drift = abs(delta_ratio_deviation_pct)
     if drift < t.delta_ratio_deviation_warn_pct:
@@ -382,8 +388,8 @@ def _expiry_reason(
     label = "Expiry"
     reason = (
         f"{format_days(days_to_nearest_expiry)} to the nearest expiry; "
-        "urgent under "
-        f"{t.expiry_urgent_days}d, plan rolls under {t.expiry_soon_days}d"
+        f"urgent under {format_days(t.expiry_urgent_days)}, "
+        f"plan rolls under {format_days(t.expiry_soon_days)}"
     )
     if days_to_nearest_expiry > t.expiry_soon_days:
         return HedgeTriggerReason(label, TriggerStatus.OK, reason)

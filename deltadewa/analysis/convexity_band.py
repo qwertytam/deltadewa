@@ -172,6 +172,38 @@ def classify_band(
     return ConvexityGrade.WITHIN
 
 
+def matching_places(
+    value: float,
+    classify: Callable[[float], object],
+    *,
+    places: int = 1,
+) -> int | None:
+    """Return the fewest decimals at which *value* is judged as the raw one.
+
+    From *places* up to :data:`EDGE_MAX_PLACES`; ``None`` if rounding still
+    changes what *classify* says even then.
+    """
+    for digits in range(places, EDGE_MAX_PLACES + 1):
+        if classify(float(f"{value:.{digits}f}")) == classify(value):
+            return digits
+    return None
+
+
+def display_places(
+    value: float,
+    classify: Callable[[float], object],
+    *,
+    places: int = 1,
+) -> int:
+    """Return the decimals to print *value* with, for a unit-bearing formatter.
+
+    :func:`matching_places`, and :data:`EDGE_MAX_PLACES` where no rounding
+    keeps the judgement (the number then prints at its fullest).
+    """
+    found = matching_places(value, classify, places=places)
+    return EDGE_MAX_PLACES if found is None else found
+
+
 def display_matching(
     value: float,
     classify: Callable[[float], object],
@@ -197,12 +229,10 @@ def display_matching(
         the decision, the shortest text that round-trips the value.
 
     """
-    sign = "+" if signed else ""
-    for digits in range(places, EDGE_MAX_PLACES + 1):
-        text = f"{value:{sign}.{digits}f}"
-        if classify(float(text)) == classify(value):
-            return text
-    return f"{value:{sign}}"
+    found = matching_places(value, classify, places=places)
+    if found is None:
+        return f"{value:{'+' if signed else ''}}"
+    return f"{value:{'+' if signed else ''}.{found}f}"
 
 
 def display_graded(

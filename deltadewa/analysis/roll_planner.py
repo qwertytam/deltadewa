@@ -50,6 +50,7 @@ from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     ConvexityGrade,
     display_matching,
+    display_places,
 )
 from deltadewa.analysis.roll_status import (
     TRIGGER_PRECEDENCE,
@@ -82,6 +83,7 @@ from deltadewa.formatters.values import (
     format_count,
     format_date,
     format_index,
+    format_pp,
 )
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 from deltadewa.marketdata.releases import previous_trading_day
@@ -719,7 +721,12 @@ def _delay_rationale(
     """
     drift = record.moneyness.drift_pct
     nearer_pct = abs(drift) if drift is not None else 0.0
-    nearer = display_matching(nearer_pct, lambda value: value > 0.0)
+    nearer = format_pp(
+        nearer_pct,
+        of="OTM",
+        places=display_places(nearer_pct, lambda value: value > 0.0),
+        signed=False,
+    )
     window = ips_triggers.roll_at_months_remaining
     months = display_matching(
         months_to_maturity,
@@ -727,7 +734,7 @@ def _delay_rationale(
     )
     return (
         f"Roll warranted ({record.time_trigger.verdict.value}) but deferring:"
-        f" the put has moved {nearer} points of %OTM nearer the money"
+        f" the put has moved {nearer} nearer the money"
         " since entry, so it is gaining gamma;"
         f" {months} months to expiry is still outside the"
         f" {format_band_edge(window)}-month roll window;"

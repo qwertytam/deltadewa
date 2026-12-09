@@ -42,8 +42,8 @@ Compared against the snapshot from 29 Jul 2026.
 
 **Other material moves:**
 
-- **Convexity:** 18.00% → 19.00% (+1.00%)
-- **VIX:** 18.00 → 22.00 (+4.00)
+- **Convexity:** 18.00% → 19.00% (+1.00 pp)
+- **VIX:** 18.00 → 22.00 (+4.00 vol points)
 - **Carry as % of notional:** 1.00% → 1.15% (+0.15 pp)
 
 ## Roll status by leg
