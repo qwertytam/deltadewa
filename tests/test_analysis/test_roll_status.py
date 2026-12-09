@@ -437,11 +437,15 @@ class TestEvaluateRollStatus:
         assert whatif_rec.days_to_maturity == 10
         assert whatif_rec.verdict == RollVerdict.ROLL
 
-    def test_roll_from_convexity_below_min_alone(
+    def test_convexity_below_min_alone_does_not_grade_the_leg(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Test ROLL driven purely by insufficient crash convexity."""
+        """A shortfall alone is HOLD for the leg; the trigger still reads ROLL.
+
+        The shortfall is the book's, decided once as ON_BREACH (9e.6); it is
+        not any leg's verdict.
+        """
         self._patch_convexity(monkeypatch, 5.0)
         position = _make_position(days_to_maturity=200, entry_spot=100.0)
         portfolio = self._portfolio_with(position)
@@ -449,13 +453,14 @@ class TestEvaluateRollStatus:
 
         records = evaluate_roll_status(portfolio, ips, current_spot=100.0)
 
-        assert records[0].verdict == RollVerdict.ROLL
+        assert records[0].verdict == RollVerdict.HOLD
+        assert records[0].convexity_trigger.verdict == RollVerdict.ROLL
 
-    def test_monitor_from_convexity_above_max_alone(
+    def test_convexity_above_max_alone_does_not_grade_the_leg(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Test MONITOR driven purely by over-hedged crash convexity."""
+        """Over-hedged crash convexity alone is HOLD for the leg (9e.6)."""
         self._patch_convexity(monkeypatch, 40.0)
         position = _make_position(days_to_maturity=200, entry_spot=100.0)
         portfolio = self._portfolio_with(position)
@@ -463,7 +468,8 @@ class TestEvaluateRollStatus:
 
         records = evaluate_roll_status(portfolio, ips, current_spot=100.0)
 
-        assert records[0].verdict == RollVerdict.MONITOR
+        assert records[0].verdict == RollVerdict.HOLD
+        assert records[0].convexity_trigger.verdict == RollVerdict.MONITOR
 
     def test_no_entry_data_does_not_crash(
         self,

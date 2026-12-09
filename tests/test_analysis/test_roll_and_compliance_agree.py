@@ -336,7 +336,10 @@ class TestPlanNeverEscalatesPastTheStatus:
         """Anything but HOLD requires the status table to be at REVIEW+.
 
         The plan may soften a verdict; it may never invent urgency the
-        evidence layer does not carry.
+        evidence layer does not carry. ``ON_BREACH`` is the one action that
+        is not a verdict's: it points at the book's convexity breach, which
+        no leg's verdict carries (9e.6), so it is asked of the *breach* (the
+        convexity grade is below the band), never of the leg.
         """
         status, plan = self._only_leg(
             monkeypatch,
@@ -351,6 +354,8 @@ class TestPlanNeverEscalatesPastTheStatus:
                 RollVerdict.ROLL,
                 RollVerdict.REVIEW,
             ) or (rally_review_over(status) or rally_review_unchecked(status))
+        elif plan.action is RollAction.ON_BREACH:
+            assert status.convexity.grade is ConvexityGrade.BELOW
         else:
             assert status.verdict in (RollVerdict.ROLL, RollVerdict.REVIEW)
 

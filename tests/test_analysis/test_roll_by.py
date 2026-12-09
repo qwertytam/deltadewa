@@ -21,6 +21,7 @@ from datetime import UTC, date, datetime, time, timedelta
 import pytest
 
 from deltadewa.analysis import roll_status
+from deltadewa.analysis.convexity_band import ConvexityGrade
 from deltadewa.analysis.roll_planner import (
     _ACTION_URGENCY,
     RollAction,
@@ -660,9 +661,10 @@ class TestTheVerdictAndTheActionNameTheSameTrigger:
     ``TRIGGER_PRECEDENCE``, so they agree wherever there is an action, with
     two documented exceptions. A leg whose time and rally triggers are both at
     REVIEW is graded REVIEW on the time trigger, but when convexity is not in
-    band the rally's condition fails and the rally decides ROLL NOW. And a
-    leg graded ROLL on the book's convexity is decided by its own time or
-    rally trigger when either asks something (#564). This walks time x
+    band the rally's condition fails and the rally decides ROLL NOW. And the
+    book's convexity shortfall is no leg's verdict (9e.6): the leg is graded
+    on its time and rally triggers alone, and the shortfall is the action
+    ``ON_BREACH``, decided once on the compliance breach. This walks time x
     convexity x rally and fails if any cell disagrees in any other way, and
     checks the reason printed beside the action is the action's own trigger's
     (``leg_reason``).
@@ -711,9 +713,10 @@ class TestTheVerdictAndTheActionNameTheSameTrigger:
         assert leg_reason(status, ips_triggers=ips.triggers) == reason
         if decided.driver == driving_trigger(status):
             return
-        if driving_trigger(status) == "convexity":
-            assert decided.driver in {"time", "rally"}
-            assert decided.action is not RollAction.ON_BREACH
+        assert driving_trigger(status) != "convexity"
+        if decided.action is RollAction.ON_BREACH:
+            assert decided.driver == "convexity"
+            assert status.convexity.grade is ConvexityGrade.BELOW
             return
         assert status.verdict is RollVerdict.REVIEW
         assert decided.action is RollAction.ROLL_NOW

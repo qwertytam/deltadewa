@@ -63,14 +63,16 @@ class TestRollVerdictReason:
 
         assert verdict_reason(record) == "time reason"
 
-    def test_matches_convexity_trigger(self) -> None:
+    def test_never_names_the_convexity_trigger(self) -> None:
+        """The convexity trigger grades the book, never a leg's verdict."""
         record = _make_record(
             verdict=RollVerdict.MONITOR,
             time_verdict=RollVerdict.HOLD,
             convexity_verdict=RollVerdict.MONITOR,
+            rally_verdict=RollVerdict.MONITOR,
         )
 
-        assert verdict_reason(record) == "convexity reason"
+        assert verdict_reason(record) == "rally reason"
 
     def test_matches_rally_trigger(self) -> None:
         record = _make_record(

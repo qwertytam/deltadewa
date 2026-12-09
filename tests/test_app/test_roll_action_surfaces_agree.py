@@ -230,14 +230,14 @@ class TestTheReasonBesideAnActionIsTheTriggerThatDecidedIt:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         ips = _ips()
-        # Below the 10-20% band: the rally REVIEW's condition is true, and
-        # the convexity trigger itself grades ROLL (it asks nothing of its
-        # own; the rally is what rolls the leg).
+        # Below the 10-20% band: the rally REVIEW's condition is true. The
+        # convexity trigger reads ROLL but grades no leg (9e.6), so the leg's
+        # verdict is the time trigger's REVIEW and the rally rolls it.
         _convexity(monkeypatch, 5.0)
         (status,) = evaluate_roll_status(_book(_put(days=233)), ips)
         (planned,) = build_roll_plan(_book(_put(days=233)), ips)
 
-        assert status.verdict.value == "ROLL"
+        assert status.verdict.value == "REVIEW"
         assert planned.action is RollAction.ROLL_NOW
         assert planned.driver == "rally"
         rally = status.rally_trigger.reason
@@ -336,8 +336,9 @@ class TestARallyReviewAcrossTheConvexityGrid:
         ("convexity", "verdict", "label"),
         [
             (15.0, "REVIEW", "CHECKED"),
-            # Below the band the convexity trigger itself grades ROLL.
-            (5.0, "ROLL", "ROLL NOW"),
+            # Below the band the target is short: the rally rolls the leg.
+            # The convexity trigger grades no leg, so the verdict stays REVIEW.
+            (5.0, "REVIEW", "ROLL NOW"),
             # Over the ceiling the target is not short: no roll up (5.0.0).
             (25.0, "REVIEW", None),
             (None, "REVIEW", None),
