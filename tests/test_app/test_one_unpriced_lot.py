@@ -249,7 +249,7 @@ class TestThePanelsThatListLots:
         )
 
         assert lead in text
-        assert f"({_DAYS_LEFT}d to expiry): not priced." in text
+        assert f"({_DAYS_LEFT} days to expiry): not priced." in text
         assert "No positions in the book yet" not in text
         assert "Add a position" not in text
 
@@ -311,7 +311,7 @@ class TestThePanelsThatTotalTheBook:
         for name, panel in panels.items():
             text = collect_text(panel)
             assert "These figures leave out" in text, name
-            assert f"({_DAYS_LEFT}d to expiry)" in text, name
+            assert f"({_DAYS_LEFT} days to expiry)" in text, name
 
     def test_with_nothing_priced_there_is_the_note_and_no_figure(
         self,
@@ -372,7 +372,7 @@ class TestMonitorAndDigest:
         assert panel is not None
         text = collect_text(panel)
         assert text.startswith("Not measured while a lot is not priced")
-        assert f"({_DAYS_LEFT}d to expiry)" in text
+        assert f"({_DAYS_LEFT} days to expiry)" in text
         assert ("/design shows the priced lots' figures" in text) is priced
         for figure in ("Annual carry", "Hedge value", "Offset ratio", "$"):
             assert figure not in text

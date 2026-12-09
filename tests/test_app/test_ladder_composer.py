@@ -17,7 +17,7 @@ from deltadewa.analysis.ladder import (
     size_ladder,
 )
 from deltadewa.analysis.sizing import GROSS_SIZING_NOTE
-from deltadewa.app.compliance import scorecard
+from deltadewa.app.compliance import Scorecard, scorecard
 from deltadewa.app.pages.design.planning import ladder_composer as composer
 from deltadewa.constants import OptionType
 from deltadewa.ips_config import IpsConfig, IpsLadderRung, IpsStrikeLadder
@@ -430,8 +430,8 @@ class TestRender:
         labels = composer._rung_labels(sized)
 
         assert len(set(labels)) == 2
-        assert "1.00y" in labels[0]
-        assert "2.00y" in labels[1]
+        assert "1.00 years" in labels[0]
+        assert "2.00 years" in labels[1]
 
     def test_a_zero_offset_says_no_contracts_are_needed(self) -> None:
         """Tolerance at or past the crash depth: an empty ladder is correct."""
@@ -621,3 +621,33 @@ class TestComposerLabelsAndBaseline:
         )
         assert baseline_row is not None
         assert baseline_row.actual in _text(panel)
+
+
+class TestUnmeasuredRowsExplainThemselves:
+    """#533: the reason is text under the scorecard, not a hover title."""
+
+    @staticmethod
+    def _unmeasured(card: Scorecard, reason: str) -> Scorecard:
+        first, *rest = card.compliance.rows
+        row = dataclasses.replace(first, passes=None, action=reason)
+        compliance = dataclasses.replace(card.compliance, rows=(row, *rest))
+        return dataclasses.replace(card, compliance=compliance)
+
+    def test_the_reason_is_said_once_and_names_its_columns(self) -> None:
+        card = scorecard(_portfolio(_BIG_QTY), _ips())
+        reason = "Carry could not be measured."
+        unmeasured = self._unmeasured(card, reason)
+
+        both = composer._unmeasured_notes(unmeasured, unmeasured)
+        one = composer._unmeasured_notes(card, unmeasured)
+
+        assert [_text(p) for p in both] == [
+            f"Current book and This ladder: {reason}",
+        ]
+        assert [_text(p) for p in one] == [f"This ladder: {reason}"]
+
+    def test_a_measured_scorecard_adds_nothing(self) -> None:
+        card = scorecard(_portfolio(_BIG_QTY), _ips())
+        assert all(row.passes is not None for row in card.compliance.rows)
+
+        assert composer._unmeasured_notes(card, card) == []

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY, breach_line
+from deltadewa.formatters.values import format_date
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -358,7 +359,7 @@ class ActionQueue:
         top = self.items[0] if self.items else None
         if top is None or top.level is Level.NOTHING:
             return f"{prefix}{Level.NOTHING.value.upper()}"
-        by = "" if top.by is None else f" by {top.by.isoformat()}"
+        by = "" if top.by is None else f" by {format_date(top.by)}"
         more = len(self.asking()) - 1
         rest = f" (+{more} more)" if more else ""
         # One line, always: this is an email subject, and a line break in it
@@ -464,7 +465,7 @@ def convexity_waits_on(outcome: QueueOutcome) -> str | None:
             if item.deferred and item.by is not None:
                 return (
                     f"You decided to act on the shortfall ({said}) by "
-                    f"{item.by.isoformat()}."
+                    f"{format_date(item.by)}."
                 )
             if item.deferred:
                 return (

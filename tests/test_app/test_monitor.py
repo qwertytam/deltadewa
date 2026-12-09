@@ -42,6 +42,7 @@ from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import monitor
 from deltadewa.clock import days_between
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date, format_multiple
 from deltadewa.ips_config import IpsConvexity, IpsDrawdown
 from deltadewa.marketdata import StaticProvider
 from deltadewa.reporting import compliance_sections as compliance_module
@@ -81,10 +82,9 @@ class MonitorAppHandle:
 def _parse_dollar_amount(text: str) -> float:
     """Parse a dollar figure from *text*, sign-order-agnostic.
 
-    Handles both ``fmt.currency``'s ``"$-1,234"`` (sign after ``$``) and
-    ``fmt.signed_currency``'s ``"-$12,300"``/``"+$45,000"`` (sign before
-    ``$``) — a bare digit-only regex would silently drop the sign on the
-    latter, since it puts the minus ahead of the dollar sign.
+    ``format_money`` puts the sign ahead of the dollar sign
+    (``"-$12,300"``, ``"+$45,000"``), so a bare digit-only regex would
+    silently drop it.
     """
     match = _NUMBER_RE.search(text)
     if match is None:
@@ -1069,7 +1069,8 @@ class TestOneSpotLine:
         text = str(monitor.render(app))
 
         assert (
-            f"Book SPX spot: $5,000.00, the index level at the {session} "
+            f"Book SPX spot: 5,000.00, the index level at the "
+            f"{format_date(session)} "
             "close. The shocks below move from it." in text
         )
         assert "vs book" not in text
@@ -1083,9 +1084,7 @@ class TestOneSpotLine:
 
         text = str(monitor.render(app))
 
-        assert "Book SPX spot: $4,900.00, your override of the feed's." in (
-            text
-        )
+        assert "Book SPX spot: 4,900.00, your override of the feed's." in (text)
 
 
 class TestAgreement:
@@ -1471,7 +1470,7 @@ class TestHedgeEfficiencySentence:
         result = self._scenario(monitor_app)
         text = self._sentence(result)
 
-        assert "of hedge payoff" in text
+        assert "as a multiple of a year's carry" in text
         assert result.efficiency.verdict.value.lower() in text
 
     def test_names_the_scenario_not_just_the_ratio(
@@ -1486,7 +1485,7 @@ class TestHedgeEfficiencySentence:
         result = self._scenario(monitor_app, spot_pct=-5.0)
         text = self._sentence(result)
 
-        assert "-5.0% scenario" in text
+        assert "-5.0% SPX scenario" in text
 
     def test_quotes_the_ips_band_not_a_hardcoded_one(
         self,
@@ -1499,7 +1498,7 @@ class TestHedgeEfficiencySentence:
 
         assert (
             f"{ips_config.convexity.efficiency_min_ratio:g}-"
-            f"{ips_config.convexity.efficiency_max_ratio:g}x band"
+            f"{ips_config.convexity.efficiency_max_ratio:g}\u00d7 band"
         ) in text
 
     def test_zero_carry_says_why_rather_than_printing_a_number(
@@ -1520,7 +1519,7 @@ class TestHedgeEfficiencySentence:
         text = self._sentence(no_carry)
 
         assert "no denominator" in text
-        assert "x band" not in text
+        assert "\u00d7 band" not in text
 
     def test_negative_payoff_is_not_dressed_up_as_a_small_ratio(
         self,
@@ -1562,7 +1561,7 @@ class TestHedgeEfficiencySentence:
 
         text = self._sentence(poor)
 
-        assert "below the IPS 3-6x band" in text
+        assert "below the IPS 3-6\u00d7 band" in text
         assert "against" not in text
 
     def test_in_band_says_within_not_against(
@@ -1584,7 +1583,7 @@ class TestHedgeEfficiencySentence:
 
         text = self._sentence(acceptable)
 
-        assert "within the IPS 3-6x band" in text
+        assert "within the IPS 3-6\u00d7 band" in text
         assert "against" not in text
 
     def test_above_band_states_the_multiple_not_against(
@@ -1611,7 +1610,7 @@ class TestHedgeEfficiencySentence:
         text = self._sentence(attractive)
 
         assert "against" not in text
-        assert "2.4x above the IPS 3-6x band's ceiling" in text
+        assert "2.4\u00d7 above the IPS 3-6\u00d7 band's ceiling" in text
 
     def test_cheap_but_too_small_when_convexity_is_short(
         self,
@@ -1720,7 +1719,7 @@ class TestHedgeEfficiencySentence:
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         before = page.inner_text("#cost-panel")
-        assert "of hedge payoff" in before
+        assert "as a multiple of a year's carry" in before
 
         spot_slider = page.locator('#spot-slider [role="slider"]')
         spot_slider.focus()
@@ -1747,14 +1746,13 @@ class TestHedgeEfficiencySentence:
         same dials ``scorecard`` grades the composer with, so the efficiency
         figure the cost panel prints at defaults is the scorecard's.
         """
-        from deltadewa.app import format as fmt
         from deltadewa.app.compliance import scorecard
 
         ips_config = monitor_app.state.ips_config
         assert ips_config is not None
         expected = scorecard(monitor_app.state.portfolio, ips_config)
         assert expected.efficiency.ratio is not None
-        figure = fmt.currency(expected.efficiency.ratio, decimals=2)
+        figure = format_multiple(expected.efficiency.ratio, places=2)
 
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
         open_sections(page)
@@ -1799,7 +1797,7 @@ class TestHedgeEfficiencySentence:
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
         efficiency_line = page.locator(
-            "#cost-panel p", has_text="of hedge payoff"
+            "#cost-panel p", has_text="as a multiple of a year's carry"
         )
         assert efficiency_line.count() == 1
         assert efficiency_line.locator(".big-number").count() == 0
@@ -1961,7 +1959,7 @@ class TestCollapsedPositionTable:
         )
         assert cells.nth(1).inner_text() == position.option.option_type.value
         assert cells.nth(2).inner_text() == (
-            position.option.maturity_date.strftime("%Y-%m-%d")
+            format_date(position.option.maturity_date)
         )
         # days_between(), not raw subtraction (#267): the fixture's
         # maturity_date carries today's time-of-day, and subtracting it
@@ -1973,7 +1971,7 @@ class TestCollapsedPositionTable:
             portfolio.valuation_date,
             position.option.maturity_date,
         )
-        assert cells.nth(3).inner_text() == f"{expected_dte}d"
+        assert cells.nth(3).inner_text() == f"{expected_dte}"
         assert cells.nth(4).inner_text() == f"{position.quantity:,.0f}"
 
         expected_value = hedge_value(portfolio, positions=[position])
@@ -2017,8 +2015,8 @@ class TestCollapsedPositionTable:
         assert long_contracts == 10
         assert short_contracts == -5
         quantity_text = footer_cells.nth(1).inner_text()
-        assert f"L {long_contracts:,.0f}" in quantity_text
-        assert f"S {short_contracts:,.0f}" in quantity_text
+        assert f"Long {long_contracts:,.0f}" in quantity_text
+        assert f"short {abs(short_contracts):,.0f}" in quantity_text
 
         expected_total = hedge_value(portfolio)
         title = footer_cells.nth(2).get_attribute("title")

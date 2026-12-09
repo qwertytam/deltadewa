@@ -24,6 +24,7 @@ from deltadewa.analysis.market_environment import describe_lookback
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.runs import SkippedSnapshot
 from deltadewa.analysis.vocabulary import say
+from deltadewa.formatters.values import format_number, format_pct, format_pp
 from deltadewa.history_store import HistoryRecords
 
 if TYPE_CHECKING:
@@ -646,11 +647,12 @@ def _material_move(
     delta = current - prior
     if abs(delta) < floor:
         return None
-    sign = "+" if delta >= 0 else ""
+    before = format_number(prior, places=2)
+    after = format_number(current, places=2)
+    moved = format_number(delta, places=2, signed=True)
     return SnapshotChange(
         label=label,
-        detail=f"{prior:.2f}{unit} → {current:.2f}{unit} "
-        f"({sign}{delta:.2f}{unit})",
+        detail=f"{before}{unit} → {after}{unit} ({moved}{unit})",
     )
 
 
@@ -665,10 +667,12 @@ def _relative_material_move(
         return None
     if abs((current - prior) / prior) < rel_floor:
         return None
-    sign = "+" if current >= prior else ""
+    before = format_pct(prior, of=None, places=2)
+    after = format_pct(current, of=None, places=2)
+    moved = format_pp(current - prior, places=2)
     return SnapshotChange(
         label=label,
-        detail=f"{prior:.2f}% → {current:.2f}% ({sign}{current - prior:.2f}pp)",
+        detail=f"{before} → {after} ({moved})",
     )
 
 

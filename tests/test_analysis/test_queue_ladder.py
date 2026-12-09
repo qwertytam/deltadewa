@@ -171,7 +171,7 @@ class TestAnAcceptedBreach:
         item = _item(queue, breach_key(VEGA))
         assert item.level is Level.NOTHING
         assert item.what == (
-            "Vega sufficiency outside its band, accepted 2026-07-01; review "
+            "Vega sufficiency outside its band, accepted 1 Jul 2026; review "
             "quarterly"
         )
         assert queue.asking() == ()
@@ -185,7 +185,7 @@ class TestAnAcceptedBreach:
         for text in ("\n".join(queue_markdown(queue)), queue_html(queue)):
             assert "every IPS band the program checks is met" not in text
             assert QUIET_SENTENCE in text
-            assert "accepted 2026-07-01" in text
+            assert "accepted 1 Jul 2026" in text
 
     def test_the_row_still_reads_fail(self) -> None:
         queue = self._accepted()
@@ -199,7 +199,7 @@ class TestAnAcceptedBreach:
         assert kind == "fail"
         assert "FAIL" in sentence
         assert "PASS" not in sentence
-        assert "(accepted 2026-07-01)" in sentence
+        assert "(accepted 1 Jul 2026)" in sentence
 
     def test_an_unreadable_record_accepts_nothing(self) -> None:
         queue = _queue(
@@ -251,7 +251,7 @@ class TestActingAndAmending:
 
         assert queue.headline() == (
             "DO THIS: Act on Vega sufficiency, still outside its band, as you "
-            "decided by 2026-09-01"
+            "decided by 1 Sep 2026"
         )
 
     def test_past_the_date_it_asks_again_loudly(self) -> None:

@@ -35,6 +35,7 @@ from deltadewa.analysis.pricing_resolution import (
     stale_verdict_mark,
 )
 from deltadewa.constants import OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.ips_config import IpsPricingFeed
 from deltadewa.marketdata import Observation, Source
 from deltadewa.marketdata.chain import ChainQuote
@@ -463,7 +464,7 @@ class TestTheAlarmNamesWhatIsOld:
 
         assert alarm is not None
         assert alarm.rate_session is None
-        assert f"prices from the {SESSION} close" in alarm.sentence
+        assert f"prices from the {format_date(SESSION)} close" in alarm.sentence
 
     def test_an_old_rate_is_never_said_of_a_current_close(self) -> None:
         observed = date(2026, 11, 6)
@@ -478,9 +479,11 @@ class TestTheAlarmNamesWhatIsOld:
         assert alarm is not None
         assert lagging_rate(resolved, now=_NEXT_DAY) == observed
         assert alarm.sentence.startswith(
-            f"PRICING FEED DOWN: the rate, observed {observed}, is "
+            f"PRICING FEED DOWN: the rate, observed "
+            f"{format_date(observed)}, is "
             f"{alarm.sessions} sessions old (counted to the newest published "
-            f"rate); spot and quotes are from the {SESSION} close.",
+            "rate); spot and quotes are from the "
+            f"{format_date(SESSION)} close.",
         )
         assert alarm.stale_mark == f"on a rate {alarm.sessions} sessions old"
 

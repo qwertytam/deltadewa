@@ -41,6 +41,7 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now
+from deltadewa.formatters.values import format_number, format_pct
 from deltadewa.reporting.program_report import MARKET_TIMING_SCOPE
 
 from ..book import BOOK_VERSION_STORE
@@ -119,7 +120,8 @@ def _band_position_text(position: float | None) -> str:
         return " — at or below the band's low end"
     if position >= 100.0:  # the clamp's own upper bound, not policy
         return " — at or above the band's high end"
-    return f" — {position:.0f}% of the way up the band"
+    shown = format_pct(position, of=None, places=0)
+    return f" — {shown} of the way up the band"
 
 
 def _vol_regime_row(
@@ -140,10 +142,14 @@ def _vol_regime_row(
     # rather than on the derived band position.
     return _env_metric_row(
         label="Vol regime",
-        headline=f"{say(market_env.regime_label)} — VIX {market_env.vix:.1f}",
+        headline=(
+            f"{say(market_env.regime_label)} — VIX "
+            f"{format_number(market_env.vix, places=1)}"
+        ),
         detail=(
-            f"IPS band {policy.vol_regime_low * 100:.0f}-"
-            f"{policy.vol_regime_high * 100:.0f} VIX points{position}"
+            f"IPS band {format_number(policy.vol_regime_low * 100)}-"
+            f"{format_number(policy.vol_regime_high * 100)} VIX points"
+            f"{position}"
         ),
         bar=band_bar(
             value=market_env.vix,
@@ -170,7 +176,7 @@ def _skew_row(
     # boundary market_environment.py:303-308 crosses in the other direction.
     percentile_pct = market_env.skew_percentile * 100
     index_text = (
-        f", SKEW index {market_env.skew_index:.1f}"
+        f", SKEW index {format_number(market_env.skew_index, places=1)}"
         if market_env.skew_index is not None
         else ""
     )
@@ -183,14 +189,15 @@ def _skew_row(
             market_env.skew_lookback_days,
         ),
         detail=(
-            f"IPS band {policy.skew_low_pctile:.0f}-"
-            f"{policy.skew_high_pctile:.0f}{index_text}"
+            f"IPS band {format_number(policy.skew_low_pctile)}-"
+            f"{format_number(policy.skew_high_pctile)} percentile"
+            f"{index_text}"
         ),
         bar=band_bar(
             value=percentile_pct,
             low=policy.skew_low_pctile,
             high=policy.skew_high_pctile,
-            fmt=lambda v: f"{v:.0f}",
+            fmt=format_number,
         ),
     )
 
@@ -226,7 +233,10 @@ def _forward_variance_row(market_env: MarketEnvironment) -> Component:
     )
     return _env_metric_row(
         label="Forward variance",
-        headline=f"{market_env.forward_vol_front_3m:.1f} vol points",
+        headline=(
+            f"{format_number(market_env.forward_vol_front_3m, places=1)} "
+            "vol points"
+        ),
         detail=(
             "Front-to-3M implied forward vol. No historical band: the "
             "handbook gives no cheap/normal/high cut, and the program "
@@ -249,7 +259,7 @@ def _verdict_word(token: str) -> str:
 
 
 def _vix_step_value(value: float | str, _env: MarketEnvironment) -> str:
-    return f"{float(value):.1f}"
+    return format_number(float(value), places=1)
 
 
 def _skew_step_value(value: float | str, env: MarketEnvironment) -> str:

@@ -40,6 +40,22 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Changed
 
+- **One format for every date and figure a reader meets** (#594, #584). A date
+  reads "6 Dec 2026" on `/monitor`, `/design`, the digest, `/health`'s text and
+  the history command's output; a percentage says what it is a percentage of
+  ("2.8% of notional"); money leads with its sign ("-$1,234") and says what it
+  is per ("$12,300 a year", "$ per vol point"); an index level has no dollar
+  mark; "days" are calendar days and "sessions" trading days (the legend says
+  so once). Hedge efficiency reads as a multiple ("8.1×"), never as dollars,
+  and the digest's "Payoff ratio at crash" is now named the payoff-vs-premium
+  multiple, so the three ratios each have one name. A position's value is
+  labelled "Model value", with a note that it is the engine's price and not
+  mid × 100 × contracts. A decision that "holds until" a review says the due
+  date and the grace period that follows it. The digest's figure sections each
+  say the close they are priced on. Stored values, form inputs, filenames and
+  `/health`'s JSON keep ISO. No verdict, grade or figure moves.
+  `tests/test_reader_formats.py` keeps a new site from going round the
+  formatters. `deltadewa/app/format.py` is gone.
 - **Only the action queue says how urgent anything is** (#583). Roll status,
   Hedge rebalance triggers, `/monitor`'s Decisions and the digest's roll table
   no longer show their own verdict badges or action lists: a leg shows the
@@ -66,6 +82,12 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **An unmeasured row in the Ladder composer's scorecard says why in text**
+  (#533), under the table, and not only in a badge's hover title, which a
+  touch screen and a printout lose.
+- **A jump to a section lands clear of the sticky header** (#609): every
+  anchor carries a `scroll-margin-top` sized to the header, which grows with
+  its notices. CSS only.
 - **Realized cost says how old its marks' prices were, in sessions** (#572).
   `/monitor` now says it, and the digest says it of the start mark as well as
   the end. A mark past `pricing_feed.feed_down_after_sessions` is said beside

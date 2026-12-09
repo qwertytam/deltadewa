@@ -11,11 +11,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from functools import partial
+from typing import TYPE_CHECKING, Any, Final
 
 import plotly.graph_objects as go
 
+from deltadewa.formatters.values import (
+    GAMMA_UNIT,
+    PER_DAY,
+    PER_VOL_POINT,
+    format_date,
+    format_days,
+    format_index,
+    format_money,
+    format_number,
+    format_pct,
+)
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from datetime import datetime
 
     import numpy as np
@@ -31,7 +45,7 @@ _EMPTY_TEXT = "No scenario data"
 
 # #331: bottom margin for a 90 deg x-axis so the rotated tick labels
 # aren't clipped by the plot area's edge. Time/price's labels are two
-# lines (`_time_col_label`'s "Today"/"T+n" plus a date, joined with
+# lines (`_time_col_label`'s "Today"/"+n days" plus a date, joined with
 # `<br>`), so they need roughly double spot/vol's single-line headroom.
 _ROTATED_TICK_BOTTOM_MARGIN = 80
 _ROTATED_TWO_LINE_TICK_BOTTOM_MARGIN = 140
@@ -43,13 +57,15 @@ class StressMetricSpec:
 
     Attributes:
         label: Human-readable axis/colorbar label.
-        value_format: A ``str.format`` spec for one cell's value, e.g.
-            ``"${:,.0f}"``.
+        show: Words one cell's value, in the unit the label states.
 
     """
 
     label: str
-    value_format: str
+    show: Callable[[float], str]
+
+
+_ONE_PLACE: Final = partial(format_number, places=1)
 
 
 # One shared table for both heatmap builders below and the /design
@@ -65,24 +81,36 @@ STRESS_METRICS: dict[str, StressMetricSpec] = {
     # now say so explicitly, in the delta entries' own wording.
     "pnl": StressMetricSpec(
         "Total P&L vs current, incl. underlying ($)",
-        "${:,.0f}",
+        format_money,
     ),
     "value": StressMetricSpec(
         "Total portfolio value, incl. underlying ($)",
-        "${:,.0f}",
+        format_money,
     ),
     "net_delta": StressMetricSpec(
         "Net delta (shares equiv., incl. underlying)",
-        "{:,.1f}",
+        _ONE_PLACE,
     ),
     "delta": StressMetricSpec(
         "Delta (shares equiv., options only)",
-        "{:,.1f}",
+        _ONE_PLACE,
     ),
-    "gamma": StressMetricSpec("Gamma (delta per $1 spot move)", "{:,.4f}"),
-    "vega": StressMetricSpec("Vega ($ per 1% vol)", "{:,.2f}"),
-    "theta": StressMetricSpec("Theta ($ per day)", "${:,.2f}"),
-    "rho": StressMetricSpec("Rho ($ per 1% rate)", "{:,.2f}"),
+    "gamma": StressMetricSpec(
+        f"Gamma ({GAMMA_UNIT})",
+        partial(format_number, places=4),
+    ),
+    "vega": StressMetricSpec(
+        f"Vega ($ {PER_VOL_POINT})",
+        partial(format_number, places=2),
+    ),
+    "theta": StressMetricSpec(
+        f"Theta ($ {PER_DAY})",
+        partial(format_money, places=2),
+    ),
+    "rho": StressMetricSpec(
+        "Rho ($ per rate point)",
+        partial(format_number, places=2),
+    ),
 }
 
 
@@ -239,7 +267,7 @@ def plot_spot_vol_heatmap(
     )
     fig.update_layout(
         title=title,
-        xaxis_title="Spot price ($)",
+        xaxis_title="SPX level",
         yaxis_title="Average implied vol (absolute level)",
         yaxis_tickformat=".0%",
         # #331: 90 deg rather than Plotly's 45 deg default, matching
@@ -252,7 +280,7 @@ def plot_spot_vol_heatmap(
 
 
 def _time_col_label(days: str | float, original_date: datetime) -> str:
-    """Format one time-axis column label: 'Today'/'T+n' plus the date.
+    """Format one time-axis column label: 'Today' or '+n days', plus the date.
 
     *days* is typed loosely (``str | float``) because a pivoted
     DataFrame's column index is generic — the real values are always the
@@ -260,17 +288,17 @@ def _time_col_label(days: str | float, original_date: datetime) -> str:
     """
     offset = int(float(days))
     future_date = original_date + timedelta(days=offset)
-    prefix = "Today" if offset == 0 else f"T+{offset}"
-    return f"{prefix}<br>{future_date.strftime('%Y-%m-%d')}"
+    prefix = "Today" if offset == 0 else f"+{format_days(offset)}"
+    return f"{prefix}<br>{format_date(future_date)}"
 
 
 def _spot_row_label(spot: float, original_spot: float) -> str:
     """Format one spot-axis row label with its % move from today."""
     pct = (spot - original_spot) / original_spot
     if abs(pct) < 0.001:
-        return f"${spot:,.0f} (~0%)"
-    sign = "+" if pct > 0 else ""
-    return f"${spot:,.0f} ({sign}{pct:.0%})"
+        return f"{format_index(spot)} (~0%)"
+    move = format_pct(pct * 100, of=None, places=0, signed=True)
+    return f"{format_index(spot)} ({move})"
 
 
 def plot_time_price_heatmap(
@@ -319,9 +347,7 @@ def plot_time_price_heatmap(
         values="value",
     ).sort_index(ascending=True)
     matrix = pivot.to_numpy()
-    text = [
-        [spec.value_format.format(value) for value in row] for row in matrix
-    ]
+    text = [[spec.show(value) for value in row] for row in matrix]
     x_labels = [_time_col_label(days, original_date) for days in pivot.columns]
     y_labels = [_spot_row_label(spot, original_spot) for spot in pivot.index]
 
@@ -339,7 +365,7 @@ def plot_time_price_heatmap(
     fig.update_layout(
         title=title,
         xaxis_title="Time forward",
-        yaxis_title="Spot price (% from current)",
+        yaxis_title="SPX level (% from current)",
         # #331: 90 deg rather than Plotly's 45 deg default -- at 45 deg
         # these two-line date labels overlapped and ate a wide diagonal
         # band of the plot area; at 90 deg they stack vertically and take

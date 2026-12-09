@@ -38,7 +38,12 @@ from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_status import review_edge_days, roll_cost_gap
 from deltadewa.analysis.sizing import GROSS_SIZING_NOTE, sizing_basis
 from deltadewa.analysis.vol_source import vol_origin_words
-from deltadewa.formatters.values import format_signed_dollars
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_index,
+    format_money,
+)
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.portfolio.vol_quote import (
     UnmeasuredVolError,
@@ -394,16 +399,12 @@ def price_roll_target(  # pylint: disable=too-many-arguments,too-many-locals  # 
 def _strikes(target: RollTarget) -> str:
     """Name the new strikes, each by side when there is more than one."""
     if len(target.legs) == 1:
-        return f"strike {target.legs[0].strike:,.0f}"
+        return f"strike {format_index(target.legs[0].strike)}"
     return "strikes " + ", ".join(
         f"{'short' if leg.held_quantity < 0 else 'long'} "
-        f"{leg.option_type.value} {leg.strike:,.0f}"
+        f"{leg.option_type.value} {format_index(leg.strike)}"
         for leg in target.legs
     )
-
-
-def _contracts(count: int) -> str:
-    return f"{count:,} {'contract' if count == 1 else 'contracts'}"
 
 
 def target_line(target: RollTarget) -> str:
@@ -416,7 +417,7 @@ def _figures(target: RollTarget) -> str:
     to = (
         "a later expiry"
         if target.expiry is None
-        else f"the {target.expiry.isoformat()} expiry"
+        else f"the {format_date(target.expiry)} expiry"
     )
     if target.net_cost is None:
         at = f" at {_strikes(target)}" if target.legs else ""
@@ -433,8 +434,8 @@ def _figures(target: RollTarget) -> str:
     else:
         sized = (
             f"to cover the crash offset with the other lots as held, "
-            f"{_contracts(target.sized_contracts)}, about "
-            f"{format_signed_dollars(target.net_cost_sized)}"
+            f"{format_count(target.sized_contracts, 'contract')}, about "
+            f"{format_money(target.net_cost_sized, signed=True)}"
         )
     source = (
         ""
@@ -444,20 +445,20 @@ def _figures(target: RollTarget) -> str:
     session = (
         "the chain"
         if target.chain_session is None
-        else f"the {target.chain_session.isoformat()} close"
+        else f"the {format_date(target.chain_session)} close"
     )
     return (
         f"To {to} at {_strikes(target)}: as held, "
-        f"{_contracts(target.held_contracts)}, about "
-        f"{format_signed_dollars(target.net_cost)}; {sized}. Before fees, "
+        f"{format_count(target.held_contracts, 'contract')}, about "
+        f"{format_money(target.net_cost, signed=True)}; {sized}. Before fees, "
         f"+ is paid; priced from {session}{source}."
     )
 
 
 def _carry(annual: float) -> str:
     """Say a year's carry: what it costs, or that it is earned instead."""
-    amount = format_signed_dollars(annual)
-    return f"{amount[1:]} earned" if amount.startswith("-") else amount[1:]
+    amount = format_money(abs(annual))
+    return f"{amount} earned" if round(annual) < 0 else amount
 
 
 def target_detail(target: RollTarget) -> str:
@@ -472,7 +473,7 @@ def target_detail(target: RollTarget) -> str:
         if target.carry_budget is None
         else (
             f" (the whole book's annual budget is "
-            f"{format_signed_dollars(target.carry_budget)[1:]})"
+            f"{format_money(target.carry_budget)})"
         )
     )
     note = "" if target.sized_contracts is None else f" {GROSS_SIZING_NOTE}"

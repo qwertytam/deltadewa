@@ -9,6 +9,7 @@ import pandas as pd
 from deltadewa import constants as const
 from deltadewa.analysis.convexity_band import display_matching
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
+from deltadewa.formatters.values import PER_YEAR, format_money, format_pct
 from deltadewa.utils import abs_sum
 
 if TYPE_CHECKING:
@@ -123,8 +124,9 @@ class CarryTrim:
             )
         return (
             "To get inside budget takes about "
-            f"${math.ceil(self.over_dollars):,.0f} a "
-            f"year less theta: at least {self.cut_pct}% off every option "
+            f"{format_money(math.ceil(self.over_dollars), per=PER_YEAR)} "
+            "less theta: at least "
+            f"{format_pct(self.cut_pct, of=None, places=0)} off every option "
             "lot, short ones too, before rounding to whole contracts. What "
             "that does to convexity, vega and the net loss is not worked out "
             "here."

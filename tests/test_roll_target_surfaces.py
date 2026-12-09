@@ -14,6 +14,7 @@ from deltadewa.app.pages.design.planning.roll_plan import (
     _render_roll_plan_panel_logic,
 )
 from deltadewa.clock import program_now, program_trading_date
+from deltadewa.formatters.values import format_date
 from deltadewa.marketdata import default_cache_dir, write_cache_manifest
 from deltadewa.portfolio.book_record import BookRecord, DividendYield
 from deltadewa.reporting import queue_inputs
@@ -136,7 +137,7 @@ def test_the_three_surfaces_say_the_same_figures(tmp_path: Path) -> None:
     assert line in panel
     assert line in digest
     assert target.expiry is not None
-    rolls_to = f"{target.expiry.isoformat()} at {target.legs[0].strike:,.0f}"
+    rolls_to = f"{format_date(target.expiry)} at {target.legs[0].strike:,.0f}"
     assert "| Rolls to |" in digest
     assert f"| {rolls_to} |" in digest
 

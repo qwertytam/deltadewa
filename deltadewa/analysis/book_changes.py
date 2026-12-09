@@ -31,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from deltadewa.formatters.values import format_count, format_money, format_price
 from deltadewa.portfolio.history import (
     BookEdit,
     CloseReason,
@@ -114,21 +115,17 @@ class BookChangeLog:
         return self.total > len(self.rows)
 
 
-def _money(value: float) -> str:
-    return f"{value:,.2f}"
-
-
 def _fill_detail(fill: Fill) -> str:
     """Say what a fill did: buy/sell, size, contract, price, fees, why."""
     size = abs(fill.quantity)
-    contracts = f"{size} x {fill.terms.describe()}"
+    contracts = f"{format_count(size, 'contract')} of {fill.terms.describe()}"
     price = (
-        f"{_money(fill.price_per_share)}"
+        f"{format_price(fill.price_per_share)} per share"
         if fill.price_per_share is not None
         else "price not captured"
     )
     fees = (
-        f"fees {_money(fill.fees)}"
+        f"fees {format_money(fill.fees, places=2)}"
         if fill.fees is not None
         else "fees not captured"
     )

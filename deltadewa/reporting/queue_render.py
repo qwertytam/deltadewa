@@ -18,6 +18,7 @@ from deltadewa.analysis.queue_items import ActionQueue, Level, Where
 from deltadewa.analysis.roll_planner import RollAction
 from deltadewa.analysis.runs import describe_weeks
 from deltadewa.analysis.vocabulary import say
+from deltadewa.formatters.values import format_date
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -119,14 +120,14 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     """
     facts = []
     if item.by is not None:
-        facts.append(f"Due by {item.by.isoformat()}.")
+        facts.append(f"Due by {format_date(item.by)}.")
     if item.weeks is not None and item.since is not None:
         facts.append(
-            f"Standing since {item.since.isoformat()} "
+            f"Standing since {format_date(item.since)} "
             f"({describe_weeks(item.weeks, item.unrecorded_weeks)}).",
         )
     elif item.since is not None:
-        facts.append(f"Since {item.since.isoformat()}.")
+        facts.append(f"Since {format_date(item.since)}.")
     if item.how:
         facts.append(f"How: {item.how}")
     if item.stale and stale_mark is not None:

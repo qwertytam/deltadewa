@@ -122,11 +122,10 @@ class TestPopulated:
         app.program_state.open_position(_order(10))
         text = _text(app)
         assert "1 change recorded" in text
-        assert "Bought 10 x PUT 4150" in text
-        assert "at 50.00, fees 6.50" in text
-        # 10 x 50.00 x 100 + 6.50 fees, paid. The sign sits after the "$",
-        # the app-wide convention (fmt.currency, test_formatters).
-        assert "$-50,006.50" in text
+        assert "Bought 10 contracts of PUT 4,150" in text
+        assert "at $50.00 per share, fees $6.50" in text
+        # 10 x 50.00 x 100 + 6.50 fees, paid. The sign leads the "$".
+        assert "-$50,006.50" in text
         assert "app" in text  # written_by
 
     def test_add_position_shows_fees_not_captured(self, tmp_path: Path) -> None:
@@ -186,7 +185,7 @@ class TestPopulated:
         )
         text = _text(app)
         assert "2 changes recorded" in text
-        assert "Sold 4 x PUT 4150" in text
+        assert "Sold 4 contracts of PUT 4,150" in text
         assert "(monetization)" in text
 
     def test_window_states_the_total(
@@ -202,7 +201,7 @@ class TestPopulated:
             app.program_state.open_position(_order(1, strike_price=strike))
         text = _text(app)
         assert "3 changes recorded; showing the latest 2." in text
-        assert "PUT 4150" in text
+        assert "PUT 4,150" in text
         assert "PUT 4000" not in text
 
 
@@ -278,7 +277,7 @@ class TestMarksAndReconciliation:
         )
         text = _text(app)
         assert "Lots the history does not explain:" in text
-        assert "the history implies 0 contracts, 3 are held" in text
+        assert "the history implies 0 contracts, 3 held" in text
 
 
 class TestFailureModes:

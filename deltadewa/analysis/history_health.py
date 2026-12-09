@@ -55,6 +55,7 @@ from deltadewa.analysis.realized_carry import (
     every_period,
     reconcile_book,
 )
+from deltadewa.formatters.values import format_count, format_date, format_days
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -321,16 +322,18 @@ def _grade_files(
         findings.append(
             HistoryFinding(
                 HistoryCondition.MARK_LATE,
-                f"the newest weekly mark is {age} days old ({newest}); the "
-                f"limit is {mark_late_after_days}",
+                f"the newest weekly mark is {format_days(age)} old "
+                f"({format_date(newest)}); the limit is "
+                f"{format_days(mark_late_after_days)}",
                 "marks.jsonl",
             ),
         )
     findings.extend(
         HistoryFinding(
             HistoryCondition.GAP,
-            f"no mark between {before.mark_date} and {after.mark_date} "
-            f"({(after.mark_date - before.mark_date).days} days)",
+            f"no mark between {format_date(before.mark_date)} and "
+            f"{format_date(after.mark_date)} "
+            f"({format_days((after.mark_date - before.mark_date).days)})",
             "marks.jsonl",
         )
         for before, after in pairwise(marks)
@@ -346,7 +349,7 @@ def _unreconciled(history: PositionHistory) -> list[HistoryFinding]:
     if not broken:
         return []
     named = [
-        f"{period.start} to {period.end} ("
+        f"{format_date(period.start)} to {format_date(period.end)} ("
         + ", ".join(
             kind.value
             for kind in BreakKind
@@ -385,9 +388,9 @@ def _lost(
         found.append(
             HistoryFinding(
                 HistoryCondition.LOST,
-                f"{name} holds {is_now} records; the last weekly digest "
-                f"counted {was}. Restore it from the offsite backup "
-                "(RUNBOOK §7)",
+                f"{name} holds {format_count(is_now, 'record')}; the last "
+                f"weekly digest counted {format_count(was, 'record')}. "
+                "Restore it from the offsite backup (RUNBOOK §7)",
                 name,
             ),
         )

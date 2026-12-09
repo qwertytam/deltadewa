@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 
+from deltadewa.formatters.values import format_date, format_strike
+
 if TYPE_CHECKING:
     from datetime import date
 
@@ -64,8 +66,10 @@ class ChainGapError(UnmeasuredVolError):
     def __init__(self, strike: float, maturity: date) -> None:
         """Say which candidate the chain cannot price."""
         super().__init__(
-            f"the chain has no usable quotes to price a {strike:g} strike "
-            f"expiring {maturity}, so this candidate is not priced",
+            "the chain has no usable quotes to price a "
+            f"{format_strike(strike)} strike "
+            f"expiring {format_date(maturity)}, so this candidate is not "
+            "priced",
         )
 
 
@@ -84,7 +88,8 @@ class BeyondChainError(UnmeasuredVolError):
     def __init__(self, maturity: date, last_listed: date) -> None:
         """Say which expiry is past which."""
         super().__init__(
-            f"the expiry {maturity} is past the chain's last listed expiry, "
+            f"the expiry {format_date(maturity)} is past the chain's last "
+            "listed expiry, "
             f"{last_listed}, so there is no market volatility to price it on",
         )
         self.maturity = maturity

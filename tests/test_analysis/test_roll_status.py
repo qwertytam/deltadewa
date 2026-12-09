@@ -20,6 +20,7 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.analysis.vocabulary import NO_WORD, leg_word
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.ips_config import (
     IpsBudget,
     IpsConfig,
@@ -225,8 +226,8 @@ class TestTriggerHelpers:
         )
 
         assert trigger.verdict == RollVerdict.ROLL
-        assert "10d" in trigger.reason
-        assert "30d" in trigger.reason
+        assert "10 days" in trigger.reason
+        assert "30" in trigger.reason
 
     def test_time_trigger_review_within_buffer(self) -> None:
         """Test REVIEW when within the buffered window but not the window."""
@@ -237,8 +238,8 @@ class TestTriggerHelpers:
         )
 
         assert trigger.verdict == RollVerdict.REVIEW
-        assert "40d" in trigger.reason
-        assert "30d" in trigger.reason
+        assert "40 days" in trigger.reason
+        assert "30" in trigger.reason
 
     def test_time_trigger_hold_outside_buffer(self) -> None:
         """Test HOLD when well outside the roll window."""
@@ -249,8 +250,8 @@ class TestTriggerHelpers:
         )
 
         assert trigger.verdict == RollVerdict.HOLD
-        assert "100d" in trigger.reason
-        assert "30d" in trigger.reason
+        assert "100 days" in trigger.reason
+        assert "30" in trigger.reason
 
     def test_convexity_trigger_roll_below_min(self) -> None:
         """Test ROLL when crash convexity is below the target band."""
@@ -520,15 +521,15 @@ class TestTheTimeTriggerStatesItsRule:
             return roll_status.time_trigger_phrase(days, 180.0, 1.5, verdict)
 
         assert reason(150, RollVerdict.ROLL) == (
-            "150d to maturity \u2014 inside the 180d roll window"
+            "150 days to maturity \u2014 inside the 180-day roll window"
         )
         assert reason(233, RollVerdict.REVIEW) == (
-            "233d to maturity \u2014 approaching the roll window "
-            "(opens at 180d; review starts at 270d)"
+            "233 days to maturity \u2014 approaching the roll window "
+            "(opens at 180 days; review starts at 270 days)"
         )
         assert reason(300, RollVerdict.HOLD) == (
-            "300d to maturity \u2014 not near the roll window "
-            "(opens at 180d; review starts at 270d)"
+            "300 days to maturity \u2014 not near the roll window "
+            "(opens at 180 days; review starts at 270 days)"
         )
 
     def test_the_review_phrase_is_the_reviews_own_words(self) -> None:
@@ -536,8 +537,8 @@ class TestTheTimeTriggerStatesItsRule:
 
         assert trigger.verdict is RollVerdict.REVIEW
         assert (
-            "approaching the roll window (opens at 180d; review starts at 270d)"
-            in trigger.reason
+            "approaching the roll window (opens at 180 days; "
+            "review starts at 270 days)" in trigger.reason
         )
 
     @pytest.mark.parametrize("days", [150, 233, 300])
@@ -558,7 +559,7 @@ class TestTheTimeTriggerStatesItsRule:
         (record,) = roll_status.evaluate_roll_status(portfolio, ips)
 
         assert record.time_trigger.verdict is RollVerdict.REVIEW
-        assert "(opens at 120d; review starts at 150d)" in (
+        assert "(opens at 120 days; review starts at 150 days)" in (
             record.time_trigger.reason
         )
         assert "180d" not in record.time_trigger.reason
@@ -573,7 +574,7 @@ class TestTheTimeTriggerStatesItsRule:
             RollVerdict.REVIEW,
         )
 
-        assert "review starts at 283.5d" in phrase
+        assert "review starts at 283.5 days" in phrase
         assert roll_status._time_trigger_verdict(283, 189.0, 1.5).verdict is (
             RollVerdict.REVIEW
         )
@@ -622,8 +623,8 @@ class TestExpiredLegVerdict:
         reason = roll_status.verdict_reason(record)
 
         assert "expired" in reason
-        assert "435d ago" in reason
-        assert str(record.position.option.maturity_date.date()) in reason
+        assert "435 days ago" in reason
+        assert format_date(record.position.option.maturity_date) in reason
 
     def test_expired_at_the_boundary_is_expired(self) -> None:
         """``maturity <= valuation_date`` is the boundary (is_expired)."""

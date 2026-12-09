@@ -96,7 +96,7 @@ def test_chip_names_the_ips_wing(tmp_path: Path) -> None:
     )
 
     text = _collect_text(panel)
-    assert f"IPS {wing:g}Δ wing" in text
+    assert f"IPS {wing:g}-delta wing" in text
     # The number uses the book's hand-entered spot, not a live one.
     assert "book spot" in text
     assert "today's spot" not in text

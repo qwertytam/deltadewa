@@ -33,7 +33,11 @@ from werkzeug.serving import make_server
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.candidate import CandidateMetrics
-from deltadewa.analysis.convexity_band import ConvexityGrade, ConvexityGrading
+from deltadewa.analysis.convexity_band import (
+    ConvexityGrade,
+    ConvexityGrading,
+    format_band_edge,
+)
 from deltadewa.analysis.crash_repricing import (
     CrashShock,
     crash_hedge_value,
@@ -66,7 +70,6 @@ from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
 from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.analysis.sizing import size_hedge
 from deltadewa.analysis.strike_ladder import GridCell
-from deltadewa.app import format as fmt
 from deltadewa.app.compliance import (
     compliance_sections_at_ips_anchor,
     compliance_strip,
@@ -83,6 +86,7 @@ from deltadewa.app.pages.design.planning.market_env import (
 )
 from deltadewa.app.queue_block import build_queue
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date, format_money
 from deltadewa.marketdata import StaticProvider
 from deltadewa.persistence import PortfolioSerializer
 from deltadewa.portfolio.book_record import BookRecord, LegRecord
@@ -983,9 +987,9 @@ class TestOneRungSizesACandidate:
 
         assert f"{expected.contracts_needed:,} contracts needed" in text
         assert f"max affordable {expected.max_affordable_contracts:,}" in text
-        assert fmt.signed_currency(expected.carry_headroom) in text
-        assert fmt.currency(expected.per_contract_payoff, decimals=2) in text
-        assert fmt.currency(expected.per_contract_carry, decimals=2) in text
+        assert format_money(expected.carry_headroom, signed=True) in text
+        assert format_money(expected.per_contract_payoff, places=2) in text
+        assert format_money(expected.per_contract_carry, places=2) in text
         assert "beta-adjusted notional" in text
 
     def test_intrinsic_floor_shown_when_the_ips_opts_in(
@@ -1006,7 +1010,7 @@ class TestOneRungSizesACandidate:
 
         assert "Intrinsic floor / contract" in text
         assert (
-            fmt.currency(expected.per_contract_intrinsic_floor, decimals=2)
+            format_money(expected.per_contract_intrinsic_floor, places=2)
             in text
         )
 
@@ -1032,7 +1036,7 @@ class TestOneRungSizesACandidate:
         assert "Intrinsic floor" not in text
         # Only the floor goes: the rest of the candidate still renders.
         assert f"{expected.contracts_needed:,} contracts needed" in text
-        assert fmt.currency(expected.per_contract_payoff, decimals=2) in text
+        assert format_money(expected.per_contract_payoff, places=2) in text
 
 
 class TestCandidateGridPanelContract:
@@ -1579,7 +1583,7 @@ class TestLadderSortRendering:
         unsorted_maturities = [
             row[1] for row in _ladder_row_texts(unsorted_panel)
         ]
-        assert unsorted_maturities == ["1.00y", "0.25y", "0.50y"]
+        assert unsorted_maturities == ["1.00", "0.25", "0.50"]
 
         sorted_panel = design._render_ladder_panel_logic(
             portfolio=state.portfolio,
@@ -1590,7 +1594,7 @@ class TestLadderSortRendering:
         )
         sorted_maturities = [row[1] for row in _ladder_row_texts(sorted_panel)]
 
-        assert sorted_maturities == ["0.25y", "0.50y", "1.00y"]
+        assert sorted_maturities == ["0.25", "0.50", "1.00"]
 
 
 class TestRollStatusTable:
@@ -1760,7 +1764,7 @@ class TestRollPlanPanel:
 
         assert (
             "Re-strike at the held expiry, same contracts: "
-            f"{lot.expiry} x +10." in text
+            f"{format_date(lot.expiry)} x +10." in text
         )
         assert "the time trigger does not ask for a later one" in text
 
@@ -1781,7 +1785,7 @@ class TestRollPlanPanel:
         if expected.target_strike is not None:
             assert f"{expected.target_strike:,.0f}" in text
         if expected.roll_up_cost is not None:
-            assert fmt.signed_currency(expected.roll_up_cost) in text
+            assert format_money(expected.roll_up_cost, signed=True) in text
 
     def test_states_its_relationship_to_the_roll_table(
         self,
@@ -1992,8 +1996,8 @@ class TestPositionAgingPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert f"< {boundaries.urgent_days}d" in text
-        assert f"> {boundaries.roll_review_days}d" in text
+        assert f"under {boundaries.urgent_days} days" in text
+        assert f"over {boundaries.roll_review_days} days" in text
 
     def test_collapsed_window_reads_as_unreachable_not_inverted(self) -> None:
         """A degenerate-but-legal IPS must not print an inverted range.
@@ -2036,7 +2040,7 @@ class TestPositionAgingPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert text.count(maturity.strftime("%Y-%m-%d")) == 1
+        assert text.count(format_date(maturity.date())) == 1
         assert "+6" in text
 
     def test_recomputes_after_book_edit(self, tmp_path: Path) -> None:
@@ -2096,8 +2100,8 @@ class TestExpirationCalendarNetVsGross:
         assert getattr(row, "className", None) == "aging-row--offsetting"
         text = _collect_text(row)
         assert "$0" in text
-        assert "L +$11,073" in text
-        assert "S -$11,073" in text
+        assert "long +$11,073" in text
+        assert "short -$11,073" in text
 
     def test_different_strike_pair_shows_gross_without_the_flag(
         self,
@@ -2127,8 +2131,8 @@ class TestExpirationCalendarNetVsGross:
         assert getattr(row, "className", None) is None
         text = _collect_text(row)
         assert "$40,061" in text
-        assert "L +$51,134" in text
-        assert "S -$11,073" in text
+        assert "long +$51,134" in text
+        assert "short -$11,073" in text
 
     def test_pure_long_row_shows_no_gross_breakdown(self) -> None:
         """A single-direction row has nothing to break down (#334)."""
@@ -2185,8 +2189,8 @@ class TestExpirationCalendarNetVsGross:
 
         text = _collect_text(panel).lower()
         assert "not an empty" in text
-        assert "l +$" in text
-        assert "s -$" in text
+        assert "long +$" in text
+        assert "short -$" in text
 
 
 class TestMonetizationPanel:
@@ -2271,7 +2275,9 @@ class TestMonetizationPanel:
         text = _collect_text(panel)
         assert "Cumulative value" in text
         for step in plan.steps:
-            assert fmt.compact_currency(step.cumulative_sell_value) in text
+            assert (
+                format_money(step.cumulative_sell_value, compact=True) in text
+            )
 
     def test_unknown_gain_basis_shows_no_cumulative_column(
         self,
@@ -2677,8 +2683,9 @@ class TestHedgeTriggersPanel:
         text = _collect_text(self._panel(app))
 
         assert (
-            f"{ips_config.triggers.target_delta_ratio_pct:.0f}% target" in text
-        )
+            f"{format_band_edge(ips_config.triggers.target_delta_ratio_pct)}"
+            "% delta-ratio target"
+        ) in text
         assert "of the book a year" in text
         # Theta has no band of its own here: one check, one place.
         assert "checked once, against the carry budget" in text
@@ -2798,7 +2805,7 @@ class TestDeltaDriftPanel:
         text = _collect_text(self._panel(app))
 
         assert "Delta now" in text
-        assert "at -5%" in text
+        assert "SPX -5%" in text
         assert "PUT" in text
         assert "4,500" in text  # starter position's strike, formatted
 
@@ -2910,7 +2917,7 @@ class TestConvexityCliffPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert f"inside the {conv.cliff_urgent_days}-day line" in text
+        assert f"inside the line at {conv.cliff_urgent_days} days" in text
         assert "URGENT" not in text
 
     def test_review_between_the_two_lines(self, tmp_path: Path) -> None:
@@ -2969,7 +2976,7 @@ class TestConvexityCliffPanel:
         text = _collect_text(self._panel(app))
 
         assert (
-            f"IPS lines: {conv.cliff_review_days} and "
+            f"IPS lines: {conv.cliff_review_days} days and "
             f"{conv.cliff_urgent_days} days" in text
         )
 
@@ -3161,7 +3168,7 @@ class TestTotalUnderlyingValueReadout:
         readout = design._total_underlying_value_readout(portfolio)
         text = _collect_text(readout)
 
-        assert fmt.currency(portfolio.total_underlying_value()) in text
+        assert format_money(portfolio.total_underlying_value()) in text
         # Pinned against the domain method, not against quantity * spot
         # multiplied out again here — a page-side recomputation could
         # drift from total_underlying_value() and this test would never
@@ -3240,7 +3247,7 @@ class TestVolatilityProfilePanel:
         text = _collect_text(self._panel(app))
 
         assert "Vega-weighted average" in text
-        assert "% of avg" in text
+        assert "% of average" in text
         assert "30.00%" in text
         assert "PUT 4,500" in text
         assert "CALL 4,700" in text
@@ -3577,7 +3584,7 @@ class TestVegaTermPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert "Total vega 0.0" in text
+        assert "Total vega $0 per vol point" in text
         assert "traceback" not in text.lower()
 
 

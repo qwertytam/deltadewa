@@ -193,7 +193,7 @@ class TestAnUnpricedMarkInsideTheSpan:
         assert [p.leaves_out_lots for p in cost.periods] == [True, True]
         for period in cost.periods:
             (reason,) = texts(period)
-            assert "not priced at the 2026-11-14 mark" in reason
+            assert "not priced at the 14 Nov 2026 mark" in reason
 
 
 class TestARepricingAnywhereInTheSpanIsNamed:

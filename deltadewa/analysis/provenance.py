@@ -44,6 +44,13 @@ from deltadewa.analysis.pricing_resolution import (
     old_quotes,
     sessions_behind,
 )
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_days,
+    format_index,
+    format_pct,
+)
 
 if TYPE_CHECKING:
     from deltadewa.analysis.market_environment import MarketEnvironment
@@ -112,14 +119,14 @@ class OverrideNote:
         if value is None:
             return "—"
         if self.key == "book.spot":
-            return f"{value:,.2f}"
-        return f"{value:.2%}"
+            return format_index(value, places=2)
+        return format_pct(value * 100, of=None, places=2)
 
     @property
     def _kept_words(self) -> str:
         if self.unreviewed_days >= self.age_days:
             return ""
-        return f", kept at a review {self.unreviewed_days}d ago"
+        return f", kept at a review {format_days(self.unreviewed_days)} ago"
 
     @property
     def _feed_words(self) -> str:
@@ -135,7 +142,7 @@ class OverrideNote:
         """Say what is pinned, how old it is, the feed's figure and why."""
         return (
             f"Override active: {self.label} is your "
-            f"{self.show(self.value)}, set {self.age_days}d ago"
+            f"{self.show(self.value)}, set {format_days(self.age_days)} ago"
             f"{self._kept_words}; {self._feed_words}. "
             f"Reason given: {self._why_words}."
         )
@@ -143,7 +150,8 @@ class OverrideNote:
     def row_words(self) -> str:
         """Say it in the input's own table row, beside the pinned value."""
         return (
-            f"Override, set {self.age_days}d ago; {self._feed_words}; "
+            f"Override, set {format_days(self.age_days)} ago; "
+            f"{self._feed_words}; "
             f"reason given: {self._why_words}"
         )
 
@@ -185,9 +193,10 @@ class DividendReview:
         """The dividend's confirmation in one clause."""
         if self.confirmed_at is None:
             return "never confirmed"
-        clause = f"confirmed {self.confirmed_at:%Y-%m-%d}"
+        clause = f"confirmed {format_date(self.confirmed_at)}"
         if self.due:
-            return f"{clause}, due for review (every {self.max_age_days}d)"
+            every = format_days(self.max_age_days)
+            return f"{clause}, due for review (every {every})"
         return clause
 
 
@@ -244,15 +253,15 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
         """The one line every surface opens with: what prices the book."""
         if self.alarm is not None:
             return self.alarm.sentence
-        sentence = f"Prices from the {self.priced_session} close"
+        sentence = f"Prices from the {format_date(self.priced_session)} close"
         if self.sessions_behind:
-            unit = "session" if self.sessions_behind == 1 else "sessions"
-            age = f"{self.sessions_behind} {unit} behind"
+            age = f"{format_count(self.sessions_behind, 'session')} behind"
             sentence += (
                 f" ({age} the newest released close)"
                 if self.lagging_rate is None
                 else (
-                    f"; the rate, observed {self.lagging_rate}, is {age} the "
+                    f"; the rate, observed {format_date(self.lagging_rate)}, "
+                    f"is {age} the "
                     "newest published rate"
                 )
             )

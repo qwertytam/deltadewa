@@ -114,8 +114,8 @@ class TestAFractionalWindowIsPrintedAsComparedAndDated:
         review = _status(monkeypatch, self._ips(), days=137)
 
         assert review.time_trigger.verdict is RollVerdict.REVIEW
-        assert "opens at 136.5d" in review.time_trigger.reason
-        assert _dte_text(review) == "137d / 136.5d"
+        assert "opens at 136.5 days" in review.time_trigger.reason
+        assert _dte_text(review) == "137 days / 136.5 days"
 
     def test_the_date_is_the_first_day_the_trigger_reads_roll(
         self,
@@ -144,8 +144,8 @@ class TestAFractionalWindowIsPrintedAsComparedAndDated:
         """``:g`` keeps 180, not 180.0: the shipped values read as before."""
         record = _status(monkeypatch, _ips(), days=233)
 
-        assert _dte_text(record) == "233d / 180d"
-        assert "opens at 180d" in record.time_trigger.reason
+        assert _dte_text(record) == "233 days / 180 days"
+        assert "opens at 180 days" in record.time_trigger.reason
 
 
 class TestTheRallyBandsPrintTheirEdges:
@@ -247,8 +247,8 @@ class TestTheDelayWindowIsPrintedAsComparedAndDated:
         (record,) = build_roll_plan(_book(deferred), ips)
 
         assert record.action is RollAction.DELAY
-        assert "outside the 4.5 mo roll window" in record.rationale
-        assert "outside the 5 mo roll window" not in record.rationale
+        assert "outside the 4.5-month roll window" in record.rationale
+        assert "outside the 5-month roll window" not in record.rationale
 
     def test_a_whole_window_reads_as_before(
         self,
@@ -264,7 +264,7 @@ class TestTheDelayWindowIsPrintedAsComparedAndDated:
         (record,) = build_roll_plan(_book(deferred), _ips())
 
         assert record.action is RollAction.DELAY
-        assert "outside the 6 mo roll window" in record.rationale
+        assert "outside the 6-month roll window" in record.rationale
 
 
 class TestABufferLegKeepsItsDate:
@@ -309,7 +309,7 @@ class TestABufferLegKeepsItsDate:
         assert roll_window_opens(record) == date(2026, 10, 23)
         assert (
             leg_action_label(record, ips_triggers=ips.triggers)
-            == "ROLL BY 2026-10-23"
+            == "ROLL BY 23 Oct 2026"
         )
 
 

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final
 from dash import Input, Output, html
 
 from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY
+from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.queue_items import convexity_waits_on, keys_reading
 from deltadewa.analysis.roll_planner import (
     RollAction,
@@ -32,7 +33,6 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.analysis.runs import roll_key
 from deltadewa.analysis.vocabulary import NO_WORD
-from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.leg_badge import leg_badge
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -40,6 +40,13 @@ from deltadewa.app.panel_head import question_line
 from deltadewa.app.queue_block import build_queue, queue_pointer
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
+from deltadewa.formatters.values import (
+    format_date,
+    format_days,
+    format_pct,
+    format_pp,
+    format_strike,
+)
 from deltadewa.reporting.queue_render import on_breach_sentence
 
 from ..book import BOOK_VERSION_STORE
@@ -66,11 +73,12 @@ SECTION: Final[SectionSpec] = SectionSpec(
 def _otm_pair_text(moneyness: MoneynessDrift) -> str:
     """Format "entry OTM% / current OTM%", entry as NO_WORD when unrecorded."""
     entry = (
-        fmt.signed_percent(moneyness.entry_otm_pct)
+        format_pct(moneyness.entry_otm_pct, of=None, signed=True)
         if moneyness.entry_otm_pct is not None
         else NO_WORD
     )
-    return f"{entry} / {fmt.signed_percent(moneyness.current_otm_pct)}"
+    now = format_pct(moneyness.current_otm_pct, of=None, signed=True)
+    return f"{entry} / {now}"
 
 
 def _dte_text(record: RollStatusRecord) -> str:
@@ -80,8 +88,9 @@ def _dte_text(record: RollStatusRecord) -> str:
     roll urgency; the sign is the only signal and it is easy to miss (#373).
     """
     if record.verdict is RollVerdict.EXPIRED:
-        return f"expired {record.position.option.maturity_date.date()}"
-    return f"{record.days_to_maturity}d / {record.roll_window_days:g}d"
+        return f"expired {format_date(record.position.option.maturity_date)}"
+    window = format_band_edge(record.roll_window_days)
+    return f"{format_days(record.days_to_maturity)} / {window} days"
 
 
 def _leg_convexity_text(record: RollStatusRecord) -> str:
@@ -99,7 +108,7 @@ def _leg_convexity_text(record: RollStatusRecord) -> str:
     contribution = record.leg_convexity_contribution_pct
     if contribution is None:
         return NO_WORD
-    return f"{contribution:+.2f} pp"
+    return format_pp(contribution, places=2)
 
 
 def _decided_elsewhere(
@@ -174,7 +183,7 @@ def _roll_record_row(
             html.Td(queued),
             html.Td(
                 f"{position.option.option_type.value} "
-                f"{position.option.strike_price:,.0f}",
+                f"{format_strike(position.option.strike_price)}",
             ),
             html.Td(_otm_pair_text(record.moneyness)),
             html.Td(_dte_text(record)),

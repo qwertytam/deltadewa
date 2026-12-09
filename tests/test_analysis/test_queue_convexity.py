@@ -37,6 +37,7 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.app import queue_block
 from deltadewa.app.pages import monitor as monitor_page
 from deltadewa.app.pages.design.planning import roll_plan, roll_status
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.decisions import BreachChoice
 from deltadewa.reporting import headline_numbers
 from tests.layout_helpers import collect_text
@@ -133,7 +134,7 @@ class TestAShortfallQueuesNoLeg:
 
         (item,) = _roll_items(records)
         assert item.what.startswith("No standalone roll for short PUT")
-        assert "inside the 180d roll window" in item.why
+        assert "inside the 180-day roll window" in item.why
         assert "band" not in item.why
 
     def test_a_spreads_short_leg_folds_into_its_item(
@@ -167,13 +168,13 @@ class TestTheBufferLegKeepsItsDate:
         (plan,) = build_roll_plan(_book(position), _POLICY)
         assert plan.action is RollAction.ROLL_BY
         label = leg_action_label(record, ips_triggers=_POLICY.triggers)
-        assert label == f"ROLL BY {opens.isoformat()}"
+        assert label == f"ROLL BY {format_date(opens)}"
         assert leg_reason(record, ips_triggers=_POLICY.triggers) == (
             record.time_trigger.reason
         )
         value, note = _next_roll(monkeypatch, records, as_of=_TODAY)
         assert value == f"{(opens - _TODAY).days:,} days"
-        assert note == f"roll by {opens}"
+        assert note == f"roll by {format_date(opens)}"
 
 
 class TestTheBreachItemPointsToTheRollPlan:

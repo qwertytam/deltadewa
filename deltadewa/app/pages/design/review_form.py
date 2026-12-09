@@ -26,6 +26,7 @@ from deltadewa.app.review_entry import (
 )
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_trading_date
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.decisions import BreachChoice
 
 from .book import BOOK_VERSION_STORE, _guarded_mutation
@@ -129,9 +130,8 @@ def _breach(breach: BreachRow) -> html.Div:
         breach.lapsed
         if held is None
         else (
-            f"Decided {held.decided_at.date().isoformat()}: "
-            f"'{say(held.choice)}'. It holds until "
-            f"{held.review_by.isoformat()} unless a review renews it."
+            f"Decided {format_date(held.decided_at)}: "
+            f"'{say(held.choice)}'. {breach.holds_until}"
         )
     )
     decided = (

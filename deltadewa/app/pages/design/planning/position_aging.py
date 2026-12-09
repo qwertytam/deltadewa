@@ -16,13 +16,18 @@ from deltadewa.analysis.position_aging import (
     ExpiryBucketLabel,
     evaluate_position_aging,
 )
-from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
-from deltadewa.app.panel_head import question_line
+from deltadewa.app.panel_head import MODEL_VALUE_NOTE, question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
+from deltadewa.formatters.values import (
+    format_date,
+    format_days,
+    format_money,
+    format_number,
+)
 
 from ..book import BOOK_VERSION_STORE
 
@@ -58,7 +63,7 @@ def _day_range_text(low: int, high: int) -> str:
     """
     if low > high:
         return "none (IPS windows meet)"
-    return f"{low}-{high}d"
+    return f"{low}-{high} days"
 
 
 def _bucket_words(
@@ -72,8 +77,10 @@ def _bucket_words(
     """
     words = {
         ExpiryBucketLabel.EXPIRED: "expired",
-        ExpiryBucketLabel.URGENT: f"under {boundaries.urgent_days} days",
-        ExpiryBucketLabel.SOON: f"under {boundaries.soon_days} days",
+        ExpiryBucketLabel.URGENT: (
+            f"under {format_days(boundaries.urgent_days)}"
+        ),
+        ExpiryBucketLabel.SOON: f"under {format_days(boundaries.soon_days)}",
         ExpiryBucketLabel.ROLL_DUE: "inside the roll window",
         ExpiryBucketLabel.ROLL_REVIEW: "approaching the roll window",
         ExpiryBucketLabel.LONG_TERM: "beyond the roll window",
@@ -96,8 +103,10 @@ def _expiry_window_text(
     exactly.
     """
     windows = {
-        ExpiryBucketLabel.EXPIRED: "<= 0d",
-        ExpiryBucketLabel.URGENT: f"< {boundaries.urgent_days}d",
+        ExpiryBucketLabel.EXPIRED: "0 days or less",
+        ExpiryBucketLabel.URGENT: (
+            f"under {format_days(boundaries.urgent_days)}"
+        ),
         ExpiryBucketLabel.SOON: _day_range_text(
             boundaries.urgent_days,
             boundaries.soon_days - 1,
@@ -110,7 +119,9 @@ def _expiry_window_text(
             boundaries.roll_due_days + 1,
             boundaries.roll_review_days,
         ),
-        ExpiryBucketLabel.LONG_TERM: f"> {boundaries.roll_review_days}d",
+        ExpiryBucketLabel.LONG_TERM: (
+            f"over {format_days(boundaries.roll_review_days)}"
+        ),
     }
     return windows[label]
 
@@ -119,10 +130,9 @@ def _nets_near_zero(value: float) -> bool:
     """Whether *value* would render as a whole-dollar/theta zero (#334).
 
     The columns this guards both format at zero decimals
-    (:func:`~deltadewa.app.format.currency`,
-    :func:`~deltadewa.app.format.signed_currency`), so anything that
+    (:func:`~deltadewa.formatters.values.format_money`), so anything that
     rounds to ``0`` at that precision is what a reader would actually
-    see as "$0" / "+$0".
+    see as "$0".
     """
     return abs(round(value)) == 0
 
@@ -146,7 +156,7 @@ def _net_and_gross_cell(
         [
             html.Div(net_text),
             html.Div(
-                f"L {long_text} · S {short_text}",
+                f"long {long_text} · short {short_text}",
                 className="aging-gross-line",
             ),
         ],
@@ -185,18 +195,18 @@ def _aging_bucket_row(
         [
             html.Td(_bucket_words(total.label, boundaries)),
             html.Td(_expiry_window_text(total.label, boundaries)),
-            html.Td(f"{total.legs}"),
-            html.Td(f"{total.contracts:+,}" if total.contracts else "0"),
+            html.Td(format_number(total.legs)),
+            html.Td(format_number(total.contracts, signed=True)),
             _net_and_gross_cell(
-                net_text=fmt.currency(total.position_value),
-                long_text=fmt.signed_currency(totals.long_value),
-                short_text=fmt.signed_currency(totals.short_value),
+                net_text=format_money(total.position_value),
+                long_text=format_money(totals.long_value, signed=True),
+                short_text=format_money(totals.short_value, signed=True),
                 show_gross=show_gross,
             ),
             _net_and_gross_cell(
-                net_text=fmt.signed_currency(total.position_theta),
-                long_text=fmt.signed_currency(totals.long_theta),
-                short_text=fmt.signed_currency(totals.short_theta),
+                net_text=format_money(total.position_theta, signed=True),
+                long_text=format_money(totals.long_theta, signed=True),
+                short_text=format_money(totals.short_theta, signed=True),
                 show_gross=show_gross,
             ),
         ],
@@ -213,21 +223,21 @@ def _aging_calendar_row(
     show_gross = totals.is_offsetting
     return html.Tr(
         [
-            html.Td(entry.maturity_date.strftime("%Y-%m-%d")),
-            html.Td(f"{entry.days_to_expiry}d"),
+            html.Td(format_date(entry.maturity_date)),
+            html.Td(format_number(entry.days_to_expiry)),
             html.Td(_bucket_words(entry.bucket, boundaries)),
-            html.Td(f"{entry.legs}"),
-            html.Td(f"{entry.contracts:+,}"),
+            html.Td(format_number(entry.legs)),
+            html.Td(format_number(entry.contracts, signed=True)),
             _net_and_gross_cell(
-                net_text=fmt.currency(entry.position_value),
-                long_text=fmt.signed_currency(totals.long_value),
-                short_text=fmt.signed_currency(totals.short_value),
+                net_text=format_money(entry.position_value),
+                long_text=format_money(totals.long_value, signed=True),
+                short_text=format_money(totals.short_value, signed=True),
                 show_gross=show_gross,
             ),
             _net_and_gross_cell(
-                net_text=fmt.signed_currency(entry.position_theta),
-                long_text=fmt.signed_currency(totals.long_theta),
-                short_text=fmt.signed_currency(totals.short_theta),
+                net_text=format_money(entry.position_theta, signed=True),
+                long_text=format_money(totals.long_theta, signed=True),
+                short_text=format_money(totals.short_theta, signed=True),
                 show_gross=show_gross,
             ),
         ],
@@ -251,8 +261,8 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
                         html.Th("Window"),
                         html.Th("Legs"),
                         html.Th("Contracts"),
-                        html.Th("Value"),
-                        html.Th("Theta/day"),
+                        html.Th("Model value"),
+                        html.Th("Theta, $ a day"),
                     ],
                 ),
             ),
@@ -271,12 +281,12 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
                 html.Tr(
                     [
                         html.Th("Expiry"),
-                        html.Th("DTE"),
+                        html.Th("Days to expiry"),
                         html.Th("Bucket"),
                         html.Th("Legs"),
                         html.Th("Contracts"),
-                        html.Th("Value"),
-                        html.Th("Theta/day"),
+                        html.Th("Model value"),
+                        html.Th("Theta, $ a day"),
                     ],
                 ),
             ),
@@ -316,6 +326,7 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
                 className="plain-language",
             ),
             calendar_table,
+            html.P(MODEL_VALUE_NOTE, className="plain-language"),
         ],
     )
 

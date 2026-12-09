@@ -805,11 +805,11 @@ class TestTheUnsettledExpiryPrompt:
         prompt = design.unsettled_prompt(state)
         text = str(prompt)
 
-        assert "PUT 3900" in text
+        assert "PUT 3,900" in text
         assert "no settlement recorded" in text
         assert "#section-settle" in text
         assert expired.position_id in text
-        assert "PUT 4150" not in text
+        assert "PUT 4,150" not in text
 
     def test_lists_what_the_next_mark_would_flag(
         self,

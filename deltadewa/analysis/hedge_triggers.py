@@ -31,6 +31,7 @@ import deltadewa.constants as const
 from deltadewa.analysis.convexity_band import (
     UNMEASURED_NOT_BREACHING,
     display_matching,
+    format_band_edge,
 )
 from deltadewa.analysis.crash_repricing import is_expired
 from deltadewa.analysis.health import delta_deviation_from_target
@@ -38,6 +39,12 @@ from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_status import rally_from_entry_pct
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
+from deltadewa.formatters.values import (
+    format_days,
+    format_pct,
+    format_pp,
+    format_strike,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -358,10 +365,10 @@ def _delta_reason(
         )
 
     reason = (
-        f"{delta_ratio_deviation_pct:+.1f}pp from the "
-        f"{t.target_delta_ratio_pct:.0f}% target; inner line "
-        f"{t.delta_ratio_deviation_warn_pct:.0f}pp, outer line "
-        f"{t.delta_ratio_deviation_action_pct:.0f}pp"
+        f"{format_pp(delta_ratio_deviation_pct)} from the "
+        f"{format_band_edge(t.target_delta_ratio_pct)}% delta-ratio target; "
+        f"inner line {format_band_edge(t.delta_ratio_deviation_warn_pct)} pp, "
+        f"outer line {format_band_edge(t.delta_ratio_deviation_action_pct)} pp"
     )
     drift = abs(delta_ratio_deviation_pct)
     if drift < t.delta_ratio_deviation_warn_pct:
@@ -378,7 +385,8 @@ def _expiry_reason(
     """Band the nearest expiry against the URGENT / SOON windows."""
     label = "Expiry"
     reason = (
-        f"{days_to_nearest_expiry}d to the nearest expiry; urgent under "
+        f"{format_days(days_to_nearest_expiry)} to the nearest expiry; "
+        "urgent under "
         f"{t.expiry_urgent_days}d, plan rolls under {t.expiry_soon_days}d"
     )
     if days_to_nearest_expiry > t.expiry_soon_days:
@@ -405,9 +413,9 @@ def _theta_reason(
         )
 
     reason = (
-        f"{theta_cost_pct:.2f}% of the book per year; excellent under "
-        f"{t.theta_cost_excellent_pct:.1f}%, acceptable under "
-        f"{t.theta_cost_acceptable_pct:.1f}%"
+        f"{format_pct(theta_cost_pct, of='the book', places=2)} a year; "
+        f"excellent under {format_band_edge(t.theta_cost_excellent_pct)}%, "
+        f"acceptable under {format_band_edge(t.theta_cost_acceptable_pct)}%"
     )
     if theta_cost_pct < t.theta_cost_excellent_pct:
         return HedgeTriggerReason(label, TriggerStatus.OK, reason)
@@ -433,9 +441,9 @@ def _gamma_reason(
         )
 
     reason = (
-        f"{gamma_drift_pct:.2f}% of equity per 1% spot move; inner line "
-        f"{t.gamma_drift_moderate_pct:.1f}%, outer line "
-        f"{t.gamma_drift_high_pct:.1f}%"
+        f"{format_pct(gamma_drift_pct, of='equity', places=2)} per 1% spot "
+        f"move; inner line {format_band_edge(t.gamma_drift_moderate_pct)}%, "
+        f"outer line {format_band_edge(t.gamma_drift_high_pct)}%"
     )
     if gamma_drift_pct < t.gamma_drift_moderate_pct:
         return HedgeTriggerReason(label, TriggerStatus.OK, reason)
@@ -494,7 +502,7 @@ def worst_rally_from_entry(
         if rally is None:
             continue
         if best is None or rally > best[0]:  # pylint: disable=unsubscriptable-object  # narrowed by the `is None or` short-circuit
-            best = (rally, f"{OptionType.PUT.value} {strike:,.0f}")
+            best = (rally, f"{OptionType.PUT.value} {format_strike(strike)}")
     return best
 
 
@@ -550,9 +558,9 @@ def rally_reason(
     reading = f"{leg} is {shown}% from its entry spot"
     if rally >= t.rally_action_pct:
         band = (
-            f"{t.rally_urgent_pct:g}% urgent band"
+            f"{format_band_edge(t.rally_urgent_pct)}% urgent band"
             if rally >= t.rally_urgent_pct
-            else f"{t.rally_action_pct:g}% action band"
+            else f"{format_band_edge(t.rally_action_pct)}% action band"
         )
         return HedgeTriggerReason(
             label=label,
@@ -567,8 +575,10 @@ def rally_reason(
             label=label,
             status=TriggerStatus.MONITOR,
             reason=(
-                f"{reading}, in the {t.rally_review_pct:g}-"
-                f"{t.rally_action_pct:g}% review band, where each such leg's"
+                f"{reading}, in the "
+                f"{format_band_edge(t.rally_review_pct)}-"
+                f"{format_band_edge(t.rally_action_pct)}% review band, where "
+                "each such leg's"
                 " crash convexity is rechecked (Roll status by tranche)"
             ),
         )
@@ -577,15 +587,20 @@ def rally_reason(
             label=label,
             status=TriggerStatus.MONITOR,
             reason=(
-                f"{reading}, past the {t.rally_monitor_pct:g}% monitor band"
-                f" and below the {t.rally_action_pct:g}% action band —"
+                f"{reading}, past the "
+                f"{format_band_edge(t.rally_monitor_pct)}% monitor band and "
+                f"below the {format_band_edge(t.rally_action_pct)}% action "
+                "band —"
                 " recompute crash convexity at current spot"
             ),
         )
     return HedgeTriggerReason(
         label=label,
         status=TriggerStatus.OK,
-        reason=(f"{reading}, below the {t.rally_monitor_pct:g}% monitor band"),
+        reason=(
+            f"{reading}, below the "
+            f"{format_band_edge(t.rally_monitor_pct)}% monitor band"
+        ),
     )
 
 

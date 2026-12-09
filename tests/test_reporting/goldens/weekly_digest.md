@@ -1,6 +1,6 @@
 # Weekly Digest — DO THIS: Reduce the hedge: it costs more than the budget allows (+2 more)
 
-**As of:** 2026-08-05
+**As of:** 5 Aug 2026
 
 ## The action queue
 
@@ -8,15 +8,15 @@
 
 - **Reduce the hedge: it costs more than the budget allows**
   - Annual carry cost a reading against a band, needs less hedge
-  - Standing since 2026-08-05 (new this week).
+  - Standing since 5 Aug 2026 (new this week).
   - How: Trim at the next roll rather than sell now.
-- **Roll long PUT 4,150 2026-12-31 now**
+- **Roll long PUT 4,150 31 Dec 2026 now**
   - Time trigger: 28d to maturity — inside the 180d roll window. Rally trigger also at ROLL.
-  - Standing since 2026-08-05 (new this week).
+  - Standing since 5 Aug 2026 (new this week).
   - How: Open the Roll plan for the target strike and the cost of rolling, then place the roll on /design.
-- **Settle 1 lot that expired 2026-07-06**
-  - Still in the book past expiry: long PUT 150 2026-07-06.
-  - Since 2026-07-06.
+- **Settle 1 lot that expired 6 Jul 2026**
+  - Still in the book past expiry: long PUT 150 6 Jul 2026.
+  - Since 6 Jul 2026.
   - How: Record each settlement on /design's Settle form; the expired lot is priced at its intrinsic value until then.
 
 ## Where the program stands
@@ -30,7 +30,7 @@ IPS compliance: FAIL — Annual carry cost 1.15% against ≤ 1.00% of notional.
 
 ## What changed
 
-Compared against the snapshot from 2026-07-29.
+Compared against the snapshot from 29 Jul 2026.
 
 **Threshold crossings:**
 
@@ -44,7 +44,7 @@ Compared against the snapshot from 2026-07-29.
 
 - **Convexity:** 18.00% → 19.00% (+1.00%)
 - **VIX:** 18.00 → 22.00 (+4.00)
-- **Carry as % of notional:** 1.00% → 1.15% (+0.15pp)
+- **Carry as % of notional:** 1.00% → 1.15% (+0.15 pp)
 
 ## Roll status by leg
 
@@ -53,7 +53,7 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 | Action | Leg | Reason |
 | --- | --- | --- |
 | ROLL NOW | PUT 4,150 | 28d to maturity — inside the 180d roll window |
-| EXPIRED | PUT 150 | expired 2026-07-06 (30d ago) — no roll recommendation |
+| EXPIRED | PUT 150 | expired 6 Jul 2026 (30 days ago) — no roll recommendation |
 
 ---
 
@@ -61,31 +61,35 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 
 **Program:** SPX Tail Hedge (SPX)  
 **Period:** Week of 2026-08-05  
-**As of:** 2026-08-05
+**As of:** 5 Aug 2026
 
 ---
 
 ## 1. Cost
 
+_Priced on the 4 Aug 2026 close._
+
 | Metric | Value |
 |--------|-------|
-| Annual theta (carry cost) | -$73,000 |
+| Annual theta (carry cost) | $73,000 a year |
 | Carry as % of book notional | 1.15% |
 | IPS budget | ≤ 1.00% |
 | Status | ✗ FAIL |
 
 ## 2. Protection
 
+_Priced on the 4 Aug 2026 close._
+
 | Metric | Value |
 |--------|-------|
 | Put premium paid (long legs) | $300,000 (paid) |
 | IPS crash scenario | -25% shock |
-| Payoff ratio at crash (long puts only) | 8.5× |
+| Payoff-vs-premium multiple at crash (long puts only) | 8.5× |
 | Crash convexity (hedge gain % of book) | 19.0% |
 | IPS convexity target | 15.0%–25.0% of book |
 | Status | ✓ PASS |
 
-> "Payoff ratio at crash" is the handbook's Payoff-vs-Premium Multiple (payoff per dollar of premium paid) — distinct from the Offset Ratio (payoff per dollar of underlying loss offset) shown on `/monitor`. See the handbook's [Ratio Disambiguation](https://qwertytam.github.io/deltadewa-handbook/0.1/part-6/ratio-disambiguation/) page.
+> The payoff-vs-premium multiple is crash payoff per dollar of premium paid. It is not the offset ratio (payoff per dollar of underlying loss offset) shown on `/monitor`. See the handbook's [Ratio Disambiguation](https://qwertytam.github.io/deltadewa-handbook/0.1/part-6/ratio-disambiguation/) page.
 
 ## 3. Market Context
 
@@ -100,23 +104,29 @@ Where each leg stands right now. The crossing above reports what *changed*; this
 
 ## 4. Return Framing
 
+_Priced on the 4 Aug 2026 close._
+
 | | Value |
 |---|-------|
-| Annual carry drag | −1.15% |
-| Carry cost this period | $1,400 over 7 day(s) |
-| Cumulative carry cost since 2026-07-01 | $2,800 |
+| Annual carry drag | −1.15% of book notional a year |
+| Carry cost this period | $1,400 over 7 days |
+| Cumulative carry cost since 1 Jul 2026 | $2,800 |
 | Point-in-time premium invested | $300,000 |
 
 > Before/after-hedge total return (start/end book value) is not tracked; the figures above are carry consumption only, not a return.
 
 ## 5. Monetization Realized
 
+_Priced on the 4 Aug 2026 close._
+
 Realized gains: **n/a — planned (C4)**
 
 _Monetization is reported separately and never netted against carry cost._  
-IPS schedule: 2 step(s) defined.
+IPS schedule: 2 steps defined.
 
 ## 6. IPS Compliance
+
+_Priced on the 4 Aug 2026 close._
 
 | Metric | Target | Actual | Status |
 |--------|--------|--------|--------|
@@ -147,4 +157,5 @@ Worth a look — something changed or is coming due; it can wait.
 Nothing needs you — nothing is asked of you. A breach you accepted is still listed, and is still outside policy.
 Theta: the ongoing daily cost of holding this hedge in a normal market — like an insurance premium (§1 Cost, above).
 Convexity: how much value the hedge itself gains if a crash happens — the reason it's held (§2 Protection, above).
+Days and sessions: a day is a calendar day; a session is a trading day, the unit a price's age is counted in.
 IPS: Investment Policy Statement — this program's own written rules behind every PASS/FAIL above (§6 IPS Compliance).

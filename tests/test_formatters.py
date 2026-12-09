@@ -1,159 +1,172 @@
-"""Tests for deltadewa.formatters module - centralized formatting functions."""
+"""Tests for the reader's formatters: one date, one money, one percent."""
+
+from datetime import date
 
 import pandas as pd
 import pytest
 
 from deltadewa.formatters import dataframes
 from deltadewa.formatters.values import (
-    format_currency,
-    format_currency_for_axis,
-    format_greek_value,
+    PER_DAY,
+    PER_YEAR,
+    format_carry_cost,
+    format_count,
+    format_date,
+    format_day,
+    format_days,
+    format_index,
+    format_money,
+    format_multiple,
     format_number,
     format_number_auto_precision,
     format_ordinal,
     format_ordinal_percentile,
-    format_percentage,
-    format_percentage_for_axis,
-    format_spot_with_pct,
+    format_pct,
+    format_pp,
+    format_price,
+    format_sessions,
+    format_strike,
 )
 
 
-class TestFormatCurrency:
-    """Test cases for format_currency function."""
+class TestDates:
+    """One date format everywhere (#594)."""
 
-    def test_format_currency_basic(self) -> None:
-        """Test basic currency formatting."""
-        assert format_currency(1234.56) == "$1,234.56"
-        assert format_currency(1000000) == "$1,000,000.00"
+    def test_reads_day_month_year(self) -> None:
+        assert format_date(date(2026, 12, 6)) == "6 Dec 2026"
 
-    def test_format_currency_for_axis(self) -> None:
-        """Test compact currency formatting."""
-        # Values < 1000 stay in full format with precision
-        assert format_currency(500, compact=True) == "$500.00"
-        assert format_currency(999.99, compact=True) == "$999.99"
-        # Values >= 1000 get compact notation
-        assert format_currency(12345.67, compact=True) == "$12.35K"
-        assert format_currency(1500, compact=True) == "$1,500.00"
-        assert format_currency(1234567, compact=True) == "$1.23M"
-        assert format_currency(1234567890, compact=True) == "$1.23B"
+    def test_with_the_weekday(self) -> None:
+        assert format_day(date(2027, 3, 8)) == "Monday 8 Mar 2027"
 
-    def test_format_currency_negative(self) -> None:
-        """Test negative currency values."""
-        assert format_currency(-1234.56) == "$-1,234.56"
-        assert format_currency(-1234567, compact=True) == "-$1.23M"
-
-    def test_format_currency_precision(self) -> None:
-        """Test precision parameter."""
-        assert format_currency(1234.5678, precision=0) == "$1,235"
-        assert format_currency(1234.5678, precision=4) == "$1,234.5678"
-
-    def test_format_currency_show_sign(self) -> None:
-        """Test show_sign parameter."""
-        assert format_currency(1234.56, show_sign=True) == "+$1,234.56"
-        assert format_currency(-1234.56, show_sign=True) == "$-1,234.56"
+    def test_no_date_is_nothing_to_show(self) -> None:
+        assert format_date(None) == "—"
 
 
-class TestFormatCurrencyForAxis:
-    """Test cases for format_currency_for_axis function."""
+class TestNumber:
+    """A bare number, for a place whose header states the unit."""
 
-    def test_format_currency_for_axis_small(self) -> None:
-        """Test axis formatter with small values."""
-        assert format_currency_for_axis(1234) == "$1,234"
-        assert format_currency_for_axis(5000) == "$5,000"
+    def test_grouped_and_rounded(self) -> None:
+        assert format_number(1_234_567.4) == "1,234,567"
+        assert format_number(0.12346, places=4) == "0.1235"
 
-    def test_format_currency_for_axis_thousands(self) -> None:
-        """Test axis formatter with thousands."""
-        assert format_currency_for_axis(12000) == "$12k"
-        assert format_currency_for_axis(500000) == "$500k"
-
-    def test_format_currency_for_axis_millions(self) -> None:
-        """Test axis formatter with millions."""
-        assert format_currency_for_axis(10000000) == "$10.0M"
-        assert format_currency_for_axis(25500000) == "$25.5M"
+    @pytest.mark.parametrize("value", [-0.0, -0.4])
+    def test_what_rounds_to_nothing_is_unsigned(self, value: float) -> None:
+        assert format_number(value) == "0"
+        assert format_number(value, signed=True) == "0"
 
 
-class TestFormatPercentage:
-    """Test cases for format_percentage function."""
+class TestPercent:
+    """A percent number, and what it is a percentage of (#584)."""
 
-    def test_format_percentage_from_decimal(self) -> None:
-        """Test percentage formatting from decimal."""
-        assert format_percentage(0.1523) == "15.23%"
-        assert format_percentage(0.1523, decimals=1) == "15.2%"
+    def test_states_its_basis(self) -> None:
+        assert format_pct(2.84, of="notional") == "2.8% of notional"
 
-    def test_format_percentage_already_percent(self) -> None:
-        """Test percentage formatting when value is already percentage."""
-        assert format_percentage(15.23, from_decimal=False) == "15.23%"
+    def test_basis_left_to_the_sentence(self) -> None:
+        assert format_pct(-4.5, of=None) == "-4.5%"
+
+    def test_signed(self) -> None:
+        assert format_pct(12.3, of=None, signed=True) == "+12.3%"
+        assert format_pct(-0.001, of=None, signed=True) == "0.0%"
+
+    def test_points(self) -> None:
+        assert format_pp(1.2, of="OTM") == "+1.2 pp of OTM"
+        assert format_pp(1.25, places=2, signed=False) == "1.25 pp"
+
+
+class TestMoney:
+    """The sign leads the dollar mark, and the unit follows (#473, #594)."""
+
+    @pytest.mark.parametrize(
+        ("value", "places", "shown"),
+        [
+            (1_234_567.0, 0, "$1,234,567"),
+            (-1_234.0, 0, "-$1,234"),
+            (0.0, 0, "$0"),
+            (1_234.5, 2, "$1,234.50"),
+            (-5.0, 0, "-$5"),
+            (-0.0, 2, "$0.00"),
+            (-0.004, 2, "$0.00"),
+            (-0.4, 0, "$0"),
+        ],
+    )
+    def test_plain(self, value: float, places: int, shown: str) -> None:
+        assert format_money(value, places=places) == shown
+
+    def test_signed(self) -> None:
+        assert format_money(45_000.0, signed=True) == "+$45,000"
+        assert format_money(-12_300.0, signed=True) == "-$12,300"
+        assert format_money(-0.4, signed=True) == "$0"
+
+    def test_per(self) -> None:
+        assert format_money(-1_234.0, per=PER_YEAR) == "-$1,234 a year"
+        assert format_money(12.0, per=PER_DAY) == "$12 a day"
+
+    @pytest.mark.parametrize(
+        ("value", "shown"),
+        [
+            (942.0, "$942"),
+            (45_231.0, "$45.2K"),
+            (823_000.0, "$823K"),
+            (5_226_004.0, "$5.23M"),
+            (2_360_000_000.0, "$2.36B"),
+            (999_500.0, "$1.00M"),
+            (0.0, "$0.00"),
+            (-1_500_000.0, "-$1.50M"),
+        ],
+    )
+    def test_compact(self, value: float, shown: str) -> None:
+        assert format_money(value, compact=True) == shown
+
+    def test_compact_signed(self) -> None:
+        assert format_money(5_226_004.0, compact=True, signed=True) == "+$5.23M"
+        assert format_money(-999_500.0, compact=True) == "-$1.00M"
+
+    def test_an_option_price_has_its_cents(self) -> None:
+        assert format_price(12.3) == "$12.30"
+
+
+class TestCarryCost:
+    """A year's theta reads as what holding costs, or what it earns."""
+
+    def test_cost(self) -> None:
+        assert format_carry_cost(-1_200.0) == "$1,200 a year"
+
+    def test_earned(self) -> None:
+        assert format_carry_cost(1_200.0) == "$1,200 a year earned"
+
+    def test_nothing_earns_nothing(self) -> None:
+        assert format_carry_cost(0.2) == "$0 a year"
+
+
+class TestCounts:
+    """A count says what it counts; days are not sessions (#584)."""
+
+    def test_noun_agrees(self) -> None:
+        assert format_count(1, "contract") == "1 contract"
+        assert format_count(3, "contract") == "3 contracts"
+        assert format_count(-2, "contract", signed=True) == "-2 contracts"
+        assert format_count(2, "entry", plural="entries") == "2 entries"
+
+    def test_days_and_sessions(self) -> None:
+        assert format_days(42) == "42 days"
+        assert format_sessions(1) == "1 session"
         assert (
-            format_percentage(15.23, from_decimal=False, decimals=1) == "15.2%"
+            format_sessions(7, old=True, limit=5) == "7 sessions old (limit 5)"
         )
 
-    def test_format_percentage_show_sign(self) -> None:
-        """Test show_sign parameter."""
-        assert format_percentage(0.1523, show_sign=True) == "+15.23%"
-        assert format_percentage(-0.1523, show_sign=True) == "-15.23%"
 
+class TestLevelsAndRatios:
+    """Index levels, strikes and multiples carry no dollar mark."""
 
-class TestFormatPercentageForAxis:
-    """Test cases for format_percentage_for_axis function."""
+    def test_index(self) -> None:
+        assert format_index(4_000.4) == "4,000"
 
-    def test_format_percentage_for_axis(self) -> None:
-        """Test axis percentage formatter."""
-        assert format_percentage_for_axis(0.25) == "25%"
-        assert format_percentage_for_axis(0.5) == "50%"
-        assert format_percentage_for_axis(1.0) == "100%"
+    def test_strike_is_exact(self) -> None:
+        assert format_strike(4_150.0) == "4,150"
+        assert format_strike(450.5) == "450.50"
 
-
-class TestFormatNumber:
-    """Test cases for format_number function."""
-
-    def test_format_number_basic(self) -> None:
-        """Test basic number formatting."""
-        assert format_number(1234.5678) == "1,234.57"
-        assert format_number(1234.5678, decimals=4) == "1,234.5678"
-
-    def test_format_number_no_thousands_sep(self) -> None:
-        """Test number formatting without thousands separator."""
-        assert format_number(1234.5678, thousands_sep=False) == "1234.57"
-
-    def test_format_number_compact(self) -> None:
-        """Test compact number formatting."""
-        assert format_number(1234567, compact=True) == "1.23M"
-        assert format_number(12345, compact=True) == "12.35K"
-
-
-class TestFormatGreekValue:
-    """Test cases for format_greek_value function."""
-
-    def test_format_greek_delta(self) -> None:
-        """Test Greek formatting for delta."""
-        assert format_greek_value(0.5432, greek="delta") == "0.5432"
-        assert (
-            format_greek_value(15000, greek="delta", compact=True) == "15.00K"
-        )
-
-    def test_format_greek_gamma(self) -> None:
-        """Test Greek formatting for gamma."""
-        assert format_greek_value(0.000123, greek="gamma") == "0.000123"
-
-    def test_format_greek_vega(self) -> None:
-        """Test Greek formatting for vega."""
-        assert format_greek_value(123.45, greek="vega") == "123.45"
-
-
-class TestFormatSpotWithPct:
-    """Test cases for format_spot_with_pct function."""
-
-    def test_format_spot_with_pct_basic(self) -> None:
-        """Test spot price with percentage formatting."""
-        result = format_spot_with_pct(110, 100)
-        assert "$110" in result
-        assert "+10%" in result
-
-    def test_format_spot_with_pct_negative(self) -> None:
-        """Test spot price with negative percentage."""
-        result = format_spot_with_pct(90, 100)
-        assert "$90" in result
-        assert "-10%" in result
+    def test_multiple(self) -> None:
+        assert format_multiple(8.14) == "8.1\u00d7"
 
 
 class TestFormatNumberAutoPrecision:

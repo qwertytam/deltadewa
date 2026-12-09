@@ -188,7 +188,9 @@ class TestTheRow:
         assert row.action is None
 
     def test_a_beta_other_than_one_is_said_beside_the_target(self) -> None:
-        assert _row(0, beta=1.2).target.endswith("(underlying at beta 1.2)")
+        assert _row(0, beta=1.2).target.endswith(
+            "(underlying at beta 1.2 to SPX)"
+        )
 
 
 def _floor_row() -> IpsComplianceRow:

@@ -80,6 +80,11 @@ from deltadewa.analysis.repricing import (
     reprice_portfolio,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import (
+    format_date,
+    format_number,
+    format_strike,
+)
 from deltadewa.valuation import OptionValuation
 
 if TYPE_CHECKING:
@@ -328,7 +333,10 @@ def describe_expired(
     expiry: date,
 ) -> str:
     """Return one expired lot's label: ``150 PUT, expired 2026-07-06``."""
-    return f"{strike:,.0f} {option_type.value}, expired {expiry}"
+    return (
+        f"{format_strike(strike)} {option_type.value}, expired "
+        f"{format_date(expiry)}"
+    )
 
 
 # Bounded: with a fetched smile each candidate has its own float volatility,
@@ -395,7 +403,8 @@ def _solve_wing_strike(
     if _abs_put_delta_gap(lo) >= 0.0 or _abs_put_delta_gap(hi) <= 0.0:
         raise ValueError(
             f"crash skew anchor delta {anchor_delta} is not bracketed on "
-            f"[{lo:.2f}, {hi:.2f}] at this tenor/vol; cannot solve the wing",
+            f"[{format_number(lo, places=2)}, {format_number(hi, places=2)}] "
+            "at this tenor/vol; cannot solve the wing",
         )
     return float(brentq(_abs_put_delta_gap, lo, hi, xtol=0.01, maxiter=100))
 

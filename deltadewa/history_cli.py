@@ -60,7 +60,8 @@ from deltadewa.analysis.realized_carry import (
     latest_period,
 )
 from deltadewa.analysis.vocabulary import say
-from deltadewa.clock import program_now, program_trading_date
+from deltadewa.clock import describe_stamp, program_now, program_trading_date
+from deltadewa.formatters.values import format_count, format_date, format_money
 from deltadewa.history_store import HistoryCorruptError
 from deltadewa.marketdata import read_only_provider_for
 from deltadewa.portfolio.history import BookMark, MarkInput, mark_book
@@ -155,7 +156,7 @@ def take_mark(
             written=False,
             message=(
                 "no mark taken: the position history already started on "
-                f"{existing[0].mark_date}"
+                f"{format_date(existing[0].mark_date)}"
             ),
         )
     if not opening and not existing:
@@ -187,8 +188,9 @@ def take_mark(
             mark=None,
             written=False,
             message=(
-                f"no mark taken: the book is priced on {book_date}, not the "
-                f"report date {as_of}"
+                f"no mark taken: the book is priced on "
+                f"{format_date(book_date)}, not the report date "
+                f"{format_date(as_of)}"
             ),
         )
     tz = state.ips_config.program.timezone if state.ips_config else None
@@ -216,8 +218,9 @@ def take_mark(
             mark=mark,
             written=True,
             message=(
-                f"marked {len(mark.legs)} lots on {mark.mark_date} at "
-                f"{mark.hedge_value:,.2f}{started}"
+                f"marked {format_count(len(mark.legs), 'lot')} on "
+                f"{format_date(mark.mark_date)} at "
+                f"{format_money(mark.hedge_value, places=2)}{started}"
             ),
         )
     kept = next(m for m in existing if m.mark_date == mark.mark_date)
@@ -225,8 +228,8 @@ def take_mark(
         mark=kept,
         written=False,
         message=(
-            f"kept the {kept.mark_date} mark already taken at "
-            f"{kept.marked_at.isoformat()}"
+            f"kept the {format_date(kept.mark_date)} mark already taken at "
+            f"{describe_stamp(kept.marked_at)}"
         ),
     )
 
@@ -239,10 +242,14 @@ def _carry_lines(history: PositionHistory) -> list[str]:
     amounts = (
         f"{NOT_MEASURED} (a lot was unpriced at a mark)"
         if period.leaves_out_lots
-        else f"gross {period.gross:,.2f}, net {period.net:,.2f}"
+        else (
+            f"gross {format_money(period.gross, places=2)}, "
+            f"net {format_money(period.net, places=2)}"
+        )
     )
     lines = [
-        f"Latest period {period.start} to {period.end}: {amounts}"
+        f"Latest period {format_date(period.start)} to "
+        f"{format_date(period.end)}: {amounts}"
         + ("" if period.reconcilable else " — NOT reconcilable:"),
         *_reason_lines(period),
     ]
@@ -250,7 +257,8 @@ def _carry_lines(history: PositionHistory) -> list[str]:
     for earlier in periods[:-1]:
         if not earlier.reconcilable:
             lines.append(
-                f"Period {earlier.start} to {earlier.end}: NOT reconcilable:",
+                f"Period {format_date(earlier.start)} to "
+                f"{format_date(earlier.end)}: NOT reconcilable:",
             )
             lines.extend(_reason_lines(earlier))
     cost = cost_since_inception(history)
@@ -261,8 +269,8 @@ def _carry_lines(history: PositionHistory) -> list[str]:
         and not inception.reconcilable
     ):
         lines.append(
-            f"Since {inception.start}: NOT reconcilable "
-            f"({len(inception.breaks)} reason(s)).",
+            f"Since {format_date(inception.start)}: NOT reconcilable "
+            f"({format_count(len(inception.breaks), 'reason')}).",
         )
         # A reason read at the span's two ends can be no one period's.
         listed = {reason for each in periods for reason in each.breaks}
@@ -301,10 +309,11 @@ def _status_lines(
             (f"The position history has not started. Run `{_INIT_COMMAND}`."),
         ]
     lines = [
-        f"No position history before {history.history_start}.",
+        f"No position history before {format_date(history.history_start)}.",
         (
-            f"{len(history.marks)} marks, {len(history.fills)} fills, "
-            f"{len(history.edits)} book edits."
+            f"{format_count(len(history.marks), 'mark')}, "
+            f"{format_count(len(history.fills), 'fill')}, "
+            f"{format_count(len(history.edits), 'book edit')}."
         ),
     ]
     lines.extend(_carry_lines(history))
@@ -416,7 +425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if start is not None:
             print(
                 f"history_cli: the position history already started on "
-                f"{start}; it has one opening mark.",
+                f"{format_date(start)}; it has one opening mark.",
                 file=sys.stderr,
             )
             return _EXIT_REFUSED
@@ -425,10 +434,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if kept is not None and kept.marks:
             print(
-                f"history_cli: the last weekly digest counted {kept.marks} "
-                "marks, so marks.jsonl was lost, not never started. Restore "
-                "it from the offsite backup (RUNBOOK section 7); init would "
-                "start a second history from today.",
+                f"history_cli: the last weekly digest counted "
+                f"{format_count(kept.marks, 'mark')}, so marks.jsonl was lost, "
+                "not never started. Restore it from the offsite backup "
+                "(RUNBOOK section 7); init would start a second history from "
+                "today.",
                 file=sys.stderr,
             )
             return _EXIT_REFUSED

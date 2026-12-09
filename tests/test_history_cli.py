@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.history_cli import main, take_mark
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
@@ -103,7 +104,7 @@ class TestTakeMark:
         )
         assert outcome.mark is None
         assert not outcome.written
-        assert f"priced on {book_date}" in outcome.message
+        assert f"priced on {format_date(book_date)}" in outcome.message
         assert state.history is not None
         assert not state.history.exists() or not state.history.load().marks
 
@@ -140,7 +141,10 @@ class TestTakeMark:
 
         assert again.mark is None
         assert not again.written
-        assert f"already started on {first.mark.mark_date}" in again.message
+        assert (
+            f"already started on {format_date(first.mark.mark_date)}"
+            in again.message
+        )
 
 
 class TestCli:
@@ -198,7 +202,7 @@ class TestCli:
         assert _cli(tmp_path, "status") == 0
         out = capsys.readouterr().out
         start = state.history.history_start
-        assert f"No position history before {start}." in out
+        assert f"No position history before {format_date(start)}." in out
         assert "not yet measurable (one mark)" in out
         assert "Lots reconcile with the history." in out
 
@@ -279,10 +283,10 @@ class TestStatusListsEveryReasonSinceInception:
         lines = _status_lines(state)  # type: ignore[arg-type]
 
         text = "\n".join(lines)
-        assert "Latest period 2026-11-14 to 2026-11-21" in text
+        assert "Latest period 14 Nov 2026 to 21 Nov 2026" in text
         assert "NOT reconcilable" in text  # the since-inception line
-        assert "Since 2026-11-07: NOT reconcilable (1 reason(s))" in text
-        assert "Period 2026-11-07 to 2026-11-14: NOT reconcilable:" in text
+        assert "Since 7 Nov 2026: NOT reconcilable (1 reason)" in text
+        assert "Period 7 Nov 2026 to 14 Nov 2026: NOT reconcilable:" in text
         assert text.count("fees not captured") == 1
 
     def test_every_broken_period_is_listed_under_its_dates(self) -> None:
@@ -314,10 +318,11 @@ class TestStatusListsEveryReasonSinceInception:
 
         text = "\n".join(_status_lines(state))  # type: ignore[arg-type]
 
-        assert f"Period {days[0]} to {days[1]}: NOT reconcilable:" in text
-        assert f"Period {days[1]} to {days[2]}: NOT reconcilable:" in text
-        assert f"Latest period {days[2]} to {days[3]}:" in text
-        assert f"Since {days[0]}: NOT reconcilable (2 reason(s))." in text
+        d = [format_date(day) for day in days]
+        assert f"Period {d[0]} to {d[1]}: NOT reconcilable:" in text
+        assert f"Period {d[1]} to {d[2]}: NOT reconcilable:" in text
+        assert f"Latest period {d[2]} to {d[3]}:" in text
+        assert f"Since {d[0]}: NOT reconcilable (2 reasons)." in text
 
 
 class TestStatusSaysWhatTheSurfacesSay:

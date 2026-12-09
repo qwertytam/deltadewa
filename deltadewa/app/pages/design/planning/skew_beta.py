@@ -16,13 +16,14 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
+from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.skew_beta import calculate_skew_beta
-from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
+from deltadewa.formatters.values import format_money, format_pct
 
 from ..book import BOOK_VERSION_STORE
 
@@ -55,7 +56,10 @@ _NO_BAND_TEXT = (
 def _basis_label(ips_config: IpsConfig) -> str:
     """Name the basis: what was bumped, where, and what was held still."""
     wing = ips_config.convexity.skew_reference_delta * 100
-    return f"basis: +1 vol pt skew at the IPS {wing:g}Δ wing, book spot"
+    return (
+        f"basis: +1 vol pt skew at the IPS {format_band_edge(wing)}-delta "
+        "wing, book spot"
+    )
 
 
 def _skew_beta_view(beta: SkewBeta | None) -> Component:
@@ -64,11 +68,19 @@ def _skew_beta_view(beta: SkewBeta | None) -> Component:
             "No live option legs — nothing to measure.",
             className="env-verdict",
         )
-    book_text = (
-        f" ({fmt.signed_percent(beta.pct_of_protected_book, decimals=2)} "
-        "of the protected book)"
-        if beta.pct_of_protected_book is not None
-        else ""
+    book_text = ""
+    if beta.pct_of_protected_book is not None:
+        share = format_pct(
+            beta.pct_of_protected_book,
+            of="the protected book",
+            places=2,
+            signed=True,
+        )
+        book_text = f" ({share})"
+    per_point = format_money(
+        beta.dollars_per_vol_pt,
+        compact=True,
+        signed=True,
     )
     expired_text = (
         f" {beta.excluded_expired} expired leg"
@@ -79,8 +91,7 @@ def _skew_beta_view(beta: SkewBeta | None) -> Component:
     return html.Div(
         [
             html.P(
-                f"{fmt.signed_compact_currency(beta.dollars_per_vol_pt)} "
-                f"per +1 vol point of downside skew{book_text}.",
+                f"{per_point} per +1 vol point of downside skew{book_text}.",
                 className="env-verdict",
             ),
             html.P(

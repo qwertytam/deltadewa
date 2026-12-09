@@ -51,8 +51,8 @@ _COLUMNS = (
     "Leg",
     "IV",
     "From",
-    "Bid / ask (mid)",
-    "Spread",
+    "Bid / ask (mid), a share",
+    "Spread, of mid",
     "Open interest",
     "Volume",
     "Flags",
@@ -123,7 +123,7 @@ def _lot(view: object, strike: float) -> dict[str, str]:
     (found,) = [
         row
         for name, row in _rows(view).items()
-        if name.startswith(f"PUT {strike:g} ")
+        if name.startswith(f"PUT {strike:,.0f} ")
     ]
     return found
 
@@ -147,7 +147,7 @@ class TestTheLotColumns:
 
         assert row["IV"] == f"{smile(STRIKES[0]):.2%}"
         assert row["From"].startswith("Fetched, ")
-        assert "/" in row["Bid / ask (mid)"]
+        assert "/" in row["Bid / ask (mid), a share"]
         assert row["Open interest"].startswith("1,000")
         assert "you hold 1.0%" in row["Open interest"]
         assert row["Volume"] == "10"
@@ -244,13 +244,13 @@ class TestTheLiquidityGrades:
     ) -> None:
         row = _lot(_view(_state(tmp_path), policy), STRIKES[0])
 
-        assert row["Spread"].endswith(spread)
+        assert row["Spread, of mid"].endswith(spread)
         assert open_interest in row["Open interest"]
 
     def test_with_no_policy_nothing_is_graded(self, tmp_path: Path) -> None:
         row = _lot(_view(_state(tmp_path), None), STRIKES[0])
 
-        assert "(" not in row["Spread"]
+        assert "(" not in row["Spread, of mid"]
         assert "(" not in row["Open interest"]
 
     def test_what_the_feed_cannot_see_is_said(self, tmp_path: Path) -> None:
@@ -283,13 +283,13 @@ class TestAnActiveOverride:
         spot = _book_row(view, "Spot")
         assert spot[1] == "4,900.00"
         assert spot[2] == (
-            f"Override, set 0d ago; the feed says {SPOT:,.2f}; "
+            f"Override, set 0 days ago; the feed says {SPOT:,.2f}; "
             "reason given: the close is wrong"
         )
         lot = _lot(view, STRIKES[1])
         assert lot["IV"] == "40.00%"
         assert lot["From"] == (
-            f"Override, set 0d ago; the feed says {smile(STRIKES[1]):.2%}; "
+            f"Override, set 0 days ago; the feed says {smile(STRIKES[1]):.2%}; "
             "reason given: the close is wrong"
         )
         # Said in the row, so not repeated below the tables.

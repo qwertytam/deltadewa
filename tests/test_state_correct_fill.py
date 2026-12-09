@@ -370,7 +370,7 @@ class TestTheForm:
         review = ce.review_correction(entry, state)
 
         assert "shown as superseded" in review.summary
-        assert "Price per share: 50.00 → 55.00" in review.lines
+        assert "Price per share: $50.00 → $55.00" in review.lines
         assert any(line.startswith("Cash: ") for line in review.lines)
         assert review.warnings == ()
         assert _records(state) == 1

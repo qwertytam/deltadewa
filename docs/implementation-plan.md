@@ -3127,7 +3127,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 
 ## Batch 9e — the decisions
 
-**Status: 9e.3 built.** The target is #558: the quarterly operator design's
+**Status: 9e.3 and 9e.4 built.** The target is #558: the quarterly operator design's
 cold-read bar (B10). A reader with no context answers the eight questions
 without guessing. Steps: 9e.1 orient, 9e.2 this note, 9e.3–9e.6 the PRs, 9e.7
 the cold re-read on four states (feed healthy, feed down, override, after a
@@ -3170,7 +3170,21 @@ What the orient found, so it is not re-derived:
 - **9e.3** — decisions 1–3. Words only: no verdict, grade or figure moves.
   `ActionItem` kept its `what`/`why`/`how` names and gained `readings`,
   `choices` and `default`.
-- **9e.4** — decision 4, with #533 and #609.
+- **9e.4** — decision 4, with #533 and #609. **Built.** `formatters/values.py`
+  is the one module; `app/format.py` and the local duplicates are gone; the
+  digest's figure sections state their price day; `tests/test_reader_formats.py`
+  pins the rule (rules A and B strict, C a ratchet). Words and formats only: no
+  verdict, grade or figure moves. One decision the plan left open: a date with
+  no value reads "—" (`format_date(None)`), the program's word for nothing to
+  show.
+  Left on purpose, not missed: the console-only reports with no product caller
+  (`analysis/summary.py`, `OptionPortfolio.summary`, the `evaluate_hedge_triggers`
+  printers, `reporting/audit.py`) and the engine's own warning text; the
+  percent helpers in `analysis/convexity_band.py`, `carry.py` and
+  `drawdown.py`, which keep a graded reading's display precision (#493) and
+  say their unit and basis where they are used; Plotly's tick and hover
+  formats (d3 strings, no per-point formatter); and the "N lots are not
+  priced" sentences, whose plural carries a verb.
 - **9e.5** — readings that disagree: #588, #607, #589, #590, #591, #578, #581,
   #582. It also takes what 9e.3 left because a verdict would move:
   - the rally review recheck rolls strikes up above the convexity ceiling as

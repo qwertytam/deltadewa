@@ -30,17 +30,26 @@ from typing import TYPE_CHECKING, Final, TypedDict
 
 from dash import ALL, Input, NoUpdate, Output, State, ctx, dcc, html, no_update
 
-from deltadewa.analysis.convexity_band import NOT_MEASURED, ConvexityGrade
+from deltadewa.analysis.convexity_band import (
+    NOT_MEASURED,
+    ConvexityGrade,
+    unmeasured_candidate,
+)
 from deltadewa.analysis.sizing import GROSS_SIZING_NOTE
 from deltadewa.analysis.strike_ladder import build_candidate_grid
 from deltadewa.analysis.vol_source import vol_basis_note
-from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import NoticeKind, panel_notice
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.formatters.values import (
+    format_index,
+    format_money,
+    format_number,
+    format_pct,
+)
 
 from ..book import BOOK_VERSION_STORE
 
@@ -138,12 +147,16 @@ class _Column:
 # Order here is the table's column order — also what a sort_state=None
 # (unsorted) header row renders left to right.
 _COLUMNS: Final[tuple[_Column, ...]] = (
-    _Column("delta", "Delta", lambda rung: rung.target_delta),
-    _Column("maturity", "Maturity", lambda rung: rung.maturity_years),
+    _Column("delta", "Target delta", lambda rung: rung.target_delta),
+    _Column("maturity", "Maturity, years", lambda rung: rung.maturity_years),
     _Column("strike", "Strike", lambda rung: rung.metrics.strike),
     _Column("pct_otm", "%OTM", lambda rung: rung.metrics.pct_otm),
     _Column("put_delta", "Put delta", lambda rung: rung.metrics.put_delta),
-    _Column("premium", "Premium", lambda rung: rung.metrics.premium),
+    _Column(
+        "premium",
+        "Premium a contract",
+        lambda rung: rung.metrics.premium,
+    ),
     _Column(
         "crash_payoff",
         "Crash payoff",
@@ -270,6 +283,14 @@ def _parse_float_list(raw: str | None) -> list[float] | None:
     return values or None
 
 
+def _cell_name(target_delta: float, maturity_years: float) -> str:
+    """Name a grid cell by its target delta and years to maturity."""
+    return (
+        f"{format_number(target_delta, places=2)} delta, "
+        f"{format_number(maturity_years, places=2)} years"
+    )
+
+
 def _unsolvable_rung_line(rung: UnsolvableRung) -> html.P:
     """One unsolvable ladder cell, surfaced explicitly — never dropped.
 
@@ -279,8 +300,7 @@ def _unsolvable_rung_line(rung: UnsolvableRung) -> html.P:
     its own finding number in ``docs/implementation-plan.md``.
     """
     return html.P(
-        f"{rung.target_delta:.2f}Δ @ {rung.maturity_years:.2f}y — "
-        f"{rung.reason}",
+        f"{_cell_name(rung.target_delta, rung.maturity_years)} — {rung.reason}",
         className="unsolvable-note",
     )
 
@@ -288,8 +308,8 @@ def _unsolvable_rung_line(rung: UnsolvableRung) -> html.P:
 def _unmeasured_cell_line(cell: UnmeasuredCell) -> html.P:
     """One cell past the chain's last expiry: no strike, figure or verdict."""
     return html.P(
-        f"{cell.target_delta:.2f}Δ @ {cell.maturity_years:.2f}y — "
-        f"{fmt.unmeasured_candidate(cell.reason)}",
+        f"{_cell_name(cell.target_delta, cell.maturity_years)} — "
+        f"{unmeasured_candidate(cell.reason)}",
         className="unsolvable-note",
     )
 
@@ -320,16 +340,16 @@ def _ladder_rung_row(rung: GridCell) -> html.Tr:
     verdict = _budget_band_verdict(rung)
     return html.Tr(
         [
-            html.Td(f"{rung.target_delta:.2f}Δ"),
-            html.Td(f"{rung.maturity_years:.2f}y"),
-            html.Td(f"{rung.metrics.strike:,.0f}"),
-            html.Td(f"{rung.metrics.pct_otm:.1f}%"),
-            html.Td(f"{rung.metrics.put_delta:.3f}"),
-            html.Td(fmt.currency(rung.metrics.premium, decimals=2)),
+            html.Td(format_number(rung.target_delta, places=2)),
+            html.Td(format_number(rung.maturity_years, places=2)),
+            html.Td(format_index(rung.metrics.strike)),
+            html.Td(format_pct(rung.metrics.pct_otm, of=None)),
+            html.Td(format_number(rung.metrics.put_delta, places=3)),
+            html.Td(format_money(rung.metrics.premium, places=2)),
             html.Td(
-                fmt.currency(rung.metrics.per_contract_payoff, decimals=2),
+                format_money(rung.metrics.per_contract_payoff, places=2),
             ),
-            html.Td(f"{rung.contracts_needed:,}"),
+            html.Td(format_number(rung.contracts_needed)),
             # The referee's display rule: never "10.0%" beside "below band".
             html.Td(rung.achieved_convexity.display()),
             html.Td(verdict),

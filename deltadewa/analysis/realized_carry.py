@@ -53,6 +53,7 @@ from itertools import pairwise
 from math import isclose
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.formatters.values import format_count, format_date
 from deltadewa.portfolio.history import (
     TYPED_ORIGIN,
     BookMark,
@@ -133,7 +134,8 @@ class Repricing:
         """Say it as one sentence."""
         return (
             f"{self.lot}: its IV changed source from {self.was} to {self.now} "
-            f"between the {self.earlier_mark} mark and the {self.mark} mark"
+            f"between the {format_date(self.earlier_mark)} mark and the "
+            f"{format_date(self.mark)} mark"
         )
 
 
@@ -244,7 +246,8 @@ def _fill_cash_parts(fill: Fill) -> tuple[float, list[Break]]:
         Break(
             BreakKind.UNCAPTURED,
             f"{fill.kind.value} {fill.terms.describe()} on "
-            f"{fill.trade_date}: {' and '.join(missing)} not captured",
+            f"{format_date(fill.trade_date)}: "
+            f"{' and '.join(missing)} not captured",
         ),
     ]
 
@@ -296,15 +299,18 @@ def _late_fill_breaks(
             if lot != cash
         )
         named = (
-            f"{fill.kind.value} {fill.terms.describe()} dated {fill.trade_date}"
+            f"{fill.kind.value} {fill.terms.describe()} dated "
+            f"{format_date(fill.trade_date)}"
         )
         breaks.append(
             Break(
                 BreakKind.LATE_FILL,
-                f"{named} is dated after the {wrong.mark_date} mark, which "
+                f"{named} is dated after the "
+                f"{format_date(wrong.mark_date)} mark, which "
                 "already includes it"
                 if lot_there
-                else f"{named} was recorded after the {wrong.mark_date} mark "
+                else f"{named} was recorded after the "
+                f"{format_date(wrong.mark_date)} mark "
                 "was taken, so that mark does not include it",
             ),
         )
@@ -348,7 +354,8 @@ def _stale_fill_price_breaks(
                 breaks.append(
                     Break(
                         BreakKind.STALE_PRICE,
-                        f"{leg.terms.describe()}: the {mark.mark_date} mark "
+                        f"{leg.terms.describe()}: the "
+                        f"{format_date(mark.mark_date)} mark "
                         "priced it from an opening price or date since "
                         "corrected, so that mark's value is wrong",
                     ),
@@ -361,7 +368,8 @@ def _edit_breaks(edits: Iterable[BookEdit]) -> list[Break]:
     return [
         Break(
             BreakKind.BOOK_EDIT,
-            f"book edited without a fill on {edit.effective_date} "
+            f"book edited without a fill on "
+            f"{format_date(edit.effective_date)} "
             f"({edit.kind.value}): {edit.detail}",
         )
         for edit in edits
@@ -373,7 +381,8 @@ def _expired_breaks(marks: Iterable[BookMark]) -> list[Break]:
     return [
         Break(
             BreakKind.EXPIRED_UNSETTLED,
-            f"{leg.terms.describe()} was past expiry at the {mark.mark_date} "
+            f"{leg.terms.describe()} was past expiry at the "
+            f"{format_date(mark.mark_date)} "
             "mark with no settlement recorded — the model marks it at its "
             "intrinsic value at the mark's spot, not its settlement value",
         )
@@ -462,7 +471,8 @@ def _unpriced_breaks(marks: Iterable[BookMark]) -> list[Break]:
     return [
         Break(
             BreakKind.UNPRICED,
-            f"{leg.terms.describe()} not priced at the {mark.mark_date} mark, "
+            f"{leg.terms.describe()} not priced at the "
+            f"{format_date(mark.mark_date)} mark, "
             "so that mark leaves its value out",
         )
         for mark in marks
@@ -505,12 +515,14 @@ def realized_carry(
     """
     if end.mark_date <= start.mark_date:
         raise ValueError(
-            f"period end {end.mark_date} is not after start {start.mark_date}",
+            f"period end {format_date(end.mark_date)} is not after start "
+            f"{format_date(start.mark_date)}",
         )
     if start.basis is not end.basis:
         raise ValueError(
-            f"the {start.mark_date} mark is {start.basis.value} and the "
-            f"{end.mark_date} mark is {end.basis.value}; realized carry "
+            f"the {format_date(start.mark_date)} mark is "
+            f"{start.basis.value} and the {format_date(end.mark_date)} mark "
+            f"is {end.basis.value}; realized carry "
             "needs one basis at both ends",
         )
 
@@ -847,9 +859,12 @@ def hedged_return(
             before_hedge_pct=None,
             after_hedge_pct=None,
             unavailable_reason=(
-                f"the underlying holding changed between {start.mark_date} "
-                f"({start.underlying_quantity:,.0f}) and {end.mark_date} "
-                f"({end.underlying_quantity:,.0f}); its flows are not "
+                "the underlying holding changed between "
+                f"{format_date(start.mark_date)} "
+                f"({format_count(start.underlying_quantity, 'share')}) and "
+                f"{format_date(end.mark_date)} "
+                f"({format_count(end.underlying_quantity, 'share')}); its "
+                "flows are not "
                 "recorded, so a return over this period would be invented"
             ),
         )
@@ -896,8 +911,8 @@ def _compare(
         got = actual.get(lot, 0)
         if want != got:
             findings.append(
-                f"{label}: lot {lot} — the history implies {want} "
-                f"contracts, {got} are held",
+                f"{label}: lot {lot} — the history implies "
+                f"{format_count(want, 'contract')}, {got} held",
             )
     return findings
 
@@ -918,8 +933,8 @@ def _segment_findings(
         return [
             (
                 f"{label}: the book was replaced by an import on "
-                f"{replaced[0].effective_date}, so its lots cannot be "
-                "checked against the history until the next mark"
+                f"{format_date(replaced[0].effective_date)}, so its lots "
+                "cannot be checked against the history until the next mark"
             ),
         ]
     expected: dict[str, int] = defaultdict(int)
@@ -990,7 +1005,7 @@ def reconcile_book(
                 prior,
                 _events_after(history, prior.marked_at, following.marked_at),
                 {leg.position_id: leg.quantity for leg in following.legs},
-                label=f"{following.mark_date} mark",
+                label=f"{format_date(following.mark_date)} mark",
             ),
         )
     if marks:

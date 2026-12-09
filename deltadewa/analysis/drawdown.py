@@ -37,6 +37,7 @@ from deltadewa.analysis.crash_repricing import (
     hedge_value,
     underlying_pnl,
 )
+from deltadewa.formatters.values import format_pct
 
 if TYPE_CHECKING:
     from deltadewa.ips_config import IpsConfig
@@ -83,7 +84,7 @@ class CrashLossGrading:
         if self.loss_pct is None:
             return "—"
         if self.loss_pct < 0:
-            return f"none (net gain {-self.loss_pct:.1f}%)"
+            return f"none (net gain {format_pct(-self.loss_pct, of=None)})"
         return f"{display_matching(self.loss_pct, self._within)}%"
 
 

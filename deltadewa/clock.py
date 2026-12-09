@@ -33,7 +33,10 @@ the market being hedged, not a display preference.
 from __future__ import annotations
 
 from datetime import datetime as dt
+from datetime import tzinfo
 from zoneinfo import ZoneInfo
+
+from deltadewa.formatters.values import format_date
 
 __all__ = [
     "DEFAULT_PROGRAM_TIMEZONE",
@@ -114,7 +117,7 @@ def is_date_only(stamp: dt) -> bool:
     return stamp.time() == dt.min.time() and (offset is None or not offset)
 
 
-def describe_stamp(stamp: dt, tz: ZoneInfo | None = None) -> str:
+def describe_stamp(stamp: dt, tz: tzinfo | None = None) -> str:
     """Return *stamp* as a reader sees it: a date, or an instant with zone.
 
     A date-only value is its date and nothing else. A real instant is shown
@@ -128,15 +131,15 @@ def describe_stamp(stamp: dt, tz: ZoneInfo | None = None) -> str:
             :data:`DEFAULT_PROGRAM_TIMEZONE`.
 
     Returns:
-        ``"2026-08-21"`` or ``"2026-08-22 09:14 EDT"``.
+        ``"21 Aug 2026"`` or ``"22 Aug 2026, 09:14 EDT"``.
 
     """
     if is_date_only(stamp):
-        return f"{stamp:%Y-%m-%d}"
+        return format_date(stamp)
     if stamp.tzinfo is None:
-        return f"{stamp:%Y-%m-%d %H:%M}"
+        return f"{format_date(stamp)}, {stamp:%H:%M}"
     local = stamp.astimezone(tz if tz is not None else DEFAULT_PROGRAM_TIMEZONE)
-    return f"{local:%Y-%m-%d %H:%M %Z}"
+    return f"{format_date(local)}, {local:%H:%M %Z}"
 
 
 def days_between(as_of: dt, maturity: dt) -> int:

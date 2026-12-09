@@ -24,6 +24,7 @@ from deltadewa.app.pages import monitor
 from deltadewa.app.pages.design.planning import roll_plan
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.marketdata import StaticProvider
 from deltadewa.reporting.headline_numbers import build_headline_numbers
 from tests.clock_helpers import days_from_today
@@ -94,7 +95,7 @@ def test_the_countdown_is_to_the_queues_due_date(app: ProgramDashApp) -> None:
 
     assert next_roll.value.split()[0] == f"{(due - today).days:,}"
     assert next_roll.note is not None
-    assert next_roll.note.startswith(f"roll by {due}")
+    assert next_roll.note.startswith(f"roll by {format_date(due)}")
 
 
 class _Row(NamedTuple):

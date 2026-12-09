@@ -24,6 +24,7 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
+from deltadewa.formatters.values import format_pct, format_pp, format_strike
 
 from ..book import BOOK_VERSION_STORE
 from ..dials import _EXPLORATION_EMPTY_BOOK_MSG
@@ -50,16 +51,32 @@ SECTION: Final[SectionSpec] = SectionSpec(
 )
 
 
+def _iv_text(volatility: float) -> str:
+    """Say an implied volatility, held as a fraction, as a percentage."""
+    return format_pct(volatility * 100, of=None, places=2)
+
+
+def _pp_text(width: float) -> str:
+    """Say a range of implied volatility, held as a fraction, in points."""
+    return format_pp(width * 100, places=2, signed=False)
+
+
 def _volatility_profile_row(
     detail: PositionVolatilityDetail,
 ) -> html.Tr:
     """One position's volatility and its ratio to the book's average."""
-    label = f"{detail.option_type.value} {detail.strike_price:,.0f}"
+    label = f"{detail.option_type.value} {format_strike(detail.strike_price)}"
     return html.Tr(
         [
             html.Td(label),
-            html.Td(f"{detail.volatility:.2%}"),
-            html.Td(f"{detail.relative_to_avg * 100:.0f}% of avg"),
+            html.Td(_iv_text(detail.volatility)),
+            html.Td(
+                format_pct(
+                    detail.relative_to_avg * 100,
+                    of="average",
+                    places=0,
+                ),
+            ),
         ],
     )
 
@@ -77,7 +94,7 @@ def _volatility_profile_panel_view(
     held constant while it moves.
     """
     header = html.Tr(
-        [html.Th("Leg"), html.Th("Volatility"), html.Th("vs. average")],
+        [html.Th("Leg"), html.Th("IV, a year"), html.Th("vs. average")],
     )
     rows = [_volatility_profile_row(detail) for detail in profile.positions]
     return html.Div(
@@ -91,10 +108,11 @@ def _volatility_profile_panel_view(
                 className="plain-language",
             ),
             html.P(
-                f"Vega-weighted average {profile.avg_volatility:.2%}, "
-                f"range {profile.min_volatility:.2%}-"
-                f"{profile.max_volatility:.2%} "
-                f"({profile.volatility_range:.2%} wide).",
+                "Vega-weighted average IV "
+                f"{_iv_text(profile.avg_volatility)}, range "
+                f"{_iv_text(profile.min_volatility)}-"
+                f"{_iv_text(profile.max_volatility)} "
+                f"({_pp_text(profile.volatility_range)} wide).",
                 className="env-verdict",
             ),
             html.Table(

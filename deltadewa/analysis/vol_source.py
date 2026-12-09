@@ -38,6 +38,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.chain_quotes import read_contract
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.vol_quote import (
     BeyondChainError,
     ChainGapError,
@@ -341,7 +342,7 @@ def vol_basis_note(
         for origin, words in _ORIGIN_WORDS
         if counts[origin]
     ]
-    from_close = "" if session is None else f" ({session} close)"
+    from_close = "" if session is None else f" ({format_date(session)} close)"
     return (
         f"Candidates are priced from the fetched chain{from_close}: "
         + "; ".join(parts)

@@ -287,7 +287,10 @@ class TestBreaks:
         result = realized_carry(history, start=mark(D0), end=mark(D1))
         assert not result.reconcilable
         assert texts(result) == (
-            "book edited without a fill on 2026-11-14 (AMEND): AMEND in a test",
+            (
+                "book edited without a fill on 14 Nov 2026 (AMEND): "
+                "AMEND in a test"
+            ),
         )
 
     def test_uncaptured_fees_are_named_and_not_zeroed(self) -> None:
@@ -300,7 +303,7 @@ class TestBreaks:
         )
         assert result.paid == pytest.approx(10_000.0)
         assert texts(result) == (
-            "OPEN PUT 4150 2027-08-13 on 2026-11-14: fees not captured",
+            "OPEN PUT 4,150 13 Aug 2027 on 14 Nov 2026: fees not captured",
         )
 
     def test_uncaptured_price(self) -> None:
@@ -313,7 +316,7 @@ class TestBreaks:
         )
         assert texts(result) == (
             (
-                "OPEN PUT 4150 2027-08-13 on 2026-11-14: price and fees not "
+                "OPEN PUT 4,150 13 Aug 2027 on 14 Nov 2026: price and fees not "
                 "captured"
             ),
         )
@@ -345,8 +348,8 @@ class TestBreaks:
         )
         assert texts(result) == (
             (
-                "OPEN PUT 4150 2027-08-13 dated 2026-11-13 was recorded "
-                "after the 2026-11-14 mark was taken, so that mark does not "
+                "OPEN PUT 4,150 13 Aug 2027 dated 13 Nov 2026 was recorded "
+                "after the 14 Nov 2026 mark was taken, so that mark does not "
                 "include it"
             ),
         )
@@ -364,7 +367,7 @@ class TestBreaks:
         history = PositionHistory(recorded_fills=(backdated,))
         result = realized_carry(history, start=mark(D0), end=mark(D1))
         assert len(result.breaks) == 1
-        assert "2026-11-07 mark" in result.breaks[0].text
+        assert "7 Nov 2026 mark" in result.breaks[0].text
 
     def test_fill_recorded_after_both_marks_is_not_this_period(self) -> None:
         """Its cash and its lot are both outside this period."""
@@ -425,9 +428,9 @@ class TestAReDatedFill:
         second = realized_carry(history, start=mark(D1), end=mark(D2))
 
         assert len(first.breaks) == 1
-        assert "dated after the 2026-11-14 mark" in first.breaks[0].text
+        assert "dated after the 14 Nov 2026 mark" in first.breaks[0].text
         assert len(second.breaks) == 1
-        assert "2026-11-14 mark" in second.breaks[0].text
+        assert "14 Nov 2026 mark" in second.breaks[0].text
 
     def test_moved_earlier_breaks_both_periods(self) -> None:
         history = self._history(
@@ -501,7 +504,7 @@ class TestAPriceCorrectedAfterAMarkReadIt:
 
         assert len(breaks) == 1
         assert "since corrected" in breaks[0]
-        assert "2026-11-14 mark" in breaks[0]
+        assert "14 Nov 2026 mark" in breaks[0]
 
     @pytest.mark.parametrize(
         ("origin", "price", "corrected_on"),
@@ -797,8 +800,8 @@ class TestReconcileBook:
         m1 = mark(D1, (leg("a", 10, 1.0), leg("b", 5, 1.0)))
         history = PositionHistory(recorded_fills=(bought,), marks=(m0, m1))
         assert reconcile_book(history, ()) == (
-            "live book: lot a — the history implies 10 contracts, 0 are held",
-            "live book: lot b — the history implies 5 contracts, 0 are held",
+            "live book: lot a — the history implies 10 contracts, 0 held",
+            "live book: lot b — the history implies 5 contracts, 0 held",
         )
 
     def test_unrecorded_change_between_marks(self) -> None:
@@ -808,8 +811,8 @@ class TestReconcileBook:
         history = PositionHistory(marks=(m0, m1))
         findings = reconcile_book(history, ())
         assert findings[0] == (
-            "2026-11-14 mark: lot a — the history implies 10 contracts, "
-            "12 are held"
+            "14 Nov 2026 mark: lot a — the history implies 10 contracts, "
+            "12 held"
         )
 
     def test_edits_are_applied(self) -> None:
@@ -829,7 +832,7 @@ class TestReconcileBook:
             marks=(m0, mark(D1, (leg("a", 12, 1.0),))),
         )
         assert reconcile_book(history, ()) == (
-            "live book: lot a — the history implies 12 contracts, 0 are held",
+            "live book: lot a — the history implies 12 contracts, 0 held",
         )
 
     def test_replace_makes_the_segment_uncheckable(self) -> None:
@@ -842,7 +845,7 @@ class TestReconcileBook:
         assert findings == (
             (
                 "live book: the book was replaced by an import on "
-                "2026-11-14, so its lots cannot be checked against the "
+                "14 Nov 2026, so its lots cannot be checked against the "
                 "history until the next mark"
             ),
         )

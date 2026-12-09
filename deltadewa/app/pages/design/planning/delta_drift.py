@@ -17,6 +17,7 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
+from deltadewa.formatters.values import format_number, format_pct, format_strike
 
 from ..book import BOOK_VERSION_STORE
 
@@ -47,14 +48,14 @@ def _delta_drift_leg_row(leg: DeltaDriftLeg) -> html.Tr:
     """One option leg's delta today, at -5%, and the drift between them."""
     label = (
         f"{leg.position.option.option_type.value} "
-        f"{leg.position.option.strike_price:,.0f}"
+        f"{format_strike(leg.position.option.strike_price)}"
     )
     return html.Tr(
         [
             html.Td(label),
-            html.Td(f"{leg.delta_now:,.1f}"),
-            html.Td(f"{leg.delta_shocked:,.1f}"),
-            html.Td(f"{leg.drift:,.1f}"),
+            html.Td(format_number(leg.delta_now, places=1)),
+            html.Td(format_number(leg.delta_shocked, places=1)),
+            html.Td(format_number(leg.drift, places=1)),
         ],
     )
 
@@ -67,19 +68,20 @@ def _delta_drift_panel_view(drift: DeltaDrift) -> Component:
     has been crossed, but how quickly the hedge itself would start
     offsetting losses in an early-stage decline.
     """
+    shock = format_pct(drift.shock_pct, of=None, places=0)
     header = html.Tr(
         [
             html.Th("Leg"),
-            html.Th("Delta now"),
-            html.Th(f"Delta at {drift.shock_pct:.0f}%"),
-            html.Th("Drift"),
+            html.Th("Delta now, shares"),
+            html.Th(f"Delta at SPX {shock}, shares"),
+            html.Th("Drift, shares"),
         ],
     )
     return html.Div(
         [
             html.P(
                 "Hedge-only delta (options, no underlying) today vs. "
-                f"spot {drift.shock_pct:.0f}% — the handbook's own "
+                f"spot {shock} — the handbook's own "
                 "worked example, not the IPS crash scenario. This "
                 "answers how fast the hedge starts biting in an "
                 'early-stage decline — it is not the "Delta ratio '
@@ -90,9 +92,10 @@ def _delta_drift_panel_view(drift: DeltaDrift) -> Component:
                 className="plain-language",
             ),
             html.P(
-                f"Delta now {drift.delta_now:,.1f}, at "
-                f"{drift.shock_pct:.0f}% {drift.delta_shocked:,.1f} — "
-                f"drift {drift.drift:,.1f}.",
+                f"Delta now {format_number(drift.delta_now, places=1)} "
+                f"shares, at SPX {shock} "
+                f"{format_number(drift.delta_shocked, places=1)} — drift "
+                f"{format_number(drift.drift, places=1)}.",
                 className="env-verdict",
             ),
             html.Table(

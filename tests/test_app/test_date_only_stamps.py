@@ -18,6 +18,7 @@ import pytest
 from deltadewa.app.chrome import build_chrome
 from deltadewa.app.factory import create_app
 from deltadewa.clock import describe_stamp, is_date_only, program_now
+from deltadewa.formatters.values import format_date
 from deltadewa.marketdata import Observation, Source
 from tests.test_app.freshness_fixtures import GradedProvider
 from tests.test_app.test_design import _collect_text
@@ -34,10 +35,10 @@ _SUMMER = datetime(2027, 7, 15, tzinfo=UTC)
 @pytest.mark.parametrize(
     ("stamp", "shown"),
     [
-        (_WINTER, "2027-01-15"),
-        (_SUMMER, "2027-07-15"),
+        (_WINTER, "15 Jan 2027"),
+        (_SUMMER, "15 Jul 2027"),
         # A bare date from a hand-edited file reads as naive midnight.
-        (datetime(2027, 1, 15), "2027-01-15"),
+        (datetime(2027, 1, 15), "15 Jan 2027"),
     ],
     ids=["winter", "summer", "naive"],
 )
@@ -52,11 +53,11 @@ def test_a_date_stays_that_date_with_no_time(
 @pytest.mark.parametrize(
     ("stamp", "shown"),
     [
-        (datetime(2027, 1, 15, 14, 30, tzinfo=UTC), "2027-01-15 09:30 EST"),
-        (datetime(2027, 7, 15, 14, 30, tzinfo=UTC), "2027-07-15 10:30 EDT"),
+        (datetime(2027, 1, 15, 14, 30, tzinfo=UTC), "15 Jan 2027, 09:30 EST"),
+        (datetime(2027, 7, 15, 14, 30, tzinfo=UTC), "15 Jul 2027, 10:30 EDT"),
         # Midnight in New York is a time someone recorded, not a bare date.
-        (datetime(2027, 1, 15, tzinfo=_NEW_YORK), "2027-01-15 00:00 EST"),
-        (datetime(2027, 1, 15, 9, 30), "2027-01-15 09:30"),
+        (datetime(2027, 1, 15, tzinfo=_NEW_YORK), "15 Jan 2027, 00:00 EST"),
+        (datetime(2027, 1, 15, 9, 30), "15 Jan 2027, 09:30"),
     ],
     ids=["winter", "summer", "new-york-midnight", "naive-instant"],
 )
@@ -133,7 +134,7 @@ def test_the_banner_prints_the_date_health_reports_for_the_oldest_series(
     )
     banner = _collect_text(build_chrome(ledger))
 
-    wanted = f"{reported:%Y-%m-%d}"
+    wanted = format_date(reported)
     assert reported == dated.replace(day=dated.day - 1)
     assert f"Market readings as of {wanted} (" in banner
     assert "19:00" not in banner

@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Final
 from dash import dcc, html
 
 from deltadewa.clock import describe_stamp, program_now
+from deltadewa.formatters.values import format_date
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -135,9 +136,9 @@ def priced_notice(read_at: datetime) -> str:
     the refresh) reads new ones. A viewer who reloads expecting fresh prices
     must be told they will not get them, on every page that shows a price.
     """
-    local = read_at.astimezone(program_now().tzinfo)
+    read = describe_stamp(read_at, program_now().tzinfo)
     return (
-        f"Prices read at {local:%Y-%m-%d %H:%M %Z}. The app reads new prices "
+        f"Prices read at {read}. The app reads new prices "
         "only when it restarts (nightly, after the refresh); refreshing this "
         "page does not update them."
     )
@@ -146,7 +147,8 @@ def priced_notice(read_at: datetime) -> str:
 def newer_close_notice(session: date) -> str:
     """Say a newer close is cached that only a restart would price."""
     return (
-        f"A newer close ({session}) is cached; it prices after the app "
+        f"A newer close ({format_date(session)}) is cached; it prices after "
+        "the app "
         "restarts."
     )
 
@@ -164,7 +166,8 @@ def _market_stamp(ledger: ProvenanceLedger) -> str | None:
     # instant is shown in the program's timezone with the zone named
     # rather than assumed (#182).
     line = (
-        f"Market readings as of {describe_stamp(ledger.market_data_as_of)} "
+        "Market readings as of "
+        f"{describe_stamp(ledger.market_data_as_of, program_now().tzinfo)} "
         f"({ledger.market_data_quality.value}"
     )
     # #368: as_of is the *oldest* series' observation date. Naming when the
@@ -174,12 +177,12 @@ def _market_stamp(ledger: ProvenanceLedger) -> str | None:
         ledger.market_data_fetched_at is not None
         and ledger.oldest_series is not None
     ):
-        fetched_local = ledger.market_data_fetched_at.astimezone(
+        refreshed = describe_stamp(
+            ledger.market_data_fetched_at,
             program_now().tzinfo,
         )
         line += (
-            f" · refreshed {fetched_local:%Y-%m-%d %H:%M %Z} "
-            f"· oldest series: {ledger.oldest_series}"
+            f" · refreshed {refreshed} · oldest series: {ledger.oldest_series}"
         )
     return line + ")."
 

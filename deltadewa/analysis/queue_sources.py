@@ -63,6 +63,13 @@ from deltadewa.analysis.runs import (
     roll_key,
 )
 from deltadewa.constants import OptionType
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_days,
+    format_money,
+    format_pct,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -263,7 +270,7 @@ def feed_items(ledger: ProvenanceLedger) -> list[ActionItem]:
         )
     if ledger.unmeasured:
         count = len(ledger.unmeasured)
-        lots = "1 lot" if count == 1 else f"{count} lots"
+        lots = format_count(count, "lot")
         items.append(
             ActionItem(
                 key="feed:unmeasured",
@@ -336,7 +343,7 @@ def override_items(ledger: ProvenanceLedger) -> list[ActionItem]:
                 else f"Check the override on {note.label}"
             ),
             why=(
-                f"{note.sentence()} More than {note.max_age_days} days "
+                f"{note.sentence()} More than {format_days(note.max_age_days)} "
                 "have passed since it was set or a review kept it."
                 if note.due
                 else note.sentence()
@@ -426,8 +433,8 @@ def review_items(
         "No quarterly review has been recorded."
         if status.last is None
         else (
-            f"The last one was {status.last.isoformat()}; the next fell "
-            f"due {status.due:%Y-%m-%d}."
+            f"The last one was {format_date(status.last)}; the next fell "
+            f"due {format_date(status.due)}."
         )
     )
     return [
@@ -487,8 +494,8 @@ def _monetize_how(plan: MonetizationPlan | None) -> str:
         )
     return (
         "Sell into strength: the schedule asks for about "
-        f"{plan.recommended_cumulative_sell_pct:.0f}% of the long puts "
-        f"(about ${plan.value_to_harvest:,.0f})."
+        f"{format_pct(plan.recommended_cumulative_sell_pct, of=None, places=0)}"
+        f" of the long puts (about {format_money(plan.value_to_harvest)})."
     )
 
 
@@ -660,11 +667,11 @@ def _ladder_notes(
         standing = standings.get(row.metric)
         if standing is None or standing.decision is None:
             continue
-        decided = standing.decision.decided_at.date().isoformat()
+        decided = format_date(standing.decision.decided_at)
         if standing.state is BreachState.ACT_OVERDUE:
             notes.append(
                 f"You decided on {decided} to act on {row.metric} by "
-                f"{standing.decision.act_by:%Y-%m-%d}, and it is still "
+                f"{format_date(standing.decision.act_by)}, and it is still "
                 "outside its band",
             )
         elif standing.lapse is not None:
@@ -883,7 +890,7 @@ def _held_item(
         raise ValueError(msg)
     key = breach_key(row.metric)
     run = runs.get(key)
-    decided = recorded.decided_at.date().isoformat()
+    decided = format_date(recorded.decided_at)
     why = _breach_why(
         [row],
         runs,
@@ -899,9 +906,10 @@ def _held_item(
             "quarterly"
         )
         how = (
-            "Nothing to do before the review on "
-            f"{recorded.review_by.isoformat()}. Each Monday's digest checks "
-            "whether it has got worse."
+            "Nothing to do before then: this holds until "
+            f"{format_date(recorded.review_by)}, the next review's due date "
+            "plus its grace period. Each Monday's digest checks whether it "
+            "has got worse."
         )
     elif standing.state is BreachState.ACTING:
         level, by = Level.DO, recorded.act_by
@@ -1527,7 +1535,7 @@ def expiry_items(
             ActionItem(
                 key=f"expiry:{expiry.isoformat()}",
                 level=Level.DO,
-                what=f"Settle {lots} that expired {expiry.isoformat()}",
+                what=f"Settle {lots} that expired {format_date(expiry)}",
                 why=f"Still in the book past expiry: {names}.",
                 by=None,
                 since=expiry,
@@ -1611,10 +1619,10 @@ def cliff_items(
         ActionItem(
             key="cliff:runway",
             level=Level.LOOK,
-            what=f"Plan the roll before the cliff: runway {days} days",
+            what=f"Plan the roll before the cliff: runway {format_days(days)}",
             why=(
                 f"The {names}, the nearest long put, enters its high-gamma "
-                f"window on {entry.isoformat()}, where its convexity decays "
+                f"window on {format_date(entry)}, where its convexity decays "
                 "quickly."
             ),
             by=entry,

@@ -4,7 +4,7 @@
 figure out; :func:`cost_lines` words it. The ``/monitor`` headline and block,
 digest §1 and §4 all read the :class:`CostLines` this returns, so one figure
 cannot be said two ways. (§4's row for the latest period, a different span,
-prints its own amount, through the same :func:`money`.)
+prints its own amount, through the same formatter.)
 
 The figure is gross realized carry on model marks, from the opening mark to
 the latest. It reads no price today, so it carries no live-book gate: a lot
@@ -17,9 +17,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.carry import display_carry
-from deltadewa.analysis.convexity_band import NOT_MEASURED, format_band_edge
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.realized_carry import BreakKind, CostStatus
-from deltadewa.formatters.values import format_currency
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_days,
+    format_money,
+    format_pct,
+    format_sessions,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -40,7 +47,6 @@ __all__ = [
     "cost_lines",
     "grouped_reasons",
     "mark_ages",
-    "money",
     "repricing_lead",
 ]
 
@@ -113,18 +119,10 @@ class CostLines:
 def repricing_lead(count: int) -> str:
     """Introduce the list of re-pricings, wherever it is printed."""
     return (
-        f"{count} re-pricing(s) in this span: a lot priced one way at one "
-        "mark and another way at a later one, with no trade. Part of the "
-        "figure is that, not carry. It is not a break in the reconciliation:"
-    )
-
-
-def money(value: float) -> str:
-    """Print whole dollars with the sign ahead of the symbol."""
-    rounded = round(value)
-    return ("-" if rounded < 0 else "") + format_currency(
-        abs(rounded),
-        precision=0,
+        f"{format_count(count, 're-pricing')} in this span: a lot priced one "
+        "way at one mark and another way at a later one, with no trade. Part "
+        "of the figure is that, not carry. It is not a break in the "
+        "reconciliation:"
     )
 
 
@@ -150,13 +148,21 @@ def _age_sentence(
 ) -> str | None:
     if behind is None:
         # Unknown is said: it must not read as that day's close.
-        return f"The {day} mark does not record how old its prices were."
+        return (
+            f"The {format_date(day)} mark does not record how old its prices "
+            "were."
+        )
     if behind <= 0:
         return None
     if limit_sessions is not None and behind > limit_sessions:
-        return f"On {day} the book was marked on prices {behind} sessions old."
-    unit = "session" if behind == 1 else "sessions"
-    return f"The {day} mark was priced on a close {behind} {unit} old."
+        return (
+            f"On {format_date(day)} the book was marked on prices "
+            f"{format_sessions(behind, old=True)}."
+        )
+    return (
+        f"The {format_date(day)} mark was priced on a close "
+        f"{format_sessions(behind, old=True)}."
+    )
 
 
 def mark_ages(
@@ -191,24 +197,29 @@ def _old_marks_clause(
     if limit_sessions is None:
         return None
     old = [
-        f"the {day} mark was priced {behind} sessions old"
+        f"the {format_date(day)} mark was priced "
+        f"{format_sessions(behind, old=True)}"
         for day, behind in _mark_points((carry,))
         if behind is not None and behind > limit_sessions
     ]
     if not old:
         return None
-    return f"{' and '.join(old)}, past the {limit_sessions}-session limit"
+    limit = format_sessions(limit_sessions)
+    return f"{' and '.join(old)}, past the limit of {limit}"
 
 
 def _short(repricing: Repricing) -> str:
     return (
         f"{repricing.lot}, {repricing.was} to {repricing.now}, at the "
-        f"{repricing.mark} mark"
+        f"{format_date(repricing.mark)} mark"
     )
 
 
 def _annualised(percent: float | None) -> str | None:
-    return None if percent is None else f"{percent:+.2f}% annualised"
+    if percent is None:
+        return None
+    shown = format_pct(percent, of="the starting value", places=2, signed=True)
+    return f"{shown}, annualised"
 
 
 def _repricing_clause(repricings: tuple[Repricing, ...]) -> str | None:
@@ -217,19 +228,17 @@ def _repricing_clause(repricings: tuple[Repricing, ...]) -> str | None:
     if len(repricings) == 1:
         return f"includes a re-pricing: {_short(repricings[0])}"
     return (
-        f"includes {len(repricings)} re-pricings, the first: "
+        f"includes {format_count(len(repricings), 're-pricing')}, the first: "
         f"{_short(repricings[0])}"
     )
 
 
 def _since(carry: RealizedCarry, basis_since: date | None) -> str:
-    to = f"to the {carry.end} mark"
+    to = f"to the {format_date(carry.end)} mark"
+    since = f"since {format_date(carry.start)}"
     if basis_since is None:
-        return f"since {carry.start}, {to}, before monetization"
-    return (
-        f"since {carry.start}, when the marks changed basis, {to}, before "
-        "monetization"
-    )
+        return f"{since}, {to}, before monetization"
+    return f"{since}, when the marks changed basis, {to}, before monetization"
 
 
 def _inside(unpriced: tuple[date, ...]) -> str | None:
@@ -237,7 +246,7 @@ def _inside(unpriced: tuple[date, ...]) -> str | None:
     if not unpriced:
         return None
     marks = "mark" if len(unpriced) == 1 else "marks"
-    dates = ", ".join(str(day) for day in unpriced)
+    dates = ", ".join(format_date(day) for day in unpriced)
     return (
         f"a lot was unpriced at the {dates} {marks} inside the span: the "
         "figure reads the two ends, which price every lot, but the periods "
@@ -248,7 +257,7 @@ def _inside(unpriced: tuple[date, ...]) -> str | None:
 def _unmeasured_ends(cost: ProgramCost) -> str:
     """Say which end of the span left a lot unpriced."""
     dates = [
-        str(mark.mark_date)
+        format_date(mark.mark_date)
         for mark in (cost.start_mark, cost.end_mark)
         if mark is not None and mark.unpriced_legs
     ]
@@ -266,7 +275,7 @@ def _note(
     if old:
         parts.append(old)
     if carry.received_monetization:
-        parts.append(f"{money(carry.net)} after it")
+        parts.append(f"{format_money(carry.net)} after it")
     clause = _repricing_clause(cost.repricings)
     if clause:
         parts.append(clause)
@@ -275,20 +284,22 @@ def _note(
         parts.append(inside)
     if not carry.reconcilable:
         count = len(carry.breaks)
-        reasons = "reason" if count == 1 else "reasons"
-        parts.append(f"not reconciled: {count} {reasons}, see the digest")
+        parts.append(
+            f"not reconciled: {format_count(count, 'reason')}, see the digest"
+        )
     return "; ".join(parts)
 
 
 def _budget_sentence(
     cost: ProgramCost, carry: RealizedCarry, budget_pct: float
 ) -> str:
-    budget = f"{format_band_edge(budget_pct, min_places=2)}%"
-    head = f"Against the {budget} annual carry budget: "
+    budget = format_pct(budget_pct, of="notional", places=2)
+    head = f"Against the annual carry budget of {budget}: "
     if carry.days < BUDGET_PERIOD_DAYS:
         return (
-            f"{head}not graded yet. This record covers {carry.days} days and "
-            f"the budget is for a year. {_ONE_GRADE}"
+            f"{head}not graded yet. This record covers "
+            f"{format_days(carry.days)} and the budget is for a year. "
+            f"{_ONE_GRADE}"
         )
     if not carry.reconcilable:
         return (
@@ -304,18 +315,19 @@ def _budget_sentence(
     if carry.gross_annual_pct is None:
         return (
             f"{head}not graded: no positive portfolio value was recorded on "
-            f"{carry.start}, so there is no rate. {_ONE_GRADE}"
+            f"{format_date(carry.start)}, so there is no rate. {_ONE_GRADE}"
         )
     verdict = "within" if carry.gross_annual_pct <= budget_pct else "over"
     qualifier = (
-        f" It includes {len(cost.repricings)} re-pricing(s), which are not "
-        "carry."
+        f" It includes {format_count(len(cost.repricings), 're-pricing')}, "
+        "and a re-pricing is not carry."
         if cost.repricings
         else ""
     )
     return (
         f"{head}{display_carry(carry.gross_annual_pct, budget_pct)} a year of "
-        f"the portfolio's value on {carry.start}, over {carry.days} days: "
+        f"the portfolio's value on {format_date(carry.start)}, over "
+        f"{format_days(carry.days)}: "
         f"{verdict} it.{qualifier} {_ONE_GRADE}"
     )
 
@@ -353,8 +365,8 @@ def cost_lines(
     carry = cost.carry
     if cost.status is CostStatus.ONE_MARK or carry is None:
         since = (
-            f"; the marks changed basis on {cost.basis_since}, so the span "
-            "starts again there"
+            f"; the marks changed basis on {format_date(cost.basis_since)}, "
+            "so the span starts again there"
             if cost.basis_since is not None
             else ""
         )
@@ -381,8 +393,8 @@ def cost_lines(
             measured=False,
         )
     return CostLines(
-        figure=money(carry.gross),
-        net_figure=money(carry.net),
+        figure=format_money(carry.gross),
+        net_figure=format_money(carry.net),
         annualised=_annualised(carry.gross_annual_pct),
         net_annualised=_annualised(carry.net_annual_pct),
         note=_note(cost, carry, limit_sessions),

@@ -23,7 +23,7 @@ class TestTheMondayDigest:
         )
 
         assert line == (
-            "Priced on the Friday 2027-02-05 close from the pricing feed."
+            "Priced on the Friday 5 Feb 2027 close from the pricing feed."
         )
 
     def test_a_monday_holiday_says_it_priced_on_thursday_and_why(
@@ -35,8 +35,8 @@ class TestTheMondayDigest:
         )
 
         assert line == (
-            "Monday 2027-01-18 is a market holiday, so Friday 2027-01-15's "
-            "close is not yet released. Priced on the Thursday 2027-01-14 "
+            "Monday 18 Jan 2027 is a market holiday, so Friday 15 Jan 2027's "
+            "close is not yet released. Priced on the Thursday 14 Jan 2027 "
             "close from the pricing feed, the newest released."
         )
 
@@ -47,7 +47,7 @@ class TestTheMondayDigest:
         )
 
         assert line == (
-            "Priced on the Friday 2027-01-15 close from the pricing feed."
+            "Priced on the Friday 15 Jan 2027 close from the pricing feed."
         )
 
     def test_a_source_that_published_sooner_needs_no_explanation(
@@ -67,7 +67,7 @@ class TestTheMondayDigest:
             _digest_run(date(2027, 2, 7)),
         )
 
-        assert line.startswith("Sunday 2027-02-07 is a weekend day, so")
+        assert line.startswith("Sunday 7 Feb 2027 is a weekend day, so")
 
 
 class TestALateOrFailedRefresh:
@@ -79,7 +79,7 @@ class TestALateOrFailedRefresh:
         )
 
         assert line == (
-            "Priced on the Thursday 2027-02-04 close from the pricing feed. "
+            "Priced on the Thursday 4 Feb 2027 close from the pricing feed. "
             "It is 1 session behind the newest close the source had "
             "released: check the refresh log."
         )

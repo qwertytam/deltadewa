@@ -11,6 +11,7 @@ import pytest
 from deltadewa import history_cli
 from deltadewa.analysis.queue_items import ActionQueue, ItemSource
 from deltadewa.app import queue_block
+from deltadewa.formatters.values import format_date
 from tests import cold_read
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ def test_each_state_has_a_history_and_a_monday_email(
     assert {day.weekday() for day in days} == {_MONDAY}
     assert days[-1] == cold_read.LAST_MONDAY
     assert len({mark["spot"] for mark in marks}) > 2
-    assert f"**As of:** {cold_read.LAST_MONDAY}" in built.digest
+    assert f"**As of:** {format_date(cold_read.LAST_MONDAY)}" in built.digest
     assert ("PRICING FEED DOWN" in built.headline) is (name == "down")
     assert ("Override active" in built.digest) is (name == "override")
 

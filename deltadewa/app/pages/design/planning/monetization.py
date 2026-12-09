@@ -18,13 +18,13 @@ from dash import Input, Output, html
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.analysis.vocabulary import NO_WORD
-from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import verdict_stale_mark
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now
+from deltadewa.formatters.values import format_money, format_pct
 
 from ..book import BOOK_VERSION_STORE
 
@@ -49,14 +49,19 @@ SECTION: Final[SectionSpec] = SectionSpec(
 )
 
 
+def _of_puts(sell_pct: float) -> str:
+    """Say a share to sell, and what it is a share of (#584)."""
+    return format_pct(sell_pct, of="the long puts")
+
+
 def _monetization_step_row(step: MonetizationStepStatus) -> html.Tr:
     """One row of the IPS monetization schedule."""
     return html.Tr(
         [
-            html.Td(fmt.percent(step.gain_pct)),
-            html.Td(fmt.percent(step.sell_pct)),
+            html.Td(format_pct(step.gain_pct, of=None)),
+            html.Td(format_pct(step.sell_pct, of=None)),
             html.Td("triggered" if step.triggered else "not yet"),
-            html.Td(fmt.compact_currency(step.cumulative_sell_value)),
+            html.Td(format_money(step.cumulative_sell_value, compact=True)),
         ],
     )
 
@@ -79,14 +84,14 @@ def _monetization_panel_view(
         ]
     else:
         gain_text = (
-            fmt.percent(plan.current_gain_pct)
+            format_pct(plan.current_gain_pct, of="premium paid")
             if plan.current_gain_pct is not None
             else NO_WORD
         )
         header = html.Tr(
             [
-                html.Th("Gain trigger"),
-                html.Th("Sell %"),
+                html.Th("Gain trigger, on premium paid"),
+                html.Th("Sell, of the long puts"),
                 html.Th("Status"),
                 # #327: explicit about granularity, per the issue -- a
                 # marginal (this-step-alone) figure sitting next to a
@@ -106,10 +111,10 @@ def _monetization_panel_view(
             ),
             html.P(
                 "Recommended cumulative sell: "
-                f"{fmt.percent(plan.recommended_cumulative_sell_pct)} "
-                f"({fmt.compact_currency(plan.value_to_harvest)} to "
+                f"{_of_puts(plan.recommended_cumulative_sell_pct)} "
+                f"({format_money(plan.value_to_harvest, compact=True)} to "
                 "harvest) — "
-                f"{fmt.percent(plan.remaining_sell_capacity)} remaining "
+                f"{_of_puts(plan.remaining_sell_capacity)} remaining "
                 "sell capacity in the schedule.",
             ),
         ]
@@ -131,7 +136,7 @@ def _gains_answer(plan: MonetizationPlan) -> str:
     if plan.recommended_cumulative_sell_pct > 0:
         return (
             "Yes: the schedule says sell "
-            f"{fmt.percent(plan.recommended_cumulative_sell_pct)} in all."
+            f"{_of_puts(plan.recommended_cumulative_sell_pct)} in all."
         )
     return "No: no step of the schedule has been reached."
 

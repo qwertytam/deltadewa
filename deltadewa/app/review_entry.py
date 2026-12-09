@@ -27,9 +27,11 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_reading, breach_values
+from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.queue_items import ActionQueue
 from deltadewa.analysis.queue_sources import LAPSED_WORDS
 from deltadewa.analysis.vocabulary import say
+from deltadewa.formatters.values import format_date, format_days
 from deltadewa.portfolio.decisions import (
     BreachChoice,
     DecisionDraft,
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
 
     from deltadewa.analysis.breach_escalation import BreachStanding
     from deltadewa.analysis.compliance import IpsComplianceRow
+    from deltadewa.analysis.quarterly_review import ReviewStatus
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.portfolio.book_record import BookRecord
     from deltadewa.portfolio.decisions import BreachDecision
@@ -85,6 +88,7 @@ class BreachRow:
         reading: The row's figure and band, as the compliance strip says it.
         standing: Where it is on the ladder.
         row: The compliance row itself.
+        review: Where the quarterly review stands, if its record reads.
 
     """
 
@@ -92,6 +96,30 @@ class BreachRow:
     reading: str
     standing: BreachStanding
     row: IpsComplianceRow
+    review: ReviewStatus | None = None
+
+    @property
+    def holds_until(self) -> str | None:
+        """Say how long the held decision lasts, and why that day (#584)."""
+        held = self.held
+        if held is None:
+            return None
+        said = (
+            f"It holds until {format_date(held.review_by)} unless a review "
+            "renews it"
+        )
+        review = self.review
+        if (
+            review is None
+            or review.due is None
+            or review.overdue_after != held.review_by
+        ):
+            return f"{said}: a review's due date plus its grace period."
+        grace = format_days((held.review_by - review.due).days)
+        return (
+            f"{said}: the next review is due {format_date(review.due)}, and "
+            f"the grace period of {grace} follows it."
+        )
 
     @property
     def held(self) -> BreachDecision | None:
@@ -105,7 +133,7 @@ class BreachRow:
         if decision is None or self.standing.held:
             return None
         said = (
-            f"Decided {decision.decided_at.date().isoformat()}: "
+            f"Decided {format_date(decision.decided_at)}: "
             f"'{say(decision.choice)}' ({decision.reason})."
         )
         if self.standing.lapse is not None:
@@ -113,7 +141,8 @@ class BreachRow:
                 f"{said} It no longer holds: "
                 f"{LAPSED_WORDS[self.standing.lapse]}."
             )
-        return f"{said} The act-by date, {decision.act_by}, has passed."
+        act_by = format_date(decision.act_by)
+        return f"{said} The act-by date, {act_by}, has passed."
 
 
 @dataclass(frozen=True)
@@ -142,7 +171,7 @@ def _title(queue: ActionQueue) -> str:
         return "Quarterly review (the record cannot be read)"
     if status.due is None:
         return "Quarterly review (none recorded: due now)"
-    return f"Quarterly review (due {status.due.isoformat()})"
+    return f"Quarterly review (due {format_date(status.due)})"
 
 
 def _overrides(
@@ -186,6 +215,7 @@ def _breaches(queue: ActionQueue) -> tuple[BreachRow, ...]:
             reading=breach_values(breach_reading(rows[standing.metric])),
             standing=standing,
             row=rows[standing.metric],
+            review=queue.review,
         )
         for standing in queue.breaches
         if standing.needs_decision or standing.held or standing.metric in asked
@@ -221,12 +251,14 @@ def build_review_view(
     confirmed = (
         "never confirmed"
         if dividend.confirmed_at is None
-        else f"confirmed {dividend.confirmed_at.date().isoformat()}"
+        else f"confirmed {format_date(dividend.confirmed_at)}"
     )
     return ReviewView(
         title=_title(queue),
         dividend_pct=pct,
-        dividend_words=f"Your dividend yield is {pct}%, {confirmed}.",
+        dividend_words=(
+            f"Your dividend yield is {pct}% of the index a year, {confirmed}."
+        ),
         overrides=_overrides(record, queue),
         breaches=_breaches(queue),
     )
@@ -251,7 +283,7 @@ def _dividend(raw: object, view: ReviewView, current: float) -> float:
     if not math.isfinite(pct) or not 0 <= pct < _MAX_DIVIDEND_PCT:
         raise ReviewEntryError(
             f"The dividend yield must be from 0 to under "
-            f"{_MAX_DIVIDEND_PCT:g} percent.",
+            f"{format_band_edge(_MAX_DIVIDEND_PCT)} percent.",
         )
     return pct / 100.0
 
@@ -319,7 +351,7 @@ def _draft(
         band=(row.floor, row.ceiling),
         reading=row.reading,
     )
-    by = "" if act_by is None else f" by {act_by.isoformat()}"
+    by = "" if act_by is None else f" by {format_date(act_by)}"
     verb = "Keep" if chosen == KEEP else "Record"
     return draft, (
         f"{breach.metric}: {verb.lower()} '{say(choice)}'{by}. "
@@ -358,7 +390,7 @@ def parse_review(
         if dividend == current_yield
         else (
             f"Dividend yield: change {view.dividend_pct}% to "
-            f"{dividend * 100:g}%, and reprice the book."
+            f"{format_band_edge(dividend * 100)}%, and reprice the book."
         ),
     ]
     choices: Mapping[str, Any] = raw.get("overrides") or {}

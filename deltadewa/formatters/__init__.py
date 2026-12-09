@@ -1,7 +1,7 @@
 """Formatting utilities for the DeltaDewa options dashboard.
 
 This package provides consistent styling and formatting functions for:
-- Scalar value formatting (currency, percentages, numbers, Greeks)
+- Reader-facing dates and figures (``values.py``, the one place, #594)
 - DataFrame display formatting and styling
 
 The HTML badge/metric builders (``html.py``) and the matplotlib gradient
@@ -13,7 +13,7 @@ charts in #312.
 
 Re-exports have been removed — import from submodules directly, for example:
 
-    from deltadewa.formatters.values import format_currency
+    from deltadewa.formatters.values import format_money
     from deltadewa.formatters.dataframes import format_risk_metrics_dataframe
 
 This file intentionally contains no re-exported symbols.

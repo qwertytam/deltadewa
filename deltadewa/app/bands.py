@@ -9,18 +9,18 @@ values that already exist on ``ScenarioResult``/``RollStatusRecord``.
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import Final
 
 from dash import html
 
+from deltadewa.formatters.values import format_number
+
 _DOMAIN_PAD_FRACTION = 0.25
 #: Closer than this (percent of the track) the two edge labels would collide.
 _EDGE_LABEL_MIN_GAP_PCT: Final = 20.0
-
-
-def _default_fmt(value: float) -> str:
-    """Format a label when the caller doesn't supply its own units."""
-    return f"{value:.1f}"
+#: A band bar's labels where the caller states no unit of its own.
+_ONE_PLACE: Final = partial(format_number, places=1)
 
 
 def _edge_labels(
@@ -59,7 +59,7 @@ def band_bar(
     value: float,
     low: float,
     high: float,
-    fmt: Callable[[float], str] = _default_fmt,
+    fmt: Callable[[float], str] = _ONE_PLACE,
     within: bool | None = None,
     value_text: str | None = None,
 ) -> html.Div:
@@ -82,8 +82,8 @@ def band_bar(
         high: The upper bound of the good zone.
         fmt: Formats each label in the caller's own units
             — a percentage panel passes
-            :func:`deltadewa.app.format.percent`, a dollar panel
-            :func:`deltadewa.app.format.currency`. Defaults to one
+            ``format_pct``, a dollar panel
+            ``format_money``. Defaults to one
             decimal place, unitless.
         within: The caller's own verdict on whether *value* is in the zone.
             ``None`` (carry, vega, dollar bars) means the bar compares the

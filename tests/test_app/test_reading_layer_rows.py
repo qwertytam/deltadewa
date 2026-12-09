@@ -18,9 +18,9 @@ from deltadewa.app.factory import create_app
 from deltadewa.app.pages import design, monitor
 from deltadewa.app.pages.design.planning import roll_status as status_panel
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_ordinal
 from deltadewa.marketdata import StaticProvider
 from deltadewa.reporting.weekly_report import _roll_leg_rows
-from deltadewa.visualization.distribution_charts_plotly import format_ordinal
 from tests.clock_helpers import days_from_today
 from tests.state_helpers import FlatFeedState
 
