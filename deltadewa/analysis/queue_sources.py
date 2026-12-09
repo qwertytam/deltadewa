@@ -792,7 +792,7 @@ def _accept_choice() -> Choice:
     )
 
 
-def _group_item(
+def _group_item(  # pylint: disable=too-many-arguments  # one keyword each, all read from the one verdict
     direction: HedgeDirection,
     rows: Sequence[IpsComplianceRow],
     *,
