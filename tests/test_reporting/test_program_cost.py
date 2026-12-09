@@ -179,7 +179,9 @@ class TestTheNote:
 
         assert lines.figure == "$2,000"
         assert lines.note == (
-            "since 7 Nov 2026, to the 14 Nov 2026 mark, before monetization"
+            "since 7 Nov 2026, to the 14 Nov 2026 weekly mark: the hedge's "
+            "value lost between weekly marks, with any trades recorded, "
+            "before monetization (protection sold for cash)"
         )
 
     def test_monetization_is_said_net_beside_it(self) -> None:
@@ -263,7 +265,7 @@ class TestTheGauge:
         lines = _lines(self._span(364))
 
         assert lines.budget is not None
-        assert "not graded yet" in lines.budget
+        assert "Not graded yet" in lines.budget
         assert "364 days" in lines.budget
 
     def test_the_year_itself_is_graded(self) -> None:

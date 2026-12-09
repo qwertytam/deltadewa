@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 from werkzeug.serving import make_server
 
+from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.app.factory import create_app
 from tests.feed_fixtures import make_provider
 from tests.review_helpers import review_state
@@ -133,4 +134,51 @@ class TestTheReview:
         assert page.locator("#review-confirm-row").is_hidden()
         assert state.history is not None
         assert not state.history.decisions_path.exists()
+        assert failures == []
+
+    def test_the_form_says_what_each_way_of_leaving_a_breach_does(
+        self,
+        page: Page,
+        served: tuple[str, ProgramState],
+        failures: list[str],
+    ) -> None:
+        url, _state = served
+        page.goto(f"{url}/design", timeout=_LOAD_MS)
+        page.locator(f"{_FORM} > summary").click()
+
+        text = page.inner_text(_FORM)
+
+        assert "Keep renews the decision already recorded" in text
+        assert "Decide later records nothing" in text
+        assert failures == []
+
+    def test_clearing_an_override_says_the_feed_prices_the_book_again(
+        self,
+        page: Page,
+        served: tuple[str, ProgramState],
+        failures: list[str],
+    ) -> None:
+        url, state = served
+        state.set_input_override(
+            OverrideKind.SPOT,
+            4000.0,
+            confirm=True,
+            reason="the close is wrong",
+        )
+        page.goto(f"{url}/design", timeout=_LOAD_MS)
+        page.locator(f"{_FORM} > summary").click()
+        page.wait_for_selector(f"{_FORM}[open]")
+        for clear in page.locator(
+            f"{_FORM} input[type=radio][value=clear]",
+        ).all():
+            clear.check()
+        _accept_everything(page)
+        page.click("#review-check")
+        page.wait_for_selector("#review-confirm-row:not([hidden])")
+
+        page.click("#review-confirm")
+
+        page.wait_for_selector(
+            "text=Override cleared: the book is priced on the feed again.",
+        )
         assert failures == []

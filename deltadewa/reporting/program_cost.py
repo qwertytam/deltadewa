@@ -234,11 +234,15 @@ def _repricing_clause(repricings: tuple[Repricing, ...]) -> str | None:
 
 
 def _since(carry: RealizedCarry, basis_since: date | None) -> str:
-    to = f"to the {format_date(carry.end)} mark"
+    to = f"to the {format_date(carry.end)} weekly mark"
     since = f"since {format_date(carry.start)}"
+    gloss = (
+        "the hedge's value lost between weekly marks, with any trades "
+        "recorded, before monetization (protection sold for cash)"
+    )
     if basis_since is None:
-        return f"{since}, {to}, before monetization"
-    return f"{since}, when the marks changed basis, {to}, before monetization"
+        return f"{since}, {to}: {gloss}"
+    return f"{since}, when the marks changed basis, {to}: {gloss}"
 
 
 def _inside(unpriced: tuple[date, ...]) -> str | None:
@@ -297,9 +301,9 @@ def _budget_sentence(
     head = f"Against the annual carry budget of {budget}: "
     if carry.days < BUDGET_PERIOD_DAYS:
         return (
-            f"{head}not graded yet. This record covers "
-            f"{format_days(carry.days)} and the budget is for a year. "
-            f"{_ONE_GRADE}"
+            f"Not graded yet: against the annual carry budget of {budget}, "
+            f"this record covers {format_days(carry.days)} and the budget is "
+            f"for a year. {_ONE_GRADE}"
         )
     if not carry.reconcilable:
         return (

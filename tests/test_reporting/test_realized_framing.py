@@ -560,8 +560,8 @@ class TestTheGaugeBeforeAndAfterAYear:
     def test_a_few_weeks_are_not_read_against_an_annual_budget(self) -> None:
         _, notes = _section_notes(_two_marks())
 
-        (gauge,) = [n for n in notes if n.startswith("Against the")]
-        assert "not graded yet" in gauge
+        (gauge,) = [n for n in notes if n.startswith("Not graded yet")]
+        assert "not graded yet" not in gauge
         assert "7 days" in gauge
         assert "the budget's one grade" in gauge
 
