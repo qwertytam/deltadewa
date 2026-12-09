@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, get_args, get_type_hints
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE
@@ -1379,7 +1379,12 @@ def _parse_pricing_feed(config: dict[str, Any]) -> IpsPricingFeed:
     )
 
 
-#: Keys feed-only removed or renamed (9c.3). A file that still carries one is
+_THETA_BANDS_RETIRED: Final = (
+    "retired in 5.0.0: annual theta is checked once, against the carry "
+    "budget; delete the key (python -m deltadewa.upgrade_to_5 does)"
+)
+
+#: Keys removed or renamed (9c.3, 5.0.0). A file that still carries one is
 #: refused by name, so a key that reads as policy cannot be silently ignored.
 REMOVED_KEYS: Final[dict[str, str]] = {
     "pricing_inputs": (
@@ -1402,6 +1407,8 @@ REMOVED_KEYS: Final[dict[str, str]] = {
         "renamed market_environment.index_spot_divergence_warn_pct: it now "
         "compares the index close with the chain's spot, on /health only"
     ),
+    "triggers.theta_cost_excellent_pct": _THETA_BANDS_RETIRED,
+    "triggers.theta_cost_acceptable_pct": _THETA_BANDS_RETIRED,
 }
 
 
@@ -1418,8 +1425,8 @@ def _refuse_removed_keys(config: dict[str, Any]) -> None:
         return
     lines = "; ".join(f"{key} ({REMOVED_KEYS[key]})" for key in found)
     raise IpsConfigError(
-        f"ips.yaml carries keys feed-only pricing removed: {lines}. See "
-        "docs/RUNBOOK.md §9, the 3.0.0 migration step.",
+        f"ips.yaml carries keys that have been removed: {lines}. See "
+        "docs/RUNBOOK.md §9.",
     )
 
 
@@ -1675,6 +1682,38 @@ def _flatten_keys(mapping: dict[str, Any], prefix: str = "") -> set[str]:
     return keys
 
 
+def _dataclass_of(hint: object) -> type | None:
+    """Return the dataclass a section's type names, through ``| None``."""
+    if isinstance(hint, type) and dataclasses.is_dataclass(hint):
+        return hint
+    for arg in get_args(hint):
+        found = _dataclass_of(arg)
+        if found is not None:
+            return found
+    return None
+
+
+def _loader_keys() -> frozenset[str]:
+    """Every ``section`` and ``section.key`` the loader reads (#543).
+
+    Taken from :class:`IpsConfig`'s own sections and their fields, so a key
+    the loader applies is recognised whether or not the example file carries
+    it uncommented. Optional sections (``liquidity``, ``strike_ladder``) show
+    their keys in the example only as comments; this is what stops ``--check``
+    calling a key set there "silently ignored".
+    """
+    keys: set[str] = set()
+    for section, hint in get_type_hints(IpsConfig).items():
+        keys.add(section)
+        section_type = _dataclass_of(hint)
+        if section_type is not None:
+            keys.update(
+                f"{section}.{field.name}"
+                for field in dataclasses.fields(section_type)
+            )
+    return frozenset(keys)
+
+
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     """Parse CLI arguments for ``python -m deltadewa.ips_config``."""
     parser = argparse.ArgumentParser(
@@ -1788,7 +1827,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if _EXAMPLE_IPS_PATH.exists():
         file_keys = _flatten_keys(_load_raw_mapping(path))
         example_keys = _flatten_keys(_load_raw_mapping(_EXAMPLE_IPS_PATH))
-        unrecognised = sorted(file_keys - example_keys)
+        unrecognised = sorted(file_keys - example_keys - _loader_keys())
         missing_optional = sorted(example_keys - file_keys)
         warnings.extend(
             f"'{key}' is not a key this loader (or "

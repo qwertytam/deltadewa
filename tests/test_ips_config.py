@@ -13,6 +13,7 @@ from deltadewa.constants import ExerciseStyle
 from deltadewa.ips_config import (
     REMOVED_KEYS,
     IpsConfigError,
+    _loader_keys,
     load_ips_config,
     main,
 )
@@ -1287,11 +1288,13 @@ _REMOVED_SAMPLES: dict[str, object] = {
     "pricing_feed.max_quote_age_sessions": 3,
     "liquidity.observation_max_age_days": 30,
     "market_environment.spot_divergence_warn_pct": 2.0,
+    "triggers.theta_cost_excellent_pct": 1.0,
+    "triggers.theta_cost_acceptable_pct": 1.5,
 }
 
 
 class TestRemovedKeysAreRefused:
-    """A 2.x key fails the load by name: it never reads as policy quietly."""
+    """A removed key fails the load by name, never reading as policy."""
 
     def test_every_removed_key_has_a_sample(self) -> None:
         assert set(_REMOVED_SAMPLES) == set(REMOVED_KEYS)
@@ -1603,6 +1606,72 @@ class TestCheckCli:
         exit_code = main(["--check", "--strict", str(path)])
 
         assert exit_code == 2
+
+    def test_a_key_the_loader_reads_is_not_called_ignored(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#543: ``liquidity.open_interest_min`` is a comment in the example.
+
+        The loader reads it and applies it, so ``--check --strict`` must
+        pass a file that sets it, with no warning.
+        """
+        config = {
+            **deepcopy(_VALID_CONFIG),
+            "liquidity": {"spread_warn_pct": 10.0, "open_interest_min": 100},
+        }
+        path = _write_yaml(tmp_path, config)
+
+        exit_code = main(["--check", "--strict", str(path)])
+
+        assert exit_code == 0
+        assert "warnings:" not in capsys.readouterr().out
+        assert load_ips_config(path).liquidity is not None
+        assert load_ips_config(path).liquidity.open_interest_min == 100  # type: ignore[union-attr]
+
+    def test_a_key_nothing_reads_still_warns(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """#543: recognising what the loader reads does not silence the rest."""
+        config = {
+            **deepcopy(_VALID_CONFIG),
+            "liquidity": {
+                "spread_warn_pct": 10.0,
+                "open_interest_maximum": 100,
+            },
+        }
+        path = _write_yaml(tmp_path, config)
+
+        exit_code = main(["--check", "--strict", str(path)])
+
+        assert exit_code == 2
+        assert "liquidity.open_interest_maximum" in capsys.readouterr().out
+
+    def test_every_key_the_example_carries_is_one_the_loader_reads(
+        self,
+    ) -> None:
+        """The loader's own key list covers the example, so the two agree.
+
+        Without this the list could drift behind the file it stands beside.
+        A section the example carries as a list (``strike_ladder.rungs``)
+        is a leaf, as ``--check`` treats it.
+        """
+        example = yaml.safe_load(EXAMPLE_IPS_YAML.read_text(encoding="utf-8"))
+
+        known = _loader_keys()
+        unread = [
+            f"{section}.{key}"
+            for section, body in example.items()
+            if isinstance(body, dict)
+            for key in body
+            if f"{section}.{key}" not in known
+        ]
+
+        assert not unread
+        assert set(example) <= known
 
     def test_the_shipped_example_has_no_warnings_under_strict(self) -> None:
         """The template every operator's real file starts from must
