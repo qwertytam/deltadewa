@@ -351,7 +351,7 @@ def _ladder_rung_row(rung: GridCell) -> html.Tr:
             ),
             html.Td(format_number(rung.contracts_needed)),
             # The referee's display rule: never "10.0%" beside "below band".
-            html.Td(rung.achieved_convexity.display()),
+            html.Td(rung.achieved_convexity.display(of=None)),
             html.Td(verdict),
             html.Td(
                 html.Button(

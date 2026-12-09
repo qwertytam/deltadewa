@@ -585,6 +585,7 @@ def _cost_panel(
                             value_text=display_carry(
                                 result.carry.carry_pct_of_notional,
                                 budget_pct,
+                                of=None,
                             ),
                         ),
                     ]
@@ -618,7 +619,11 @@ def _carry_figure(result: ScenarioResult, budget_pct: float) -> str:
     if carry.earns:
         earned = format_pct(carry.earned_pct_of_notional, of=None, places=2)
         return f"earns {earned}"
-    return display_carry(carry.carry_pct_of_notional, budget_pct)
+    return display_carry(
+        carry.carry_pct_of_notional,
+        budget_pct,
+        of=None,
+    )
 
 
 def _headline_sentence(
@@ -716,7 +721,7 @@ def _decision_row(
                     high=record.convexity_target_max_pct,
                     fmt=partial(format_pct, of=None),
                     within=record.convexity_target_met,
-                    value_text=record.convexity.display(),
+                    value_text=record.convexity.display(of=None),
                 ),
             ],
             className="decision-band",

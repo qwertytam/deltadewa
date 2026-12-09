@@ -18,13 +18,14 @@ from typing import TYPE_CHECKING, Final, Literal
 from deltadewa import constants as const
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.convexity_band import (
+    CONVEXITY_BASIS,
     COULD_NOT_BE_MEASURED,
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
     ConvexityGrade,
     ConvexityGrading,
-    display_matching,
     grade_convexity,
+    matching_places,
 )
 from deltadewa.analysis.crash_repricing import (
     CrashShock,
@@ -35,9 +36,10 @@ from deltadewa.analysis.crash_repricing import (
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
-    format_band_edge,
     format_date,
     format_days,
+    format_pct,
+    format_pct_band,
 )
 from deltadewa.portfolio.vol_quote import (
     BeyondChainError,
@@ -359,7 +361,7 @@ def time_trigger_phrase(
     This says which side of the window the leg is on and where both edges
     are:
 
-    - ROLL: ``inside the 180-day roll window``
+    - ROLL: ``inside the roll window (opens at 180 days)``
     - REVIEW: ``approaching the roll window (opens at 180 days; review
       starts at 270 days)``
     - HOLD: ``not near the roll window (opens at 180 days; review starts at
@@ -382,13 +384,10 @@ def time_trigger_phrase(
 
     """
     review_days = _review_days(roll_window_days, review_buffer)
-    window = format_band_edge(roll_window_days)
-    edges = (
-        f"(opens at {window} days; review starts at "
-        f"{format_band_edge(review_days)} days)"
-    )
+    window = format_days(roll_window_days)
+    edges = f"(opens at {window}; review starts at {format_days(review_days)})"
     if verdict is RollVerdict.ROLL:
-        rule = f"inside the {window}-day roll window"
+        rule = f"inside the roll window (opens at {window})"
     elif verdict is RollVerdict.REVIEW:
         rule = f"approaching the roll window {edges}"
     else:
@@ -492,8 +491,8 @@ def _convexity_trigger_verdict(convexity: ConvexityGrading) -> TriggerReason:
             unmeasured=True,
         )
     reason = (
-        f"{convexity.display()} of book crash convexity against "
-        f"{convexity.band_display(sep='-')} band"
+        f"{convexity.display(of=CONVEXITY_BASIS)} crash convexity against "
+        f"{convexity.band_display(of=None, sep='-')} band"
     )
     if convexity.grade is ConvexityGrade.BELOW:
         return TriggerReason(RollVerdict.ROLL, reason=reason)
@@ -560,7 +559,8 @@ def _convexity_recheck(convexity: ConvexityGrading) -> str:
     never-a-bare-verdict convention every other reason in this module
     follows. The answer is the referee's grade, not a second comparison.
     """
-    band = f"{convexity.band_display(sep='-')} IPS target band"
+    band = f"{convexity.band_display(of=None, sep='-')} IPS target band"
+    shown = convexity.display(of=CONVEXITY_BASIS)
     if convexity.grade is ConvexityGrade.UNMEASURED:
         # The outcome is said here, once, because every surface already
         # renders this sentence: the band's condition could not be checked,
@@ -574,7 +574,7 @@ def _convexity_recheck(convexity: ConvexityGrading) -> str:
         )
     if convexity.grade is ConvexityGrade.WITHIN:
         return (
-            f"Recomputed: crash convexity {convexity.display()} is"
+            f"Recomputed: crash convexity {shown} is"
             f" still inside the {band}, so the protection target is met."
         )
     if convexity.grade is ConvexityGrade.ABOVE:
@@ -583,16 +583,26 @@ def _convexity_recheck(convexity: ConvexityGrading) -> str:
         # for no roll; the excess is a compliance breach, which the action
         # queue asks about (5.0.0).
         return (
-            f"Recomputed: crash convexity {convexity.display()} is above"
+            f"Recomputed: crash convexity {shown} is above"
             f" the {band}, so the target is not short: this band asks a roll"
             " up only below its floor. Being over the band is a compliance"
             " breach, which the action queue asks about."
         )
     return (
-        f"Recomputed: crash convexity {convexity.display()} is"
+        f"Recomputed: crash convexity {shown} is"
         f" below the {band}, so the target is no longer met — roll"
         " strikes up."
     )
+
+
+def _edge_pct(edge: float) -> str:
+    """Return a policy edge as a percentage, with every decimal it has."""
+    return format_pct(edge, of=None, places=None)
+
+
+def _edge_band(low: float, high: float) -> str:
+    """Return a band of policy edges, hyphenated as the panel quotes it."""
+    return format_pct_band(low, high, of=None, sep="-")
 
 
 def _rally_trigger_verdict(
@@ -664,18 +674,27 @@ def _rally_trigger_verdict(
         triggers.rally_action_pct,
         triggers.rally_urgent_pct,
     )
-    shown = display_matching(
+    shown = format_pct(
         rally_pct,
-        lambda value: sum(value >= edge for edge in edges),
+        of=None,
+        places=matching_places(
+            rally_pct,
+            lambda value: sum(value >= edge for edge in edges),
+        ),
         signed=True,
     )
-    reading = f"{shown}% rally since entry"
+    reading = f"{shown} rally since entry"
+    review, action, urgent = (
+        triggers.rally_review_pct,
+        triggers.rally_action_pct,
+        triggers.rally_urgent_pct,
+    )
     if rally_pct >= triggers.rally_urgent_pct:
         return TriggerReason(
             RollVerdict.ROLL,
             reason=(
                 f"{reading} — urgent band "
-                f"({format_band_edge(triggers.rally_urgent_pct)}% and over):"
+                f"({_edge_pct(triggers.rally_urgent_pct)} and over):"
                 " original strikes may provide negligible protection; close"
                 " and re-establish"
             ),
@@ -685,8 +704,8 @@ def _rally_trigger_verdict(
             RollVerdict.ROLL,
             reason=(
                 f"{reading} — action band "
-                f"({format_band_edge(triggers.rally_action_pct)}-"
-                f"{format_band_edge(triggers.rally_urgent_pct)}%): strikes "
+                f"({_edge_band(triggers.rally_action_pct, urgent)}"
+                "): strikes "
                 "likely too deep OTM; roll the ladder closer to spot"
             ),
         )
@@ -695,8 +714,8 @@ def _rally_trigger_verdict(
             RollVerdict.REVIEW,
             reason=(
                 f"{reading} — review band "
-                f"({format_band_edge(triggers.rally_review_pct)}-"
-                f"{format_band_edge(triggers.rally_action_pct)}%): roll "
+                f"({_edge_band(triggers.rally_review_pct, action)}"
+                "): roll "
                 "strikes up if the convexity target is no longer met."
                 f" {_convexity_recheck(convexity)}"
             ),
@@ -706,8 +725,8 @@ def _rally_trigger_verdict(
             RollVerdict.MONITOR,
             reason=(
                 f"{reading} — monitor band "
-                f"({format_band_edge(triggers.rally_monitor_pct)}-"
-                f"{format_band_edge(triggers.rally_review_pct)}%): recompute "
+                f"({_edge_band(triggers.rally_monitor_pct, review)}"
+                "): recompute "
                 "crash convexity at current spot"
             ),
         )
@@ -715,7 +734,7 @@ def _rally_trigger_verdict(
         RollVerdict.HOLD,
         reason=(
             f"{reading} — below the "
-            f"{format_band_edge(triggers.rally_monitor_pct)}% monitor band"
+            f"{_edge_pct(triggers.rally_monitor_pct)} monitor band"
         ),
     )
 

@@ -19,14 +19,14 @@ from tests.ips_sections import hedge_thresholds
 
 class TestCarryAgainstItsBudget:
     def test_a_hair_over_does_not_print_as_the_budget(self) -> None:
-        assert display_carry(1.5004, 1.5) == "1.5004%"
+        assert display_carry(1.5004, 1.5, of=None) == "1.5004%"
 
     def test_at_the_budget_is_met_and_prints_so(self) -> None:
-        assert display_carry(1.5, 1.5) == "1.50%"
+        assert display_carry(1.5, 1.5, of=None) == "1.50%"
 
     def test_a_hair_under_may_print_equal(self) -> None:
         """Equal to the ceiling is inside it, so rounding up is harmless."""
-        assert display_carry(1.4999, 1.5) == "1.50%"
+        assert display_carry(1.4999, 1.5, of=None) == "1.50%"
 
 
 class TestARallyAgainstItsBands:

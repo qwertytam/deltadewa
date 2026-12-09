@@ -57,8 +57,10 @@ from typing import TYPE_CHECKING, Final
 
 from deltadewa.formatters.values import (
     EDGE_MAX_PLACES,
-    format_band_edge,
+    edge_places,
     format_number,
+    format_pct,
+    format_pct_band,
 )
 
 if TYPE_CHECKING:
@@ -73,6 +75,9 @@ _DEPTH_PLACES: Final[int] = 4
 
 _UNMEASURED_TEXT: Final[str] = "—"
 """What a surface prints for a reading it could not take (an em dash)."""
+
+#: What a crash-convexity percentage is a share of, where a sentence says.
+CONVEXITY_BASIS: Final[str] = "book"
 
 NOT_MEASURED: Final[str] = "not measured"
 """The short status phrase every surface uses for an UNMEASURED reading."""
@@ -119,13 +124,14 @@ def with_ips_depth(
 
 
 def format_depth(depth_pct: float, *, signed: bool = False) -> str:
-    """Format a crash depth for a label: ``-25``, ``-22.5``, ``+10``.
+    """Format a crash depth for a label: ``-25%``, ``-22.5%``, ``+10%``.
 
-    Six significant figures, so a depth is never rounded to a whole number
+    Every decimal the depth has, so it is never rounded to a whole number
     (``:.0f`` printed -22.5 as "-22"), and the same text in every surface's
     label so a depth cannot read differently beside the grade it belongs to.
+    A depth is a move of the index, said once by the label ("shock").
     """
-    return f"{depth_pct:+g}" if signed else f"{depth_pct:g}"
+    return format_pct(depth_pct, of=None, places=None, signed=signed)
 
 
 class ConvexityGrade(StrEnum):
@@ -229,6 +235,8 @@ def display_graded(
     min_pct: float,
     max_pct: float,
     grade: ConvexityGrade,
+    *,
+    of: str | None,
 ) -> str:
     """Return a graded reading as a reader should see it, matching its grade.
 
@@ -244,6 +252,8 @@ def display_graded(
         grade: The grade of *value_pct* against that band, from
             :func:`classify_band` (or the referee, which also refuses a
             reading taken at the wrong depth).
+        of: What the percentage is of, or ``None`` where the sentence or the
+            column header already says (as :func:`format_pct`).
 
     Returns:
         For example ``"10.2%"``, ``"9.96%"``, ``"<10.00%"``, or an em dash
@@ -253,16 +263,25 @@ def display_graded(
     if value_pct is None or grade is ConvexityGrade.UNMEASURED:
         return _UNMEASURED_TEXT
     for places in (1, 2):
-        text = f"{value_pct:.{places}f}"
-        if classify_band(float(text), min_pct, max_pct) is grade:
-            return f"{text}%"
+        if classify_band(round(value_pct, places), min_pct, max_pct) is grade:
+            return format_pct(value_pct, of=of, places=places)
     if grade is ConvexityGrade.BELOW:
-        return f"<{format_band_edge(min_pct, min_places=2)}%"
+        edge = format_pct(
+            min_pct,
+            of=of,
+            places=edge_places(min_pct, min_places=2),
+        )
+        return f"<{edge}"
     if grade is ConvexityGrade.ABOVE:
-        return f">{format_band_edge(max_pct, min_places=2)}%"
+        edge = format_pct(
+            max_pct,
+            of=of,
+            places=edge_places(max_pct, min_places=2),
+        )
+        return f">{edge}"
     # WITHIN yet outside the band at two places: only a band edge with more
     # than two decimals can do that. Show the reading in full.
-    return f"{value_pct:.4f}%"
+    return format_pct(value_pct, of=of, places=EDGE_MAX_PLACES)
 
 
 @dataclass(frozen=True)
@@ -290,11 +309,15 @@ class ConvexityGrading:
         """Derived from :attr:`grade`; ``None`` when unmeasured."""
         return self.grade.meets
 
-    def display(self) -> str:
+    def display(self, *, of: str | None) -> str:
         """Return the reading as a reader should see it, matching its grade.
 
         See the module docstring for the rule, and :func:`display_graded`,
         which implements it for every band.
+
+        Args:
+            of: What the percentage is of (:data:`CONVEXITY_BASIS`), or
+                ``None`` where the sentence or the column header says.
 
         Returns:
             For example ``"10.2%"``, ``"9.96%"``, ``"<10.00%"``, or an em
@@ -306,25 +329,23 @@ class ConvexityGrading:
             self.min_pct,
             self.max_pct,
             self.grade,
+            of=of,
         )
 
-    def band_display(self, *, sep: str = "\u2013") -> str:
+    def band_display(self, *, of: str | None, sep: str = "\u2013") -> str:
         """Return the band as text, without rounding an edge away.
 
-        ``{:g}`` prints ``10.0`` as ``10`` and keeps ``10.5``: a ``:.0f``
-        would have shown a 10.5% floor as "10".
+        A 10.5% floor reads "10.5", never "10" (:func:`format_pct_band`).
 
         Args:
+            of: What the band is a percentage of, or ``None``.
             sep: Between the edges. An en dash by default.
 
         Returns:
             For example ``"10-20%"`` with a hyphen separator.
 
         """
-        return (
-            f"{format_band_edge(self.min_pct)}{sep}"
-            f"{format_band_edge(self.max_pct)}%"
-        )
+        return format_pct_band(self.min_pct, self.max_pct, of=of, sep=sep)
 
 
 def grade_convexity(

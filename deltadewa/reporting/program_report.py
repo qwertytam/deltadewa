@@ -29,6 +29,7 @@ from deltadewa.analysis.compliance import (
     IpsComplianceSection,
 )
 from deltadewa.analysis.convexity_band import (
+    CONVEXITY_BASIS,
     COULD_NOT_BE_MEASURED,
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
@@ -46,6 +47,7 @@ from deltadewa.analysis.decision_matrix import (
     decision_matrix,
     entry_timing_tree,
 )
+from deltadewa.analysis.drawdown import CRASH_LOSS_BASIS
 from deltadewa.analysis.history_health import HistoryCondition
 from deltadewa.analysis.market_environment import describe_skew_percentile
 from deltadewa.analysis.priced_book import lots_not_priced
@@ -63,6 +65,7 @@ from deltadewa.analysis.realized_carry import (
 from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.formatters.values import (
+    edge_places,
     format_band_edge,
     format_carry_cost,
     format_count,
@@ -73,6 +76,7 @@ from deltadewa.formatters.values import (
     format_multiple,
     format_number,
     format_pct,
+    format_pct_band,
 )
 from deltadewa.marketdata.chain import is_trading_day
 from deltadewa.marketdata.releases import (
@@ -124,6 +128,8 @@ _RATIO_DISAMBIGUATION_URL: Final[str] = (
 #: ``crash_charts_plotly``) "net" means ``hedge_gain + underlying_loss``. The
 #: Ratio Disambiguation page exists to keep those two apart. Both renderers
 #: read this one constant, and a test pins it against the figure's definition.
+#: What the vega sufficiency band is a percentage of.
+VEGA_BASIS: Final[str] = "total portfolio value per +10 vol pts"
 CONVEXITY_ROW_LABEL: Final[str] = "Crash convexity (hedge gain % of book)"
 
 #: Section 7's title and what it covers (9c.4, #483). The verdict is the
@@ -634,7 +640,7 @@ class VegaSection:
             self.ceiling_pct,
         )
 
-    def display(self) -> str:
+    def display(self, *, of: str | None) -> str:
         """Return the reading as a reader should see it, matching its grade.
 
         The convexity display rule, by the same implementation
@@ -649,19 +655,25 @@ class VegaSection:
             self.floor_pct,
             self.ceiling_pct,
             self.grade,
+            of=of,
         )
 
-    def band_display(self, *, sep: str = "\u2013") -> str:
+    def band_display(self, *, of: str | None, sep: str = "\u2013") -> str:
         """Return the band as text, without rounding an edge away.
 
         Args:
+            of: What the band is a percentage of (:data:`VEGA_BASIS`), or
+                ``None``.
             sep: Between the edges. An en dash by default, as the compliance
                 table prints it; ``/design``'s vega panel keeps its hyphen.
 
         """
-        return (
-            f"{format_band_edge(self.floor_pct, min_places=1)}%{sep}"
-            f"{format_band_edge(self.ceiling_pct, min_places=1)}%"
+        return format_pct_band(
+            self.floor_pct,
+            self.ceiling_pct,
+            of=of,
+            min_places=1,
+            sep=sep,
         )
 
 
@@ -1253,12 +1265,14 @@ def build_ips_compliance(
             else display_carry(
                 cost.carry_pct_of_notional,
                 cost.budget_annual_pct,
+                of=None,
             )
         )
     else:
         carry_actual = display_carry(
             cost.carry_pct_of_notional,
             cost.budget_annual_pct,
+            of=None,
         )
         carry_action = (
             None
@@ -1294,10 +1308,10 @@ def build_ips_compliance(
     p = protection
     grading = p.convexity
     if grading is not None:
-        target_str = f"{_band_text(grading)} of book"
+        target_str = _band_text(grading, of=CONVEXITY_BASIS)
         # The referee's display rule: one decimal, more only when rounding
         # would put the figure on the wrong side of the band from its grade.
-        actual_str = grading.display()
+        actual_str = grading.display(of=None)
         passes = grading.meets
         action: str | None = None
         direction: HedgeDirection | None = None
@@ -1326,8 +1340,7 @@ def build_ips_compliance(
         rows.append(
             IpsComplianceRow(
                 metric=(
-                    "Crash convexity "
-                    f"({format_depth(grading.shock_pct)}% shock)"
+                    f"Crash convexity ({format_depth(grading.shock_pct)} shock)"
                 ),
                 target=target_str,
                 actual=actual_str,
@@ -1380,9 +1393,13 @@ def _crash_loss_row(grading: CrashLossGrading) -> IpsComplianceRow:
     breach is a loss *over* a ceiling that asks the hedge to *add*, so the
     row says its edge itself (``beyond``).
     """
-    metric = f"Net loss ({format_depth(grading.shock_pct)}% shock)"
-    ceiling = format_band_edge(grading.tolerance_pct)
-    target = f"≤ {ceiling}% of book"
+    metric = f"Net loss ({format_depth(grading.shock_pct)} shock)"
+    ceiling = format_pct(
+        grading.tolerance_pct,
+        of=CRASH_LOSS_BASIS,
+        places=None,
+    )
+    target = f"≤ {ceiling}"
     if not math.isclose(grading.portfolio_beta, 1.0):
         beta = format_band_edge(grading.portfolio_beta)
         target += f" (underlying at beta {beta} to SPX)"
@@ -1403,7 +1420,7 @@ def _crash_loss_row(grading: CrashLossGrading) -> IpsComplianceRow:
     return IpsComplianceRow(
         metric=metric,
         target=target,
-        actual=grading.display(),
+        actual=grading.display(of=None),
         passes=passes,
         action=action,
         direction=HedgeDirection.ADD if breached else None,
@@ -1442,7 +1459,7 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
     # The en dash matches the convexity row's own target string above,
     # built the same way and read on the same table, and an edge is never
     # rounded away: a 1.45 floor is "1.45%", not "1.4%" or "1.5%" (#469).
-    target = f"{vega.band_display()} of total portfolio value per +10 vol pts"
+    target = vega.band_display(of=VEGA_BASIS)
     if vega.sufficiency_pct is None:
         return IpsComplianceRow(
             metric="Vega sufficiency",
@@ -1480,7 +1497,7 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
         target=target,
         # The referee's display rule, as the convexity row beside it uses:
         # the printed figure never contradicts the grade (#469).
-        actual=vega.display(),
+        actual=vega.display(of=None),
         passes=passes,
         action=action,
         direction=direction,
@@ -1502,11 +1519,13 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
 # ── Formatting helpers (module-private) ───────────────────────────────────
 
 
-def _band_text(grading: ConvexityGrading) -> str:
+def _band_text(grading: ConvexityGrading, *, of: str | None) -> str:
     """Return the band as the reports print it, edges never rounded away."""
-    return (
-        f"{format_band_edge(grading.min_pct, min_places=1)}%\u2013"
-        f"{format_band_edge(grading.max_pct, min_places=1)}%"
+    return format_pct_band(
+        grading.min_pct,
+        grading.max_pct,
+        of=of,
+        min_places=1,
     )
 
 
@@ -1518,19 +1537,27 @@ def _convexity_text(protection: ProtectionSection) -> str:
     """
     if protection.convexity is None:
         return "—"
-    return protection.convexity.display()
+    return protection.convexity.display(of=None)
 
 
 def _carry_text(cost: CostSection) -> str:
     """Section 1's carry, printed as the budget test judges it (#493)."""
     if cost.within_budget is None and not cost.unpriced_lots:
         return NOT_MEASURED
-    return display_carry(cost.carry_pct_of_notional, cost.budget_annual_pct)
+    return display_carry(
+        cost.carry_pct_of_notional,
+        cost.budget_annual_pct,
+        of=None,
+    )
 
 
 def _budget_text(cost: CostSection) -> str:
     """Section 1's budget, never rounded away."""
-    return f"{format_band_edge(cost.budget_annual_pct, min_places=2)}%"
+    return format_pct(
+        cost.budget_annual_pct,
+        of=None,
+        places=edge_places(cost.budget_annual_pct, min_places=2),
+    )
 
 
 _REALIZED_VS_THETA_NOTE: Final = (
@@ -2363,12 +2390,14 @@ def render_markdown(report: ProgramReport) -> str:
         else "—"
     )
     crash_label = (
-        f"{format_depth(p.ips_crash_pct)}% shock"
+        f"{format_depth(p.ips_crash_pct)} shock"
         if p.ips_crash_pct is not None
         else f"{NO_WORD} (no IPS scenario)"
     )
     target_band = (
-        f"{_band_text(p.convexity)} of book" if p.convexity is not None else "—"
+        _band_text(p.convexity, of=CONVEXITY_BASIS)
+        if p.convexity is not None
+        else "—"
     )
     lines += [
         "## 2. Protection",
@@ -2627,12 +2656,14 @@ def render_html_body(report: ProgramReport) -> str:
         else "&mdash;"
     )
     crash_label_html = (
-        f"{format_depth(p.ips_crash_pct)}% shock"
+        f"{format_depth(p.ips_crash_pct)} shock"
         if p.ips_crash_pct is not None
         else f"{NO_WORD} (no IPS scenario)"
     )
     target_band_html = (
-        f"{_band_text(p.convexity).replace(chr(0x2013), '&ndash;')} of book"
+        _band_text(p.convexity, of=CONVEXITY_BASIS).replace(
+            chr(0x2013), "&ndash;"
+        )
         if p.convexity is not None
         else "&mdash;"
     )

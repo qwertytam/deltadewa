@@ -928,7 +928,7 @@ class TestTheCandidateGridNamesWhatFails:
         row = grid._ladder_rung_row(cell)
         texts = [str(td.children) for td in row.children if td.children]
 
-        assert cell.achieved_convexity.display() in texts
+        assert cell.achieved_convexity.display(of=None) in texts
 
 
 class TestTheDesignVerdictReadsTheSameConvexity:

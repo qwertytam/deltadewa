@@ -79,10 +79,11 @@ def vega_sufficiency_block(
         [
             html.H4("Vega sufficiency"),
             html.P(
-                f"The book as it stands moves {section.display()} of total "
+                "The book as it stands moves "
+                f"{section.display(of=None)} of total "
                 "portfolio value (options plus underlying) per +10 vol "
                 f"points, against an IPS band of "
-                f"{section.band_display(sep='-')} "
+                f"{section.band_display(of=None, sep='-')} "
                 f"({verdict}). "
                 "This describes the current book, not the ladder above.",
                 className="plain-language",
@@ -93,7 +94,7 @@ def vega_sufficiency_block(
                 high=section.ceiling_pct,
                 fmt=partial(format_pct, of=None),
                 within=section.meets_target,
-                value_text=section.display(),
+                value_text=section.display(of=None),
             ),
         ],
         id="vega-sufficiency",

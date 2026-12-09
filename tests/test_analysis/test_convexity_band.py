@@ -169,7 +169,7 @@ class TestDisplayRule:
         ],
     )
     def test_display(self, value: float | None, shown: str) -> None:
-        assert _grade(value).display() == shown
+        assert _grade(value).display(of=None) == shown
 
     def test_a_within_reading_that_rounds_out_of_band_gains_a_place(
         self,
@@ -177,7 +177,7 @@ class TestDisplayRule:
         ips = _ips(target_min_pct=10.04)
         grading = _grade(10.04, ips=ips)
         assert grading.grade is ConvexityGrade.WITHIN
-        assert grading.display() == "10.04%"
+        assert grading.display(of=None) == "10.04%"
 
     @pytest.mark.parametrize(
         "value",
@@ -192,7 +192,7 @@ class TestDisplayRule:
     ) -> None:
         """Whatever is printed, reading it back gives the grade beside it."""
         grading = _grade(value)
-        shown = grading.display()
+        shown = grading.display(of=None)
         number = float(re.sub(r"[<>%]", "", shown))
         if shown.startswith("<"):
             assert grading.grade is ConvexityGrade.BELOW
@@ -207,14 +207,16 @@ class TestDisplayRule:
 
 class TestBandDisplay:
     def test_whole_edges_print_without_decimals(self) -> None:
-        assert _grade(15.0).band_display(sep="-") == "10-20%"
+        assert _grade(15.0).band_display(of=None, sep="-") == "10-20%"
 
     def test_a_fractional_edge_is_not_rounded_away(self) -> None:
         ips = _ips(target_min_pct=10.5)
-        assert _grade(15.0, ips=ips).band_display(sep="-") == "10.5-20%"
+        assert (
+            _grade(15.0, ips=ips).band_display(of=None, sep="-") == "10.5-20%"
+        )
 
     def test_default_separator_is_an_en_dash(self) -> None:
-        assert _grade(15.0).band_display() == "10\u201320%"
+        assert _grade(15.0).band_display(of=None) == "10\u201320%"
 
 
 class TestOneComparisonSite:
@@ -297,12 +299,15 @@ class TestBandEdgesAreNeverRoundedAway:
         grading = _grade(9.9955, ips=ips)
 
         assert grading.grade is ConvexityGrade.BELOW
-        assert grading.display() == "<9.996%"
+        assert grading.display(of=None) == "<9.996%"
 
     def test_band_display_keeps_a_fractional_edge(self) -> None:
         ips = _ips(target_min_pct=10.04, target_max_pct=20.5)
 
-        assert _grade(15.0, ips=ips).band_display(sep="-") == "10.04-20.5%"
+        assert (
+            _grade(15.0, ips=ips).band_display(of=None, sep="-")
+            == "10.04-20.5%"
+        )
 
 
 class TestEveryConvexityBandBarTakesTheGrade:

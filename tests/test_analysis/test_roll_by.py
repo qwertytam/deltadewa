@@ -344,7 +344,7 @@ class TestWhatDoesNotMove:
         assert record.action is RollAction.ROLL_NOW
         assert record.driver == "time"
         assert record.window_opens is None
-        assert "inside the 180-day roll window" in record.rationale
+        assert "inside the roll window (opens at 180 days)" in record.rationale
 
     def test_the_day_before_the_window_is_still_a_date(
         self,
@@ -639,7 +639,7 @@ class TestAnUnmeasuredBandGivesARallyReviewNoAction:
 
         assert record.action is RollAction.ROLL_NOW
         assert record.driver == "time"
-        assert "inside the 180-day roll window" in record.rationale
+        assert "inside the roll window (opens at 180 days)" in record.rationale
         assert "adds no roll action" in record.rationale
 
     def test_a_buffer_zone_roll_by_still_names_its_date(

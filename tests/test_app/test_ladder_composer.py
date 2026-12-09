@@ -543,7 +543,7 @@ class TestDepthTableAgreesWithTheScorecard:
             ips_row.combined_pct_of_book,
             ips.convexity,
             at_shock_pct=ips_row.shock_pct,
-        ).display()
+        ).display(of=None)
         assert convexity_row.actual == rendered
         assert rendered in _text(panel)
 

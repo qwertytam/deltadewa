@@ -138,7 +138,7 @@ class TestAShortfallQueuesNoLeg:
 
         (item,) = _roll_items(records)
         assert item.what.startswith("No standalone roll for short PUT")
-        assert "inside the 180-day roll window" in item.why
+        assert "inside the roll window (opens at 180 days)" in item.why
         assert "band" not in item.why
 
     def test_a_spreads_short_leg_folds_into_its_item(

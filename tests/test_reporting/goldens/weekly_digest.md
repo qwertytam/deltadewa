@@ -88,7 +88,7 @@ _Priced on the 4 Aug 2026 close._
 | IPS crash scenario | -25% shock |
 | Payoff-vs-premium multiple at crash (long puts only) | 8.5× |
 | Crash convexity (hedge gain % of book) | 19.0% |
-| IPS convexity target | 15.0%–25.0% of book |
+| IPS convexity target | 15.0–25.0% of book |
 | Status | ✓ PASS |
 
 > The payoff-vs-premium multiple is crash payoff per dollar of premium paid. It is not the offset ratio (payoff per dollar of underlying loss offset) shown on `/monitor`. See the handbook's [Ratio Disambiguation](https://qwertytam.github.io/deltadewa-handbook/0.1/part-6/ratio-disambiguation/) page.

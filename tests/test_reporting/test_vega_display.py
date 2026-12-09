@@ -88,7 +88,7 @@ class TestTheEdgesAreGradedAndDisplayed:
 
         assert section.grade is grade, name
         assert section.meets_target is (grade is _WITHIN), name
-        assert section.display() == shown, name
+        assert section.display(of=None) == shown, name
 
     @pytest.mark.parametrize(
         ("name", "value", "grade", "shown"), _EDGE_GRID, ids=_IDS
@@ -157,7 +157,7 @@ class TestNoFigureContradictsItsGrade:
         offenders = []
         for value in self._readings():
             section = _section(value)
-            shown = section.display()
+            shown = section.display(of=None)
             if shown[0] in "<>":
                 # A strict sign says the figure is past the edge, and which
                 # side: it cannot contradict a grade it names.
@@ -180,7 +180,7 @@ class TestNoFigureContradictsItsGrade:
                 shock_pct=-25.0,
                 grade=classify_band(value, _FLOOR, _CEILING),
             )
-            assert section.display() == grading.display()
+            assert section.display(of=None) == grading.display(of=None)
 
 
 class TestTheBandEdgesAreNotRoundedAway:
@@ -190,21 +190,21 @@ class TestTheBandEdgesAreNotRoundedAway:
         row = _vega_compliance_row(_section(2.0, band))
 
         assert row.target == (
-            f"1.45%{_EN_DASH}4.0% of total portfolio value per +10 vol pts"
+            f"1.45{_EN_DASH}4.0% of total portfolio value per +10 vol pts"
         )
 
     def test_the_shipped_band_reads_as_before(self) -> None:
         row = _vega_compliance_row(_section(2.0))
 
         assert row.target == (
-            f"1.5%{_EN_DASH}4.0% of total portfolio value per +10 vol pts"
+            f"1.5{_EN_DASH}4.0% of total portfolio value per +10 vol pts"
         )
 
     def test_an_unmeasured_reading_is_still_an_em_dash(self) -> None:
         section = _section(None)
 
         assert section.grade is ConvexityGrade.UNMEASURED
-        assert section.display() == "—"
+        assert section.display(of=None) == "—"
         assert _vega_compliance_row(section).actual == "—"
 
 
@@ -250,4 +250,6 @@ class TestNoSurfaceRoundsAVegaReadingByHand:
         assert _hand_rounded_vega(ast.parse(source)) == [1]
 
     def test_the_guard_leaves_the_shared_display_alone(self) -> None:
-        assert _hand_rounded_vega(ast.parse('f"{section.display()}"')) == []
+        assert (
+            _hand_rounded_vega(ast.parse('f"{section.display(of=None)}"')) == []
+        )

@@ -1286,8 +1286,10 @@ class TestConvexityRowLabelMatchesItsFigure:
             hedge_only,
             convexity,
             at_shock_pct=at,
-        ).display()
-        net_text = grade_convexity(net, convexity, at_shock_pct=at).display()
+        ).display(of=None)
+        net_text = grade_convexity(net, convexity, at_shock_pct=at).display(
+            of=None
+        )
         # The two candidates are a whole equity loss apart, so a test that
         # matched either by accident could not pass for the other.
         assert hedge_text != net_text
@@ -1390,7 +1392,7 @@ class TestABandEdgeWithMoreThanOneDecimalIsNotRoundedAway:
             if r.metric.startswith("Crash convexity")
         )
 
-        assert row.target == "10.04%\u201330.0% of book"
+        assert row.target == "10.04\u201330.0% of book"
         assert row.passes is False
         # 10.0 sits under the 10.04 floor, and is printed as it is.
         assert row.actual == "10.0%"
@@ -1398,7 +1400,7 @@ class TestABandEdgeWithMoreThanOneDecimalIsNotRoundedAway:
     def test_the_protection_table_prints_the_exact_band(self) -> None:
         report = self._report()
 
-        assert "| IPS convexity target | 10.04%\u201330.0% of book |" in (
+        assert "| IPS convexity target | 10.04\u201330.0% of book |" in (
             render_markdown(report)
         )
-        assert "10.04%&ndash;30.0% of book" in render_html_body(report)
+        assert "10.04&ndash;30.0% of book" in render_html_body(report)

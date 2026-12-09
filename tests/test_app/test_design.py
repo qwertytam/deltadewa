@@ -3060,7 +3060,7 @@ class TestVegaSufficiency:
         text = _collect_text(self._panel(app))
 
         assert (
-            f"{ips_config.vega.sufficiency_min_pct:.1f}%-"
+            f"{ips_config.vega.sufficiency_min_pct:.1f}-"
             f"{ips_config.vega.sufficiency_max_pct:.1f}%"
         ) in text
 

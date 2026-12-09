@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeVar
 from deltadewa import constants as const
 from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY
 from deltadewa.analysis.convexity_band import (
+    CONVEXITY_BASIS,
     COULD_NOT_BE_MEASURED,
     ConvexityGrade,
     display_matching,
@@ -79,10 +80,12 @@ from deltadewa.analysis.runs import roll_key
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
+    edge_places,
     format_band_edge,
     format_count,
     format_date,
     format_index,
+    format_pct,
     format_pp,
 )
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
@@ -738,8 +741,9 @@ def _delay_rationale(
         " since entry, so it is gaining gamma;"
         f" {months} months to expiry is still outside the"
         f" {format_band_edge(window)}-month roll window;"
-        f" and crash convexity {record.convexity.display()} is inside the"
-        f" {record.convexity.band_display(sep='-')} IPS target band."
+        " and crash convexity"
+        f" {record.convexity.display(of=CONVEXITY_BASIS)} is inside the"
+        f" {record.convexity.band_display(of=None, sep='-')} IPS target band."
         " Revisit when any of the three stops holding."
     )
 
@@ -1402,9 +1406,14 @@ def _resolve_convexity(record: RollStatusRecord) -> _Resolution | None:
 
 def _shortfall(record: RollStatusRecord) -> str:
     """Say the book's convexity reading is under its floor."""
-    floor = format_band_edge(record.convexity_target_min_pct, min_places=1)
+    floor = format_pct(
+        record.convexity_target_min_pct,
+        of=None,
+        places=edge_places(record.convexity_target_min_pct, min_places=1),
+    )
     return (
-        f"Convexity {record.convexity.display()} below target minimum {floor}%"
+        f"Convexity {record.convexity.display(of=CONVEXITY_BASIS)} below "
+        f"target minimum {floor}"
     )
 
 

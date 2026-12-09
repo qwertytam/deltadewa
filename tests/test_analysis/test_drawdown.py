@@ -148,14 +148,14 @@ class TestTheFigure:
         grading = CrashLossGrading(loss, 15.0, -25.0, 1.0)
 
         assert grading.meets is meets
-        assert grading.display() == shown
+        assert grading.display(of=None) == shown
 
     def test_no_underlying_is_unmeasured(self) -> None:
         grading = grade_crash_loss(_book(shares=0.0), _ips())
 
         assert grading.loss_pct is None
         assert grading.meets is None
-        assert grading.display() == "—"
+        assert grading.display(of=None) == "—"
 
 
 def _row(contracts: int, **policy: float) -> IpsComplianceRow:

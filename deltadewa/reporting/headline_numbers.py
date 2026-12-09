@@ -141,7 +141,7 @@ def _hedge_gain(
     result = _scenario(state, ips_config)
     return (
         format_money(result.hedge_gain, signed=True),
-        f"at a {format_depth(result.spot_pct, signed=True)}% SPX shock",
+        f"at a {format_depth(result.spot_pct, signed=True)} SPX shock",
     )
 
 
