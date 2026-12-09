@@ -201,9 +201,12 @@ def build_scenario(
     # at portfolio.underlying_quantity, so both percentages normalize by this
     # same book_notional, and the spot and vol dials at the IPS crash, so
     # hedge_gain is the figure the strip grades. #442 pins it at the anchor.
+    # The ratio is payoff per dollar *spent*: a book that earns theta spends
+    # nothing, so its carry is zero and the ratio is unmeasured, never an
+    # ATTRACTIVE grade for a hedge with no cost to divide by (#588).
     efficiency = hedge_efficiency(
         crash_payoff=hedge_gain,
-        annual_carry=theta_annual,
+        annual_carry=max(-theta_annual, 0.0),
         band_min_ratio=ips_config.convexity.efficiency_min_ratio,
         band_max_ratio=ips_config.convexity.efficiency_max_ratio,
     )

@@ -514,8 +514,10 @@ class ReturnFramingSection:
     different question, not the return itself.
 
     Attributes:
-        carry_drag_annual_pct: Annual carry cost as % of book notional
-            (equal to ``CostSection.carry_pct_of_notional``).
+        carry_drag_annual_pct: Annual carry cost as % of notional (equal to
+            ``CostSection.carry_pct_of_notional``); ``None`` when the book
+            holds no underlying to set it against, and zero for a book
+            that earns theta.
         weekly_carry_cost: This period's carry (theta) cost in dollars,
             integrated over ``elapsed_days``. ``None`` outside the weekly
             digest.
@@ -543,7 +545,7 @@ class ReturnFramingSection:
 
     """
 
-    carry_drag_annual_pct: float
+    carry_drag_annual_pct: float | None
     weekly_carry_cost: float | None = None
     elapsed_days: int | None = None
     cumulative_carry_cost: float | None = None
@@ -811,7 +813,11 @@ def build_program_report(  # pylint: disable=too-many-arguments
         vega=vega,
         market_context=market_context,
         return_framing=ReturnFramingSection(
-            carry_drag_annual_pct=cost.carry_pct_of_notional,
+            carry_drag_annual_pct=(
+                None
+                if cost.within_budget is None and not cost.unpriced_lots
+                else cost.carry_pct_of_notional
+            ),
             unpriced_lots=cost.unpriced_lots,
         ),
         monetization=_monetization_section(
@@ -1231,7 +1237,7 @@ def build_ips_compliance(
         carry_action = None
         earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
         carry_actual = (
-            f"earns {earned}"
+            f"earns {earned} a year, spends nothing"
             if cost.earned_pct_of_notional > 0
             else display_carry(
                 cost.carry_pct_of_notional,
@@ -1256,7 +1262,7 @@ def build_ips_compliance(
     rows: list[IpsComplianceRow] = [
         IpsComplianceRow(
             metric="Annual carry cost",
-            target=f"≤ {budget}",
+            target=f"≤ {budget} a year",
             actual=carry_actual,
             passes=cost.within_budget,
             action=carry_action,
@@ -2192,11 +2198,15 @@ def _weekly_rows_if_known(
 
 
 def _drag_text(rf: ReturnFramingSection) -> str:
+    if rf.carry_drag_annual_pct is None:
+        return NOT_MEASURED
     drag = format_pct(
         rf.carry_drag_annual_pct,
-        of="book notional",
+        of="notional",
         places=2,
     )
+    if rf.carry_drag_annual_pct == 0:
+        return f"{drag} a year"
     return f"\u2212{drag} a year"
 
 
@@ -2315,12 +2325,12 @@ def render_markdown(report: ProgramReport) -> str:
         "| Metric | Value |",
         "|--------|-------|",
         (
-            "| Annual theta (carry cost) | "
+            "| Annual carry (net theta) | "
             f"{_whole_book(theta, c.unpriced_lots)}"
             " |"
         ),
         (
-            "| Carry as % of book notional | "
+            "| Carry cost as % of notional a year | "
             f"{_whole_book(_carry_text(c), c.unpriced_lots)}"
             " |"
         ),
@@ -2700,7 +2710,7 @@ def render_html_body(report: ProgramReport) -> str:
 <p class="note">{escape(_priced_on(mc))}</p>
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
-<tr><td>Annual theta (carry cost)</td>\
+<tr><td>Annual carry (net theta)</td>\
 <td>{
         escape(
             _whole_book(
@@ -2708,7 +2718,7 @@ def render_html_body(report: ProgramReport) -> str:
             )
         )
     }</td></tr>
-<tr><td>Carry as % of book notional</td>\
+<tr><td>Carry cost as % of notional a year</td>\
 <td>{escape(_whole_book(_carry_text(c), c.unpriced_lots))}</td></tr>
 <tr><td>IPS budget</td>\
 <td>&le;&#160;{escape(_budget_text(c))}</td></tr>

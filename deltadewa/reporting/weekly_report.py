@@ -647,8 +647,10 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         carry_since = as_of - timedelta(days=elapsed_days)
         prior_cumulative = 0.0
 
+    # Only a cost is consumed: a week that earned theta spent nothing, and
+    # must not be added to the running total as if it had (#588).
     weekly_carry_cost = (
-        abs(report.cost.total_theta_annual) / 365.0 * elapsed_days
+        max(-report.cost.total_theta_annual, 0.0) / 365.0 * elapsed_days
     )
     cumulative_carry_cost = prior_cumulative + weekly_carry_cost
 

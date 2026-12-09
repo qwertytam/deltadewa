@@ -229,7 +229,8 @@ class HealthMixin:
            real metric with no Dash home, not scaffolding: re-deriving it
            later is work, and it stays unit-tested meanwhile. It is *not*
            the carry number ``/monitor`` shows; that is
-           ``analysis/carry.carry_vs_budget``, which normalizes differently.
+           ``analysis/carry.carry_vs_budget``, which reads the net cost
+           against notional (|underlying| x spot), not the signed value.
            See ``docs/part-x-coverage.md``, "Stage 4.3".
 
         Returns:

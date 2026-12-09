@@ -74,7 +74,7 @@ class TestANetGainSpendsNothing:
         assert row.action is None
         assert row.remedy is None
         assert row.direction is None
-        assert row.actual == "earns 3.00%"
+        assert row.actual == "earns 3.00% a year, spends nothing"
 
     def test_the_same_size_of_cost_still_fails_and_reduces(self) -> None:
         row, _ = _row(-30_000.0)
@@ -111,3 +111,38 @@ class TestNoNotionalIsNotMeasured:
         row, _ = _row(theta, notional=0.0)
 
         assert row.passes is None
+
+
+class TestTheDragLineAgreesWithTheRow:
+    """§4's drag is the row's own figure, never a minus sign on nothing."""
+
+    def test_a_book_that_earns_has_zero_drag_and_no_minus(self) -> None:
+        from deltadewa.reporting.program_report import (
+            ReturnFramingSection,
+            _drag_text,
+        )
+
+        text = _drag_text(ReturnFramingSection(carry_drag_annual_pct=0.0))
+
+        assert text == "0.00% of notional a year"
+
+    def test_no_notional_is_not_measured(self) -> None:
+        from deltadewa.analysis.convexity_band import NOT_MEASURED
+        from deltadewa.reporting.program_report import (
+            ReturnFramingSection,
+            _drag_text,
+        )
+
+        text = _drag_text(ReturnFramingSection(carry_drag_annual_pct=None))
+
+        assert text == NOT_MEASURED
+
+    def test_a_cost_keeps_its_minus_and_its_basis(self) -> None:
+        from deltadewa.reporting.program_report import (
+            ReturnFramingSection,
+            _drag_text,
+        )
+
+        text = _drag_text(ReturnFramingSection(carry_drag_annual_pct=1.15))
+
+        assert text == f"{chr(0x2212)}1.15% of notional a year"

@@ -896,6 +896,28 @@ class TestBuildWeeklyDigest:
         )
         assert digest.snapshot.carry_since == _FIRST_AS_OF
 
+    def test_a_week_that_earned_theta_adds_no_cost(self) -> None:
+        """Only a cost is consumed against the budget (#588)."""
+        report = _make_report()
+        earning = replace(
+            report,
+            cost=replace(report.cost, total_theta_annual=40_000.0),
+        )
+        prior = _prior_snapshot()
+
+        digest = build_weekly_digest(
+            queue=NO_QUEUE,
+            report=earning,
+            roll_records=(),
+            history=(prior,),
+            as_of=_AS_OF,
+        )
+
+        assert digest.weekly_carry_cost == pytest.approx(0.0)
+        assert digest.snapshot.cumulative_carry_cost == pytest.approx(
+            prior.cumulative_carry_cost,
+        )
+
     def test_the_headline_is_the_queues_and_never_no_action(self) -> None:
         """The subject is the queue's headline (#494); NO ACTION is retired."""
         digest = build_weekly_digest(

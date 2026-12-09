@@ -625,3 +625,44 @@ class TestNoUnderlyingIsNoNet:
         assert result.net == pytest.approx(
             result.hedge_gain + result.underlying_loss,
         )
+
+
+class TestABookThatEarnsThetaHasNoEfficiencyGrade:
+    """Payoff per dollar spent has nothing to divide by when none is spent.
+
+    The ratio used to take ``abs`` of a net theta gain and grade it as a cost
+    (#588), so a covered-call book read ATTRACTIVE.
+    """
+
+    @staticmethod
+    def _short_only_book() -> OptionPortfolio:
+        portfolio = FlatVolPortfolio(
+            spot_price=_SPOT,
+            volatility=0.20,
+            risk_free_rate=0.045,
+            dividend_yield=0.015,
+            underlying_quantity=_BOOK / _SPOT,
+            default_exercise_style=ExerciseStyle.EUROPEAN,
+            valuation_date=_VALUATION_DATE,
+        )
+        portfolio.add_position(
+            strike_price=7260.0,
+            maturity_date=_MATURITY,
+            quantity=-10,
+            option_type=OptionType.CALL,
+            volatility=0.20,
+        )
+        return portfolio
+
+    def test_the_ratio_and_verdict_are_unmeasured(self) -> None:
+        result = build_scenario(
+            self._short_only_book(),
+            _make_ips_config(),
+            spot_pct=_CRASH_PCT,
+            vol_points=_VOL_SHOCK,
+            quantity=_BOOK / _SPOT,
+        )
+
+        assert result.carry.theta_annual > 0
+        assert result.efficiency.ratio is None
+        assert result.efficiency.verdict is None

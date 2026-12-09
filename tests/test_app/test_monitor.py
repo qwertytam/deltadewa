@@ -354,7 +354,9 @@ def monitor_app(
     state.set_market(spot_price=5000.0)
     # Mixed legs: long puts plus a covered call, so the all-legs-vs-
     # long-puts-only distinction between crash_value_curve and
-    # compute_crash_convexity is actually exercised.
+    # compute_crash_convexity is actually exercised. The call is small
+    # enough that the book still costs theta: one that earns it has no
+    # hedge-efficiency ratio (#588).
     state.add_position(
         strike_price=4500.0,
         maturity_date=datetime.now(tz=UTC) + timedelta(days=180),
@@ -364,7 +366,7 @@ def monitor_app(
     state.add_position(
         strike_price=5500.0,
         maturity_date=datetime.now(tz=UTC) + timedelta(days=90),
-        quantity=-5,
+        quantity=-1,
         option_type=OptionType.CALL,
     )
     market_data = StaticProvider(spot_prices={"SPX": 5000.0}, vix=18.0)
@@ -1279,11 +1281,11 @@ class TestCostSection:
             quantity=monitor_app.state.portfolio.underlying_quantity,
         )
 
-        # signed_currency rounds to the nearest whole dollar.
-        assert displayed_value == pytest.approx(
-            result.carry.theta_annual,
-            abs=1.0,
-        )
+        # The figure is a magnitude, and the word says which way it points:
+        # "earned" for a gain, nothing for a cost. It rounds to a dollar.
+        theta = result.carry.theta_annual
+        assert displayed_value == pytest.approx(abs(theta), abs=1.0)
+        assert ("earned" in title_text) is bool(theta > 0)
 
     def test_cost_panel_band_bar_matches_within_budget(
         self,
@@ -2029,14 +2031,14 @@ class TestCollapsedPositionTable:
             ".position-detail-table tfoot tr td",
         )
 
-        # monitor_app's book is long 10 puts and short 5 calls (#334-style
+        # monitor_app's book is long 10 puts and short 1 call (#334-style
         # mixed leg fixture) -- a real long/short mix, not a coincidental
         # net that would pass even if the sides were silently netted.
         long_contracts, short_contracts = gross_quantity(
             portfolio.positions,
         )
         assert long_contracts == 10
-        assert short_contracts == -5
+        assert short_contracts == -1
         quantity_text = footer_cells.nth(1).inner_text()
         assert f"Long {long_contracts:,.0f}" in quantity_text
         assert f"short {abs(short_contracts):,.0f}" in quantity_text

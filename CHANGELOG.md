@@ -122,6 +122,12 @@ under "Changed"; #618 lists what a conversion must handle).
   nothing: the row passes, says it earns the figure, asks for no trim and
   queues nothing. The digest says how the net came about (what the long legs
   cost and the short legs earn). `CarryTrim`'s gain branch is gone.
+  The digest's carry figures follow: a week that earned theta adds nothing
+  to "Carry cost this period" or the running total, the annual drag reads
+  `0.00% of notional a year` (never a minus sign on nothing) or not measured
+  with no underlying, the row says `earns <x> a year, spends nothing`, and
+  the rows say "a year". The hedge-efficiency ratio is not measured for a
+  book that spends nothing, where it used to grade the gain as a cost.
 - **One carry denominator, and zero notional is not measured** (#607). The
   theta row and the realized-cost gauge are both a share of notional a year
   (the underlying's size times spot), said in those words beside each figure;

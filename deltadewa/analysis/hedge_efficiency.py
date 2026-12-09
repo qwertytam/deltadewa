@@ -130,10 +130,11 @@ def hedge_efficiency(
             (e.g. ``ScenarioResult.hedge_gain``). Signed — negative means
             the hedge loses value in the crash, which is a real reading and
             is preserved, not clamped.
-        annual_carry: Net annual theta in dollars (sign-agnostic; ``abs`` is
-            taken internally, since carry is a cost measured as a magnitude —
-            the same treatment
-            :func:`~deltadewa.analysis.carry.carry_vs_budget` gives it).
+        annual_carry: What a year of holding costs, as a magnitude (``abs``
+            is taken internally). A caller holding signed theta passes
+            ``max(-theta, 0)``: a book that earns theta spends nothing, so
+            its carry is zero and the ratio is not measured, as
+            :func:`~deltadewa.analysis.carry.carry_vs_budget` reads it.
         band_min_ratio: IPS lower band — below this the hedge reads POOR.
         band_max_ratio: IPS upper band — above this it reads ATTRACTIVE.
 
