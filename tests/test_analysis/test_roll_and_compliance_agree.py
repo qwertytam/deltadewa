@@ -73,12 +73,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from deltadewa.analysis import roll_status as roll_status_module
-from deltadewa.analysis.convexity_band import grade_convexity
+from deltadewa.analysis.convexity_band import ConvexityGrade, grade_convexity
 from deltadewa.analysis.crash_payoff import compute_crash_convexity
 from deltadewa.analysis.crash_repricing import CrashShock
+from deltadewa.analysis.queue_sources import roll_now_keys
 from deltadewa.analysis.roll_planner import (
     RollAction,
     build_roll_plan,
+    rally_review_over,
+    rally_review_unchecked,
 )
 from deltadewa.analysis.roll_status import (
     RollVerdict,
@@ -299,8 +302,8 @@ class TestPlanNeverEscalatesPastTheStatus:
           breach, or the rally's own ACTION/URGENT bands);
         - the *time* trigger is at REVIEW, i.e. Rule 1's review buffer,
           which carries no convexity condition; or
-        - the convexity target is genuinely not met, which is the Rule 2
-          REVIEW band's own stated condition.
+        - crash convexity is below the band's floor, which is the Rule 2
+          REVIEW band's own stated condition (over the ceiling it is not short).
 
         A rally REVIEW with the target still met satisfies none of them,
         and calling such a leg ROLL NOW, with a roll-up cost, on a
@@ -317,7 +320,7 @@ class TestPlanNeverEscalatesPastTheStatus:
         assert (
             status.verdict is RollVerdict.ROLL
             or status.time_trigger.verdict is RollVerdict.REVIEW
-            or not status.convexity_target_met
+            or status.convexity.grade is ConvexityGrade.BELOW
         ), (
             f"ROLL_NOW on rally {rally_pct}%, convexity {convexity_pct}%,"
             f" {days_to_maturity}d — no trigger supports it"
@@ -342,10 +345,12 @@ class TestPlanNeverEscalatesPastTheStatus:
             days_to_maturity,
         )
         if plan.action is RollAction.HOLD:
+            # A rally REVIEW whose own condition asked no roll (over the band,
+            # or unmeasured) keeps its verdict and is HOLD, and says why.
             assert status.verdict not in (
                 RollVerdict.ROLL,
                 RollVerdict.REVIEW,
-            )
+            ) or (rally_review_over(status) or rally_review_unchecked(status))
         else:
             assert status.verdict in (RollVerdict.ROLL, RollVerdict.REVIEW)
 
@@ -469,6 +474,92 @@ class TestTheConstructedCase:
             )
             is RollAction.ROLL_NOW
         )
+
+    def test_rally_review_with_convexity_over_the_band_asks_no_roll(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Over the ceiling the target is not short, so Rule 2 rolls nothing.
+
+        Was ROLL_NOW (5.0.0 moves it): the handbook's condition is "no longer
+        met", which an over-hedged book does not satisfy. The excess is the
+        compliance breach the action queue asks about.
+        """
+        assert (
+            self._plan_for(
+                monkeypatch,
+                rally_pct=12.4,
+                convexity_pct=_CONVEXITY_ABOVE,
+            )
+            is RollAction.HOLD
+        )
+
+    def test_the_action_band_still_rolls_over_the_band(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Only the REVIEW band is conditional: ACTION rolls outright."""
+        assert (
+            self._plan_for(
+                monkeypatch,
+                rally_pct=17.0,
+                convexity_pct=_CONVEXITY_ABOVE,
+            )
+            is RollAction.ROLL_NOW
+        )
+
+    @pytest.mark.parametrize(
+        ("convexity_pct", "words"),
+        [
+            (_CONVEXITY_BELOW, "is below the"),
+            (_CONVEXITY_IN_BAND, "still inside the"),
+            (_CONVEXITY_ABOVE, "is above the"),
+        ],
+        ids=["below", "within", "above"],
+    )
+    def test_the_recheck_says_which_side_of_the_band_the_book_is_on(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        convexity_pct: float,
+        words: str,
+    ) -> None:
+        """One sentence per answer, each naming the side it found (#408)."""
+        _force_convexity(monkeypatch, convexity_pct)
+        portfolio = _portfolio_with(_put_rallied_by(12.4, _DAYS_CLEAR))
+        (status,) = evaluate_roll_status(portfolio, _make_ips_config())
+
+        reason = status.rally_trigger.reason
+
+        assert words in reason
+        assert ("roll strikes up." in reason) is (
+            convexity_pct == _CONVEXITY_BELOW
+        )
+        assert ("asks a roll up only below its floor" in reason) is (
+            convexity_pct == _CONVEXITY_ABOVE
+        )
+
+    def test_a_rally_review_over_the_band_is_not_a_roll_now_item(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The leg leaves the Do-this roll items and the snapshot's keys."""
+        ips = _make_ips_config()
+        keys = {}
+        for name, convexity_pct in (
+            ("below", _CONVEXITY_BELOW),
+            ("above", _CONVEXITY_ABOVE),
+        ):
+            _force_convexity(monkeypatch, convexity_pct)
+            portfolio = _portfolio_with(_put_rallied_by(12.4, _DAYS_CLEAR))
+            records = evaluate_roll_status(portfolio, ips)
+            keys[name] = roll_now_keys(
+                records,
+                ips.triggers,
+                portfolio.valuation_date,
+            )
+
+        assert len(keys["below"]) == 1
+        assert keys["above"] == ()
 
     def test_just_under_the_review_band_never_reached_an_action(
         self,

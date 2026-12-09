@@ -572,9 +572,20 @@ def _convexity_recheck(convexity: ConvexityGrading) -> str:
             f"Recomputed: crash convexity {convexity.display()} is"
             f" still inside the {band}, so the protection target is met."
         )
+    if convexity.grade is ConvexityGrade.ABOVE:
+        # Rule 2 asks a roll up only when protection fell short. Over the
+        # ceiling the target is met with room to spare, so this band asks
+        # for no roll; the excess is a compliance breach, which the action
+        # queue asks about (5.0.0).
+        return (
+            f"Recomputed: crash convexity {convexity.display()} is above"
+            f" the {band}, so the target is not short: this band asks a roll"
+            " up only below its floor. Being over the band is a compliance"
+            " breach, which the action queue asks about."
+        )
     return (
         f"Recomputed: crash convexity {convexity.display()} is"
-        f" outside the {band}, so the target is no longer met — roll"
+        f" below the {band}, so the target is no longer met — roll"
         " strikes up."
     )
 
