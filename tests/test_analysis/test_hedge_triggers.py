@@ -219,6 +219,9 @@ class TestIpsThresholdsMoveTriggers:
             expiry_urgent_days=9,
             expiry_soon_days=40,
             roll_review_buffer=1.5,
+            target_delta_ratio_pct=90.0,
+            gamma_drift_moderate_pct=2.0,
+            gamma_drift_high_pct=5.0,
         )
 
         thresholds = HedgeTriggerThresholds.from_ips(triggers)

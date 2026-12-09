@@ -69,6 +69,18 @@ _KEYS_WITHOUT_CODE_DEFAULTS: Final[frozenset[str]] = frozenset(
         "convexity.cliff_review_days",
         "convexity.cliff_urgent_days",
         "triggers.roll_review_buffer",
+        # 5.0.0 (#587): the keys that still had a default in code.
+        "convexity.crash_vol_shock",
+        "convexity.skew_steepening",
+        "convexity.skew_reference_delta",
+        "convexity.crash_floor_reported",
+        "convexity.efficiency_min_ratio",
+        "convexity.efficiency_max_ratio",
+        "triggers.target_delta_ratio_pct",
+        "triggers.expiry_urgent_days",
+        "triggers.expiry_soon_days",
+        "triggers.gamma_drift_moderate_pct",
+        "triggers.gamma_drift_high_pct",
     },
 )
 
@@ -83,54 +95,6 @@ _OPTIONAL_SECTIONS: Final[frozenset[str]] = frozenset(
 # argument is meant to answer "does the file this process would actually
 # load still load."
 _DEFAULT_IPS_PATH: Final[Path] = Path("config/ips.yaml")
-
-# Defaults for the crash-repricing knobs that live alongside
-# ``crash_scenario_pct`` in the ``convexity`` section. The crash *move* itself
-# is single-sourced from ``crash_scenario_pct`` (never duplicated here); these
-# knobs are the flat vol-bump magnitude, the deep-OTM skew steepening and the
-# put-delta wing it is anchored to (M1.6/M1.7), and the intrinsic-floor toggle
-# used by the M1.2 crash-repricing metric.
-_DEFAULT_CRASH_VOL_SHOCK: Final[float] = 0.15
-_DEFAULT_SKEW_STEEPENING: Final[float] = 0.0
-_DEFAULT_SKEW_REFERENCE_DELTA: Final[float] = 0.10
-_DEFAULT_CRASH_FLOOR_REPORTED: Final[bool] = True
-
-# Hedge-efficiency band: crash payoff per dollar of annual carry, read against
-# the handbook's own Interpretation of the Ratio table
-# (https://qwertytam.github.io/deltadewa-handbook/0.1/part-6/hedge-efficiency-ratio/#interpretation-of-the-ratio
-# — "< 3 poor / 3 to 6 acceptable / > 6 attractive"). Policy rather than
-# presentation because it answers a mandate question ("is this hedge worth the
-# money"), the same class as the convexity band it sits beside.
-#
-# The link is pinned to handbook version 0.1, not the moving root: the two
-# defaults below are transcribed from that table, so the citation has to keep
-# naming the table they were transcribed from. A band revised upstream should
-# show up as a decision to make here, not as a comment that quietly stops
-# describing the constants under it. Drop the /0.1/ segment for the current
-# page.
-_DEFAULT_EFFICIENCY_MIN_RATIO: Final[float] = 3.0
-_DEFAULT_EFFICIENCY_MAX_RATIO: Final[float] = 6.0
-
-# Default for the target-delta-ratio that lives alongside the
-# delta_ratio_deviation thresholds (4.2: renamed from delta_drift, #335 —
-# "delta drift" is the handbook's name for a different metric, Part X §13's
-# scenarios.calculate_delta_drift) in the ``triggers`` section. A tail-hedged
-# book is deliberately net long (deep-OTM puts offset only a sliver of equity
-# delta), so deviation is measured from this stated net-delta-to-equity ratio
-# rather than distance from full delta-neutrality.
-_DEFAULT_TARGET_DELTA_RATIO_PCT: Final[float] = 90.0
-
-# Defaults for the expiry trigger thresholds that
-# ``HedgeTriggerThresholds`` previously hardcoded. Sourced here so ``from_ips``
-# can map every threshold and no policy value stays on a dataclass literal.
-_DEFAULT_EXPIRY_URGENT_DAYS: Final[int] = 7
-_DEFAULT_EXPIRY_SOON_DAYS: Final[int] = 21
-
-# Gamma-drift bands, in % of the hedged equity that net delta shifts per 1% spot
-# move (``|gamma| * spot / |underlying_quantity|`` — book-size-independent).
-# A tail hedge is deliberately gamma-light: the canonical SPX book reads ~1.3%.
-_DEFAULT_GAMMA_DRIFT_MODERATE_PCT: Final[float] = 2.0
-_DEFAULT_GAMMA_DRIFT_HIGH_PCT: Final[float] = 5.0
 
 # A percentile needs a distribution: fewer than two observations ranks the
 # current reading only against itself (always the 100th percentile).
@@ -287,12 +251,12 @@ class IpsConvexity:
     cliff_threshold_days: int
     cliff_review_days: int
     cliff_urgent_days: int
-    crash_vol_shock: float = _DEFAULT_CRASH_VOL_SHOCK
-    skew_steepening: float = _DEFAULT_SKEW_STEEPENING
-    skew_reference_delta: float = _DEFAULT_SKEW_REFERENCE_DELTA
-    crash_floor_reported: bool = _DEFAULT_CRASH_FLOOR_REPORTED
-    efficiency_min_ratio: float = _DEFAULT_EFFICIENCY_MIN_RATIO
-    efficiency_max_ratio: float = _DEFAULT_EFFICIENCY_MAX_RATIO
+    crash_vol_shock: float
+    skew_steepening: float
+    skew_reference_delta: float
+    crash_floor_reported: bool
+    efficiency_min_ratio: float
+    efficiency_max_ratio: float
 
 
 @dataclass(frozen=True)
@@ -668,11 +632,11 @@ class IpsTriggers:
     rally_action_pct: float
     rally_urgent_pct: float
     roll_review_buffer: float
-    target_delta_ratio_pct: float = _DEFAULT_TARGET_DELTA_RATIO_PCT
-    expiry_urgent_days: int = _DEFAULT_EXPIRY_URGENT_DAYS
-    expiry_soon_days: int = _DEFAULT_EXPIRY_SOON_DAYS
-    gamma_drift_moderate_pct: float = _DEFAULT_GAMMA_DRIFT_MODERATE_PCT
-    gamma_drift_high_pct: float = _DEFAULT_GAMMA_DRIFT_HIGH_PCT
+    target_delta_ratio_pct: float
+    expiry_urgent_days: int
+    expiry_soon_days: int
+    gamma_drift_moderate_pct: float
+    gamma_drift_high_pct: float
 
 
 @dataclass(frozen=True)
@@ -826,41 +790,50 @@ def _parse_convexity(config: dict[str, Any]) -> IpsConvexity:
             f"{target_min_pct} > {target_max_pct}",
         )
 
-    crash_vol_shock = section.get(
-        "crash_vol_shock",
-        _DEFAULT_CRASH_VOL_SHOCK,
-    )
+    crash_vol_shock = _require_field(section, "convexity", "crash_vol_shock")
     _require_non_negative(crash_vol_shock, "convexity.crash_vol_shock")
-    skew_steepening = section.get(
-        "skew_steepening",
-        _DEFAULT_SKEW_STEEPENING,
-    )
+    skew_steepening = _require_field(section, "convexity", "skew_steepening")
     _require_non_negative(skew_steepening, "convexity.skew_steepening")
-    skew_reference_delta = section.get(
+    skew_reference_delta = _require_field(
+        section,
+        "convexity",
         "skew_reference_delta",
-        _DEFAULT_SKEW_REFERENCE_DELTA,
     )
     if not 0 < skew_reference_delta < 0.5:
         raise IpsConfigError(
             "convexity.skew_reference_delta must be in (0, 0.5), got "
             f"{skew_reference_delta}",
         )
-    crash_floor_reported = bool(
-        section.get("crash_floor_reported", _DEFAULT_CRASH_FLOOR_REPORTED),
+    crash_floor_reported = _require_field(
+        section,
+        "convexity",
+        "crash_floor_reported",
     )
+    if not isinstance(crash_floor_reported, bool):
+        raise IpsConfigError(
+            "convexity.crash_floor_reported must be true or false, got "
+            f"{crash_floor_reported!r}",
+        )
 
-    efficiency_min_ratio = section.get(
+    efficiency_min_ratio = _require_field(
+        section,
+        "convexity",
         "efficiency_min_ratio",
-        _DEFAULT_EFFICIENCY_MIN_RATIO,
     )
-    efficiency_max_ratio = section.get(
+    efficiency_max_ratio = _require_field(
+        section,
+        "convexity",
         "efficiency_max_ratio",
-        _DEFAULT_EFFICIENCY_MAX_RATIO,
     )
     _require_non_negative(
         efficiency_min_ratio,
         "convexity.efficiency_min_ratio",
     )
+    if efficiency_max_ratio <= 0:
+        raise IpsConfigError(
+            "convexity.efficiency_max_ratio must be > 0, got "
+            f"{efficiency_max_ratio}",
+        )
     if efficiency_min_ratio > efficiency_max_ratio:
         raise IpsConfigError(
             "convexity.efficiency_min_ratio must be <= efficiency_max_ratio, "
@@ -960,23 +933,22 @@ def _parse_triggers(config: dict[str, Any]) -> IpsTriggers:
             f"{roll_review_buffer}",
         )
 
-    target_delta_ratio_pct = section.get(
+    target_delta_ratio_pct = _require_field(
+        section,
+        "triggers",
         "target_delta_ratio_pct",
-        _DEFAULT_TARGET_DELTA_RATIO_PCT,
     )
     _require_non_negative(
         target_delta_ratio_pct,
         "triggers.target_delta_ratio_pct",
     )
 
-    expiry_urgent_days = section.get(
+    expiry_urgent_days = _require_field(
+        section,
+        "triggers",
         "expiry_urgent_days",
-        _DEFAULT_EXPIRY_URGENT_DAYS,
     )
-    expiry_soon_days = section.get(
-        "expiry_soon_days",
-        _DEFAULT_EXPIRY_SOON_DAYS,
-    )
+    expiry_soon_days = _require_field(section, "triggers", "expiry_soon_days")
     _require_non_negative(expiry_urgent_days, "triggers.expiry_urgent_days")
     _require_non_negative(expiry_soon_days, "triggers.expiry_soon_days")
     if expiry_urgent_days >= expiry_soon_days:
@@ -985,13 +957,15 @@ def _parse_triggers(config: dict[str, Any]) -> IpsTriggers:
             f"{expiry_urgent_days} >= {expiry_soon_days}",
         )
 
-    gamma_drift_moderate_pct = section.get(
+    gamma_drift_moderate_pct = _require_field(
+        section,
+        "triggers",
         "gamma_drift_moderate_pct",
-        _DEFAULT_GAMMA_DRIFT_MODERATE_PCT,
     )
-    gamma_drift_high_pct = section.get(
+    gamma_drift_high_pct = _require_field(
+        section,
+        "triggers",
         "gamma_drift_high_pct",
-        _DEFAULT_GAMMA_DRIFT_HIGH_PCT,
     )
     _require_non_negative(
         gamma_drift_moderate_pct,

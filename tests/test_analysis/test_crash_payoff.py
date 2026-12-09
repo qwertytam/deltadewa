@@ -165,6 +165,12 @@ class TestComputeCrashConvexity:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
         result = compute_crash_convexity(
             portfolio,
@@ -189,6 +195,12 @@ class TestComputeCrashConvexity:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
         result = compute_crash_convexity(
             portfolio,
@@ -241,6 +253,12 @@ class TestComputeCrashConvexity:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
         result = compute_crash_convexity(
             portfolio,
@@ -623,6 +641,24 @@ class TestCrashPayoffRatio:
             payoff_vs_premium_multiple(portfolio)  # type: ignore[call-arg]
 
 
+def _policy_convexity() -> IpsConvexity:
+    """A convexity policy, every key stated, with the IPS depth at -25."""
+    return IpsConvexity(
+        crash_scenario_pct=-25.0,
+        target_min_pct=10.0,
+        target_max_pct=20.0,
+        cliff_threshold_days=180,
+        cliff_review_days=90,
+        cliff_urgent_days=30,
+        crash_vol_shock=0.15,
+        skew_steepening=0.0,
+        skew_reference_delta=0.10,
+        crash_floor_reported=True,
+        efficiency_min_ratio=3.0,
+        efficiency_max_ratio=6.0,
+    )
+
+
 class TestCrashScenarioTable:
     """Tests for crash_scenario_table."""
 
@@ -634,8 +670,13 @@ class TestCrashScenarioTable:
             default_exercise_style=ExerciseStyle.EUROPEAN,
         )
 
-        rows = crash_scenario_table(portfolio, shocks=[-10.0, -25.0])
+        rows = crash_scenario_table(
+            portfolio,
+            shocks=[-10.0, -25.0],
+            ips_convexity=_policy_convexity(),
+        )
 
+        # The two asked for, and the IPS depth (-25 here) is among them.
         assert len(rows) == 2
         for row in rows:
             assert row.hedge_pnl == pytest.approx(0.0, rel=1e-8)
@@ -645,11 +686,23 @@ class TestCrashScenarioTable:
         """With no ips_convexity band, no row is graded: None, not False.
 
         There is nothing to miss, so "no band" must not read as a breach
-        (#433). Was ``False`` before the convexity referee (#434).
+        (#433). Was ``False`` before the convexity referee (#434). The
+        scenario table needs an IPS (5.0.0, #587); the compute underneath
+        still prices against an explicit basis with no band.
         """
         portfolio = _make_long_put_portfolio()
+        shock = CrashShock(
+            crash_scenario_pct=0.0,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+        )
 
-        rows = crash_scenario_table(portfolio, shocks=[-10.0, -25.0])
+        rows = compute_crash_convexity(
+            portfolio,
+            shock=shock,
+            scenario_shocks=[-10.0, -25.0],
+        ).scenario_rows
 
         assert all(row.meets_target is None for row in rows)
 
@@ -663,6 +716,12 @@ class TestCrashScenarioTable:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
 
         rows = crash_scenario_table(
@@ -686,6 +745,12 @@ class TestCrashScenarioTable:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
 
         rows = crash_scenario_table(
@@ -739,6 +804,11 @@ class TestCrashScenarioTable:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
 
         rows = crash_scenario_table(
@@ -777,6 +847,12 @@ class TestOnlyTheIpsDepthIsGraded:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
         rows = crash_scenario_table(
             portfolio,

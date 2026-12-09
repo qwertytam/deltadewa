@@ -47,11 +47,6 @@ from deltadewa.analysis.crash_repricing import (
     crash_intrinsic_floor,
     partition_expired_legs,
 )
-from deltadewa.ips_config import (
-    _DEFAULT_CRASH_VOL_SHOCK,
-    _DEFAULT_SKEW_REFERENCE_DELTA,
-    _DEFAULT_SKEW_STEEPENING,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -68,31 +63,6 @@ if TYPE_CHECKING:
 #: does (#410). Only the IPS depth is comparable to the convexity band;
 #: the others are shown, not graded.
 STANDARD_SCENARIO_SHOCKS: tuple[float, ...] = (-10.0, -20.0, -30.0, -40.0)
-
-
-def default_crash_shock() -> CrashShock:
-    """Build the crash basis for surfaces reached before any IPS is loaded.
-
-    Not a pricing default in disguise: :class:`CrashShock` itself has none, and
-    every configured path builds one with ``CrashShock.from_ips``. This is the
-    basis an unconfigured ``IpsConvexity`` would yield, kept in one place so the
-    no-IPS panels can't drift apart from each other (they previously each
-    inlined their own ``0.15``).
-
-    ``crash_scenario_pct`` is ``0.0`` because callers of this helper supply the
-    depth per grid point via :meth:`CrashShock.at_pct`; there is no IPS
-    scenario to stand in for it.
-
-    Returns:
-        The unconfigured-policy crash basis.
-
-    """
-    return CrashShock(
-        crash_scenario_pct=0.0,
-        crash_vol_shock=_DEFAULT_CRASH_VOL_SHOCK,
-        skew_steepening=_DEFAULT_SKEW_STEEPENING,
-        skew_reference_delta=_DEFAULT_SKEW_REFERENCE_DELTA,
-    )
 
 
 class PremiumBasis(StrEnum):
@@ -547,7 +517,7 @@ def crash_scenario_table(
     portfolio: OptionPortfolio,
     *,
     shocks: Sequence[float],
-    ips_convexity: IpsConvexity | None = None,
+    ips_convexity: IpsConvexity,
 ) -> list[CrashScenarioRow]:
     """Return discrete scenario rows; thin wrapper over compute_crash_convexity.
 
@@ -555,23 +525,18 @@ def crash_scenario_table(
         portfolio: Portfolio to evaluate.
         shocks: Signed shock percents (e.g. [-10.0, -25.0]).
             ``ips_convexity.crash_scenario_pct`` is added automatically
-            when not already present (if ips_convexity is supplied).
-        ips_convexity: IPS convexity config (supplies the crash pricing basis
-            and, separately, the target band comparison). When None, prices
-            against :func:`default_crash_shock`.
+            when not already present.
+        ips_convexity: IPS convexity config: the crash pricing basis and,
+            separately, the target band comparison. Required: with no IPS
+            there is no crash basis, and none is assumed (5.0.0, #587).
 
     Returns:
         One ``CrashScenarioRow`` per shock, sorted mild to severe.
 
     """
-    shock = (
-        CrashShock.from_ips(ips_convexity)
-        if ips_convexity is not None
-        else default_crash_shock()
-    )
     return compute_crash_convexity(
         portfolio,
-        shock=shock,
+        shock=CrashShock.from_ips(ips_convexity),
         ips_convexity=ips_convexity,
         scenario_shocks=shocks,
     ).scenario_rows

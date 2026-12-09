@@ -1472,6 +1472,12 @@ class TestHedgeEfficiencySentence:
                     cliff_threshold_days=180,
                     cliff_review_days=90,
                     cliff_urgent_days=30,
+                    crash_vol_shock=0.15,
+                    skew_steepening=0.0,
+                    skew_reference_delta=0.10,
+                    crash_floor_reported=True,
+                    efficiency_min_ratio=3.0,
+                    efficiency_max_ratio=6.0,
                 ),
                 at_shock_pct=-25.0,
             )

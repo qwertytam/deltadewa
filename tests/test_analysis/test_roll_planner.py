@@ -63,6 +63,12 @@ def _make_ips_config(
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         ),
         drawdown=IpsDrawdown(max_tolerance_pct=20.0),
         triggers=IpsTriggers(
@@ -74,6 +80,11 @@ def _make_ips_config(
             rally_action_pct=15.0,
             rally_urgent_pct=20.0,
             roll_review_buffer=roll_review_buffer,
+            target_delta_ratio_pct=90.0,
+            expiry_urgent_days=7,
+            expiry_soon_days=21,
+            gamma_drift_moderate_pct=2.0,
+            gamma_drift_high_pct=5.0,
         ),
         monetization=IpsMonetization(schedule=()),
         **policy_sections(),
@@ -149,6 +160,11 @@ class TestGammaThetaDelay:
             rally_action_pct=15.0,
             rally_urgent_pct=20.0,
             roll_review_buffer=1.5,
+            target_delta_ratio_pct=90.0,
+            expiry_urgent_days=7,
+            expiry_soon_days=21,
+            gamma_drift_moderate_pct=2.0,
+            gamma_drift_high_pct=5.0,
         )
 
     def _convexity(
@@ -163,6 +179,12 @@ class TestGammaThetaDelay:
             cliff_threshold_days=180,
             cliff_review_days=90,
             cliff_urgent_days=30,
+            crash_vol_shock=0.15,
+            skew_steepening=0.0,
+            skew_reference_delta=0.10,
+            crash_floor_reported=True,
+            efficiency_min_ratio=3.0,
+            efficiency_max_ratio=6.0,
         )
 
     def _delay(
