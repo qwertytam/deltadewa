@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.pricing_resolution import FeedAlarm
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.analysis.quarterly_review import ReviewStatus
+    from deltadewa.analysis.roll_planner import NextRoll
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.analysis.roll_target import RollTarget
     from deltadewa.analysis.runs import SnapshotRecord
@@ -267,6 +268,9 @@ class ActionQueue:
             counts rest on (9d.3, #548).
         roll_targets: The targets the roll items say (#585), for a surface
             that tabulates them; ``None`` when the plan could not be built.
+        next_roll: The roll "at the next roll" means in an act text, read once
+            for the queue and the review form; ``None`` when no leg has a
+            roll date.
 
     """
 
@@ -278,6 +282,7 @@ class ActionQueue:
     compliance_rows: tuple[IpsComplianceRow, ...] = ()
     notes: tuple[str, ...] = ()
     roll_targets: Mapping[str, RollTarget] | None = field(default_factory=dict)
+    next_roll: NextRoll | None = None
 
     def asking(self) -> tuple[ActionItem, ...]:
         """Return the items that ask something: not the quiet lines."""

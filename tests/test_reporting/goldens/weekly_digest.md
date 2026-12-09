@@ -9,7 +9,7 @@
 - **Reduce the hedge: it costs more than the budget allows**
   - Annual carry cost a reading against a band, needs less hedge
   - Standing since 5 Aug 2026 (new this week).
-  - How: Trim at the next roll rather than sell now.
+  - How: Trim at the next roll (long PUT 4,150 31 Dec 2026, due now) rather than sell now.
 - **Roll long PUT 4,150 31 Dec 2026 now**
   - Time trigger: 28d to maturity — inside the 180d roll window. Rally trigger also at ROLL.
   - Standing since 5 Aug 2026 (new this week).

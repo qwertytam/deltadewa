@@ -166,8 +166,8 @@ def _breach(breach: BreachRow) -> html.Div:
                         ),
                     ),
                     _field(
-                        "Act by (YYYY-MM-DD, for Act only; at a roll, the "
-                        "roll's date)",
+                        "Act by (YYYY-MM-DD, for Act only; at the next "
+                        "roll, the date above)",
                         dcc.Input(
                             id={"type": _ACT_BY, "metric": metric},
                             type="text",
@@ -217,6 +217,17 @@ def _form(view: ReviewView) -> html.Div:
             html.H4("2. Active overrides"),
             *_override_part(view),
             html.H4("3. Breaches"),
+            *(
+                [
+                    html.P(
+                        f"The next roll{view.next_roll}. Where a choice is "
+                        "'at the next roll', act by that date.",
+                        className="plain-language",
+                    ),
+                ]
+                if view.breaches and view.next_roll
+                else []
+            ),
             *breaches,
             html.P(
                 "Review shows what will be recorded. Only Confirm review "

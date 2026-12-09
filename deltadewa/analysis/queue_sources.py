@@ -85,7 +85,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.provenance import ProvenanceLedger
     from deltadewa.analysis.quarterly_review import ReviewStatus
-    from deltadewa.analysis.roll_planner import LegAction
+    from deltadewa.analysis.roll_planner import LegAction, NextRoll
     from deltadewa.analysis.roll_status import (
         RollStatusRecord,
     )
@@ -107,6 +107,7 @@ __all__ = [
     "feed_items",
     "history_items",
     "market_items",
+    "next_roll_words",
     "override_items",
     "review_items",
     "roll_items",
@@ -144,6 +145,21 @@ def describe_leg(position: OptionPosition) -> str:
         option.strike_price,
         option.maturity_date,
     )
+
+
+def next_roll_words(next_roll: NextRoll | None) -> str:
+    """Say which roll "the next roll" is, from the one shared reading.
+
+    The same :func:`~deltadewa.analysis.roll_planner.find_next_roll` the
+    headline's countdown reads, so a decision's "at the next roll" and the
+    "Next roll date" figure never name two rolls (B10 close-out).
+    """
+    if next_roll is None:
+        return " (no roll is scheduled yet)"
+    label = " / ".join(describe_leg(leg) for leg in next_roll.legs)
+    if next_roll.due_now or next_roll.by is None:
+        return f" ({label}, due now)"
+    return f" ({label}, by {format_date(next_roll.by)})"
 
 
 def _longest(
@@ -503,18 +519,25 @@ def _how(
     direction: HedgeDirection,
     decision: DecisionResult | None,
     plan: MonetizationPlan | None,
+    next_roll: NextRoll | None = None,
 ) -> str:
     """Return how to act on a direction, the market verdict supplying it."""
     verdict = None if decision is None else decision.verdict
     if direction is HedgeDirection.REDUCE:
         if verdict is DecisionVerdict.MONETIZE:
             return _monetize_how(plan)
-        return "Trim at the next roll rather than sell now."
+        return (
+            f"Trim at the next roll{next_roll_words(next_roll)} rather than "
+            "sell now."
+        )
     if verdict is DecisionVerdict.AVOID:
         return "Wait for cheaper protection, then add."
     if verdict is DecisionVerdict.BUY:
         return "Add to the hedge now: protection is not expensive."
-    return "Add to the hedge at the next roll, or sooner."
+    return (
+        f"Add to the hedge at the next roll{next_roll_words(next_roll)}, or "
+        "sooner."
+    )
 
 
 def _sized(act: str, rows: Sequence[IpsComplianceRow]) -> str:
@@ -757,6 +780,7 @@ def _group_item(
     stale: bool,
     standings: Mapping[str, BreachStanding],
     beside: Sequence[str],
+    next_roll: NextRoll | None = None,
 ) -> ActionItem:
     """Return the one item for breached rows that all point one way (B2).
 
@@ -778,7 +802,7 @@ def _group_item(
         if direction is HedgeDirection.ADD
         else f"Reduce the hedge: it {phrase}"
     )
-    act = _how(direction, decision, plan)
+    act = _how(direction, decision, plan, next_roll)
     return ActionItem(
         key=(
             keys[0]
@@ -877,6 +901,7 @@ def _held_item(
     plan: MonetizationPlan | None,
     runs: Mapping[str, Run],
     stale: bool,
+    next_roll: NextRoll | None = None,
 ) -> ActionItem:
     """Return the item for a row that follows a recorded decision.
 
@@ -914,7 +939,7 @@ def _held_item(
     elif standing.state is BreachState.ACTING:
         level, by = Level.DO, recorded.act_by
         what = f"Act on {row.metric}, still outside its band, as you decided"
-        how = _sized(_how(row.direction, decision, plan), [row])
+        how = _sized(_how(row.direction, decision, plan, next_roll), [row])
     else:
         level = Level.DO
         what = (
@@ -1056,6 +1081,7 @@ def combine_verdict(
     runs: Mapping[str, Run],
     stale: bool = False,
     standings: Mapping[str, BreachStanding] | None = None,
+    next_roll: NextRoll | None = None,
 ) -> tuple[ActionItem, ...]:
     """Read every compliance row and the market verdict as one answer (B2).
 
@@ -1091,6 +1117,7 @@ def combine_verdict(
         runs: Each breached row's run, by ``breach:<metric>``.
         stale: Whether the prices are past the feed limit.
         standings: Each breached row's place on the ladder, by metric.
+        next_roll: The roll "at the next roll" means, so an act text names it.
 
     Returns:
         The items, in no particular order.
@@ -1117,6 +1144,7 @@ def combine_verdict(
             plan=plan,
             runs=runs,
             stale=stale,
+            next_roll=next_roll,
         )
         for row in held
     ]
@@ -1150,6 +1178,7 @@ def combine_verdict(
                 stale=stale,
                 standings=standings,
                 beside=beside,
+                next_roll=next_roll,
             ),
         )
     unmeasured = [row for row in rows if row.passes is None]

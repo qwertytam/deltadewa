@@ -63,6 +63,7 @@ from deltadewa.analysis.queue_sources import (
     roll_now_keys,
     trigger_items,
 )
+from deltadewa.analysis.roll_planner import find_next_roll
 from deltadewa.analysis.runs import Run, breach_runs, roll_runs
 from deltadewa.portfolio.decisions import ReviewLog
 
@@ -239,6 +240,10 @@ def build_action_queue(
         None if log is None else review_status(log, policy.review, as_of=as_of)
     )
 
+    next_roll = find_next_roll(
+        inputs.roll_records,
+        ips_triggers=policy.triggers,
+    )
     gathered: list[ActionItem] = [
         *feed_items(ledger),
         *history_items(inputs.history_health),
@@ -253,6 +258,7 @@ def build_action_queue(
             runs=runs,
             stale=stale,
             standings=standings,
+            next_roll=next_roll,
         ),
         *roll_items(
             inputs.roll_records,
@@ -277,4 +283,5 @@ def build_action_queue(
         review=status,
         compliance_rows=tuple(rows),
         roll_targets=inputs.roll_targets,
+        next_roll=next_roll,
     )

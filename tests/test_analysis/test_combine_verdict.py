@@ -137,7 +137,10 @@ class TestTheNamedCases:
         # Two rows, and each says which way it goes (cold read).
         assert {r.metric for r in item.readings} == {CONVEXITY, CARRY}
         assert {needs_word(r) for r in item.readings} == {"less hedge"}
-        assert item.how == "Trim at the next roll rather than sell now."
+        assert item.how == (
+            "Trim at the next roll (no roll is scheduled yet) rather than "
+            "sell now."
+        )
 
     def test_the_market_verdict_supplies_the_how_for_selling(self) -> None:
         plan = SimpleNamespace(
