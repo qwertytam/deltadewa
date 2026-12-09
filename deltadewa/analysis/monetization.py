@@ -50,7 +50,7 @@ class MonetizationStepStatus:
             figure because it reconciles directly against that existing
             summary line rather than sitting beside it in a different
             convention. ``0.0`` when this step hasn't triggered, or when
-            ``gain_basis`` is ``"unknown"`` (no triggers fire without a
+            ``gain_basis`` is not ``"paid"`` (no triggers fire without a
             known gain).
 
     """
@@ -79,8 +79,10 @@ class MonetizationPlan:
         remaining_sell_capacity: Sum of sell_pct for untriggered steps;
             headroom still available in the IPS schedule.
         gain_basis: ``"paid"`` when all relevant legs have entry_premium;
-            ``"unknown"`` when cost basis is missing for one or more legs;
-            ``"unpriced"`` when a held long put is not priced.
+            ``"unknown"`` when cost basis is missing for one or more long
+            puts; ``"unpriced"`` when a held long put is not priced;
+            ``"no_long_put"`` when the book holds none, so there is no
+            hedge gain to measure (#589).
         vol_spike_context: Optional note added when market_env.regime_label
             is HIGH, flagging that elevated vol may argue for harvesting
             sooner.
@@ -92,7 +94,7 @@ class MonetizationPlan:
     recommended_cumulative_sell_pct: float
     value_to_harvest: float
     remaining_sell_capacity: float
-    gain_basis: Literal["paid", "unknown", "unpriced"]
+    gain_basis: Literal["paid", "unknown", "unpriced", "no_long_put"]
     vol_spike_context: str | None
     unpriced_long_puts: int = 0
 
@@ -106,6 +108,11 @@ class MonetizationPlan:
                 f"{lots_not_priced(count)} ({held}), so hedge gain over the "
                 "rest is not the hedge's, and this monetization schedule is "
                 f"not evaluated. {UNMEASURED_NOT_BREACHING}"
+            )
+        if self.gain_basis == "no_long_put":
+            return (
+                "The book holds no long put, so there is no hedge gain to "
+                "measure and no monetization schedule to evaluate."
             )
         if self.gain_basis == "unknown":
             return (
@@ -203,10 +210,14 @@ def build_monetization_plan(
     """
     legs = _long_protective_puts(portfolio)
     unpriced = _unpriced_long_puts(portfolio)
-    gain_basis: Literal["paid", "unknown", "unpriced"] = "unknown"
+    gain_basis: Literal["paid", "unknown", "unpriced", "no_long_put"] = (
+        "unknown"
+    )
     if unpriced:
         gain_basis = "unpriced"
-    elif legs and all(p.entry_premium is not None for p in legs):
+    elif not legs:
+        gain_basis = "no_long_put"
+    elif all(p.entry_premium is not None for p in legs):
         gain_basis = "paid"
     current_gain_pct = compute_hedge_gain_pct(portfolio)
     current_hedge_mark = sum(p.position_value() for p in legs)

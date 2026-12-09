@@ -584,7 +584,9 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
   (`old_quotes`): header, the verdict marks and digest §3, and counted in
   `/health`, which stays `ok`.
 - Prices are read **once, at start**: the 15:00 UTC refresh is followed by
-  `docker compose restart app` (RUNBOOK §9). The chain is MarketData.app
+  `docker compose restart app` (RUNBOOK §9). Only the *date* moves on its own:
+  past midnight in the program's zone the book is priced on the new day, so
+  every surface judges expiry on the queue's day (#578). The chain is MarketData.app
   (`MARKETDATA_TOKEN`, read by the refresh job alone; one IP at a time, so
   never fetch it on a dev machine). Cboe's delayed-quote chain is retired
   (#523).

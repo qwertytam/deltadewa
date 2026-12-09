@@ -315,6 +315,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         market_data: MarketDataProvider | None = None,
         feed: FeedInputs | None = None,
         feed_error: str | None = None,
+        follows_program_day: bool = False,
     ) -> None:
         """Wrap already-resolved state; prefer :meth:`load`.
 
@@ -325,10 +326,16 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         ``market_data`` and ``feed`` are the provider and what it held when
         the process started (9b); without them the book is not priced.
         ``feed_error`` says why reading the feed failed, when it did.
+
+        ``follows_program_day`` is set by :meth:`load`: a process that outlives
+        midnight in the program's zone prices on the new day from then on
+        (:meth:`_follow_program_day`). A state built directly, as a test does,
+        keeps the date it was given.
         """
         self._history = history
         self._record = record
         self._valuation_date = valuation_date
+        self._follows_program_day = follows_program_day
         self._loaded_from = loaded_from
         self._ips_config = ips_config
         self._ips_path = ips_path
@@ -542,6 +549,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             market_data=provider,
             feed=feed,
             feed_error=feed_error,
+            follows_program_day=True,
         )
 
     @property
@@ -549,9 +557,32 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         """The position-history store this state journals to (#313)."""
         return self._history
 
+    def _follow_program_day(self) -> None:
+        """Price on the program's day when midnight has passed since start.
+
+        The feed is read once, at start, and stays that reading: only the
+        *date* moves. Without this the queue, which judges expiry on the
+        program's day, said "Settle" for a lot the roll records, the Roll
+        plan and the Decisions list, which read the date the process
+        started on, still called ROLL NOW, until the nightly restart (#578).
+        The rebuild re-resolves from the readings the process already holds,
+        as an edit does, and reads no price.
+        """
+        if not self._follows_program_day:
+            return
+        today = program_trading_date(self._timezone())
+        if today.date() <= self._valuation_date.date():
+            return
+        with self._lock:
+            if today.date() <= self._valuation_date.date():
+                return  # another thread moved it first
+            self._valuation_date = today
+            self._rebuild_view()
+
     @property
     def priced(self) -> bool:
         """Whether there is a priced book to read."""
+        self._follow_program_day()
         return self._view is not None
 
     @property
@@ -574,10 +605,15 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         could be found for is not among its ``positions`` but in its
         ``unpriced_legs``. It is never saved.
 
+        Priced on the program's day: after midnight in the program's zone the
+        date moves on without a restart, and the prices stay the ones read at
+        start (#578).
+
         Raises:
             UnpricedBookError: Nothing prices the book (:attr:`priced`).
 
         """
+        self._follow_program_day()
         view = self._view
         if view is None:
             reason = (
@@ -593,7 +629,12 @@ class ProgramState:  # pylint: disable=too-many-public-methods
 
     @property
     def valuation_date(self) -> datetime:
-        """The program date the book is priced on, fixed at start."""
+        """The program date the book is priced on.
+
+        The day the process started on, until midnight in the program's zone
+        passes: then the new day (#578).
+        """
+        self._follow_program_day()
         return self._valuation_date
 
     @property
@@ -610,6 +651,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         new prices: only a restart does. Its ages are the start-up ones; ask
         ``feed_alarm``/``sessions_behind`` for the age now.
         """
+        self._follow_program_day()
         return self._resolution
 
     @property
@@ -1980,7 +2022,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 raise ValueError("the lot is no longer in the book")
             if (
                 fixed.terms.expiry != old.terms.expiry
-                and fixed.terms.expiry <= self._valuation_date.date()
+                and fixed.terms.expiry <= self.valuation_date.date()
             ):
                 raise ValueError(
                     f"expiry {format_date(fixed.terms.expiry)} is at or before "
@@ -2179,10 +2221,11 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 "exercise_style cannot be resolved: neither the order nor "
                 "ips.yaml's pricing.exercise_style sets one",
             )
-        if order.maturity_date.date() <= self._valuation_date.date():
+        valuation_day = self.valuation_date.date()
+        if order.maturity_date.date() <= valuation_day:
             raise ValueError(
-                f"maturity {order.maturity_date.date()} is at or before the "
-                f"book's valuation date {self._valuation_date.date()} — "
+                f"maturity {format_date(order.maturity_date)} is at or before "
+                f"the book's valuation date {format_date(valuation_day)} — "
                 "refusing to add an already-expired position",
             )
         view = self._view

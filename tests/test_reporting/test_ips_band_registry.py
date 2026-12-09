@@ -344,6 +344,9 @@ def _passing_cost() -> CostSection:
         budget_annual_pct=1.0,
         within_budget=True,
         unpriced_lots=0,
+        earned_pct_of_notional=0.0,
+        long_theta_annual=-50_000.0,
+        short_theta_annual=0.0,
     )
 
 

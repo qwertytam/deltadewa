@@ -367,14 +367,24 @@ class TestWhereTheLiveReadingSits:
 
         assert page == digest
 
-    def test_current_week_leaves_the_earlier_history_alone(self) -> None:
+    def test_the_reading_is_counted_at_the_readers_day(self) -> None:
+        """Whatever days the history holds, the anchor is today (#581)."""
         a = _Snap(_DAY - timedelta(days=14))
         b = _Snap(_DAY - timedelta(days=1))
 
         earlier, counted_at = current_week([b, a], _DAY)
 
+        assert earlier == (a, b)
+        assert counted_at == _DAY
+
+    def test_a_snapshot_dated_today_is_the_reading_itself(self) -> None:
+        a = _Snap(_DAY - timedelta(days=14))
+        own = _Snap(_DAY)
+
+        earlier, counted_at = current_week([a, own], _DAY)
+
         assert earlier == (a,)
-        assert counted_at == b.as_of
+        assert counted_at == _DAY
 
     def test_no_history_counts_at_today(self) -> None:
         assert current_week((), _DAY) == ((), _DAY)
@@ -547,3 +557,56 @@ class TestSayingWhatCouldNotBeRead:
         assert said.startswith("2 weekly snapshots could not be read")
         assert "snapshot-a.json, snapshot-b.json" in said
         assert "those weeks are counted as not recorded" in said
+
+
+class TestIrregularSnapshotDatesCountOnce:
+    """One breach, one count, whoever reads it or when it was written (#581).
+
+    Invented history, today at day 0: the metric failed at day -12, passed at
+    day -7, failed at day -5, and fails now. The digest adds its own snapshot
+    (dated today) before it counts; a page does not.
+    """
+
+    _HISTORY = (
+        _Snap(_DAY - timedelta(days=12), ((_CARRY, False),)),
+        _Snap(_DAY - timedelta(days=7), ((_CARRY, True),)),
+        _Snap(_DAY - timedelta(days=5), ((_CARRY, False),)),
+    )
+
+    def test_a_page_and_the_digest_keep_the_same_snapshots(self) -> None:
+        page = breach_runs(self._HISTORY, [(_CARRY, False)], today=_DAY)
+        digest = breach_runs(
+            (*self._HISTORY, _Snap(_DAY, ((_CARRY, False),))),
+            [(_CARRY, False)],
+            today=_DAY,
+        )
+
+        assert page == digest
+
+    def test_the_pass_ends_the_run(self) -> None:
+        run = breach_runs(self._HISTORY, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        # It failed at day -5 and fails now: one week, after a real pass.
+        assert (run.weeks, run.may_be_longer) == (1, False)
+
+    def test_a_roll_run_counts_alike_on_both_paths(self) -> None:
+        key = "roll:a"
+        history = tuple(
+            _Snap(
+                _DAY - timedelta(days=days),
+                roll_now_keys=keys,
+            )
+            for days, keys in ((12, (key,)), (7, ()), (5, (key,)))
+        )
+
+        page = roll_runs(history, [key], today=_DAY)
+        digest = roll_runs(
+            (*history, _Snap(_DAY, roll_now_keys=(key,))),
+            [key],
+            today=_DAY,
+        )
+
+        assert page == digest
+        assert page[key].weeks == 1

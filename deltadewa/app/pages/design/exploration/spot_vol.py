@@ -13,6 +13,10 @@ from typing import TYPE_CHECKING, Final
 from dash import Input, Output, dcc, html
 
 from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.crash_repricing import (
+    describe_expired_legs,
+    partition_expired_legs,
+)
 from deltadewa.analysis.repricing import proportional_vol
 from deltadewa.analysis.stress import (
     build_spot_vol_grid_spec,
@@ -25,6 +29,7 @@ from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
+from deltadewa.formatters.values import format_count
 from deltadewa.visualization.stress_charts_plotly import (
     STRESS_BASELINE_NOTE,
     plot_spot_vol_heatmap,
@@ -113,19 +118,33 @@ def _render_spot_vol_panel_logic(  # pylint: disable=too-many-arguments
             metric=metric,
         )
         graph = dcc.Graph(figure=fig)
+        notes: list[Component] = []
+        _, expired = partition_expired_legs(
+            portfolio.positions,
+            valuation_date=portfolio.valuation_date,
+        )
+        if expired:
+            # The crash figures drop these too (#590): say so, so the grid
+            # and the crash gain are read as the same book.
+            notes.append(
+                html.P(
+                    f"This grid leaves out {format_count(len(expired), 'lot')}"
+                    " already expired, as the crash figures do: "
+                    f"{', '.join(describe_expired_legs(expired))}. An expired "
+                    "lot is not a current hedge.",
+                    className="plain-language",
+                ),
+            )
         # #329: only "pnl" is baseline-relative -- "value" is the book's
         # absolute value in that scenario, no "minus today" step, so the
         # note (which describes exactly that subtraction) would misstate
         # it; every other metric is a raw Greek reading, not "vs
         # current," for the same reason.
-        if metric != "pnl":
-            return graph
-        return html.Div(
-            [
-                graph,
+        if metric == "pnl":
+            notes.append(
                 html.P(STRESS_BASELINE_NOTE, className="plain-language"),
-            ],
-        )
+            )
+        return html.Div([graph, *notes]) if notes else graph
 
     return _safe_render(_build)
 

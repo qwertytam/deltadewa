@@ -1119,8 +1119,9 @@ required key, so it is not a breaking change; `ips_config --check` lists it
 under "no code defaults".
 
 **How it is sized.** On the sizing workbench's own target
-(`sizing.sizing_basis`: beta-adjusted crash offset, carry budget on the true
-notional, IPS crash basis), one weighted "ladder unit" through `size_from_unit`,
+(`sizing.sizing_basis`: the net-loss row's crash offset at the book's beta,
+`book * (beta * crash - tolerance)`, carry budget on the true notional, IPS
+crash basis), one weighted "ladder unit" through `size_from_unit`,
 then split by weight with each rung rounded **up**. A one-rung ladder is exactly
 `size_hedge`.
 

@@ -35,7 +35,7 @@ from dash.exceptions import PreventUpdate
 
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.carry import display_carry
+from deltadewa.analysis.carry import NO_NOTIONAL, display_carry
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     ConvexityGrade,
@@ -177,6 +177,13 @@ _UNDERLYING_LOSS_HELP: Final = (
     "How much the underlying shares alone would lose under this "
     "scenario's spot move — the exposure the hedge exists to offset."
 )
+#: Said where the net would be, for a scenario holding no underlying (#591).
+_NO_UNDERLYING_NET: Final = (
+    "There is no underlying to net the hedge against, so the net is "
+    f"{NOT_MEASURED}. The hedge's gain alone is not hedge and underlying "
+    "together."
+)
+
 _NET_HELP: Final = (
     "Hedge gain plus underlying loss combined — the bottom line for "
     "hedge and underlying together under this scenario."
@@ -332,8 +339,14 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
                     title=_NET_HELP,
                 ),
                 html.Span(
-                    format_money(result.net, compact=True, signed=True),
-                    title=format_money(result.net, signed=True),
+                    NOT_MEASURED
+                    if result.net is None
+                    else format_money(result.net, compact=True, signed=True),
+                    title=(
+                        _NO_UNDERLYING_NET
+                        if result.net is None
+                        else format_money(result.net, signed=True)
+                    ),
                     className="big-number",
                 ),
             ],
@@ -510,8 +523,14 @@ def _cost_panel(
     """
     budget_pct = ips_config.budget.annual_carry_pct
     if result.carry.within_budget is None:
-        verdict = f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}"
+        verdict = (
+            f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}"
+            if result.unpriced_lots
+            else NO_NOTIONAL
+        )
         verdict_class = "unmeasured"
+    elif result.carry.earns:
+        verdict, verdict_class = "within budget: it spends nothing", "within"
     elif result.carry.within_budget:
         verdict, verdict_class = "within budget", "within"
     else:
@@ -542,10 +561,7 @@ def _cost_panel(
             [
                 html.Span("Carry", className="big-number-label"),
                 html.Span(
-                    display_carry(
-                        result.carry.carry_pct_of_notional,
-                        budget_pct,
-                    ),
+                    _carry_figure(result, budget_pct),
                     className="big-number",
                 ),
                 html.Span(
@@ -554,25 +570,34 @@ def _cost_panel(
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
-                band_bar(
-                    value=result.carry.carry_pct_of_notional,
-                    low=0.0,
-                    high=budget_pct,
-                    # The strip's own two decimals, and its text (#545).
-                    fmt=partial(format_pct, of=None, places=2),
-                    value_text=display_carry(
-                        result.carry.carry_pct_of_notional,
-                        budget_pct,
-                    ),
+                *(
+                    # A reading that was not taken has no place on a bar.
+                    []
+                    if result.carry.within_budget is None
+                    else [
+                        band_bar(
+                            value=result.carry.carry_pct_of_notional,
+                            low=0.0,
+                            high=budget_pct,
+                            # The strip's own two decimals, and its text
+                            # (#545).
+                            fmt=partial(format_pct, of=None, places=2),
+                            value_text=display_carry(
+                                result.carry.carry_pct_of_notional,
+                                budget_pct,
+                            ),
+                        ),
+                    ]
                 ),
             ],
         ),
         html.P(
             f"This "
             f"{format_money(abs(result.carry.theta_annual), compact=True)} "
-            "a year carry cost doesn't change with the quantity dial — "
+            f"a year {'net theta gain' if result.carry.earns else 'carry cost'}"
+            " doesn't change with the quantity dial — "
             "only the percentage of book (and the budget verdict) does, "
-            "since a smaller book turns the same dollar cost into a "
+            "since a smaller book turns the same dollars into a "
             "bigger share.",
             className="plain-language",
         ),
@@ -583,6 +608,17 @@ def _cost_panel(
             vega_sufficiency_min_pct=ips_config.vega.sufficiency_min_pct,
         ),
     ]
+
+
+def _carry_figure(result: ScenarioResult, budget_pct: float) -> str:
+    """Say the carry share: what is spent, what is earned, or not measured."""
+    carry = result.carry
+    if carry.within_budget is None and not result.unpriced_lots:
+        return NOT_MEASURED
+    if carry.earns:
+        earned = format_pct(carry.earned_pct_of_notional, of=None, places=2)
+        return f"earns {earned}"
+    return display_carry(carry.carry_pct_of_notional, budget_pct)
 
 
 def _headline_sentence(
@@ -606,14 +642,21 @@ def _headline_sentence(
     )
     spot_move = format_pct(result.spot_pct, of=None, signed=True)
     vol_shock = format_number(result.vol_points, places=2, signed=True)
-    net, gain, loss = (
+    gain, loss = (
         format_money(value, compact=True, signed=True)
-        for value in (result.net, result.hedge_gain, result.underlying_loss)
+        for value in (result.hedge_gain, result.underlying_loss)
     )
+    move = f"A {spot_move} SPX move with a {vol_shock} vol-point shock"
+    if result.net is None:
+        return html.P(
+            f"{move}: the hedge gains {gain}. {_NO_UNDERLYING_NET}",
+            className="plain-language plain-language--headline",
+        )
+    net = format_money(result.net, compact=True, signed=True)
     return html.P(
-        f"A {spot_move} SPX move with a {vol_shock} vol-point shock nets "
-        f"{net}: the hedge gains {gain} against an underlying loss of {loss} "
-        f"on {format_count(result.quantity, 'share')}.{beta_note}",
+        f"{move} nets {net}: the hedge gains {gain} against an underlying "
+        f"loss of {loss} on {format_count(result.quantity, 'share')}."
+        f"{beta_note}",
         className="plain-language plain-language--headline",
     )
 

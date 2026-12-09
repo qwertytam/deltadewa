@@ -49,7 +49,10 @@ class ScenarioResult:
         underlying_loss: Scenario-local underlying P&L under the same spot
             move (see
             :func:`~deltadewa.analysis.crash_repricing.underlying_pnl`).
-        net: ``hedge_gain + underlying_loss``.
+        net: ``hedge_gain + underlying_loss``, or ``None`` when the scenario
+            holds no underlying: there is nothing to net the hedge against,
+            and the hedge's gain alone is not "hedge and underlying
+            together" (#591).
         offset_ratio: ``hedge_gain / abs(underlying_loss)``, or ``None``
             when ``underlying_loss == 0`` (undefined, not zero).
         book_notional: ``abs(quantity) * spot_price`` — the scenario book,
@@ -85,7 +88,7 @@ class ScenarioResult:
     hedge_value_shocked: float
     hedge_gain: float
     underlying_loss: float
-    net: float
+    net: float | None
     offset_ratio: float | None
     book_notional: float
     carry: CarryBudgetStatus
@@ -176,7 +179,7 @@ def build_scenario(
         spot_price=portfolio.spot_price,
         spot_shock=shock.crash_move,
     )
-    net = hedge_gain + underlying_loss
+    net = _net(hedge_gain, underlying_loss, quantity=quantity)
     offset_ratio = (
         hedge_gain / abs(underlying_loss) if underlying_loss != 0 else None
     )
@@ -198,9 +201,12 @@ def build_scenario(
     # at portfolio.underlying_quantity, so both percentages normalize by this
     # same book_notional, and the spot and vol dials at the IPS crash, so
     # hedge_gain is the figure the strip grades. #442 pins it at the anchor.
+    # The ratio is payoff per dollar *spent*: a book that earns theta spends
+    # nothing, so its carry is zero and the ratio is unmeasured, never an
+    # ATTRACTIVE grade for a hedge with no cost to divide by (#588).
     efficiency = hedge_efficiency(
         crash_payoff=hedge_gain,
-        annual_carry=theta_annual,
+        annual_carry=max(-theta_annual, 0.0),
         band_min_ratio=ips_config.convexity.efficiency_min_ratio,
         band_max_ratio=ips_config.convexity.efficiency_max_ratio,
     )
@@ -260,7 +266,8 @@ class ScenarioCurvePoint:
         underlying_loss: Scenario-local underlying P&L at this shock and
             *quantity* (signed; negative on a down move).
         net: ``hedge_gain + underlying_loss``, where ``hedge_gain`` is this
-            point's ``hedge_value`` minus the unshocked hedge value.
+            point's ``hedge_value`` minus the unshocked hedge value; ``None``
+            for a scenario with no underlying (#591).
         offset_ratio: ``hedge_gain / abs(underlying_loss)``, or ``None`` when
             the loss is exactly zero (e.g. a zero-quantity scenario, matching
             :func:`build_scenario`'s own guard) or when
@@ -273,8 +280,24 @@ class ScenarioCurvePoint:
     shocked_spot_price: float
     hedge_value: float
     underlying_loss: float
-    net: float
+    net: float | None
     offset_ratio: float | None
+
+
+def _net(
+    hedge_gain: float,
+    underlying_loss: float,
+    *,
+    quantity: float,
+) -> float | None:
+    """Return the hedge and underlying together, or ``None`` with no shares.
+
+    The net-loss compliance row reads unmeasured for a book with no
+    underlying (#547), and so does this: a hedge's gain alone is not a net.
+    """
+    if quantity == 0:
+        return None
+    return hedge_gain + underlying_loss
 
 
 def build_scenario_curve(
@@ -334,7 +357,7 @@ def build_scenario_curve(
             spot_price=portfolio.spot_price,
             spot_shock=spot_shock,
         )
-        net = hedge_gain + loss
+        net = _net(hedge_gain, loss, quantity=quantity)
         offset_ratio = (
             hedge_gain / abs(loss)
             if loss != 0 and abs(pct) >= _OFFSET_RATIO_MATERIAL_SHOCK_PCT

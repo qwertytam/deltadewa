@@ -3127,7 +3127,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 
 ## Batch 9e — the decisions
 
-**Status: 9e.3 and 9e.4 built.** The target is #558: the quarterly operator design's
+**Status: 9e.3, 9e.4 and 9e.5 built.** The target is #558: the quarterly operator design's
 cold-read bar (B10). A reader with no context answers the eight questions
 without guessing. Steps: 9e.1 orient, 9e.2 this note, 9e.3–9e.6 the PRs, 9e.7
 the cold re-read on four states (feed healthy, feed down, override, after a
@@ -3195,6 +3195,24 @@ What the orient found, so it is not re-derived:
   - for the same reason Roll status counts a short put among the legs asking
     when only the book's shortfall graded it, where the plan and the queue ask
     nothing of it.
+  **9e.5 built** (#588, #607, #589, #590, #591, #578, #581, #582), one commit
+  each. Decisions made on the way, so they are not re-litigated:
+  - Carry (decision 5): the budget is graded on net theta; a gain spends
+    nothing; zero notional is not measured; the theta row and the realized
+    gauge are both a share of notional a year, the gauge's rate taken on each
+    period's own starting notional. The digest says the long/short split;
+    `/monitor`'s cost panel does not.
+  - #582: the tolerance is a share of the book's actual value, as the
+    net-loss row reads it, so sizing's offset is `book * (beta * crash -
+    tolerance)`. The handbook's beta page is silent on the tolerance.
+  - #578: `ProgramState.load` states follow the program's day (a rebuild with
+    no feed read); a state built directly keeps the date it was given. The
+    digest's `--as-of` still reads the book on the process's own day
+    (agreement-auditor's row 8): left, not decided.
+  - #581: the live reading is counted at the reader's day only.
+  - Not taken from the list above: the rally recheck direction, the leg
+    verdict's convexity trigger and the short-put row count, because each
+    moves a verdict.
 - **9e.6** — policy without code defaults (#587, with `upgrade_to_5` and
   #543), **after the roll**. Breaking: it takes decision 6's key removal and
   `HedgeTriggerThresholds`' defaults. Until then the theta lines are shown

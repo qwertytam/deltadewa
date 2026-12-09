@@ -2,12 +2,12 @@
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import pandas as pd
 
 from deltadewa import constants as const
-from deltadewa.analysis.convexity_band import display_matching
+from deltadewa.analysis.convexity_band import NOT_MEASURED, display_matching
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
 from deltadewa.formatters.values import PER_YEAR, format_money, format_pct
 from deltadewa.utils import abs_sum
@@ -21,21 +21,45 @@ if TYPE_CHECKING:
 class CarryBudgetStatus:
     """Carry cost measured against the IPS annual budget.
 
+    The budget is written against *net* carry: the hedge's theta over every
+    leg, short legs included. A short leg that earns theta is part of what
+    holding the structure costs, and grading long legs alone would fail the
+    spread the handbook recommends for cutting carry (#588).
+
     Attributes:
-        carry_pct_of_notional: ``abs(theta_annual) / book_notional`` as a
-            percentage.
+        carry_pct_of_notional: What the book spends a year as a percentage
+            of notional: ``max(-theta_annual, 0) / book_notional``. Zero for
+            a book whose net theta is a gain, which spends nothing.
         within_budget: True when ``carry_pct_of_notional <=
-            budget_annual_pct``. ``None`` means unmeasured: set by a caller
-            whose theta leaves out a held lot nothing prices.
+            budget_annual_pct``. ``None`` means unmeasured: a caller whose
+            theta leaves out a held lot nothing prices, or a book with no
+            notional to set the budget against (#607).
         theta_annual: Net annual theta in dollars, verbatim from the
             ``theta_annual`` argument (negative = cost; sign-preserving,
             unlike ``carry_pct_of_notional``).
+        earned_pct_of_notional: What the book earns a year as a percentage
+            of notional, when its net theta is a gain; otherwise ``0.0``.
 
     """
 
     carry_pct_of_notional: float
     within_budget: bool | None
     theta_annual: float
+    earned_pct_of_notional: float = 0.0
+
+    @property
+    def earns(self) -> bool:
+        """Whether net theta is a gain, so nothing is spent on the budget."""
+        return self.earned_pct_of_notional > 0
+
+
+#: Said on a row, and beside the gauge, when there is no notional.
+NO_NOTIONAL: Final = (
+    f"{NOT_MEASURED}: the book holds no underlying to set the budget against"
+)
+
+#: What every carry percentage is a share of, stated beside it.
+CARRY_BASIS: Final = "of notional a year"
 
 
 def display_carry(
@@ -64,6 +88,15 @@ def display_carry(
     )
 
 
+def carry_phrase(carry_pct: float, budget_pct: float) -> str:
+    """Say a carry as the budget is written: ``"1.50% of notional a year"``.
+
+    The one phrase for the theta row and the realized gauge, so the two are
+    told apart by their figures and never by their units (#607).
+    """
+    return f"{display_carry(carry_pct, budget_pct)} {CARRY_BASIS}"
+
+
 def carry_vs_budget(
     *,
     theta_annual: float,
@@ -73,31 +106,62 @@ def carry_vs_budget(
     """Carry cost as a % of notional, compared against the IPS budget.
 
     Args:
-        theta_annual: Net annual theta in dollars (sign-agnostic; ``abs`` is
-            taken internally since carry cost is reported as a magnitude).
+        theta_annual: Net annual theta in dollars, sign kept: negative is
+            a cost, positive a gain. A gain spends nothing against the
+            budget.
         book_notional: Protected book notional in dollars.
         budget_annual_pct: IPS carry budget, in percent of notional.
 
     Returns:
-        The carry-vs-budget comparison. ``carry_pct_of_notional`` is
-        ``0.0`` when ``book_notional <= 0`` (undefined ratio, not an
-        error).
+        The carry-vs-budget comparison. With ``book_notional <= 0`` there is
+        no notional to set the budget against, so ``within_budget`` is
+        ``None`` and the percentages are ``0.0``: not measured, never
+        "within budget" (#607).
 
     """
-    carry_pct = (
-        abs(theta_annual) / book_notional * 100 if book_notional > 0 else 0.0
-    )
+    if book_notional <= 0:
+        return CarryBudgetStatus(
+            carry_pct_of_notional=0.0,
+            within_budget=None,
+            theta_annual=theta_annual,
+        )
+    cost_pct = max(-theta_annual, 0.0) / book_notional * 100
+    earned_pct = max(theta_annual, 0.0) / book_notional * 100
     return CarryBudgetStatus(
-        carry_pct_of_notional=carry_pct,
+        carry_pct_of_notional=cost_pct,
         # ``bool()``, not the comparison as it comes: the real theta is a
         # numpy float, so ``<=`` yields a ``numpy.bool_``. That duck-types as
         # a bool until something asks ``is True`` / ``is False``, which is how
         # the compliance table reads a row. A ``numpy.False_`` is neither, so
         # a breached carry row was not "failing" and a passing one made
         # ``all_pass`` False (a clean book read "BREACH: 0 IPS metrics").
-        within_budget=bool(carry_pct <= budget_annual_pct),
+        within_budget=bool(cost_pct <= budget_annual_pct),
         theta_annual=theta_annual,
+        earned_pct_of_notional=float(earned_pct),
     )
+
+
+def carry_split(
+    long_theta_annual: float,
+    short_theta_annual: float,
+) -> str:
+    """Say what the long legs cost and what the short legs earn a year.
+
+    Net carry is the sum, and the budget is graded on it, so a reader sees
+    how the net came about (#588). A side that earns or costs nothing is
+    still said.
+    """
+    long_part = _side_phrase(long_theta_annual, "long")
+    short_part = _side_phrase(short_theta_annual, "short")
+    return f"{long_part}, {short_part}"
+
+
+def _side_phrase(theta_annual: float, side: str) -> str:
+    if round(theta_annual) == 0:
+        return f"{side} legs: {format_money(0, per=PER_YEAR)}"
+    if theta_annual > 0:
+        return f"{side} legs earn {format_money(theta_annual, per=PER_YEAR)}"
+    return f"{side} legs cost {format_money(-theta_annual, per=PER_YEAR)}"
 
 
 @dataclass(frozen=True)
@@ -107,21 +171,15 @@ class CarryTrim:
     Attributes:
         over_dollars: Theta a year above the budget, in dollars.
         cut_pct: The share taken off every option lot alike, rounded up,
-            that would clear it; ``None`` when no equal cut can be said,
-            because the book's net theta is a gain and not a cost.
+            that would clear it.
 
     """
 
     over_dollars: float
-    cut_pct: int | None
+    cut_pct: int
 
     def sentence(self) -> str:
         """Say the size of the trim, and what is not worked out."""
-        if self.cut_pct is None:
-            return (
-                "The book's net theta is a gain, not a cost, so how much to "
-                "trim is not worked out here."
-            )
         return (
             "To get inside budget takes about "
             f"{format_money(math.ceil(self.over_dollars), per=PER_YEAR)} "
@@ -152,8 +210,8 @@ def carry_trim(
         budget_annual_pct: IPS carry budget, in percent of notional.
 
     Returns:
-        The trim, or ``None`` when carry is within budget or there is no
-        notional to measure it against.
+        The trim, or ``None`` when carry is within budget or cannot be
+        measured. A net theta gain is within budget, so it has none.
 
     """
     status = carry_vs_budget(
@@ -161,11 +219,9 @@ def carry_trim(
         book_notional=book_notional,
         budget_annual_pct=budget_annual_pct,
     )
-    if book_notional <= 0 or status.within_budget:
+    if status.within_budget is not False:
         return None
     over = abs(theta_annual) - book_notional * budget_annual_pct / 100.0
-    if theta_annual > 0:
-        return CarryTrim(over_dollars=over, cut_pct=None)
     # The small allowance keeps an exact share from rounding up a whole point.
     share_pct = over / abs(theta_annual) * 100.0
     return CarryTrim(
@@ -221,6 +277,9 @@ class CarryMixin:
                 - hedge_put_theta: Theta cost from long puts (protection)
                 - short_put_theta: Theta from short puts (income)
                 - net_carry: Net daily carry (equals total_theta_daily)
+                - long_theta_annual, short_theta_annual: the annual theta
+                  of the long legs and of the short legs; they sum to
+                  total_theta_annual
                 - carry_efficiency: Theta / position value ratio by
                   bucket, same keys and order as ``theta_by_bucket``
 
@@ -289,6 +348,11 @@ class CarryMixin:
         # Net carry = total theta (they are identical for options portfolios)
         net_carry = total_theta_daily
 
+        # The same net, split by side: what the long legs cost and the short
+        # legs earn, which the carry row says beside its one grade (#588).
+        long_theta_daily = df.loc[df["quantity"] > 0, "position_theta"].sum()
+        short_theta_daily = df.loc[df["quantity"] < 0, "position_theta"].sum()
+
         # Carry efficiency by bucket (annualized theta / position value)
         bucket_summary = df.groupby("maturity_bucket").agg(
             {
@@ -325,6 +389,8 @@ class CarryMixin:
             "hedge_put_delta": hedge_put_delta,
             "short_put_theta": short_put_theta,
             "net_carry": net_carry,
+            "long_theta_annual": long_theta_daily * const.DAYS_PER_YEAR,
+            "short_theta_annual": short_theta_daily * const.DAYS_PER_YEAR,
             "carry_efficiency": carry_efficiency,
             "is_positive_carry": net_carry > 0,
         }
@@ -353,6 +419,8 @@ class CarryMixin:
             "hedge_put_delta": 0.0,
             "short_put_theta": 0.0,
             "net_carry": 0.0,
+            "long_theta_annual": 0.0,
+            "short_theta_annual": 0.0,
             "carry_efficiency": dict.fromkeys(buckets.labels, 0.0),
             "is_positive_carry": False,
         }

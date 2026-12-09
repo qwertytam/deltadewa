@@ -32,11 +32,13 @@ the item's lots was already held then: a recorded roll keeps the tag, and the
 new lots start their own count.
 
 **Where the live reading sits.** The digest writes one snapshot per week and
-a page may be read any day. A live reading is counted as part of the digest
-week it falls in: when the newest snapshot is under :data:`WEEK_DAYS` old the
-live reading *replaces* it in the count (it is dated at that snapshot's day),
-and otherwise it is a new week. So a page read on a Wednesday says what the
-Monday digest said, not one week more.
+a page may be read any day. The live reading is dated at the reader's day and
+a snapshot under :data:`WEEK_DAYS` before it is the same digest week, so it
+is not counted again: a page read on a Wednesday says what the Monday digest
+said, not one week more. The anchor is the reader's day and nothing else, so
+a history written on irregular days (a digest run by hand, or with
+``--as-of``) is read the same way by a page and by the digest, which adds its
+own snapshot before it counts (#581).
 """
 
 from __future__ import annotations
@@ -245,20 +247,22 @@ def current_week(
 ) -> tuple[tuple[SnapshotRecord, ...], date]:
     """Place the live reading among the snapshots.
 
+    The live reading is counted at the reader's own day, always, so a page
+    and the digest read the same snapshots whatever days the history was
+    written on (#581). A snapshot under a week old is the same digest week
+    as the reading and is not counted as a week of its own
+    (:func:`_newest_first`); a snapshot dated *today* is the digest's own
+    and is the reading itself.
+
     Args:
         history: Every snapshot written so far, in any order.
         today: The day of the live reading.
 
     Returns:
-        The earlier snapshots the live reading continues, and the day the
-        reading is counted at: the newest snapshot's own day when that is
-        under a week old (the live reading is that digest week's), else
-        *today*.
+        The snapshots before *today*, oldest first, and *today*.
 
     """
     ordered = tuple(sorted(history, key=lambda snap: snap.as_of))
-    if ordered and 0 <= (today - ordered[-1].as_of).days < WEEK_DAYS:
-        return ordered[:-1], ordered[-1].as_of
     return tuple(snap for snap in ordered if snap.as_of < today), today
 
 

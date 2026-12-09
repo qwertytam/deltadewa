@@ -364,7 +364,9 @@ class TestBuildCandidateGrid:
             strike=rung.metrics.strike,
             maturity_years=0.25,
         )
-        offset = required_crash_offset(book_notional, crash_pct, 20.0)
+        offset = required_crash_offset(
+            book_notional, crash_pct, 20.0, portfolio_beta=1.0
+        )
         sizing = size_from_unit(
             offset,
             metrics.per_contract_payoff,
@@ -488,8 +490,12 @@ class TestBetaAdjustment:
         assert rung.portfolio_beta == pytest.approx(1.0)
         assert rung.beta_adjusted_notional == pytest.approx(500_000.0)
 
-    def test_beta_scales_offset_proportionally(self) -> None:
-        """beta 2.0 doubles beta_adjusted_notional and the crash offset."""
+    def test_beta_scales_the_loss_not_the_tolerance(self) -> None:
+        """beta 2.0 doubles the notional; the offset is book * (2 * 25 - 20)%.
+
+        The tolerance is a share of the actual book, which beta does not
+        scale (#582).
+        """
         portfolio = _make_spx_portfolio(spot=5000.0, qty=100.0)
         base = build_candidate_grid(
             portfolio,
@@ -506,9 +512,8 @@ class TestBetaAdjustment:
         assert scaled.beta_adjusted_notional == pytest.approx(
             2.0 * base.beta_adjusted_notional,
         )
-        assert scaled.required_crash_offset == pytest.approx(
-            2.0 * base.required_crash_offset,
-        )
+        assert base.required_crash_offset == pytest.approx(25_000.0)
+        assert scaled.required_crash_offset == pytest.approx(150_000.0)
 
     def test_carry_budget_not_beta_adjusted(self) -> None:
         """Carry budget stays on the true book value, independent of beta."""

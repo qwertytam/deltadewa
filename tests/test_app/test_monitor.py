@@ -354,7 +354,9 @@ def monitor_app(
     state.set_market(spot_price=5000.0)
     # Mixed legs: long puts plus a covered call, so the all-legs-vs-
     # long-puts-only distinction between crash_value_curve and
-    # compute_crash_convexity is actually exercised.
+    # compute_crash_convexity is actually exercised. The call is small
+    # enough that the book still costs theta: one that earns it has no
+    # hedge-efficiency ratio (#588).
     state.add_position(
         strike_price=4500.0,
         maturity_date=datetime.now(tz=UTC) + timedelta(days=180),
@@ -364,7 +366,7 @@ def monitor_app(
     state.add_position(
         strike_price=5500.0,
         maturity_date=datetime.now(tz=UTC) + timedelta(days=90),
-        quantity=-5,
+        quantity=-1,
         option_type=OptionType.CALL,
     )
     market_data = StaticProvider(spot_prices={"SPX": 5000.0}, vix=18.0)
@@ -1131,10 +1133,12 @@ class TestCallbacksFireAndReturnValues:
         open_sections(page)
         page.wait_for_selector("#payoff-curve", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
+        # The hedge-value trace: the net is unmeasured on this book, which
+        # holds no underlying (#591), so it cannot show a vol move.
         before_numbers = page.inner_text("#scenario-numbers")
         before_curve = page.evaluate(
             "() => document.querySelector("
-            "'#payoff-curve .js-plotly-plot').data[0].y",
+            "'#payoff-curve .js-plotly-plot').data[1].y",
         )
 
         slider = page.locator('#vol-slider [role="slider"]')
@@ -1151,7 +1155,7 @@ class TestCallbacksFireAndReturnValues:
         after_numbers = page.inner_text("#scenario-numbers")
         after_curve = page.evaluate(
             "() => document.querySelector("
-            "'#payoff-curve .js-plotly-plot').data[0].y",
+            "'#payoff-curve .js-plotly-plot').data[1].y",
         )
 
         assert after_numbers != before_numbers
@@ -1277,29 +1281,32 @@ class TestCostSection:
             quantity=monitor_app.state.portfolio.underlying_quantity,
         )
 
-        # signed_currency rounds to the nearest whole dollar.
-        assert displayed_value == pytest.approx(
-            result.carry.theta_annual,
-            abs=1.0,
-        )
+        # The figure is a magnitude, and the word says which way it points:
+        # "earned" for a gain, nothing for a cost. It rounds to a dollar.
+        theta = result.carry.theta_annual
+        assert displayed_value == pytest.approx(abs(theta), abs=1.0)
+        assert ("earned" in title_text) is bool(theta > 0)
 
     def test_cost_panel_band_bar_matches_within_budget(
         self,
         page: Page,
-        monitor_app: MonitorAppHandle,
+        monitor_app_conforming: MonitorAppHandle,
     ) -> None:
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        page.goto(
+            f"{monitor_app_conforming.url}/monitor",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
         open_sections(page)
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
-        ips_config = monitor_app.state.ips_config
+        ips_config = monitor_app_conforming.state.ips_config
         assert ips_config is not None
         result = build_scenario(
-            monitor_app.state.portfolio,
+            monitor_app_conforming.state.portfolio,
             ips_config,
             spot_pct=ips_config.convexity.crash_scenario_pct,
             vol_points=ips_config.convexity.crash_vol_shock,
-            quantity=monitor_app.state.portfolio.underlying_quantity,
+            quantity=monitor_app_conforming.state.portfolio.underlying_quantity,
         )
 
         marker_class = page.get_attribute(
@@ -1313,6 +1320,21 @@ class TestCostSection:
             else "band-marker--outside"
         )
         assert expected_modifier in marker_class
+
+    def test_a_book_with_no_underlying_draws_no_carry_bar(
+        self,
+        page: Page,
+        monitor_app: MonitorAppHandle,
+    ) -> None:
+        """No notional, so no share: no bar is drawn, and it says why (#607)."""
+        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
+        page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
+
+        text = page.inner_text("#cost-panel")
+
+        assert "not measured: the book holds no underlying" in text
+        assert page.locator("#cost-panel .band-marker").count() == 0
 
     def test_qty_dial_changes_cost_panel_but_not_dollar_carry(
         self,
@@ -1784,7 +1806,7 @@ class TestHedgeEfficiencySentence:
     def test_stays_a_sentence_not_a_sixth_headline(
         self,
         page: Page,
-        monitor_app: MonitorAppHandle,
+        monitor_app_conforming: MonitorAppHandle,
     ) -> None:
         """M2.4's through-line: /monitor must read legibly cold.
 
@@ -1792,7 +1814,10 @@ class TestHedgeEfficiencySentence:
         competing headline — so it gets no ``big-number`` and no band bar of
         its own. Pinned because "just make it a gauge" is the natural drift.
         """
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        page.goto(
+            f"{monitor_app_conforming.url}/monitor",
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
+        )
         open_sections(page)
         page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
@@ -2006,14 +2031,14 @@ class TestCollapsedPositionTable:
             ".position-detail-table tfoot tr td",
         )
 
-        # monitor_app's book is long 10 puts and short 5 calls (#334-style
+        # monitor_app's book is long 10 puts and short 1 call (#334-style
         # mixed leg fixture) -- a real long/short mix, not a coincidental
         # net that would pass even if the sides were silently netted.
         long_contracts, short_contracts = gross_quantity(
             portfolio.positions,
         )
         assert long_contracts == 10
-        assert short_contracts == -5
+        assert short_contracts == -1
         quantity_text = footer_cells.nth(1).inner_text()
         assert f"Long {long_contracts:,.0f}" in quantity_text
         assert f"short {abs(short_contracts):,.0f}" in quantity_text

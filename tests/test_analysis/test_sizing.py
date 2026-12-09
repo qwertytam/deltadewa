@@ -9,6 +9,7 @@ import pytest
 
 from deltadewa import constants as const
 from deltadewa.analysis.crash_repricing import CrashShock
+from deltadewa.analysis.drawdown import grade_crash_loss
 from deltadewa.analysis.sizing import (
     HedgeSizingResult,
     UnitSizingResult,
@@ -16,6 +17,7 @@ from deltadewa.analysis.sizing import (
     required_crash_offset,
     size_from_unit,
     size_hedge,
+    sizing_basis,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import (
@@ -112,30 +114,56 @@ class TestRequiredCrashOffset:
 
     def test_hand_computed_case(self) -> None:
         """25% crash, 20% tolerance → offset = 5% of notional."""
-        result = required_crash_offset(1_000_000.0, -25.0, 20.0)
+        result = required_crash_offset(
+            1_000_000.0, -25.0, 20.0, portfolio_beta=1.0
+        )
         assert result == pytest.approx(50_000.0)
 
     def test_floor_at_zero_crash_less_than_tolerance(self) -> None:
         """Crash smaller than tolerance → no offset required."""
-        result = required_crash_offset(1_000_000.0, -10.0, 20.0)
+        result = required_crash_offset(
+            1_000_000.0, -10.0, 20.0, portfolio_beta=1.0
+        )
         assert result == pytest.approx(0.0)
 
     def test_floor_at_zero_exact_boundary(self) -> None:
         """Crash exactly equals tolerance → offset is zero."""
-        result = required_crash_offset(1_000_000.0, -20.0, 20.0)
+        result = required_crash_offset(
+            1_000_000.0, -20.0, 20.0, portfolio_beta=1.0
+        )
         assert result == pytest.approx(0.0)
 
     def test_zero_notional(self) -> None:
         """Zero book notional → zero offset regardless of crash."""
-        assert required_crash_offset(0.0, -30.0, 10.0) == pytest.approx(
-            0.0, rel=1e-4
+        assert required_crash_offset(
+            0.0, -30.0, 10.0, portfolio_beta=1.0
+        ) == pytest.approx(0.0, rel=1e-4)
+
+    def test_beta_scales_the_loss_but_not_the_tolerance(self) -> None:
+        """Invented book: 10,000,000, crash -25%, tolerance 15%, beta 1.2.
+
+        The underlying loses 30% of the book; the tolerance is 15% of the
+        book's actual value, so 15% of it, 1,500,000, must be offset (#582).
+        """
+        result = required_crash_offset(
+            10_000_000.0, -25.0, 15.0, portfolio_beta=1.2
         )
+
+        assert result == pytest.approx(1_500_000.0)
+
+    def test_a_low_beta_can_need_no_hedge(self) -> None:
+        """Beta 0.8: the underlying loses 20%, inside a 20% tolerance."""
+        result = required_crash_offset(
+            1_000_000.0, -25.0, 20.0, portfolio_beta=0.8
+        )
+
+        assert result == pytest.approx(0.0)
 
     def test_negative_notional_treated_as_zero(self) -> None:
         """Negative notional (invalid) → zero offset (defensive guard)."""
-        assert required_crash_offset(-500_000.0, -25.0, 20.0) == pytest.approx(
-            0.0, rel=1e-4
-        )
+        assert required_crash_offset(
+            -500_000.0, -25.0, 20.0, portfolio_beta=1.0
+        ) == pytest.approx(0.0, rel=1e-4)
 
 
 # ---------------------------------------------------------------------------
@@ -418,8 +446,11 @@ class TestBetaAdjustedSizing:
         # 500_000 * (25 - 20) / 100 — the pre-beta offset, unchanged.
         assert result.required_crash_offset == pytest.approx(25_000.0)
 
-    def test_beta_scales_notional_and_offset_proportionally(self) -> None:
-        """Beta 2.0 doubles the beta-adjusted notional and the crash offset."""
+    def test_beta_scales_the_loss_and_the_notional_not_the_tolerance(
+        self,
+    ) -> None:
+        """Beta 2.0 doubles the beta-adjusted notional; the offset is the
+        net-loss row's: book * (beta * crash - tolerance) (#582)."""
         portfolio = _make_spx_portfolio(spot=5000.0, qty=10_000.0)
         base = size_hedge(
             portfolio,
@@ -433,13 +464,34 @@ class TestBetaAdjustedSizing:
             candidate_pct_otm=5.0,
             candidate_maturity_years=0.25,
         )
+        book = 10_000.0 * 5000.0
         assert scaled.beta_adjusted_notional == pytest.approx(
             2.0 * base.beta_adjusted_notional,
         )
-        assert scaled.required_crash_offset == pytest.approx(
-            2.0 * base.required_crash_offset,
-        )
+        assert base.required_crash_offset == pytest.approx(book * 0.05)
+        assert scaled.required_crash_offset == pytest.approx(book * 0.30)
         assert scaled.contracts_needed > base.contracts_needed
+
+    @pytest.mark.parametrize("beta", [0.9, 1.0, 1.2, 1.5])
+    def test_sizing_asks_for_the_gain_the_net_loss_row_needs(
+        self,
+        beta: float,
+    ) -> None:
+        """At any beta, the offset is the gain that brings the row to its limit.
+
+        The row grades ``beta * underlying loss - hedge gain <= tolerance *
+        book``; with no hedge held, the gain it needs is the excess of the
+        unhedged loss over the tolerance, which is sizing's required offset.
+        """
+        portfolio = _make_spx_portfolio(spot=5000.0, qty=2_000.0)
+        ips = _make_ips(portfolio_beta=beta, max_tolerance_pct=15.0)
+        basis = sizing_basis(portfolio, ips, purpose="test")
+
+        unhedged = grade_crash_loss(portfolio, ips)
+
+        assert unhedged.loss_pct is not None
+        needed = (unhedged.loss_pct - 15.0) / 100.0 * basis.book_notional
+        assert basis.required_crash_offset == pytest.approx(max(needed, 0.0))
 
     def test_carry_budget_not_beta_adjusted(self) -> None:
         """Carry budget stays on the true book value, independent of beta."""

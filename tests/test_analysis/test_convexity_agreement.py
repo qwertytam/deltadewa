@@ -177,7 +177,9 @@ class TestSizingAgreesWithStrip:
         self,
         beta: float,
     ) -> None:
-        ips = _ips(portfolio_beta=beta)
+        # A 10% tolerance, so every beta here leaves an offset to cover: at
+        # beta 0.8 a 20% one is inside the crash loss and needs no hedge.
+        ips = _ips(portfolio_beta=beta, max_tolerance_pct=10.0)
         result = size_hedge(
             _portfolio(),
             ips,

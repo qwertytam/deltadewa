@@ -71,10 +71,12 @@ _Priced on the 4 Aug 2026 close._
 
 | Metric | Value |
 |--------|-------|
-| Annual theta (carry cost) | $73,000 a year |
-| Carry as % of book notional | 1.15% |
+| Annual carry (net theta) | $73,000 a year |
+| Carry cost as % of notional a year | 1.15% |
 | IPS budget | ≤ 1.00% |
 | Status | ✗ FAIL |
+
+> Net carry is the whole structure's theta: long legs cost $73,000 a year, short legs: $0 a year.
 
 ## 2. Protection
 
@@ -108,7 +110,7 @@ _Priced on the 4 Aug 2026 close._
 
 | | Value |
 |---|-------|
-| Annual carry drag | −1.15% of book notional a year |
+| Annual carry drag | −1.15% of notional a year |
 | Carry cost this period | $1,400 over 7 days |
 | Cumulative carry cost since 1 Jul 2026 | $2,800 |
 | Point-in-time premium invested | $300,000 |

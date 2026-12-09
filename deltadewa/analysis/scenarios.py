@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 import pandas as pd
 
+from deltadewa.analysis.crash_repricing import partition_expired_legs
 from deltadewa.analysis.repricing import (
     MarketShock,
     MarketState,
@@ -458,6 +459,14 @@ class ScenariosMixin:
         mutate-then-restore window in which a concurrent read of the
         portfolio (or an exception mid-sweep) could observe a shocked value.
 
+        **A lot already expired on the portfolio's valuation date is left out
+        of every cell and of the default baseline**, as the crash surfaces do
+        (:func:`~deltadewa.analysis.crash_repricing.partition_expired_legs`,
+        #590): it is not a current hedge, and pricing it at its intrinsic
+        value at the shocked spot would add a gain it can no longer pay. A
+        lot that expires between today and ``days_forward`` is still priced:
+        it is held until then.
+
         For P&L at expiry (intrinsic value), uses a vectorized calculation
         for maximum performance — volatility doesn't affect intrinsic value,
         so this shortcut is valid under any ``vol_mapping``.
@@ -502,11 +511,12 @@ class ScenariosMixin:
             )
 
         state = MarketState.from_portfolio(self.portfolio)
-        positions = self.portfolio.positions
-        underlying_quantity = self.portfolio.underlying_quantity
-
+        positions, expired = partition_expired_legs(
+            self.portfolio.positions,
+            valuation_date=self.portfolio.valuation_date,
+        )
         if baseline_value is None:
-            baseline_value = self.portfolio.total_value()
+            baseline_value = sum(pos.position_value() for pos in positions)
 
         # days_forward alone determines the shocked date; it does not vary
         # per cell, so resolve it once via a throwaway shock rather than
@@ -524,7 +534,8 @@ class ScenariosMixin:
             # Check if all positions are at expiry (days_to_maturity == 0)
             # at the SHOCKED date, not today's — a days_forward grid that
             # lands on expiry gets the same shortcut a today grid would.
-            all_at_expiry = all(
+            # The shortcut reads the whole book, so it needs none left out.
+            all_at_expiry = not expired and all(
                 days_between(shocked_date, pos.option.maturity_date) == 0
                 for pos in positions
             )
@@ -580,12 +591,12 @@ class ScenariosMixin:
                     )
 
                 if metric == "net_delta":
-                    total += underlying_quantity
+                    total += self.portfolio.underlying_quantity
                 elif metric == "pnl":
-                    underlying_pnl = (
-                        spot - state.spot_price
-                    ) * underlying_quantity
-                    total = (total - baseline_value) + underlying_pnl
+                    total = (total - baseline_value) + (
+                        (spot - state.spot_price)
+                        * self.portfolio.underlying_quantity
+                    )
                 elif metric == "value":
                     # #329: STRESS_METRICS["value"]'s label says "incl.
                     # underlying" -- without this, this heatmap's "value"
@@ -594,7 +605,7 @@ class ScenariosMixin:
                     # scenario_grid's BatchPricer-backed "value", which
                     # both already include it), making that label false
                     # for this heatmap specifically.
-                    total += underlying_quantity * spot
+                    total += self.portfolio.underlying_quantity * spot
 
                 results.append(
                     {

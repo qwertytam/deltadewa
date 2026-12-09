@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.carry import display_carry
+from deltadewa.analysis.carry import carry_phrase
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.realized_carry import BreakKind, CostStatus
 from deltadewa.formatters.values import (
@@ -76,8 +76,8 @@ class CostLines:
             (``not measured``, ``not yet measurable``).
         net_figure: The same net of monetization (equal to ``figure`` when
             none was received), or ``None`` with no figure.
-        annualised: The gross figure as an annualised percent of the
-            portfolio at the span's start, or ``None``.
+        annualised: The gross figure as a percent of notional a year (the
+            budget's own unit), or ``None``.
         net_annualised: The same for the net figure.
         note: The clause beside the figure: since when, what a re-pricing or
             a basis change did to it, and whether it is reconciled.
@@ -218,8 +218,8 @@ def _short(repricing: Repricing) -> str:
 def _annualised(percent: float | None) -> str | None:
     if percent is None:
         return None
-    shown = format_pct(percent, of="the starting value", places=2, signed=True)
-    return f"{shown}, annualised"
+    shown = format_pct(percent, of="notional", places=2, signed=True)
+    return f"{shown} a year"
 
 
 def _repricing_clause(repricings: tuple[Repricing, ...]) -> str | None:
@@ -309,13 +309,14 @@ def _budget_sentence(
     if cost.holding_changed:
         return (
             f"{head}not graded: the underlying holding changed during the "
-            "span, so a share of the starting portfolio is not a rate on one "
+            "span, so a share of the starting notional is not a rate on one "
             f"book. {_ONE_GRADE}"
         )
     if carry.gross_annual_pct is None:
         return (
-            f"{head}not graded: no positive portfolio value was recorded on "
-            f"{format_date(carry.start)}, so there is no rate. {_ONE_GRADE}"
+            f"{head}{NOT_MEASURED}: the book held no underlying on "
+            f"{format_date(carry.start)}, so there is no notional to take a "
+            f"rate of. {_ONE_GRADE}"
         )
     verdict = "within" if carry.gross_annual_pct <= budget_pct else "over"
     qualifier = (
@@ -325,10 +326,8 @@ def _budget_sentence(
         else ""
     )
     return (
-        f"{head}{display_carry(carry.gross_annual_pct, budget_pct)} a year of "
-        f"the portfolio's value on {format_date(carry.start)}, over "
-        f"{format_days(carry.days)}: "
-        f"{verdict} it.{qualifier} {_ONE_GRADE}"
+        f"{head}{carry_phrase(carry.gross_annual_pct, budget_pct)}, over "
+        f"{format_days(carry.days)}: {verdict} it.{qualifier} {_ONE_GRADE}"
     )
 
 

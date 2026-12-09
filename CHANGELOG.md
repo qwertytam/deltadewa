@@ -82,6 +82,59 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **After midnight New York, an expiry-day lot reads the same everywhere
+  without a restart** (#578). A process that outlives midnight now prices the
+  book on the new program day (the prices are still the ones read at start),
+  so the roll records, the Roll plan, `/monitor`'s Decisions, aging, the
+  next-roll headline and the cliff all judge expiry on the day the queue
+  does. Before, the queue said Settle while those said ROLL NOW until the
+  nightly restart.
+- **A page and the digest count a breach's weeks the same, whatever days the
+  history was written on** (#581). The live reading is counted at the
+  reader's day and nothing else, so a snapshot from a digest run by hand or
+  with `--as-of` cannot make a page keep one set of snapshots and the digest
+  another. A pass a few days before a newer snapshot is no longer skipped on
+  a page, so a breach it had ended is no longer counted as longer than it is.
+- **Sizing and the net-loss row ask for the same hedge at any beta** (#582).
+  The drawdown tolerance is a share of the book's actual value, as the row
+  reads it, so the crash offset sizing covers is `book * (beta * crash -
+  tolerance)`, not `beta * book * (crash - tolerance)`. At beta 1 nothing
+  moves; at another beta the Strike candidates, the Ladder composer and the
+  roll target ask for more hedge above 1 and less below it (and none where
+  the beta-scaled crash is already inside the tolerance). The gross-payoff
+  basis (#436) still leaves a ladder sized exactly to the offset just under it
+  net of premium.
+- **With no underlying, the crash explorer says the net is not measured**
+  (#591), as the net-loss row does. It used to show the hedge's gain alone as
+  "net", described as hedge and underlying together. The headline still says
+  what the hedge gains; the net figure and the chart's net line are blank.
+- **The spot/vol grid leaves out expired lots, as the crash figures do**
+  (#590). A put that expired before the fall no longer adds a gain it can no
+  longer pay to the grid's P&L, and its value is out of the baseline too. The
+  panel names the lots it left out. A lot that expires between today and the
+  days-forward date is still priced: it is held until then.
+- **Monetization says there is no long put, not that an entry price is
+  missing** (#589). A book holding no long put now has its own basis and its
+  own sentence on `/monitor`, `/design` and the digest; a long put without an
+  entry price still says so.
+- **A book that earns theta no longer reads FAIL on carry** (#588). The budget
+  is written against net carry, short legs included, so a net gain spends
+  nothing: the row passes, says it earns the figure, asks for no trim and
+  queues nothing. The digest says how the net came about (what the long legs
+  cost and the short legs earn). `CarryTrim`'s gain branch is gone.
+  The digest's carry figures follow: a week that earned theta adds nothing
+  to "Carry cost this period" or the running total, the annual drag reads
+  `0.00% of notional a year` (never a minus sign on nothing) or not measured
+  with no underlying, the row says `earns <x> a year, spends nothing`, and
+  the rows say "a year". The hedge-efficiency ratio is not measured for a
+  book that spends nothing, where it used to grade the gain as a cost.
+- **One carry denominator, and zero notional is not measured** (#607). The
+  theta row and the realized-cost gauge are both a share of notional a year
+  (the underlying's size times spot), said in those words beside each figure;
+  the gauge's rate is taken on each period's own starting notional. A book
+  with no underlying read 0.00% and within budget on the row: it now reads
+  not measured, and the section cannot read PASS. The two shipped IPS files
+  say what the budget is a share of.
 - **An unmeasured row in the Ladder composer's scorecard says why in text**
   (#533), under the table, and not only in a badge's hover title, which a
   touch screen and a printout lose.

@@ -578,3 +578,91 @@ class TestBuildScenarioCurve:
                     large_point.underlying_loss,
                 )
                 assert small_point.net != pytest.approx(large_point.net)
+
+
+class TestNoUnderlyingIsNoNet:
+    """With no shares there is nothing to net the hedge against (#591).
+
+    The net-loss compliance row reads unmeasured for such a book; the explorer
+    used to show the hedge's gain alone as "net".
+    """
+
+    def test_the_net_is_unmeasured_not_the_hedge_gain(self) -> None:
+        result = build_scenario(
+            _make_mixed_leg_book(),
+            _make_ips_config(),
+            spot_pct=_CRASH_PCT,
+            vol_points=_VOL_SHOCK,
+            quantity=0.0,
+        )
+
+        assert result.net is None
+        assert result.hedge_gain > 0  # the hedge's own figure is still real
+        assert result.underlying_loss == pytest.approx(0.0)
+
+    def test_every_curve_point_is_unmeasured_too(self) -> None:
+        curve = build_scenario_curve(
+            _make_mixed_leg_book(),
+            _make_ips_config(),
+            vol_points=_VOL_SHOCK,
+            quantity=0.0,
+        )
+
+        assert curve
+        assert all(point.net is None for point in curve)
+        assert all(point.hedge_value is not None for point in curve)
+
+    def test_with_shares_the_net_is_the_sum(self) -> None:
+        result = build_scenario(
+            _make_mixed_leg_book(),
+            _make_ips_config(),
+            spot_pct=_CRASH_PCT,
+            vol_points=_VOL_SHOCK,
+            quantity=1000.0,
+        )
+
+        assert result.net is not None
+        assert result.net == pytest.approx(
+            result.hedge_gain + result.underlying_loss,
+        )
+
+
+class TestABookThatEarnsThetaHasNoEfficiencyGrade:
+    """Payoff per dollar spent has nothing to divide by when none is spent.
+
+    The ratio used to take ``abs`` of a net theta gain and grade it as a cost
+    (#588), so a covered-call book read ATTRACTIVE.
+    """
+
+    @staticmethod
+    def _short_only_book() -> OptionPortfolio:
+        portfolio = FlatVolPortfolio(
+            spot_price=_SPOT,
+            volatility=0.20,
+            risk_free_rate=0.045,
+            dividend_yield=0.015,
+            underlying_quantity=_BOOK / _SPOT,
+            default_exercise_style=ExerciseStyle.EUROPEAN,
+            valuation_date=_VALUATION_DATE,
+        )
+        portfolio.add_position(
+            strike_price=7260.0,
+            maturity_date=_MATURITY,
+            quantity=-10,
+            option_type=OptionType.CALL,
+            volatility=0.20,
+        )
+        return portfolio
+
+    def test_the_ratio_and_verdict_are_unmeasured(self) -> None:
+        result = build_scenario(
+            self._short_only_book(),
+            _make_ips_config(),
+            spot_pct=_CRASH_PCT,
+            vol_points=_VOL_SHOCK,
+            quantity=_BOOK / _SPOT,
+        )
+
+        assert result.carry.theta_annual > 0
+        assert result.efficiency.ratio is None
+        assert result.efficiency.verdict is None

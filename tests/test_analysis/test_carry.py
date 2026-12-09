@@ -5,7 +5,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.carry import carry_trim, carry_vs_budget
+from deltadewa.analysis.carry import (
+    carry_phrase,
+    carry_split,
+    carry_trim,
+    carry_vs_budget,
+)
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
 from deltadewa.constants import ExerciseStyle, OptionType
 from tests.book_helpers import FlatVolPortfolio
@@ -157,26 +162,20 @@ class TestCarryMixin:
 class TestCarryVsBudget:
     """Test cases for carry_vs_budget."""
 
-    def test_zero_or_negative_notional_returns_zero_pct(self) -> None:
-        """book_notional <= 0 yields 0.0%, never a division error."""
+    @pytest.mark.parametrize("notional", [0.0, -1.0])
+    def test_no_notional_is_not_measured(self, notional: float) -> None:
+        """No underlying means no share to take: unmeasured, never PASS (#607).
+
+        An invented book that holds no underlying used to read 0.00% and
+        within budget, where the realized gauge read "not graded".
+        """
         status = carry_vs_budget(
             theta_annual=-50_000.0,
-            book_notional=0.0,
+            book_notional=notional,
             budget_annual_pct=2.0,
         )
 
-        assert status.carry_pct_of_notional == pytest.approx(0.0)
-        assert status.within_budget is True
-        assert status.theta_annual == pytest.approx(-50_000.0)
-
-    def test_negative_notional_also_returns_zero_pct(self) -> None:
-        """A negative book_notional is treated the same as zero."""
-        status = carry_vs_budget(
-            theta_annual=-50_000.0,
-            book_notional=-1.0,
-            budget_annual_pct=2.0,
-        )
-
+        assert status.within_budget is None
         assert status.carry_pct_of_notional == pytest.approx(0.0)
         assert status.theta_annual == pytest.approx(-50_000.0)
 
@@ -204,24 +203,39 @@ class TestCarryVsBudget:
         assert status.within_budget is False
         assert status.theta_annual == pytest.approx(-50_000.0)
 
-    def test_theta_sign_is_irrelevant(self) -> None:
-        """Positive or negative theta_annual yields the same magnitude."""
-        negative = carry_vs_budget(
+    def test_a_cost_spends_and_a_gain_spends_nothing(self) -> None:
+        """Net theta of the same size: a cost is spent, a gain is not (#588)."""
+        cost = carry_vs_budget(
             theta_annual=-20_000.0,
             book_notional=1_000_000.0,
-            budget_annual_pct=2.0,
+            budget_annual_pct=1.0,
         )
-        positive = carry_vs_budget(
+        gain = carry_vs_budget(
             theta_annual=20_000.0,
             book_notional=1_000_000.0,
-            budget_annual_pct=2.0,
+            budget_annual_pct=1.0,
         )
 
-        assert negative.carry_pct_of_notional == pytest.approx(
-            positive.carry_pct_of_notional,
+        assert cost.carry_pct_of_notional == pytest.approx(2.0)
+        assert cost.within_budget is False
+        assert not cost.earns
+        assert gain.carry_pct_of_notional == pytest.approx(0.0)
+        assert gain.earned_pct_of_notional == pytest.approx(2.0)
+        assert gain.within_budget is True
+        assert gain.earns
+        assert gain.theta_annual == pytest.approx(20_000.0)
+
+    def test_the_phrase_states_its_basis(self) -> None:
+        assert carry_phrase(1.5, 2.0) == "1.50% of notional a year"
+
+    def test_the_split_says_what_each_side_does(self) -> None:
+        said = carry_split(-120_000.0, 45_000.0)
+
+        assert (
+            said
+            == "long legs cost $120,000 a year, short legs earn $45,000 a year"
         )
-        assert negative.theta_annual == pytest.approx(-20_000.0)
-        assert positive.theta_annual == pytest.approx(20_000.0)
+        assert "short legs: $0 a year" in carry_split(-1_000.0, 0.0)
 
 
 class TestCarryTrim:
@@ -269,16 +283,16 @@ class TestCarryTrim:
             is None
         )
 
-    def test_a_book_earning_theta_is_not_sized(self) -> None:
-        trim = carry_trim(
-            theta_annual=160_000.0,
-            book_notional=10_000_000.0,
-            budget_annual_pct=1.0,
+    def test_a_book_earning_theta_has_no_trim(self) -> None:
+        """A net gain is inside the budget, so nothing is asked to be cut."""
+        assert (
+            carry_trim(
+                theta_annual=160_000.0,
+                book_notional=10_000_000.0,
+                budget_annual_pct=1.0,
+            )
+            is None
         )
-
-        assert trim is not None
-        assert trim.cut_pct is None
-        assert "not worked out here" in trim.sentence()
 
     def test_the_sentence_gives_the_size_and_what_it_leaves_open(self) -> None:
         trim = carry_trim(

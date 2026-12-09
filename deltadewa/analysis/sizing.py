@@ -5,9 +5,12 @@ Implements the 5-step IPS-driven sizing framework:
 0. ``beta_adjusted_notional`` — the book's SPX-equivalent exposure
    (``book_notional * portfolio_beta``, handbook `Beta-Adjusted Hedge Sizing
    <https://qwertytam.github.io/deltadewa-handbook/part-7/beta-adjusted-hedge-sizing/>`_).
-   The offset is measured against it, so beta ≠ 1 sizes the hedge up/down.
-   The achieved convexity is reported on the compliance strip's basis
-   instead (#410), so beta does not move the yardstick.
+   It is the SPX exposure the book carries. The offset itself is the net-loss
+   row's: ``book * (beta * crash - tolerance)``, the tolerance being a share
+   of the book's actual value (#582), so beta ≠ 1 sizes the hedge up/down
+   and a hedge sized to the offset reads inside the tolerance on the
+   compliance strip. The achieved convexity is reported on the compliance
+   strip's basis instead (#410), so beta does not move the yardstick.
 1. ``required_crash_offset`` — dollars the hedge must recover beyond the
    acceptable drawdown.
 2. Per-contract payoff: the candidate **repriced** at the IPS crash state
@@ -82,8 +85,8 @@ class HedgeSizingResult:
             value, not beta-adjusted: the premium budget is a fraction of actual
             wealth).
         required_crash_offset: Dollars of crash loss beyond the drawdown
-            tolerance that the hedge must offset, measured on the
-            ``beta_adjusted_notional``.
+            tolerance that the hedge must offset: ``book_notional * (beta *
+            crash - tolerance)``, the net-loss row's own requirement (#582).
         per_contract_payoff: One contract **repriced** at the IPS crash state
             (crash spot + vol shock), in dollars — the full hedge-only option
             value, not intrinsic.
@@ -177,8 +180,9 @@ class SizingBasis:
 
     The workbench (:func:`size_hedge`), the candidate grid and the ladder
     composer all size a hedge to the same target: cover the crash loss
-    beyond the drawdown tolerance, on the beta-adjusted notional, inside
-    the carry budget on the true notional, priced at the IPS crash basis.
+    beyond the drawdown tolerance (the net-loss row's requirement at the
+    book's beta), inside the carry budget on the true notional, priced at
+    the IPS crash basis.
     Each used to assemble these five values inline; one builder means they
     cannot disagree about the target, which is what makes a ladder
     comparable with a single candidate.
@@ -189,8 +193,8 @@ class SizingBasis:
         beta_adjusted_notional: ``book_notional * portfolio_beta``.
         carry_budget: Annual premium budget in dollars, on the true
             ``book_notional`` (not beta-adjusted).
-        required_crash_offset: Dollars of crash loss beyond tolerance, on
-            the beta-adjusted notional.
+        required_crash_offset: Dollars of crash loss beyond tolerance, as
+            the net-loss row reads it: ``book * (beta * crash - tolerance)``.
         shock: The IPS crash basis candidates are repriced at.
 
     """
@@ -268,24 +272,37 @@ def required_crash_offset(
     book_notional: float,
     crash_pct: float,
     drawdown_tolerance_pct: float,
+    *,
+    portfolio_beta: float,
 ) -> float:
     """Crash loss beyond the drawdown tolerance the hedge must offset.
 
+    The underlying loses ``portfolio_beta`` times the crash, and the
+    tolerance is a share of the book's *actual* value, which beta does not
+    scale. So the offset is ``book * (beta * crash - tolerance)``: exactly
+    what the net-loss compliance row asks for, so a hedge sized to it reads
+    inside the tolerance there (#582). At beta 1 this is the plain excess of
+    the crash over the tolerance.
+
     Args:
-        book_notional: ``abs(underlying_quantity) * spot_price`` in dollars.
+        book_notional: ``abs(underlying_quantity) * spot_price`` in dollars,
+            the book's own value (not beta-adjusted).
         crash_pct: Signed crash scenario percent (e.g. ``-25.0`` for a 25 %
             decline), as stored in ``IpsConvexity.crash_scenario_pct``.
         drawdown_tolerance_pct: Maximum acceptable portfolio decline in percent
             (non-negative), from ``IpsDrawdown.max_tolerance_pct``.
+        portfolio_beta: Book beta versus SPX (``IpsSizing.portfolio_beta``).
 
     Returns:
-        Required offset in dollars; 0.0 when the crash is within the
-        tolerance or ``book_notional`` is zero.
+        Required offset in dollars; 0.0 when the beta-scaled crash is within
+        the tolerance or ``book_notional`` is zero.
 
     """
     if book_notional <= 0.0:
         return 0.0
-    excess = abs(crash_pct) / 100.0 - drawdown_tolerance_pct / 100.0
+    excess = (
+        portfolio_beta * abs(crash_pct) / 100.0 - drawdown_tolerance_pct / 100.0
+    )
     return max(0.0, book_notional * excess)
 
 
@@ -384,9 +401,10 @@ def sizing_basis(
         beta_adjusted_notional=beta_adj_notional,
         carry_budget=ips_config.budget.annual_carry_pct / 100.0 * book_notional,
         required_crash_offset=required_crash_offset(
-            beta_adj_notional,
+            book_notional,
             shock.crash_scenario_pct,
             ips_config.drawdown.max_tolerance_pct,
+            portfolio_beta=portfolio_beta,
         ),
         shock=shock,
     )

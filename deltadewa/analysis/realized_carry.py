@@ -163,8 +163,12 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
             Positive is a cost.
         net: ``gross - received_monetization``: the economic outcome.
         portfolio_value: The hedged portfolio's value at ``start``.
-        gross_annual_pct: ``gross`` as an annualised percent of
-            ``portfolio_value``; ``None`` when that is not positive.
+        notional_years: ``|portfolio_value| * days / 365`` summed over the
+            periods the figure covers: how much notional was carried, for
+            how long.
+        gross_annual_pct: ``gross`` per notional-year, as a percent: the
+            carry budget's own unit, "of notional a year". ``None`` when
+            there was no notional.
         net_annual_pct: The same for ``net``.
         start_sessions_behind: How many sessions old the close the start
             mark was priced on was, or ``None`` on a mark taken before 9c.3.
@@ -189,6 +193,7 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
     gross: float
     net: float
     portfolio_value: float
+    notional_years: float
     gross_annual_pct: float | None
     net_annual_pct: float | None
     start_sessions_behind: int | None
@@ -480,14 +485,25 @@ def _unpriced_breaks(marks: Iterable[BookMark]) -> list[Break]:
     ]
 
 
-def _annualised_pct(
-    amount: float,
-    portfolio_value: float,
-    days: int,
-) -> float | None:
-    if portfolio_value <= 0:
+def _notional_years(portfolio_value: float, days: int) -> float:
+    """Return a period's notional-years: ``|value| * days / 365``.
+
+    ``portfolio_value`` is the underlying's value at the period's start,
+    signed as stored; the budget is written against its size, so a short
+    holding is measured too. Zero when there is no underlying.
+    """
+    return abs(portfolio_value) * days / _DAYS_PER_YEAR
+
+
+def _annualised_pct(amount: float, notional_years: float) -> float | None:
+    """Return *amount* per notional-year, in percent, or ``None``.
+
+    The same basis the carry budget is written on: a share of notional a
+    year (#607). ``None`` when there was no notional to take a share of.
+    """
+    if notional_years <= 0:
         return None
-    return amount / portfolio_value * _DAYS_PER_YEAR / days * 100.0
+    return amount / notional_years * 100.0
 
 
 def realized_carry(
@@ -557,6 +573,7 @@ def realized_carry(
     net = gross - received_monetization
     days = (end.mark_date - start.mark_date).days
     portfolio_value = start.portfolio_value
+    notional_years = _notional_years(portfolio_value, days)
     return RealizedCarry(
         start=start.mark_date,
         end=end.mark_date,
@@ -570,8 +587,9 @@ def realized_carry(
         gross=gross,
         net=net,
         portfolio_value=portfolio_value,
-        gross_annual_pct=_annualised_pct(gross, portfolio_value, days),
-        net_annual_pct=_annualised_pct(net, portfolio_value, days),
+        notional_years=notional_years,
+        gross_annual_pct=_annualised_pct(gross, notional_years),
+        net_annual_pct=_annualised_pct(net, notional_years),
         start_sessions_behind=start.sessions_behind,
         end_sessions_behind=end.sessions_behind,
         breaks=tuple(breaks),
@@ -716,6 +734,9 @@ def _whole_span(
     gross = sum(p.gross for p in periods)
     net = sum(p.net for p in periods)
     days = (last.mark_date - first.mark_date).days
+    # Each period is carried on its own starting notional, so a spot move
+    # between marks is in the rate and not averaged away (#607).
+    notional_years = sum(p.notional_years for p in periods)
     # What a fill or an edit says belongs to one period. What a mark says is
     # read once over the run, however many periods share that mark.
     breaks = (
@@ -738,8 +759,9 @@ def _whole_span(
         gross=gross,
         net=net,
         portfolio_value=first.portfolio_value,
-        gross_annual_pct=_annualised_pct(gross, first.portfolio_value, days),
-        net_annual_pct=_annualised_pct(net, first.portfolio_value, days),
+        notional_years=notional_years,
+        gross_annual_pct=_annualised_pct(gross, notional_years),
+        net_annual_pct=_annualised_pct(net, notional_years),
         start_sessions_behind=first.sessions_behind,
         end_sessions_behind=last.sessions_behind,
         breaks=breaks,
