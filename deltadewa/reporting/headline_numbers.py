@@ -31,16 +31,10 @@ from deltadewa.analysis.monitor_scenario import (
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.realized_carry import cost_since_inception
 from deltadewa.analysis.roll_planner import (
-    RollAction,
-    leg_action,
-    roll_by_day,
+    find_next_roll,
     unplanned_note,
 )
-from deltadewa.analysis.roll_status import (
-    RollVerdict,
-    evaluate_roll_status,
-    roll_window_opens,
-)
+from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.formatters.values import (
     PER_YEAR,
@@ -210,31 +204,26 @@ def _next_roll(
     another lot unpriced; "none due" and a count never are, since the
     unpriced one might be sooner.
     """
-    opens: list[date] = []
-    for record in evaluate_roll_status(state.portfolio, ips_config):
-        if record.verdict is RollVerdict.EXPIRED:
-            return "due now", "a lot has expired and is not settled"
-        decided = leg_action(record, ips_triggers=ips_config.triggers)
-        if decided is None:
-            continue
-        if decided.action is RollAction.ROLL_NOW:
-            return "due now", "a leg is at ROLL NOW"
-        opens.append(roll_window_opens(record))
+    records = evaluate_roll_status(state.portfolio, ips_config)
+    # One reading of "the next roll", shared with a decision's "at the next
+    # roll", so the countdown and the act-by help name one date.
+    found = find_next_roll(records, ips_triggers=ips_config.triggers)
+    if found is not None and found.due_now:
+        return "due now", found.why
     count = len(state.portfolio.unpriced_legs)
     if count:
         return _unmeasured(lots_not_priced(count))
-    if not opens:
-        records = evaluate_roll_status(state.portfolio, ips_config)
+    if found is None or found.opens is None or found.by is None:
         if any(unplanned_note(record, records) for record in records):
             return (
                 "none due",
                 "but a leg with a trigger fired has no plan: see Roll status",
             )
         return "none due", "no long put has a roll date"
-    first = min(opens)
+    first = found.opens
     # The queue's own deadline: the session before a window that opens on a
     # closed day, so the countdown and "Due by" are one date.
-    due = roll_by_day(first)
+    due = found.by
     days = max((due - as_of).days, 0)
     note = f"roll by {format_date(due)}"
     if due != first:

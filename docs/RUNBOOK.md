@@ -2023,7 +2023,9 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   when the cache holds a later close: restart the app to price on it (§4.1);
   `oldest_quote_sessions_behind`, the age of the oldest quote or fill pricing
   a lot; and `lots_on_old_quotes`, how many are past the limit while the
-  other prices are newer. Neither moves `status`.
+  other prices are newer. `lots_on_old_quotes` counts only lots older than
+  the close the rest of the book is priced from: a lot on that close itself
+  is the feed's age, which the feed alarm says. Neither moves `status`.
 - **`history.findings` lists what is wrong with the position history**
   (9d.3), each with its `condition`, the `file`, a `detail` sentence and
   whether it `degrades` `status`. These degrade it: `UNREADABLE` (a file

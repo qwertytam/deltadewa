@@ -239,7 +239,11 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
     },
     ComplianceStanding: {
         ComplianceStanding.PASS: Word("PASS", _QUIET, "inside policy"),
-        ComplianceStanding.FAIL: Word("FAIL", _DO, "outside policy"),
+        ComplianceStanding.FAIL: Word(
+            "FAIL",
+            _DO,
+            "outside policy; once accepted, listed quietly",
+        ),
         ComplianceStanding.INCOMPLETE: Word(
             "INCOMPLETE",
             _LOOK,
@@ -557,6 +561,16 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
     glosses[PARTLY_UNMEASURED] = {
         "one of the leg's triggers could not be read, so what is said of the "
         "leg rests on the others": None,
+    }
+    # The one freshness alarm: a banner and a headline prefix, not a status
+    # of any table row, so the registry has no member for it (B10).
+    alarm = "PRICING FEED DOWN"
+    spelt[alarm.casefold()] = alarm
+    levels[alarm.casefold()] = {_DO: None}
+    glosses[alarm.casefold()] = {
+        "the feed has not delivered a new close or rate inside the policy "
+        "limit, or nothing can be priced; the book is still priced on the "
+        "last good close, and every verdict says its prices are old": None,
     }
     return tuple(
         (spelt[key], tuple(levels[key]), "; or ".join(glosses[key]))

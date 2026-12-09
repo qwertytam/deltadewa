@@ -226,7 +226,15 @@ def _lot_row(
     value = resolution.legs.get(leg.position_id)
     reading = resolution.readings.get(leg.position_id)
     quote = quoted_liquidity(reading)
-    flags = "" if reading is None else describe_flags(reading.flags)
+    flags = (
+        ""
+        if reading is None
+        else describe_flags(
+            reading.flags,
+            sessions_old=chain_sessions_behind(reading.session_date, now=now),
+            limit=resolution.feed_down_after_sessions,
+        )
+    )
     if value is not None and value.origin is InputOrigin.UNMEASURED:
         flags = value.detail
     bid_ask = (

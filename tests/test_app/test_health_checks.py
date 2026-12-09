@@ -9,12 +9,14 @@ materialized assertions ``/health`` composes, not the route itself (see
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from deltadewa.app.health_checks import (
     BOOT_WIRING_CHECKS,
+    _age_suffix,
     check_cache_dir_writable,
     check_cache_manifest_matches,
     check_exercise_style_wired,
@@ -27,6 +29,7 @@ from deltadewa.app.health_checks import (
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import write_cache_manifest
 from deltadewa.state import ProgramState
+from tests import cold_read
 from tests.clock_helpers import days_from_today
 from tests.state_helpers import FlatFeedState
 
@@ -333,3 +336,13 @@ class TestRunChecksAndSummarize:
         assert "value" not in boot_wiring["ips_loaded"]
         # cache_dir_writable always does.
         assert "value" in boot_wiring["cache_dir_writable"]
+
+
+def test_the_manifest_age_is_read_from_the_program_clock() -> None:
+    """B10: /health and the pages share one clock, so a pin moves both."""
+    written = "2027-03-10T06:00:00+00:00"
+
+    with cold_read.program_day(date(2027, 3, 10)):
+        suffix = _age_suffix(written)
+
+    assert suffix == ", about 6.0 hours ago"

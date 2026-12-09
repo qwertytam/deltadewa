@@ -29,7 +29,7 @@ from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_reading, breach_values
 from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.queue_items import ActionQueue
-from deltadewa.analysis.queue_sources import LAPSED_WORDS
+from deltadewa.analysis.queue_sources import LAPSED_WORDS, next_roll_words
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import format_date, format_days
 from deltadewa.portfolio.decisions import (
@@ -155,6 +155,8 @@ class ReviewView:
         dividend_words: The yield and when it was last confirmed.
         overrides: Every active override.
         breaches: Every breach asking for a decision or following one.
+        next_roll: Which roll "at the next roll" means, in the queue's own
+            words, as the act-by help says it.
 
     """
 
@@ -163,6 +165,7 @@ class ReviewView:
     dividend_words: str
     overrides: tuple[OverrideRow, ...]
     breaches: tuple[BreachRow, ...]
+    next_roll: str = ""
 
 
 def _title(queue: ActionQueue) -> str:
@@ -261,6 +264,7 @@ def build_review_view(
         ),
         overrides=_overrides(record, queue),
         breaches=_breaches(queue),
+        next_roll=next_roll_words(queue.next_roll),
     )
 
 

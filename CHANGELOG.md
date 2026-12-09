@@ -82,6 +82,31 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **Cold-read fixes: the pages say what they mean, and no number or grade
+  moves** (#558). Words and the test harness only.
+  - "At the next roll" names the roll and its date, from the same source as
+    the headline's next-roll countdown (`find_next_roll`), and the review
+    form's Act-by help gives that date.
+  - A grouped breach says how long it has stood once: "both readings have
+    stood since <date>", or, where the rows differ, which is the oldest.
+  - An Act choice leads with what it costs now; a trigger's How reads "If you
+    rebalance, ...", still Worth a look.
+  - `/health`'s manifest age, the saved book's `exported_at` and the
+    manifest's `written_at` come from `clock.program_now`, the program's one
+    clock (stored format unchanged).
+  - A stale quote on a lot says its age against the limit ("quote 8 sessions
+    old (limit 3)"); RUNBOOK §12 says what `lots_on_old_quotes` counts.
+  - The realized cost names its basis (value lost between weekly marks, with
+    trades recorded, before monetization). "Not graded yet" leads its
+    sentence. FAIL's gloss says "once accepted, listed quietly".
+  - Confirming a review says each override cleared and that the feed prices
+    the book again. The form glosses Keep, Leave it (not renewed), Decide
+    later and Revisit if. PRICING FEED DOWN has a row in the word key. The
+    header's market line gives the as-of date and the refresh, not a quality
+    word.
+  - `tests/cold_read.py` writes each state's `published-yield.txt` and types
+    the next roll's date for Act.
+
 - **After midnight New York, an expiry-day lot reads the same everywhere
   without a restart** (#578). A process that outlives midnight now prices the
   book on the new program day (the prices are still the ones read at start),

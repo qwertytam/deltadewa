@@ -74,6 +74,16 @@ class TestAHealthyProgramIsQuiet:
         assert "does not update them" in lines[1][1]
         assert lines[2][1].startswith("Market readings as of ")
 
+    def test_the_market_stamp_says_origin_and_age_not_a_quality_word(
+        self,
+    ) -> None:
+        """B10: CACHED / LIVE is /health's word; the header gives the age."""
+        lines = _lines(_chrome(_ledger(_HEALTHY)))
+
+        stamp = lines[2][1]
+        assert not any(word in stamp for word in ("CACHED", "LIVE", "STALE"))
+        assert stamp.endswith(".")
+
     def test_a_newer_cached_close_is_said(self) -> None:
         lines = _lines(
             _chrome(_ledger(_HEALTHY), newer_session=date(2026, 11, 17)),

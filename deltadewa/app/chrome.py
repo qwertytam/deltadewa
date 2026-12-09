@@ -158,17 +158,14 @@ def _market_stamp(ledger: ProvenanceLedger) -> str | None:
     if ledger.market_readings_note is not None:
         return None
     if ledger.market_data_as_of is None:
-        return (
-            "Market readings: no as-of date "
-            f"({ledger.market_data_quality.value})."
-        )
+        return "Market readings: no as-of date."
     # A fetched series gives a date, shown as that date (#506); a real
     # instant is shown in the program's timezone with the zone named
-    # rather than assumed (#182).
+    # rather than assumed (#182). The header says where the readings are
+    # from and how old, not a grade: the quality word is /health's.
     line = (
         "Market readings as of "
-        f"{describe_stamp(ledger.market_data_as_of, program_now().tzinfo)} "
-        f"({ledger.market_data_quality.value}"
+        f"{describe_stamp(ledger.market_data_as_of, program_now().tzinfo)}"
     )
     # #368: as_of is the *oldest* series' observation date. Naming when the
     # pipeline last ran, and which series lags, tells a normal lag apart
@@ -181,10 +178,11 @@ def _market_stamp(ledger: ProvenanceLedger) -> str | None:
             ledger.market_data_fetched_at,
             program_now().tzinfo,
         )
-        line += (
-            f" · refreshed {refreshed} · oldest series: {ledger.oldest_series}"
+        return (
+            f"{line} (refreshed {refreshed} · oldest series: "
+            f"{ledger.oldest_series})."
         )
-    return line + ")."
+    return f"{line}."
 
 
 def _warning(text: str, modifier: str) -> html.Div:

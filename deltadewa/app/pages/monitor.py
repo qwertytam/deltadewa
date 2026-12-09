@@ -469,8 +469,8 @@ def _efficiency_sentence(
     else:  # ATTRACTIVE
         above_by = efficiency.ratio / efficiency.band_max_ratio
         position_clause = (
-            f"{verdict_word}, {format_multiple(above_by)} above the IPS "
-            f"{band}'s ceiling"
+            f"{verdict_word}, above the IPS {band}, at "
+            f"{format_multiple(above_by, places=2)} its ceiling"
         )
 
     multiple = format_multiple(efficiency.ratio, places=2)

@@ -41,9 +41,11 @@ from deltadewa.analysis.queue_items import (
 from deltadewa.analysis.queue_sources import (
     CONFLICT_KEY,
     FEED_DOWN_KEY,
+    describe_leg,
     roll_members_by_item,
     snapshot_roll_keys,
 )
+from deltadewa.analysis.roll_planner import find_next_roll
 from deltadewa.analysis.roll_status import RollStatusRecord, RollVerdict
 from deltadewa.analysis.runs import breach_key, roll_key
 from deltadewa.constants import ExerciseStyle
@@ -317,6 +319,18 @@ class TestEachSource:
 
         assert _keys(queue) == ["trigger:gamma"]
         assert queue.items[0].level is Level.LOOK
+
+    def test_a_trigger_item_reads_as_a_choice_not_an_order(self) -> None:
+        """B10: Worth a look, so its How must not read as 'do this now'."""
+        reading = HedgeTriggerReason("Gamma drift", TriggerStatus.ACTION, "why")
+        ok = HedgeTriggerReason("Net delta vs target", TriggerStatus.OK, "ok")
+        triggers = SimpleNamespace(delta=ok, gamma=reading)
+
+        (item,) = _q(triggers=triggers).items
+
+        assert item.level is Level.LOOK
+        assert item.how.startswith("If you rebalance, ")
+        assert item.how.endswith("This can wait.")
 
     def test_theta_expiry_and_rally_are_never_queued(self) -> None:
         """They repeat carry and roll, which the queue already says."""
@@ -692,7 +706,97 @@ class TestTheSizeOfATrim:
     def test_a_row_with_nothing_to_size_adds_nothing(self) -> None:
         item = _by_key(_q(rows=[row(CARRY, False, REDUCE)]))[breach_key(CARRY)]
 
-        assert item.how == "Trim at the next roll rather than sell now."
+        assert item.how == (
+            "Trim at the next roll (no roll is scheduled yet) rather than "
+            "sell now."
+        )
+
+
+class TestTheNextRoll:
+    """The next roll an act names is read once, for queue and headline."""
+
+    def test_an_act_names_the_roll_and_its_date(self) -> None:
+        record = _roll_record(RollVerdict.REVIEW, days_to_maturity=200)
+
+        queue = _q(records=[record], rows=[row(CARRY, False, REDUCE)])
+
+        (roll,) = [i for i in queue.items if i.source is ItemSource.ROLL]
+        breach = _by_key(queue)[breach_key(CARRY)]
+        assert roll.by is not None
+        # The roll's own item and the Act text read one date.
+        assert f"by {format_date(roll.by)}" in breach.how
+        assert describe_leg(record.position) in breach.how
+
+    def test_a_roll_that_is_due_now_says_so(self) -> None:
+        queue = _q(
+            records=[_roll_record(RollVerdict.ROLL)],
+            rows=[row(CARRY, False, REDUCE)],
+        )
+
+        assert "due now" in _by_key(queue)[breach_key(CARRY)].how
+
+    def test_an_add_names_the_roll_too(self) -> None:
+        record = _roll_record(RollVerdict.REVIEW, days_to_maturity=200)
+
+        queue = _q(records=[record], rows=[row(CONVEXITY, False, ADD)])
+
+        how = _by_key(queue)[breach_key(CONVEXITY)].how
+        assert describe_leg(record.position) in how
+        assert how.startswith("Add to the hedge at the next roll (")
+
+    def test_no_roll_says_none_is_scheduled(self) -> None:
+        queue = _q(rows=[row(CONVEXITY, False, ADD)])
+
+        assert "(no roll is scheduled yet)" in (
+            _by_key(queue)[breach_key(CONVEXITY)].how
+        )
+
+    def test_the_earliest_window_is_the_next_roll(self) -> None:
+        near = _roll_record(RollVerdict.REVIEW, days_to_maturity=200)
+        far = _roll_record(
+            RollVerdict.REVIEW,
+            days_to_maturity=400,
+            strike=4000.0,
+        )
+
+        found = find_next_roll([far, near], ips_triggers=_POLICY.triggers)
+
+        assert found is not None
+        assert found.legs == (near.position,)
+        assert found.opens is not None
+        assert found.by is not None
+        assert not found.due_now
+
+    def test_legs_that_roll_together_are_named_together(self) -> None:
+        near = _roll_record(RollVerdict.REVIEW, days_to_maturity=200)
+        other = _roll_record(
+            RollVerdict.HOLD,
+            days_to_maturity=400,
+            strike=4000.0,
+        )
+        near.position.structure_id = other.position.structure_id = "tag"
+
+        found = find_next_roll([near, other], ips_triggers=_POLICY.triggers)
+
+        assert found is not None
+        assert set(found.legs) == {near.position, other.position}
+
+    def test_an_expired_lot_is_due_now(self) -> None:
+        record = _roll_record(
+            RollVerdict.EXPIRED,
+            days_to_maturity=-3,
+            maturity=datetime(2026, 8, 2, tzinfo=UTC),
+        )
+
+        found = find_next_roll([record], ips_triggers=_POLICY.triggers)
+
+        assert found is not None
+        assert found.due_now
+        assert found.by is None
+        assert "expired" in found.why
+
+    def test_no_legs_is_no_roll(self) -> None:
+        assert find_next_roll([], ips_triggers=_POLICY.triggers) is None
 
 
 def _item(
@@ -961,6 +1065,53 @@ class TestTheHeadline:
         assert "10th week" in " ".join(item_facts(item, None))
         # Each row says its own run where they differ, oldest first.
         assert [r.run for r in item.readings] == ["10th week", "new this week"]
+
+    def test_rows_that_differ_name_the_oldest_in_the_item(self) -> None:
+        """B10: 'new this week' beside 'standing since' read as a clash."""
+        rows = [row(CONVEXITY, False, REDUCE), row(CARRY, False, REDUCE)]
+        history = [
+            _Snap(
+                _weeks_ago(n),
+                ips_compliance_rows=((CONVEXITY, False), (CARRY, True)),
+            )
+            for n in range(3, 0, -1)
+        ]
+
+        queue = _q(rows=rows, history=history)
+
+        (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
+        facts = item_facts(item, None)
+        since = format_date(_weeks_ago(3))
+        assert (
+            f"The oldest, {CONVEXITY}, has stood since {since} (4th week)."
+            in (facts)
+        )
+        assert not any(f.startswith("Standing since") for f in facts)
+
+    def test_rows_that_agree_say_so_for_all_of_them(self) -> None:
+        rows = [row(CONVEXITY, False, REDUCE), row(CARRY, False, REDUCE)]
+        history = [
+            _Snap(
+                _weeks_ago(n),
+                ips_compliance_rows=((CONVEXITY, False), (CARRY, False)),
+            )
+            for n in (2, 1)
+        ]
+
+        queue = _q(rows=rows, history=history)
+
+        (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
+        since = format_date(_weeks_ago(2))
+        assert f"Both readings have stood since {since} (3rd week)." in (
+            item_facts(item, None)
+        )
+        assert all(r.run == "" for r in item.readings)
+
+    def test_one_reading_keeps_the_plain_line(self) -> None:
+        queue = _q(rows=[row(CARRY, False, REDUCE)])
+
+        (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
+        assert "Standing since" in " ".join(item_facts(item, None))
 
     def test_a_missing_week_is_counted_and_said(self) -> None:
         """9d.3 (#548): a roll held on both sides of a missing digest."""

@@ -99,6 +99,16 @@ class TestTheView:
         assert all(b.standing.needs_decision for b in view.breaches)
         assert view.title.startswith("Quarterly review (none recorded")
 
+    def test_it_says_which_roll_at_the_next_roll_means(
+        self,
+        state: ProgramState,
+    ) -> None:
+        view = _view(state)
+
+        # Always a clause: a dated roll, due now, or none scheduled yet.
+        assert view.next_roll.startswith(" (")
+        assert view.next_roll.endswith(")")
+
     def test_no_queue_means_no_form(self, state: ProgramState) -> None:
         with pytest.raises(ReviewEntryError, match="could not be built"):
             build_review_view(state.record, QueueUnavailable("RuntimeError"))

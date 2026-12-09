@@ -115,7 +115,7 @@ _FLAG_REASONS: Final[dict[MatchFlag, str]] = {
     MatchFlag.WIDE: "spread too wide to price from",
     MatchFlag.CROSSED: "bid above ask",
     MatchFlag.NO_SOLVE: "no volatility reproduces the mid",
-    MatchFlag.STALE_QUOTE: "quote past the feed-down limit",
+    MatchFlag.STALE_QUOTE: "quote older than the feed-down limit",
 }
 
 #: The volatility an expired option is built with. Its price is intrinsic
@@ -161,13 +161,31 @@ def aged_origin(origin: InputOrigin, behind: int | None) -> InputOrigin:
     return origin
 
 
-def describe_flags(flags: frozenset[MatchFlag]) -> str:
-    """Return a reading's flags in words (never raw codes), or ``""``."""
-    return ", ".join(
-        _FLAG_REASONS[flag]
+def describe_flags(
+    flags: frozenset[MatchFlag],
+    *,
+    sessions_old: int | None = None,
+    limit: int | None = None,
+) -> str:
+    """Return a reading's flags in words (never raw codes), or ``""``.
+
+    A stale quote says its age against the limit when both are given, so a
+    reader sees the number and not only that it is past one (B10).
+    """
+    reasons = {
+        flag: _FLAG_REASONS[flag]
         for flag in sorted(flags, key=lambda flag: flag.value)
         if flag in _FLAG_REASONS
-    )
+    }
+    if (
+        MatchFlag.STALE_QUOTE in reasons
+        and sessions_old is not None
+        and limit is not None
+    ):
+        reasons[MatchFlag.STALE_QUOTE] = (
+            f"quote {format_sessions(sessions_old, old=True, limit=limit)}"
+        )
+    return ", ".join(reasons.values())
 
 
 @dataclass(frozen=True)

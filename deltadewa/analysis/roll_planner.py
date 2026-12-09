@@ -185,6 +185,101 @@ def roll_by_day(window_opens: date) -> date:
     return previous_trading_day(window_opens)
 
 
+@dataclass(frozen=True)
+class NextRoll:
+    """The roll the plan points at next: one reading, taken once.
+
+    The headline's "days to the next roll date" and a decision's "at the next
+    roll" both read this, so they cannot name two different rolls.
+
+    Attributes:
+        legs: The legs that roll together: the one whose window opens first,
+            and any others sharing its structure tag.
+        opens: The first day its roll window is open, or ``None`` when the
+            roll is due now.
+        by: The last session to roll by (:func:`roll_by_day`), or ``None``
+            when the roll is due now.
+        due_now: Whether a lot has expired unsettled, or a leg is at ROLL NOW.
+        why: What makes it due now, or ``""``.
+
+    """
+
+    legs: tuple[OptionPosition, ...]
+    opens: date | None
+    by: date | None
+    due_now: bool = False
+    why: str = ""
+
+
+def _rolls_with(
+    record: RollStatusRecord,
+    records: Sequence[RollStatusRecord],
+) -> tuple[OptionPosition, ...]:
+    """Return the live legs that roll as one trade with *record*'s leg."""
+    key = roll_key(record.position.structure_id, record.position.position_id)
+    return tuple(
+        other.position
+        for other in records
+        if other.verdict is not RollVerdict.EXPIRED
+        and roll_key(other.position.structure_id, other.position.position_id)
+        == key
+    )
+
+
+def find_next_roll(
+    records: Sequence[RollStatusRecord],
+    *,
+    ips_triggers: IpsTriggers,
+) -> NextRoll | None:
+    """Return the next roll among the legs the plan acts on.
+
+    A lot that has expired and is not settled, or a leg at ROLL NOW, is due
+    now, and the first such leg is the answer. Otherwise it is the leg whose
+    roll window opens first, among the legs the plan gives an action. A leg
+    held at HOLD counts: its window is when it will next be rolled.
+
+    Args:
+        records: Every leg's roll status.
+        ips_triggers: The IPS roll triggers.
+
+    Returns:
+        The next roll, or ``None`` when no leg has a roll date.
+
+    """
+    first: RollStatusRecord | None = None
+    first_opens: date | None = None
+    for record in records:
+        if record.verdict is RollVerdict.EXPIRED:
+            return NextRoll(
+                legs=(record.position,),
+                opens=None,
+                by=None,
+                due_now=True,
+                why="a lot has expired and is not settled",
+            )
+        decided = leg_action(record, ips_triggers=ips_triggers)
+        if decided is None:
+            continue
+        if decided.action is RollAction.ROLL_NOW:
+            return NextRoll(
+                legs=_rolls_with(record, records),
+                opens=None,
+                by=None,
+                due_now=True,
+                why="a leg is at ROLL NOW",
+            )
+        opens = roll_window_opens(record)
+        if first_opens is None or opens < first_opens:
+            first, first_opens = record, opens
+    if first is None or first_opens is None:
+        return None
+    return NextRoll(
+        legs=_rolls_with(first, records),
+        opens=first_opens,
+        by=roll_by_day(first_opens),
+    )
+
+
 #: What ``ON_BREACH`` reads as: the roll waits on a decision to add crash
 #: convexity, and the word says so (#592).
 ROLL_IF_ADDING: Final = "ROLL IF ADDING"

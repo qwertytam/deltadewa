@@ -9,7 +9,7 @@ book here is invented.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,6 +29,7 @@ from deltadewa.portfolio.book_record import (
     LegRecord,
     Override,
 )
+from tests import cold_read
 from tests.clock_helpers import days_from_today
 
 _STAMP = datetime(2026, 11, 16, 17, tzinfo=UTC)
@@ -94,6 +95,20 @@ def _load_text(tmp_path: Path, data: dict) -> BookRecord:
     path = tmp_path / "edited.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     return PortfolioSerializer(tmp_path).import_from_json(path)["record"]
+
+
+class TestTheSavedStampReadsTheProgramClock:
+    def test_exported_at_follows_the_program_day(
+        self,
+        tmp_path: Path,
+        record: BookRecord,
+    ) -> None:
+        """B10: a pinned program day pins what /health says was loaded."""
+        with cold_read.program_day(date(2027, 3, 10)):
+            data = _written(tmp_path, record)
+
+        stamp = datetime.fromisoformat(data["metadata"]["exported_at"])
+        assert stamp == datetime(2027, 3, 10, 12, tzinfo=UTC)
 
 
 class TestFilesAndFormats:

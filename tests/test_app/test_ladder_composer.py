@@ -9,6 +9,7 @@ import pytest
 from dash.development.base_component import Component
 
 from deltadewa.analysis.convexity_band import ConvexityGrade, grade_convexity
+from deltadewa.analysis.hedge_efficiency import HedgeEfficiency
 from deltadewa.analysis.ladder import (
     LadderSource,
     ProposedLadder,
@@ -651,3 +652,19 @@ class TestUnmeasuredRowsExplainThemselves:
         assert all(row.passes is not None for row in card.compliance.rows)
 
         assert composer._unmeasured_notes(card, card) == []
+
+
+def test_an_efficiency_with_no_ratio_says_why_it_is_missing() -> None:
+    """B10: an unpriced book has carry, so "no carry" alone would be false."""
+    missing = HedgeEfficiency(
+        ratio=None,
+        crash_payoff=0.0,
+        annual_carry=0.0,
+        band_min_ratio=3.0,
+        band_max_ratio=6.0,
+        verdict=None,
+    )
+
+    text = composer._efficiency_text(missing)  # the cell's wording
+
+    assert "no carry, or a lot is not priced" in text

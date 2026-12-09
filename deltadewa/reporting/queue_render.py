@@ -110,6 +110,29 @@ def reading_lines(item: ActionItem) -> list[str]:
     ]
 
 
+def _run_fact(item: ActionItem) -> str | None:
+    """Say how long an item has stood, once, whatever the rows beneath say.
+
+    An item with one reading says "Standing since <date>". With several, the
+    rows either agree (the item says so for all of them) or differ, in which
+    case each row says its own run and the item names the oldest, so a
+    standing breach beside a new one never reads as both (B10 close-out).
+    """
+    if item.weeks is None or item.since is None:
+        return None
+    stood = format_date(item.since)
+    weeks = describe_weeks(item.weeks, item.unrecorded_weeks)
+    rows = item.readings
+    if len(rows) < 2:
+        return f"Standing since {stood} ({weeks})."
+    if any(reading.run for reading in rows):
+        return (
+            f"The oldest, {rows[0].metric}, has stood since {stood} ({weeks})."
+        )
+    which = "Both" if len(rows) == 2 else f"All {len(rows)}"
+    return f"{which} readings have stood since {stood} ({weeks})."
+
+
 def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     """Return an item's supporting facts, one short sentence each.
 
@@ -121,11 +144,9 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     facts = []
     if item.by is not None:
         facts.append(f"Due by {format_date(item.by)}.")
-    if item.weeks is not None and item.since is not None:
-        facts.append(
-            f"Standing since {format_date(item.since)} "
-            f"({describe_weeks(item.weeks, item.unrecorded_weeks)}).",
-        )
+    run = _run_fact(item)
+    if run is not None:
+        facts.append(run)
     elif item.since is not None:
         facts.append(f"Since {format_date(item.since)}.")
     if item.how:

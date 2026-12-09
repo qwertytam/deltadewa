@@ -73,6 +73,13 @@ _YIELD_SOURCE: Final = (
     "factsheet) before confirming."
 )
 _UNREADABLE: Final = "The review could not be drawn ({reason})."
+_CHOICE_HELP: Final = (
+    "Keep renews the decision already recorded, for another review period. "
+    "Leave it, not renewed, records nothing: the held decision lapses on "
+    "its date. Decide later records nothing: the breach stays open and is "
+    "asked again. Revisit if is the condition, in your words, under which "
+    "you would look at it again."
+)
 
 
 def _field(label: str, control: Component) -> html.Div:
@@ -166,8 +173,8 @@ def _breach(breach: BreachRow) -> html.Div:
                         ),
                     ),
                     _field(
-                        "Act by (YYYY-MM-DD, for Act only; at a roll, the "
-                        "roll's date)",
+                        "Act by (YYYY-MM-DD, for Act only; at the next "
+                        "roll, the date above)",
                         dcc.Input(
                             id={"type": _ACT_BY, "metric": metric},
                             type="text",
@@ -217,6 +224,27 @@ def _form(view: ReviewView) -> html.Div:
             html.H4("2. Active overrides"),
             *_override_part(view),
             html.H4("3. Breaches"),
+            *(
+                [
+                    html.P(
+                        f"The next roll{view.next_roll}. Where a choice is "
+                        "'at the next roll', "
+                        + (
+                            "it is due now: give an act-by date from today."
+                            if "due now" in view.next_roll
+                            else "act by that date."
+                        ),
+                        className="plain-language",
+                    ),
+                ]
+                if view.breaches and view.next_roll
+                else []
+            ),
+            *(
+                [html.P(_CHOICE_HELP, className="plain-language")]
+                if view.breaches
+                else []
+            ),
             *breaches,
             html.P(
                 "Review shows what will be recorded. Only Confirm review "
@@ -435,9 +463,12 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         state = app.program_state
         was_priced = state.priced
 
+        cleared: list[str] = []
+
         def _record() -> None:
             submission, _lines = _parse(app, ips_config, pending)
             state.record_review(submission, confirm=True)
+            cleared.extend(sorted(submission.clear_overrides))
 
         error = _guarded_mutation(_record)
         if error is not None:
@@ -446,7 +477,19 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
                 _said(error, error=True),
                 *(no_update,) * 4,
             )
-        done = _said("Review recorded.", error=False)
+        done = _said(
+            " ".join(
+                [
+                    "Review recorded.",
+                    *(
+                        "Override cleared: the book is priced on the feed "
+                        "again."
+                        for _ in cleared
+                    ),
+                ],
+            ),
+            error=False,
+        )
         if state.priced != was_priced:
             return no_update, done, None, True, [], _PAGE_PATH
         return version + 1, done, None, True, [], no_update

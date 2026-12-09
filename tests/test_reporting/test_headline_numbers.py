@@ -188,7 +188,8 @@ class TestTheRealizedCostIsOneFigureEverywhere:
         assert number.value == "$2,000"
         assert number.note is not None
         assert number.note.startswith(
-            "since 7 Nov 2026, to the 14 Nov 2026 mark, before monetization",
+            "since 7 Nov 2026, to the 14 Nov 2026 weekly mark: the hedge's "
+            "value lost between weekly marks",
         )
 
     def test_section_four_says_the_same_figure_note_and_detail(
