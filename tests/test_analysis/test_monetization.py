@@ -380,6 +380,39 @@ class TestCumulativeSellValue:
 class TestGainBasis:
     """Tests for gain_basis field and graceful degradation."""
 
+    def test_no_long_put_is_its_own_basis_and_reason(self) -> None:
+        """An empty book is not a missing entry price (#589)."""
+        portfolio = FlatVolPortfolio(
+            spot_price=_SPOT,
+            underlying_quantity=100.0,
+            volatility=0.20,
+            risk_free_rate=0.04,
+            dividend_yield=0.015,
+            default_exercise_style=ExerciseStyle.EUROPEAN,
+        )
+
+        plan = build_monetization_plan(portfolio, _THREE_STEP_IPS)
+
+        assert plan.gain_basis == "no_long_put"
+        assert plan.current_gain_pct is None
+        assert plan.unevaluated_reason is not None
+        assert "no long put" in plan.unevaluated_reason
+        assert "entry price" not in plan.unevaluated_reason
+
+    def test_a_short_put_alone_holds_no_long_put(self) -> None:
+        portfolio = _portfolio_with_put(quantity=-1)
+
+        plan = build_monetization_plan(portfolio, _THREE_STEP_IPS)
+
+        assert plan.gain_basis == "no_long_put"
+
+    def test_a_missing_entry_price_still_says_so(self) -> None:
+        plan = build_monetization_plan(_portfolio_with_put(), _THREE_STEP_IPS)
+
+        assert plan.gain_basis == "unknown"
+        assert plan.unevaluated_reason is not None
+        assert "No entry price is recorded" in plan.unevaluated_reason
+
     def test_paid_when_all_premiums_known(self) -> None:
         """All positions with entry_premium → gain_basis == 'paid'."""
         portfolio = _portfolio_with_put()
@@ -418,8 +451,8 @@ class TestGainBasis:
         assert plan.gain_basis == "unknown"
         assert plan.current_gain_pct is None
 
-    def test_unknown_when_no_long_puts(self) -> None:
-        """No long puts → gain_basis == 'unknown'."""
+    def test_no_long_put_when_no_long_puts(self) -> None:
+        """No long puts → gain_basis == 'no_long_put' (#589)."""
         portfolio = FlatVolPortfolio(
             spot_price=_SPOT,
             underlying_quantity=100.0,
@@ -428,7 +461,7 @@ class TestGainBasis:
             dividend_yield=0.015,
         )
         plan = build_monetization_plan(portfolio, _THREE_STEP_IPS)
-        assert plan.gain_basis == "unknown"
+        assert plan.gain_basis == "no_long_put"
         assert plan.current_gain_pct is None
 
     def test_no_triggers_when_gain_unknown(self) -> None:
@@ -451,7 +484,7 @@ class TestGainBasis:
         plan = build_monetization_plan(portfolio, _THREE_STEP_IPS)
         assert isinstance(plan, MonetizationPlan)
         assert plan.current_gain_pct is None
-        assert plan.gain_basis == "unknown"
+        assert plan.gain_basis == "no_long_put"
 
 
 # ---------------------------------------------------------------------------

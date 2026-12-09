@@ -962,7 +962,7 @@ def _monetization_section(
     )
     if plan is None:
         return section
-    if plan.gain_basis == "unpriced":
+    if plan.gain_basis in ("unpriced", "no_long_put"):
         return replace(section, unavailable_reason=plan.unevaluated_reason)
     return replace(
         section,

@@ -82,6 +82,10 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **Monetization says there is no long put, not that an entry price is
+  missing** (#589). A book holding no long put now has its own basis and its
+  own sentence on `/monitor`, `/design` and the digest; a long put without an
+  entry price still says so.
 - **A book that earns theta no longer reads FAIL on carry** (#588). The budget
   is written against net carry, short legs included, so a net gain spends
   nothing: the row passes, says it earns the figure, asks for no trim and
