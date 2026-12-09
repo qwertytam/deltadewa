@@ -149,8 +149,16 @@ with a test — not in a page callback.
   the rest. No `strftime`, `isoformat` or numeric f-string spec in a page,
   panel, digest line or message. Stored values, form inputs, keys, filenames
   and `/health`'s JSON keep ISO. `tests/test_reader_formats.py` fails a new
-  site, and its tables of exceptions each say why. Days are calendar days;
-  sessions are trading sessions.
+  site, and its tables of exceptions each say why. **One function writes
+  "%"** (`format_pct`; a move between percentages is `format_pp`, a band is
+  `format_pct_band`, a policy edge is `places=None`), and the graded helpers
+  in `convexity_band`, `carry` and `drawdown` call it. **No unit is typed
+  beside a number** (rule D: no `{x}%`, `{x} pp`, `{n} days`, `{n}d`, `vol
+  points` or `years`). An instant is shown in the program's zone:
+  `describe_stamp` has no default zone, so a caller passes the IPS's
+  (`ProgramState.program_timezone` where a state is at hand). Days are
+  calendar days and sessions are trading sessions; each surface's legend
+  says so once.
 - **Line length 80**, target `py311`.
 - **Docstrings required** (`pydocstyle`/`D`) on modules, classes, and public functions.
 - **Type annotations required** (`ANN`) on all new code; keep `mypy` clean.
