@@ -779,8 +779,8 @@ class TestRenderMarkdown:
 
         assert "PENDING" not in md
         assert "Carry cost this period" in md
-        assert "$1,400 over 7 day(s)" in md
-        assert "Cumulative carry cost since 2026-07-01" in md
+        assert "$1,400 over 7 days" in md
+        assert "Cumulative carry cost since 1 Jul 2026" in md
         assert "$2,800" in md
         assert "Point-in-time premium invested" in md
         assert "not a return" in md
@@ -954,7 +954,7 @@ class TestRenderHtml:
 
         assert "PENDING" not in html
         assert "Carry cost this period" in html
-        assert "Cumulative carry cost since 2026-07-01" in html
+        assert "Cumulative carry cost since 1 Jul 2026" in html
         assert "Point-in-time premium invested" in html
         assert "not a return" in html
 

@@ -16,6 +16,7 @@ from dash import html
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.app.panel_guard import NoticeKind, panel_notice
 from deltadewa.clock import days_between
+from deltadewa.formatters.values import format_days
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -34,11 +35,12 @@ _P = ParamSpec("_P")
 
 def name_with_days(portfolio: OptionPortfolio) -> str:
     """Name the unpriced lots, each with how long it has to run."""
-    return "; ".join(
-        f"{leg.label()} "
-        f"({days_between(portfolio.valuation_date, leg.maturity_date)}d to "
-        "expiry)"
+    runs = [
+        (leg, days_between(portfolio.valuation_date, leg.maturity_date))
         for leg in portfolio.unpriced_legs
+    ]
+    return "; ".join(
+        f"{leg.label()} ({format_days(days)} to expiry)" for leg, days in runs
     )
 
 

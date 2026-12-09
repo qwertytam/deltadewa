@@ -313,7 +313,7 @@ class TestLateAndGap:
         _started(store, OPENED, date(2026, 3, 23), date(2026, 3, 30))
         health = _assess(store, today=date(2026, 3, 31))
         assert _conditions(health) == [HistoryCondition.GAP]
-        assert "2026-03-02" in health.findings[0].detail
+        assert "2 Mar 2026" in health.findings[0].detail
         assert not health.degraded
 
     def test_without_a_policy_lateness_is_not_graded(
@@ -356,7 +356,7 @@ class TestAPeriodThatDoesNotReconcile:
             if f.condition is HistoryCondition.PERIOD_NOT_RECONCILED
         ]
         assert found.detail.startswith("1 of 2 period(s)")
-        assert "2026-03-02 to 2026-03-09" in found.detail
+        assert "2 Mar 2026 to 9 Mar 2026" in found.detail
         assert "a price or fee not captured" in found.detail
         assert not found.degrades
         assert not health.damaged

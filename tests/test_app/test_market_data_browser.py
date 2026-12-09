@@ -200,7 +200,7 @@ class TestAMonitorPageOpenedBeforeALotStoppedPricing:
         page.goto(f"{url}/monitor", timeout=_LOAD_MS)
         open_sections(page)
         page.wait_for_selector("#scenario-numbers")
-        assert "spot move" in page.inner_text(".scenario-explorer")
+        assert "vol-point shock nets" in page.inner_text(".scenario-explorer")
         page.evaluate("window.sameDocument = true")
 
         # A third lot the chain does not list, with no fill to price it.
@@ -223,7 +223,7 @@ class TestAMonitorPageOpenedBeforeALotStoppedPricing:
         assert not _same_document(page)
         open_sections(page)
         body = page.inner_text("body")
-        assert "spot move" not in body
+        assert "vol-point shock nets" not in body
         assert "1 lot not priced" in page.inner_text(_HEADER)
         assert "IPS compliance: INCOMPLETE" in body
         assert failures == []

@@ -17,6 +17,7 @@ from deltadewa.analysis.history_health import (
     HistoryFinding,
     HistoryHealth,
 )
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.history import (
     CloseReason,
     FillKind,
@@ -35,6 +36,7 @@ from tests.history_builders import at, fill, leg, mark
 D0 = date(2026, 11, 7)
 D1 = date(2026, 11, 14)
 D2 = date(2026, 11, 21)
+SAID0, SAID1 = format_date(D0), format_date(D1)
 
 
 def _framing(section: RealizedCarrySection) -> ReturnFramingSection:
@@ -143,7 +145,7 @@ class TestAStaleEndMark:
 
     def test_past_the_limit_it_is_said(self) -> None:
         assert self._notes(5, limit=3) == [
-            f"On {D1} the book was marked on prices 5 sessions old.",
+            f"On {SAID1} the book was marked on prices 5 sessions old.",
         ]
 
     @pytest.mark.parametrize(("behind", "limit"), [(3, 3), (0, 3), (5, None)])
@@ -228,14 +230,14 @@ class TestRows:
         assert labels[:3] == [
             "Theta carry drag (annual, model)",
             "Theta carry this period (model)",
-            "Theta carry since 2026-07-01 (model)",
+            "Theta carry since 1 Jul 2026 (model)",
         ]
-        assert "Realized carry since 2026-11-07, gross" in labels
-        assert "Realized carry since 2026-11-07, net of monetization" in labels
-        assert "Realized carry 2026-11-14 to 2026-11-21, gross" in labels
-        assert "After-hedge return since 2026-11-07" in labels
+        assert "Realized carry since 7 Nov 2026, gross" in labels
+        assert "Realized carry since 7 Nov 2026, net of monetization" in labels
+        assert "Realized carry 14 Nov 2026 to 21 Nov 2026, gross" in labels
+        assert "After-hedge return since 7 Nov 2026" in labels
         assert notes[0] == (
-            "No position history before 2026-11-07. The book held then is "
+            "No position history before 7 Nov 2026. The book held then is "
             "carried in at its model mark of $10,000."
         )
         assert any("will not agree" in note for note in notes)
@@ -251,9 +253,9 @@ class TestRows:
                 ),
             )[0],
         )
-        gross = rows["Realized carry since 2026-11-07, gross"]
+        gross = rows["Realized carry since 7 Nov 2026, gross"]
         assert gross.startswith("$10,500 (")
-        assert rows["Before-hedge return since 2026-11-07"] == "-10.00%"
+        assert rows["Before-hedge return since 7 Nov 2026"] == "-10.00%"
 
     def test_every_reason_is_listed_grouped_by_kind(self) -> None:
         """Seven reasons: all seven named under one heading, none counted."""
@@ -275,7 +277,7 @@ class TestRows:
                 )
             ),
         )
-        assert any("(7 reason(s))" in note for note in notes)
+        assert any("(7 reasons)" in note for note in notes)
         assert "A price or fee not captured (7):" in notes
         assert sum(note.startswith("- OPEN") for note in notes) == 7
         assert not any("more" in note for note in notes)
@@ -316,11 +318,13 @@ class TestRows:
         _, notes = realized_framing_rows(_framing(section))
 
         assert any(
-            "From 2026-11-14 to 2026-11-21" in note
-            and "1 further reason(s)" in note
+            "From 14 Nov 2026 to 21 Nov 2026" in note
+            and "1 further reason" in note
             for note in notes
         )
-        assert any("was recorded after the 2026-11-14 mark" in n for n in notes)
+        assert any(
+            "was recorded after the 14 Nov 2026 mark" in n for n in notes
+        )
 
     def test_a_reason_already_listed_since_inception_is_not_repeated(
         self,
@@ -344,8 +348,8 @@ class TestRows:
 
         _, notes = realized_framing_rows(_framing(section))
 
-        assert any("(1 reason(s))" in note for note in notes)
-        assert not any("further reason(s)" in note for note in notes)
+        assert any("(1 reason)" in note for note in notes)
+        assert not any("further reason" in note for note in notes)
 
     def test_one_mark_shows_no_figure(self) -> None:
         """No zero, no dash: it says why there is no figure yet."""
@@ -360,7 +364,7 @@ class TestRows:
             )[0],
         )
         assert rows["Realized carry"] == (
-            "not yet measurable (one mark, 2026-11-07)"
+            "not yet measurable (one mark, 7 Nov 2026)"
         )
 
     def test_mark_note_and_unreadable(self) -> None:
@@ -423,7 +427,9 @@ class TestAClosingMarkThatIsNotFromToday:
     def test_one_session_old_is_said_inside_the_limit(self) -> None:
         _, notes = _section_notes(_two_marks(sessions_behind=2))
 
-        assert f"The {D1} mark was priced on a close 2 sessions old." in notes
+        assert (
+            f"The {SAID1} mark was priced on a close 2 sessions old." in notes
+        )
 
     def test_a_close_from_the_session_itself_says_nothing(self) -> None:
         _, notes = _section_notes(_two_marks(sessions_behind=0))
@@ -454,8 +460,8 @@ class TestTheStartMarksOfThePeriodsShown:
 
         aged = [n for n in notes if "sessions old" in n]
         assert aged == [
-            f"The {D0} mark was priced on a close 2 sessions old.",
-            f"On {D1} the book was marked on prices 4 sessions old.",
+            f"The {SAID0} mark was priced on a close 2 sessions old.",
+            f"On {SAID1} the book was marked on prices 4 sessions old.",
         ]
 
 
@@ -544,7 +550,7 @@ class TestTheCleanLine:
         )
 
         assert CLEAN_SPAN in notes
-        assert any("1 re-pricing(s) in this span" in n for n in notes)
+        assert any("1 re-pricing in this span" in n for n in notes)
         assert any("its IV changed source" in n for n in notes)
 
 
@@ -565,7 +571,10 @@ class TestTheGaugeBeforeAndAfterAYear:
         _, within = _section_notes(_two_marks(end=year), budget_pct=1.0)
         _, over = _section_notes(_two_marks(end=year), budget_pct=0.001)
 
-        assert any(n.startswith("Against the 1.00% annual") for n in within)
+        assert any(
+            n.startswith("Against the annual carry budget of 1.00%")
+            for n in within
+        )
         assert any(": within it." in n for n in within)
         assert any(": over it." in n for n in over)
 
@@ -606,7 +615,7 @@ class TestEveryRepricingIsListed:
 
         _, notes = _section_notes(history)
 
-        assert any("2 re-pricing(s) in this span" in n for n in notes)
+        assert any("2 re-pricings in this span" in n for n in notes)
         assert sum("its IV changed source" in n for n in notes) == 2
 
 
@@ -641,7 +650,9 @@ class TestAPeriodInsideTheSpan:
             health=HistoryHealth(findings=()),
         )
 
-        assert any(n.startswith("From 2026-11-07 to 2026-11-14") for n in notes)
+        assert any(
+            n.startswith("From 7 Nov 2026 to 14 Nov 2026") for n in notes
+        )
         assert CLEAN_SPAN not in notes
 
 

@@ -63,6 +63,11 @@ def word_key_block() -> html.Details:
                 className="planning-table",
             ),
             html.P(
+                "A day is a calendar day. A session is a trading day, the "
+                "unit a price's age is counted in.",
+                className="plain-language",
+            ),
+            html.P(
                 "(3rd week) beside an item: the third weekly digest running "
                 "with it. Where the count may be short, the item says so.",
                 className="plain-language",

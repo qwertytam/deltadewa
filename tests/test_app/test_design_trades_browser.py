@@ -184,13 +184,13 @@ class TestClose:
         trade_app: TradeApp,
     ) -> None:
         _open(page, trade_app)
-        _choose(page, "close-lot", "PUT 4500")
+        _choose(page, "close-lot", "PUT 4,500")
         _fill_close(page, contracts="4", price="55", fees="2.6")
 
         page.click("#close-review")
         page.wait_for_selector("#close-confirm-row:not([hidden])")
         review = page.inner_text("#close-review-text")
-        assert "Close 4 of 10 contracts of PUT 4500" in review
+        assert "Close 4 of 10 contracts of PUT 4,500" in review
         assert "6 remain" in review
         # Nothing is written until the confirm.
         assert _held_quantity(trade_app) == 10
@@ -212,7 +212,7 @@ class TestClose:
         trade_app: TradeApp,
     ) -> None:
         _open(page, trade_app)
-        _choose(page, "close-lot", "PUT 4500")
+        _choose(page, "close-lot", "PUT 4,500")
         _fill_close(page, contracts="4", price="55", fees="0")
         page.click("#close-review")
         page.wait_for_selector("#close-confirm-row:not([hidden])")
@@ -230,7 +230,7 @@ class TestClose:
         trade_app: TradeApp,
     ) -> None:
         _open(page, trade_app)
-        _choose(page, "close-lot", "PUT 4500")
+        _choose(page, "close-lot", "PUT 4,500")
         page.fill("#close-contracts", "4")
         page.fill("#close-price", "55")
         _reason(page, "close", "ROUTINE")
@@ -254,7 +254,7 @@ class TestClose:
         """A rebuilt form has no memory of the last entry."""
         _open(page, trade_app)
         for _ in range(2):
-            _choose(page, "close-lot", "PUT 4500")
+            _choose(page, "close-lot", "PUT 4,500")
             _fill_close(page, contracts="2", price="55", fees="0")
             page.click("#close-review")
             page.wait_for_selector("#close-confirm-row:not([hidden])")
@@ -280,7 +280,7 @@ class TestClose:
 
         monkeypatch.setattr(trade_app.state, "close_position", _slow)
         _open(page, trade_app)
-        _choose(page, "close-lot", "PUT 4500")
+        _choose(page, "close-lot", "PUT 4,500")
         _fill_close(page, contracts="4", price="55", fees="0")
         page.click("#close-review")
         page.wait_for_selector("#close-confirm-row:not([hidden])")
@@ -307,15 +307,15 @@ class TestSettle:
         trade_app: TradeApp,
     ) -> None:
         _open(page, trade_app)
-        page.wait_for_selector("#trade-unsettled-prompt >> text=PUT 3500")
+        page.wait_for_selector("#trade-unsettled-prompt >> text=PUT 3,500")
         prompt = page.inner_text("#trade-unsettled-prompt")
         assert "no settlement recorded" in prompt
-        assert "PUT 4500" not in prompt
+        assert "PUT 4,500" not in prompt
 
         page.click("#trade-unsettled-prompt >> text=Settle…")
         page.wait_for_function(
             "document.getElementById('settle-lot-value').innerText"
-            ".includes('PUT 3500')",
+            ".includes('PUT 3,500')",
         )
         page.fill("#settle-value", "0")
         page.fill("#settle-fees", "0")
@@ -336,7 +336,7 @@ class TestSettle:
         # The prompt goes with the lot it was about.
         page.wait_for_function(
             "!document.getElementById('trade-unsettled-prompt')"
-            ".innerText.includes('PUT 3500')",
+            ".innerText.includes('PUT 3,500')",
         )
 
     def test_the_settle_list_offers_only_lots_at_or_past_expiry(
@@ -349,7 +349,7 @@ class TestSettle:
         page.wait_for_selector(".dash-dropdown-option", timeout=_LOAD_MS)
         options = page.locator(".dash-dropdown-option").all_inner_texts()
         assert len(options) == 1
-        assert "PUT 3500" in options[0]
+        assert "PUT 3,500" in options[0]
 
     def test_the_date_has_no_default(
         self,
@@ -357,7 +357,7 @@ class TestSettle:
         trade_app: TradeApp,
     ) -> None:
         _open(page, trade_app)
-        _choose(page, "settle-lot", "PUT 3500")
+        _choose(page, "settle-lot", "PUT 3,500")
         page.fill("#settle-value", "0")
         page.fill("#settle-fees", "0")
 
@@ -664,7 +664,7 @@ class TestCorrectingARecordedTrade:
         trade_app: TradeApp,
     ) -> None:
         _open(page, trade_app)
-        _choose(page, "close-lot", "PUT 4500")
+        _choose(page, "close-lot", "PUT 4,500")
         _fill_close(page, contracts="4", price="550", fees="1")
         page.click("#close-review")
         page.wait_for_selector("#close-confirm-row:not([hidden])")
@@ -681,7 +681,9 @@ class TestCorrectingARecordedTrade:
         price.fill("55")
         page.click("#correct-review")
         page.wait_for_selector("#correct-confirm-row:not([hidden])")
-        assert "550.00 \u2192 55.00" in page.inner_text("#correct-review-text")
+        assert "$550.00 \u2192 $55.00" in page.inner_text(
+            "#correct-review-text"
+        )
         assert len(_fills(trade_app)) == 1
 
         page.click("#correct-confirm")

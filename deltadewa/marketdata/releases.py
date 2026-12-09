@@ -37,6 +37,7 @@ from zoneinfo import ZoneInfo
 
 import QuantLib as QtLib
 
+from deltadewa.formatters.values import format_count
 from deltadewa.marketdata.chain import is_trading_day
 from deltadewa.marketdata.marketdata_chain import latest_closed_session
 
@@ -163,5 +164,5 @@ def rate_sessions_behind(observed: date, *, now: datetime) -> int:
 
 def describe_sessions_behind(behind: int, *, limit: int | None = None) -> str:
     """Return *behind* in words, with its unit and, if given, the limit."""
-    text = f"{behind} session{'' if behind == 1 else 's'} behind"
+    text = f"{format_count(behind, 'session')} behind"
     return text if limit is None else f"{text} (limit {limit})"

@@ -39,6 +39,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from deltadewa.constants import OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.marketdata.chain import is_trading_day
 from tests.clock_helpers import days_from_today
 
@@ -88,12 +89,12 @@ def expected_label(leg: RollLeg, *, roll_window_days: int) -> str | None:
     while not is_trading_day(first):
         first += timedelta(days=1)
     if first == opens:
-        return f"ROLL BY {opens.isoformat()}"
+        return f"ROLL BY {format_date(opens)}"
     due = opens - timedelta(days=1)
     while not is_trading_day(due):
         due -= timedelta(days=1)
     return (
-        f"ROLL BY {due.isoformat()}; the window opens {opens.isoformat()}, "
+        f"ROLL BY {format_date(due)}; the window opens {format_date(opens)}, "
         "a closed day"
     )
 

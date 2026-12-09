@@ -72,7 +72,6 @@ from deltadewa.analysis.vocabulary import (
     NO_WORD,
     say,
 )
-from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import (
@@ -88,7 +87,11 @@ from deltadewa.app.market_data import (
     heading_answer,
 )
 from deltadewa.app.panel_guard import safe_render, safe_value
-from deltadewa.app.panel_head import collapsed_section, question_line
+from deltadewa.app.panel_head import (
+    MODEL_VALUE_NOTE,
+    collapsed_section,
+    question_line,
+)
 from deltadewa.app.queue_block import (
     QUEUE_SECTION,
     accepted_marks,
@@ -111,6 +114,17 @@ from deltadewa.app.unpriced import (
     name_with_days,
 )
 from deltadewa.clock import program_now, program_trading_date
+from deltadewa.formatters.values import (
+    format_carry_cost,
+    format_count,
+    format_date,
+    format_index,
+    format_money,
+    format_multiple,
+    format_number,
+    format_pct,
+    format_strike,
+)
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
 )
@@ -238,10 +252,10 @@ def _spot_line(resolution: ResolvedInputs, symbol: str) -> html.P:
     source = (
         "your override of the feed's"
         if spot.origin is InputOrigin.OVERRIDE
-        else f"the index level at the {spot.session} close"
+        else f"the index level at the {format_date(spot.session)} close"
     )
     return html.P(
-        f"Book {symbol} spot: {fmt.currency(spot.value, decimals=2)}, "
+        f"Book {symbol} spot: {format_index(spot.value, places=2)}, "
         f"{source}. The shocks below move from it.",
         className="plain-language",
     )
@@ -257,7 +271,7 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
     leaving the page.
     """
     offset_text = (
-        f"{result.offset_ratio:.2f}x"
+        format_multiple(result.offset_ratio, places=2)
         if result.offset_ratio is not None
         else NO_WORD
     )
@@ -270,12 +284,9 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
                     title=_HEDGE_VALUE_SHOCKED_HELP,
                 ),
                 html.Span(
-                    fmt.compact_currency(result.hedge_value_shocked),
+                    format_money(result.hedge_value_shocked, compact=True),
                     id="hedge-value-shocked",
-                    title=fmt.currency(
-                        result.hedge_value_shocked,
-                        decimals=2,
-                    ),
+                    title=format_money(result.hedge_value_shocked, places=2),
                     className="big-number",
                 ),
             ],
@@ -289,8 +300,8 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
                     title=_HEDGE_GAIN_HELP,
                 ),
                 html.Span(
-                    fmt.signed_compact_currency(result.hedge_gain),
-                    title=fmt.signed_currency(result.hedge_gain),
+                    format_money(result.hedge_gain, compact=True, signed=True),
+                    title=format_money(result.hedge_gain, signed=True),
                     className="big-number",
                 ),
             ],
@@ -304,8 +315,10 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
                     title=_UNDERLYING_LOSS_HELP,
                 ),
                 html.Span(
-                    fmt.signed_compact_currency(result.underlying_loss),
-                    title=fmt.signed_currency(result.underlying_loss),
+                    format_money(
+                        result.underlying_loss, compact=True, signed=True
+                    ),
+                    title=format_money(result.underlying_loss, signed=True),
                     className="big-number",
                 ),
             ],
@@ -319,8 +332,8 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
                     title=_NET_HELP,
                 ),
                 html.Span(
-                    fmt.signed_compact_currency(result.net),
-                    title=fmt.signed_currency(result.net),
+                    format_money(result.net, compact=True, signed=True),
+                    title=format_money(result.net, signed=True),
                     className="big-number",
                 ),
             ],
@@ -424,15 +437,18 @@ def _efficiency_sentence(
         # not a sentence, and rounding it away would hide the finding.
         return html.P(
             "The hedge *loses* "
-            f"{fmt.compact_currency(abs(efficiency.crash_payoff))} at this "
-            f"{fmt.signed_percent(result.spot_pct)} scenario, so annual "
-            "carry buys no payoff here at all — efficiency is negative, not "
-            "merely poor.",
+            f"{format_money(abs(efficiency.crash_payoff), compact=True)} at "
+            f"this {format_pct(result.spot_pct, of=None, signed=True)} SPX "
+            "scenario, so annual carry buys no payoff here at all — "
+            "efficiency is negative, not merely poor.",
             className="plain-language",
         )
 
     verdict_word = efficiency.verdict.value.lower()
-    band = f"{efficiency.band_min_ratio:g}-{efficiency.band_max_ratio:g}x band"
+    band = (
+        f"{format_band_edge(efficiency.band_min_ratio)}-"
+        f"{format_band_edge(efficiency.band_max_ratio)}\u00d7 band"
+    )
     if efficiency.verdict is EfficiencyVerdict.POOR:
         position_clause = f"{verdict_word}, below the IPS {band}"
     elif efficiency.verdict is EfficiencyVerdict.ACCEPTABLE:
@@ -440,14 +456,15 @@ def _efficiency_sentence(
     else:  # ATTRACTIVE
         above_by = efficiency.ratio / efficiency.band_max_ratio
         position_clause = (
-            f"{verdict_word}, {above_by:.1f}x above the IPS {band}'s ceiling"
+            f"{verdict_word}, {format_multiple(above_by)} above the IPS "
+            f"{band}'s ceiling"
         )
 
+    multiple = format_multiple(efficiency.ratio, places=2)
     sentence = (
-        f"Every dollar of annual carry buys "
-        f"{fmt.currency(efficiency.ratio, decimals=2)} of hedge payoff at "
-        f"this {fmt.signed_percent(result.spot_pct)} scenario — "
-        f"{position_clause}."
+        f"Hedge efficiency is {multiple}: the crash payoff in this "
+        f"{format_pct(result.spot_pct, of=None, signed=True)} SPX scenario, "
+        f"as a multiple of a year's carry — {position_clause}."
     )
 
     convexity_short = (
@@ -511,9 +528,12 @@ def _cost_panel(
                     ),
                 ),
                 html.Span(
-                    fmt.signed_compact_currency(result.carry.theta_annual),
+                    format_carry_cost(
+                        result.carry.theta_annual,
+                        compact=True,
+                    ),
                     id="carry-theta-annual",
-                    title=fmt.signed_currency(result.carry.theta_annual),
+                    title=format_carry_cost(result.carry.theta_annual),
                     className="big-number",
                 ),
             ],
@@ -529,8 +549,8 @@ def _cost_panel(
                     className="big-number",
                 ),
                 html.Span(
-                    f" of notional vs "
-                    f"{format_band_edge(budget_pct, min_places=2)}% budget "
+                    f" of notional a year vs a budget of "
+                    f"{format_pct(budget_pct, of='notional', places=2)} "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
@@ -539,7 +559,7 @@ def _cost_panel(
                     low=0.0,
                     high=budget_pct,
                     # The strip's own two decimals, and its text (#545).
-                    fmt=partial(fmt.percent, decimals=2),
+                    fmt=partial(format_pct, of=None, places=2),
                     value_text=display_carry(
                         result.carry.carry_pct_of_notional,
                         budget_pct,
@@ -548,8 +568,9 @@ def _cost_panel(
             ],
         ),
         html.P(
-            f"This {fmt.compact_currency(abs(result.carry.theta_annual))}"
-            "/year carry cost doesn't change with the quantity dial — "
+            f"This "
+            f"{format_money(abs(result.carry.theta_annual), compact=True)} "
+            "a year carry cost doesn't change with the quantity dial — "
             "only the percentage of book (and the budget verdict) does, "
             "since a smaller book turns the same dollar cost into a "
             "bigger share.",
@@ -580,17 +601,19 @@ def _headline_sentence(
         else (
             " The underlying moves one for one with the index here; the "
             "policy's net-loss row scales it by your beta of "
-            f"{portfolio_beta:g}."
+            f"{format_band_edge(portfolio_beta)} to SPX."
         )
     )
+    spot_move = format_pct(result.spot_pct, of=None, signed=True)
+    vol_shock = format_number(result.vol_points, places=2, signed=True)
+    net, gain, loss = (
+        format_money(value, compact=True, signed=True)
+        for value in (result.net, result.hedge_gain, result.underlying_loss)
+    )
     return html.P(
-        f"A {fmt.signed_percent(result.spot_pct)} spot move with a "
-        f"{result.vol_points:+.2f} vol-point shock nets "
-        f"{fmt.signed_compact_currency(result.net)}: the hedge gains "
-        f"{fmt.signed_compact_currency(result.hedge_gain)} against an "
-        "underlying loss of "
-        f"{fmt.signed_compact_currency(result.underlying_loss)} "
-        f"on {result.quantity:,.0f} shares.{beta_note}",
+        f"A {spot_move} SPX move with a {vol_shock} vol-point shock nets "
+        f"{net}: the hedge gains {gain} against an underlying loss of {loss} "
+        f"on {format_count(result.quantity, 'share')}.{beta_note}",
         className="plain-language plain-language--headline",
     )
 
@@ -641,14 +664,14 @@ def _decision_row(
         trailing = html.Div(
             [
                 html.Span(
-                    "Book-level crash convexity",
+                    "Book-level crash convexity, % of book at the IPS crash",
                     className="decision-note",
                 ),
                 band_bar(
                     value=record.crash_convexity_pct,
                     low=record.convexity_target_min_pct,
                     high=record.convexity_target_max_pct,
-                    fmt=fmt.percent,
+                    fmt=partial(format_pct, of=None),
                     within=record.convexity_target_met,
                     value_text=record.convexity.display(),
                 ),
@@ -660,7 +683,7 @@ def _decision_row(
             leg_badge(record, ips_triggers),
             html.Span(
                 f"{record.position.option.option_type.value} "
-                f"{record.position.option.strike_price:,.0f} — "
+                f"{format_strike(record.position.option.strike_price)} — "
                 f"{leg_reason(record, ips_triggers=ips_triggers)}"
                 + ("" if unplanned is None else f" — {unplanned}"),
                 className="decision-reason",
@@ -710,16 +733,21 @@ def _decisions_section(
         ]
     else:
         gain_text = (
-            fmt.percent(plan.current_gain_pct)
+            format_pct(plan.current_gain_pct, of="premium paid")
             if plan.current_gain_pct is not None
             else NO_WORD
+        )
+        sell_text = format_pct(
+            plan.recommended_cumulative_sell_pct,
+            of="the long puts",
         )
         monetization_children = [
             html.P(
                 f"Current hedge gain (long puts only): {gain_text} — "
                 "recommended cumulative "
-                f"sell: {fmt.percent(plan.recommended_cumulative_sell_pct)} "
-                f"({fmt.compact_currency(plan.value_to_harvest)} to "
+                "sell: "
+                f"{sell_text} "
+                f"({format_money(plan.value_to_harvest, compact=True)} to "
                 "harvest — the dollar amount recommended to sell at this "
                 "gain level).",
             ),
@@ -768,14 +796,14 @@ def _position_row(
     current_value = hedge_value(portfolio, positions=[position])
     return html.Tr(
         [
-            html.Td(f"{position.option.strike_price:,.0f}"),
+            html.Td(format_strike(position.option.strike_price)),
             html.Td(position.option.option_type.value),
-            html.Td(position.option.maturity_date.strftime("%Y-%m-%d")),
-            html.Td(f"{record.days_to_maturity}d"),
-            html.Td(f"{position.quantity:,.0f}"),
+            html.Td(format_date(position.option.maturity_date)),
+            html.Td(format_number(record.days_to_maturity)),
+            html.Td(format_number(position.quantity)),
             html.Td(
-                fmt.signed_compact_currency(current_value),
-                title=fmt.signed_currency(current_value),
+                format_money(current_value, compact=True, signed=True),
+                title=format_money(current_value, signed=True),
             ),
         ],
     )
@@ -785,11 +813,11 @@ def _unpriced_position_row(leg: LegRecord) -> html.Tr:
     """Build the row of a held lot nothing prices: terms, and no value."""
     return html.Tr(
         [
-            html.Td(f"{leg.strike_price:,.0f}"),
+            html.Td(format_strike(leg.strike_price)),
             html.Td(leg.option_type.value),
-            html.Td(leg.maturity_date.strftime("%Y-%m-%d")),
+            html.Td(format_date(leg.maturity_date)),
             html.Td("—"),
-            html.Td(f"{leg.quantity:,.0f}"),
+            html.Td(format_number(leg.quantity)),
             html.Td("not priced"),
         ],
     )
@@ -822,17 +850,20 @@ def _position_detail_footer(
         ],
     )
     if long_contracts and short_contracts:
-        quantity_text = f"L {long_contracts:,.0f} · S {short_contracts:,.0f}"
+        quantity_text = (
+            f"Long {format_number(long_contracts)} · "
+            f"short {format_number(abs(short_contracts))}"
+        )
     else:
-        quantity_text = f"{long_contracts + short_contracts:,.0f}"
+        quantity_text = format_number(long_contracts + short_contracts)
 
     if portfolio.unpriced_legs:
         value_cell = html.Td(NOT_MEASURED)
     else:
         total_value = hedge_value(portfolio)
         value_cell = html.Td(
-            fmt.signed_compact_currency(total_value),
-            title=fmt.signed_currency(total_value),
+            format_money(total_value, compact=True, signed=True),
+            title=format_money(total_value, signed=True),
         )
     return html.Tfoot(
         html.Tr(
@@ -856,9 +887,9 @@ def _position_detail_table(
             html.Th("Strike"),
             html.Th("Type"),
             html.Th("Expiry"),
-            html.Th("DTE"),
-            html.Th("Quantity"),
-            html.Th("Current value"),
+            html.Th("Days to expiry"),
+            html.Th("Contracts"),
+            html.Th("Model value"),
         ],
     )
     rows = [_position_row(record, portfolio) for record in records]
@@ -873,6 +904,7 @@ def _position_detail_table(
                 ],
                 className="position-detail-table",
             ),
+            html.P(MODEL_VALUE_NOTE, className="plain-language"),
         ],
     )
 
@@ -1294,10 +1326,9 @@ def _with_price_age(answer: str, mark: str | None, *, how: str) -> str:
 def _held_answer(state: ProgramState) -> str:
     """Say how many lots are held, and how many nothing prices."""
     count = len(state.record.legs)
-    lots = "lot" if count == 1 else "lots"
     unpriced = len(state.portfolio.unpriced_legs)
     tail = f"; {lots_not_priced(unpriced)}" if unpriced else ""
-    return f"{count} {lots}{tail}."
+    return f"{format_count(count, 'lot')}{tail}."
 
 
 def _standing_section(

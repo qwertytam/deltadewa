@@ -132,7 +132,7 @@ class TestMonteCarloSaysWhatItDiffuses:
         )
 
         assert vol == pytest.approx(0.18)
-        assert label == "ATM IV, 90 days out, from the 2026-11-16 close"
+        assert label == "ATM IV, 90 days out, from the 16 Nov 2026 close"
         text = _collect_text(monte_carlo._diffusion_note(vol, label))
         assert "18.0%: ATM IV" in text.replace("18.00%", "18.0%")
         assert "own IVs" in text

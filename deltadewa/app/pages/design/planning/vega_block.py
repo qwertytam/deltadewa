@@ -10,6 +10,7 @@ Part X #4 off the page.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from dash import html
@@ -19,8 +20,8 @@ from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     UNMEASURED_NOT_BREACHING,
 )
-from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
+from deltadewa.formatters.values import format_pct
 from deltadewa.reporting.program_report import build_vega_section
 
 if TYPE_CHECKING:
@@ -90,7 +91,7 @@ def vega_sufficiency_block(
                 value=value,
                 low=section.floor_pct,
                 high=section.ceiling_pct,
-                fmt=fmt.percent,
+                fmt=partial(format_pct, of=None),
                 within=section.meets_target,
                 value_text=section.display(),
             ),

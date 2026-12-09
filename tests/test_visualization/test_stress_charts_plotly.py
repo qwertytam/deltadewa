@@ -203,7 +203,7 @@ class TestPlotTimePriceHeatmap:
 
         x_labels = list(fig.data[0].x)
         assert any("Today" in label for label in x_labels)
-        assert any("T+30" in label for label in x_labels)
+        assert any("+30 days" in label for label in x_labels)
         assert all("2026" in label for label in x_labels)
 
     def test_row_labels_show_percent_move_from_current(self) -> None:
@@ -217,7 +217,9 @@ class TestPlotTimePriceHeatmap:
         y_labels = list(fig.data[0].y)
         assert any("~0%" in label for label in y_labels)
         assert any("+" in label for label in y_labels)
-        assert any(label.count("-") >= 1 and "$" in label for label in y_labels)
+        assert any(
+            label.count("-") >= 1 and "$" not in label for label in y_labels
+        )
 
     def test_highest_spot_renders_at_top_of_y_axis(self) -> None:
         """#330: Plotly draws categorical y entries bottom-to-top, so the

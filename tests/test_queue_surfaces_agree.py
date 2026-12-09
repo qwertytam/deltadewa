@@ -323,7 +323,7 @@ class TestTheRealizedCostAgrees:
         )
         assert number.detail
         assert f"| {number.label} | {number.value} |" in seen.digest
-        assert f"Realized carry since 2026-11-07, gross | {number.value}" in (
+        assert f"Realized carry since 7 Nov 2026, gross | {number.value}" in (
             seen.digest
         )
         for line in number.detail:

@@ -64,6 +64,7 @@ from deltadewa.analysis.market_environment import (
     DataQuality,
     data_quality_of,
 )
+from deltadewa.formatters.values import format_date, format_sessions
 from deltadewa.marketdata import MarketDataError, Source
 from deltadewa.marketdata.chain import MatchFlag
 from deltadewa.marketdata.chain_history import read_recent_sessions
@@ -522,8 +523,7 @@ class FeedAlarm:
             return "PRICING FEED DOWN (not priced)"
         if self.sessions is None:
             return "PRICING FEED DOWN (no chain)"
-        unit = "session" if self.sessions == 1 else "sessions"
-        return f"PRICING FEED DOWN ({self.sessions} {unit})"
+        return f"PRICING FEED DOWN ({format_sessions(self.sessions)})"
 
     @property
     def stale_mark(self) -> str | None:
@@ -532,9 +532,8 @@ class FeedAlarm:
             return None
         if self.sessions is None:
             return "with no chain close"
-        unit = "session" if self.sessions == 1 else "sessions"
         what = "on prices" if self.rate_session is None else "on a rate"
-        return f"{what} {self.sessions} {unit} old"
+        return f"{what} {format_sessions(self.sessions, old=True)}"
 
     @property
     def sentence(self) -> str:
@@ -545,22 +544,27 @@ class FeedAlarm:
                 "no rate from the feed or its history; run the refresh "
                 "(docs/RUNBOOK.md §9)."
             )
-        unit = "session" if self.sessions == 1 else "sessions"
-        age = f"{self.sessions} {unit} old"
+        age = (
+            None
+            if self.sessions is None
+            else format_sessions(self.sessions, old=True)
+        )
         if self.sessions is None:
             cause = (
                 "no option chain is cached or recorded; spot is your override"
             )
         elif self.rate_session is None:
             cause = (
-                f"prices from the {self.session} close, {age} (counted to the "
+                f"prices from the {format_date(self.session)} close, {age} "
+                "(counted to the "
                 "newest released close)"
             )
         else:
             cause = (
-                f"the rate, observed {self.rate_session}, is {age} (counted "
-                "to the newest published rate); spot and quotes are from the "
-                f"{self.session} close"
+                f"the rate, observed {format_date(self.rate_session)}, "
+                f"is {age} (counted to the newest published rate); spot "
+                "and quotes are "
+                f"from the {format_date(self.session)} close"
             )
         return f"PRICING FEED DOWN: {cause}. Verdicts on it say how old it is."
 
@@ -665,8 +669,7 @@ class OldQuotes:
 
     @property
     def _age(self) -> str:
-        unit = "session" if self.oldest_sessions == 1 else "sessions"
-        age = f"{self.oldest_sessions} {unit} old"
+        age = format_sessions(self.oldest_sessions, old=True)
         return age if self.lots == 1 else f"up to {age}"
 
     @property
@@ -854,7 +857,7 @@ def _resolve_rate(
     observed = max(candidates)
     value_pct, source, fetched_at = candidates[observed]
     behind = rate_sessions_behind(observed, now=now)
-    detail = f"FRED {policy.rate_series}, {observed}"
+    detail = f"FRED {policy.rate_series}, {format_date(observed)}"
     return (
         ResolvedValue(
             cmt_to_continuous(value_pct),
@@ -892,7 +895,7 @@ def _chain_series(sessions: Sequence[_Session], now: datetime) -> SeriesUse:
         data_quality_of(newest.source),
         newest.snapshot.session_close,
         newest.fetched_at,
-        f"{newest.session} session",
+        f"{format_date(newest.session)} session",
         sessions_behind=behind,
     )
 
@@ -909,7 +912,7 @@ def _resolve_spot(
         return ResolvedValue(
             pin.value,
             InputOrigin.OVERRIDE,
-            f"your override, set {pin.set_at:%Y-%m-%d}",
+            f"your override, set {format_date(pin.set_at)}",
             session=None if newest is None else newest.session,
             fetched=None if newest is None else newest.snapshot.spot,
         )
@@ -919,7 +922,7 @@ def _resolve_spot(
     return ResolvedValue(
         newest.snapshot.spot,
         _age_origin(behind),
-        f"chain index level, {newest.session} close",
+        f"chain index level, {format_date(newest.session)} close",
         session=newest.session,
         quality=data_quality_of(newest.source),
         sessions_behind=behind,
@@ -984,7 +987,7 @@ def _quoted_iv(
                 ResolvedValue(
                     reading.solved_iv,
                     _age_origin(behind),
-                    f"solved from the {held.session} close mid",
+                    f"solved from the {format_date(held.session)} close mid",
                     session=held.session,
                     quality=data_quality_of(held.source),
                     sessions_behind=behind,
@@ -1034,7 +1037,7 @@ def _fill_iv(
     return ResolvedValue(
         solved,
         InputOrigin.FILL,
-        f"from your fill, {fill.session}",
+        f"from your fill, {format_date(fill.session)}",
         session=fill.session,
     )
 
@@ -1073,7 +1076,7 @@ def _resolve_leg(  # pylint: disable=too-many-arguments
             ResolvedValue(
                 pin.value,
                 InputOrigin.OVERRIDE,
-                f"your override, set {pin.set_at:%Y-%m-%d}",
+                f"your override, set {format_date(pin.set_at)}",
                 session=None if quoted is None else quoted.session,
                 fetched=None if quoted is None else quoted.value,
             ),

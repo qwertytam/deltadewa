@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.compliance import HedgeDirection
+from deltadewa.formatters.values import format_date
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -108,7 +109,7 @@ def breach_line(reading: BreachReading) -> str:
     """
     extra = [reading.run] if reading.run else []
     if reading.accepted is not None:
-        extra.append(f"accepted {reading.accepted.isoformat()}")
+        extra.append(f"accepted {format_date(reading.accepted)}")
     tail = f" ({', '.join(extra)})" if extra else ""
     return f"{reading.metric} {breach_values(reading)}{tail}"
 

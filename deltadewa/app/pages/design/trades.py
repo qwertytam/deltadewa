@@ -39,6 +39,12 @@ from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from deltadewa.app import trade_entry as te
 from deltadewa.app.panel_guard import status_message as _status
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_index,
+    format_strike,
+)
 from deltadewa.portfolio.history import CloseReason
 
 from .book import BOOK_VERSION_STORE, _guarded_mutation
@@ -744,7 +750,7 @@ def unsettled_prompt(state: ProgramState) -> Component:
             [
                 (
                     f"{te.lot_label(lot)}, expired "
-                    f"{lot.expiry}: no settlement "
+                    f"{format_date(lot.expiry)}: no settlement "
                     "recorded. "
                 ),
                 html.A(
@@ -804,7 +810,7 @@ def _strike_field(
     The field starts empty either way: the target is not a listed strike, and
     only what traded is recorded.
     """
-    was = f"was {lot.strike_price:g}"
+    was = f"was {format_strike(lot.strike_price)}"
     if suggestion is None:
         return _leg_field(lot, "strike", "New strike", placeholder=was)
     target = suggestion.strike
@@ -817,9 +823,10 @@ def _strike_field(
         lot,
         "strike",
         "New strike",
-        placeholder=f"plan {target:,.0f} · {was}",
+        placeholder=f"plan {format_index(target)} · {was}",
         hint=(
-            f"The Roll plan's target is about {target:,.0f} ({keeps.strip()}"
+            f"The Roll plan's target is about {format_index(target)} "
+            f"({keeps.strip()}"
             f"{' ' if keeps else ''}not a listed strike). Type the strike you "
             "traded."
         ),
@@ -835,7 +842,7 @@ def _maturity_field(
     if suggestion is not None and suggestion.expiry is not None:
         hint = (
             "The Roll plan moves this roll out to "
-            f"{suggestion.expiry.isoformat()}. Pick the expiry you traded."
+            f"{format_date(suggestion.expiry)}. Pick the expiry you traded."
         )
     elif suggestion is not None and suggestion.no_expiry is not None:
         hint = (
@@ -894,8 +901,11 @@ def roll_leg_blocks(state: ProgramState, key: str | None) -> Component:
                     _leg_field(
                         lot,
                         "quantity",
-                        "New quantity (signed)",
-                        placeholder=f"blank = {quantity:+d}",
+                        "New quantity (signed, contracts)",
+                        placeholder=(
+                            "blank = "
+                            f"{format_count(quantity, 'contract', signed=True)}"
+                        ),
                     ),
                     _leg_field(
                         lot,
@@ -1120,7 +1130,7 @@ def _register_settle(app: ProgramDashApp) -> None:
             for position in app.program_state.record.legs:
                 if position.position_id == lot_id:
                     return (
-                        f"Expires {position.expiry}. "
+                        f"Expires {format_date(position.expiry)}. "
                         "The settlement date cannot be earlier."
                     )
             return ""

@@ -135,7 +135,7 @@ class TestPlotScenarioCurve:
             ips_crash_pct=-25.0,
         )
 
-        assert fig.layout.yaxis.tickprefix == "$"
+        assert fig.layout.yaxis.tickformat == "$.3s"
         assert fig.layout.yaxis.tickformat
 
     def test_empty_curve_does_not_raise(self) -> None:

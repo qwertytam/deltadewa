@@ -94,9 +94,10 @@ class TestRows:
         (row,) = build_book_change_log(history).rows
         assert row.is_fill
         assert row.cash == pytest.approx(-48_506.5)
-        assert row.lot == "PUT 4150 2027-08-13"
+        assert row.lot == "PUT 4,150 13 Aug 2027"
         assert row.detail == (
-            "Bought 10 x PUT 4150 2027-08-13 at 48.50, fees 6.50"
+            "Bought 10 contracts of PUT 4,150 13 Aug 2027 at $48.50 per "
+            "share, fees $6.50"
         )
 
     def test_close_reason_and_roll_are_tagged(self) -> None:
@@ -117,8 +118,8 @@ class TestRows:
         )
         (row,) = build_book_change_log(history).rows
         assert row.detail == (
-            "Sold 4 x PUT 4150 2027-08-13 at 60.00, fees 2.00 "
-            "(monetization, roll)"
+            "Sold 4 contracts of PUT 4,150 13 Aug 2027 at $60.00 per share, "
+            "fees $2.00 (monetization, roll)"
         )
         assert row.cash == pytest.approx(4 * 60.0 * 100 - 2.0)
 
@@ -131,7 +132,8 @@ class TestRows:
         )
         (row,) = build_book_change_log(history).rows
         assert row.detail == (
-            "Settled 10 x PUT 4150 2027-08-13 at 0.00, fees 0.00"
+            "Settled 10 contracts of PUT 4,150 13 Aug 2027 at $0.00 per "
+            "share, fees $0.00"
         )
         assert row.cash == pytest.approx(0.0)
 
@@ -145,10 +147,10 @@ class TestRows:
         )
         newest, oldest = build_book_change_log(history).rows
         assert oldest.cash is None
-        assert oldest.detail.endswith("at 48.50, fees not captured")
+        assert oldest.detail.endswith("at $48.50 per share, fees not captured")
         assert newest.cash is None
         assert newest.detail == (
-            "Bought 1 x PUT 4150 2027-08-13 price not captured, "
+            "Bought 1 contract of PUT 4,150 13 Aug 2027 price not captured, "
             "fees not captured"
         )
 
@@ -164,7 +166,7 @@ class TestRows:
         assert not delete.is_fill
         assert delete.cash is None
         assert delete.detail == "DELETE in a test"
-        assert delete.lot == "PUT 4150 2027-08-13"
+        assert delete.lot == "PUT 4,150 13 Aug 2027"
         assert replace.lot is None
 
 

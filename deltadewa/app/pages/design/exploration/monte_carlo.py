@@ -19,13 +19,19 @@ from deltadewa.analysis.stress import (
     compute_pnl_histogram,
     percentile_of_value,
 )
-from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_days,
+    format_money,
+    format_pct,
+)
 from deltadewa.marketdata import MarketDataError
 from deltadewa.portfolio.monte_carlo import drift_measure_label
 from deltadewa.portfolio.vol_quote import (
@@ -69,21 +75,21 @@ def _mc_stats_block(results: dict[str, Any]) -> Component:
     return html.Div(
         [
             html.P(
-                f"{results['num_simulations']:,} simulations, "
-                f"{results['days_to_expiry']} days to horizon.",
+                f"{format_count(results['num_simulations'], 'simulation')}, "
+                f"{format_days(results['days_to_expiry'])} to horizon.",
                 className="plain-language",
             ),
             html.P(
                 "Expected P&L "
-                f"{fmt.currency(results['expected_pnl'])} (median "
-                f"{fmt.currency(results['median_pnl'])}); probability of "
-                f"profit {fmt.percent(results['prob_profit'] * 100)} "
+                f"{format_money(results['expected_pnl'])} (median "
+                f"{format_money(results['median_pnl'])}); probability of "
+                f"profit {format_pct(results['prob_profit'] * 100, of=None)} "
                 f"({drift_label} drift).",
             ),
             html.P(
-                f"95% VaR {fmt.currency(results['var_95'])}, 95% CVaR "
-                f"{fmt.currency(results['cvar_95'])}, worst case "
-                f"{fmt.currency(results['max_loss'])}.",
+                f"95% VaR {format_money(results['var_95'])}, 95% CVaR "
+                f"{format_money(results['cvar_95'])}, worst case "
+                f"{format_money(results['max_loss'])}.",
             ),
         ],
     )
@@ -122,9 +128,11 @@ def _diffusion_vol(
         )
     else:
         close = (
-            "" if chain_session is None else f", from the {chain_session} close"
+            ""
+            if chain_session is None
+            else f", from the {format_date(chain_session)} close"
         )
-        return quote.vol, f"ATM IV, {horizon_days} days out{close}"
+        return quote.vol, f"ATM IV, {format_days(horizon_days)} out{close}"
     if market_data is None:
         raise UnmeasuredVolError(reason)
     try:
@@ -133,7 +141,9 @@ def _diffusion_vol(
         raise UnmeasuredVolError(
             f"{reason}; and no VIX reading: {exc}",
         ) from exc
-    observed = "" if vix.as_of is None else f" (VIXCLS, {vix.as_of:%Y-%m-%d})"
+    observed = (
+        "" if vix.as_of is None else f" (VIXCLS, {format_date(vix.as_of)})"
+    )
     return vix.value / 100.0, f"VIX as a 30-day proxy{observed}; {gap}"
 
 
@@ -141,8 +151,8 @@ def _diffusion_note(volatility: float, label: str) -> Component:
     """Say what the paths diffused at."""
     return html.P(
         "The paths diffuse the underlying at "
-        f"{fmt.percent(volatility * 100.0)}: {label}. The legs are revalued "
-        "at their own IVs along each path.",
+        f"{format_pct(volatility * 100.0, of=None)}: {label}. The legs are "
+        "revalued at their own IVs along each path.",
         className="plain-language",
     )
 

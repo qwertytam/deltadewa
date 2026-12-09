@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any, Final
 
+from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.crash_repricing import is_expiry_reached
 from deltadewa.analysis.roll_planner import (
     build_roll_plan,
@@ -53,7 +54,12 @@ from deltadewa.analysis.roll_planner import (
 )
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.formatters.values import format_currency
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_money,
+    format_price,
+)
 from deltadewa.portfolio.history import (
     CloseReason,
     ContractTerms,
@@ -180,7 +186,9 @@ def _number(
     if not math.isfinite(number):
         raise TradeEntryError(f"{label} must be a number.")
     if number < minimum:
-        raise TradeEntryError(f"{label} cannot be below {minimum:g}.")
+        raise TradeEntryError(
+            f"{label} cannot be below {format_band_edge(minimum)}.",
+        )
     return number
 
 
@@ -218,8 +226,8 @@ def _optional_date(
     parsed = _date(value, label)
     if parsed > today:
         raise TradeEntryError(
-            f"{label} is {parsed}, after today ({today}): record a trade "
-            "once it has happened.",
+            f"{label} is {format_date(parsed)}, after today "
+            f"({format_date(today)}): record a trade once it has happened.",
         )
     return parsed
 
@@ -237,8 +245,9 @@ def _live_maturity(value: object, label: str, *, today: date) -> date:
     parsed = _date(value, label)
     if parsed <= today:
         raise TradeEntryError(
-            f"{label} {parsed} is on or before today ({today}): refusing "
-            "to add an already-expired position.",
+            f"{label} {format_date(parsed)} is on or before today "
+            f"({format_date(today)}): refusing to add an already-expired "
+            "position.",
         )
     return parsed
 
@@ -336,7 +345,8 @@ def parse_settle(raw: Mapping[str, Any], *, today: date) -> SettleEntry:
     settled_on = _date(raw.get("date"), "Settlement date")
     if settled_on > today:
         raise TradeEntryError(
-            f"Settlement date is {settled_on}, after today ({today}).",
+            f"Settlement date is {format_date(settled_on)}, after today "
+            f"({format_date(today)}).",
         )
     return SettleEntry(
         position_id=_position_id(raw),
@@ -542,7 +552,8 @@ def _lot(lots: Sequence[LegRecord], position_id: str) -> LegRecord:
 def lot_label(lot: LegRecord) -> str:
     """Name a lot as the history does, with its signed size."""
     terms = ContractTerms.from_leg(lot)
-    return f"{terms.describe()} ({int(lot.quantity):+d})"
+    size = format_count(lot.quantity, "contract", signed=True)
+    return f"{terms.describe()} ({size})"
 
 
 def unsettled_lots(
@@ -667,10 +678,6 @@ def plan_suggestions(
 # ── Review ──────────────────────────────────────────────────────────────
 
 
-def _money(value: float) -> str:
-    return f"{value:,.2f}"
-
-
 def _warnings(
     trade_date: date | None,
     *,
@@ -686,7 +693,8 @@ def _warnings(
     if last_mark is not None and when < last_mark:
         return (
             (
-                f"Dated {when}, before the {last_mark} boundary mark, "
+                f"Dated {format_date(when)}, before the "
+                f"{format_date(last_mark)} boundary mark, "
                 "which was taken without this trade: realized carry will "
                 "not tie to your statements for that stretch. Record trades "
                 "the week they happen."
@@ -731,13 +739,17 @@ def _fill_line(  # pylint: disable=too-many-arguments
         contract_size=terms.contract_size,
     )
     return (
-        f"{verb} {count} x {terms.describe()} at {_money(price)} per share, "
-        f"fees {_money(fees)}: cash {format_currency(cash, show_sign=True)}"
+        f"{verb} {format_count(count, 'contract')} of {terms.describe()} at "
+        f"{format_price(price)} per "
+        f"share, fees {format_money(fees, places=2)}: cash "
+        f"{format_money(cash, signed=True, places=2)}"
     )
 
 
 def _when(trade_date: date | None, today: date) -> str:
-    return f"{trade_date}" if trade_date else f"{today} (today)"
+    if trade_date:
+        return format_date(trade_date)
+    return f"{format_date(today)} (today)"
 
 
 def review_close(
@@ -758,7 +770,7 @@ def review_close(
     held = int(position.quantity)
     if entry.contracts > abs(held):
         raise TradeEntryError(
-            f"Cannot close {entry.contracts} contracts of a "
+            f"Cannot close {format_count(entry.contracts, 'contract')} of a "
             f"{abs(held)}-contract lot.",
         )
     direction = 1 if held > 0 else -1
@@ -768,7 +780,8 @@ def review_close(
     left = f"{remaining} remain" if remaining else "the lot is closed"
     return Review(
         summary=(
-            f"Close {entry.contracts} of {abs(held)} contracts of "
+            f"Close {entry.contracts} of "
+            f"{format_count(abs(held), 'contract')} of "
             f"{terms.describe()} ({entry.reason.value}); {left}. "
             f"Dated {_when(entry.trade_date, today)}."
         ),
@@ -803,8 +816,8 @@ def review_settle(
     terms = ContractTerms.from_leg(position)
     if entry.trade_date < terms.expiry:
         raise TradeEntryError(
-            f"{terms.describe()} expires {terms.expiry}; it cannot settle "
-            f"on {entry.trade_date}.",
+            f"{terms.describe()} expires {format_date(terms.expiry)}; it "
+            f"cannot settle on {format_date(entry.trade_date)}.",
         )
     held = int(position.quantity)
     worthless = (
@@ -812,8 +825,9 @@ def review_settle(
     )
     return Review(
         summary=(
-            f"Settle {abs(held)} contracts of {terms.describe()}"
-            f"{worthless}. Dated {entry.trade_date}. The lot leaves the book."
+            f"Settle {format_count(abs(held), 'contract')} of "
+            f"{terms.describe()}{worthless}. Dated "
+            f"{format_date(entry.trade_date)}. The lot leaves the book."
         ),
         lines=(
             _fill_line(
@@ -897,7 +911,8 @@ def review_roll(
             contract_size=size,
         )
     lines.append(
-        f"Package net {format_currency(net, show_sign=True)} (every leg's "
+        f"Package net {format_money(net, signed=True, places=2)} (every "
+        "leg's "
         "close and open together, fees included; + is cash received). "
         "Shown only so you can check it against your broker's "
         "confirmation. Each fill above is recorded on its own; this total "

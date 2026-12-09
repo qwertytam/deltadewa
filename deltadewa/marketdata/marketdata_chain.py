@@ -47,6 +47,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from deltadewa.formatters.values import format_date
 from deltadewa.marketdata._errors import MarketDataError
 from deltadewa.marketdata.chain import (
     ChainQuote,
@@ -221,7 +222,7 @@ def fetch_marketdata_chain(
                 )
     if response.status_code not in _OK_STATUSES:
         raise MarketDataError(
-            f"MarketData chain for {day}: {_error_text(response)}",
+            f"MarketData chain for {format_date(day)}: {_error_text(response)}",
         )
     try:
         body = response.json()
@@ -232,7 +233,8 @@ def fetch_marketdata_chain(
     if not isinstance(body, dict) or body.get("s") != "ok":
         status = body.get("s") if isinstance(body, dict) else None
         raise MarketDataError(
-            f"MarketData chain for {day} returned status {status!r}",
+            f"MarketData chain for {format_date(day)} returned status "
+            f"{status!r}",
         )
     return {
         "source": _SOURCE,
@@ -335,10 +337,11 @@ def _quoted_at(columns: dict[str, list[Any]], session_date: date) -> datetime:
             tzinfo=_NEW_YORK,
         ).astimezone(UTC)
     quoted_at = datetime.fromtimestamp(max(stamps), tz=UTC)
-    if quoted_at.astimezone(_NEW_YORK).date() != session_date:
+    quoted_day = quoted_at.astimezone(_NEW_YORK).date()
+    if quoted_day != session_date:
         raise MarketDataError(
-            f"MarketData chain asked for {session_date} carries quotes "
-            f"from {quoted_at.astimezone(_NEW_YORK).date()}",
+            f"MarketData chain asked for {format_date(session_date)} carries "
+            f"quotes from {format_date(quoted_day)}",
         )
     return quoted_at
 

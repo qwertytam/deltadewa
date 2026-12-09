@@ -62,6 +62,17 @@ from deltadewa.analysis.realized_carry import (
 )
 from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
+from deltadewa.formatters.values import (
+    format_carry_cost,
+    format_count,
+    format_date,
+    format_day,
+    format_days,
+    format_money,
+    format_multiple,
+    format_number,
+    format_pct,
+)
 from deltadewa.marketdata.chain import is_trading_day
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -75,7 +86,6 @@ from deltadewa.reporting.program_cost import (
     cost_lines,
     grouped_reasons,
     mark_ages,
-    money,
     repricing_lead,
 )
 
@@ -288,6 +298,9 @@ class MarketContextSection:
             §6 and §7 verdicts, all read it.
         freshness: The freshness header's sentence, verbatim: what the
             book is priced on and how old it is.
+        priced_session: The close the book is priced on, or ``None``. Each
+            figure section states it beside its heading, so a figure here
+            and one on ``/monitor`` can be told apart by day.
         input_lines: What else a reader must not miss about the prices: the
             close priced on, every active override with its age and the
             feed's figure beside it, each lot nothing prices or priced from a
@@ -303,6 +316,7 @@ class MarketContextSection:
     alarm: FeedAlarm | None
     freshness: str
     skew_lookback_days: int | None = None
+    priced_session: datetime.date | None = None
     input_lines: tuple[str, ...] = ()
     old_quotes: OldQuotes | None = None
 
@@ -1064,14 +1078,10 @@ def _build_market_context(
         alarm=provenance_ledger.alarm,
         old_quotes=provenance_ledger.old_quotes,
         freshness=provenance_ledger.freshness_sentence,
+        priced_session=provenance_ledger.priced_session,
         skew_lookback_days=market_env.skew_lookback_days,
         input_lines=_input_lines(provenance_ledger),
     )
-
-
-def _day_name(day: datetime.date) -> str:
-    """Return *day* with its weekday: ``"Friday 2027-01-15"``."""
-    return f"{day:%A %Y-%m-%d}"
 
 
 def _priced_close_line(
@@ -1094,7 +1104,7 @@ def _priced_close_line(
         One or two sentences.
 
     """
-    plain = f"Priced on the {_day_name(session)} close from the pricing feed."
+    plain = f"Priced on the {format_day(session)} close from the pricing feed."
     behind = chain_sessions_behind(session, now=priced_at)
     if behind:
         return (
@@ -1111,9 +1121,9 @@ def _priced_close_line(
         else ("a market holiday")
     )
     return (
-        f"{_day_name(run_day)} is {kind}, so "
-        f"{_day_name(last_session)}'s close is not yet released. Priced on "
-        f"the {_day_name(session)} close from the pricing feed, the newest "
+        f"{format_day(run_day)} is {kind}, so "
+        f"{format_day(last_session)}'s close is not yet released. Priced on "
+        f"the {format_day(session)} close from the pricing feed, the newest "
         "released."
     )
 
@@ -1185,7 +1195,7 @@ def build_ips_compliance(
     rendered on three surfaces and graded for policy on none of them, so a
     book below the floor read PASS.
     """
-    budget = format_band_edge(cost.budget_annual_pct, min_places=2)
+    budget = format_pct(cost.budget_annual_pct, of="notional", places=2)
     trim = (
         carry_trim(
             theta_annual=cost.total_theta_annual,
@@ -1199,7 +1209,7 @@ def build_ips_compliance(
     rows: list[IpsComplianceRow] = [
         IpsComplianceRow(
             metric="Annual carry cost",
-            target=f"≤ {budget}% of notional",
+            target=f"≤ {budget}",
             actual=display_carry(
                 cost.carry_pct_of_notional,
                 cost.budget_annual_pct,
@@ -1210,7 +1220,7 @@ def build_ips_compliance(
                 if cost.within_budget is True
                 else (
                     "Carry is above the IPS budget of "
-                    f"{budget}% — trim position"
+                    f"{budget} a year — trim position"
                     " size, or roll to a less expensive structure, to"
                     " bring theta back within budget."
                 )
@@ -1322,7 +1332,8 @@ def _crash_loss_row(grading: CrashLossGrading) -> IpsComplianceRow:
     ceiling = format_band_edge(grading.tolerance_pct)
     target = f"≤ {ceiling}% of book"
     if not math.isclose(grading.portfolio_beta, 1.0):
-        target += f" (underlying at beta {grading.portfolio_beta:g})"
+        beta = format_band_edge(grading.portfolio_beta)
+        target += f" (underlying at beta {beta} to SPX)"
     passes = grading.meets
     action: str | None = None
     if passes is None:
@@ -1439,12 +1450,6 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
 # ── Formatting helpers (module-private) ───────────────────────────────────
 
 
-def _fmt_money(value: float) -> str:
-    """Format a dollar amount with sign and comma separators."""
-    sign = "-" if value < 0 else ""
-    return f"{sign}${abs(value):,.0f}"
-
-
 def _band_text(grading: ConvexityGrading) -> str:
     """Return the band as the reports print it, edges never rounded away."""
     return (
@@ -1462,13 +1467,6 @@ def _convexity_text(protection: ProtectionSection) -> str:
     if protection.convexity is None:
         return "—"
     return protection.convexity.display()
-
-
-def _fmt_pct(value: float | None, decimals: int = 2) -> str:
-    """Format a percentage value, or an em-dash when ``None``."""
-    if value is None:
-        return "—"
-    return f"{value:.{decimals}f}%"
 
 
 def _carry_text(cost: CostSection) -> str:
@@ -1491,8 +1489,9 @@ _REALIZED_VS_THETA_NOTE: Final = (
 )
 
 
-def _signed_pct(value: float) -> str:
-    return f"{value:+.2f}%"
+def _signed_rate(value: float) -> str:
+    """Say a signed two-place percentage with its basis left to the row."""
+    return format_pct(value, of=None, places=2, signed=True)
 
 
 def _figure_cell(figure: str, annualised: str | None) -> str:
@@ -1503,14 +1502,18 @@ def _return_cell(result: HedgedReturn | None, *, after: bool) -> str:
     if result is None:
         return "—"
     value = result.after_hedge_pct if after else result.before_hedge_pct
-    return "unavailable" if value is None else _signed_pct(value)
+    return (
+        "unavailable"
+        if value is None
+        else format_pct(value, of=None, places=2, signed=True)
+    )
 
 
 def _theta_rows(rf: ReturnFramingSection) -> list[tuple[str, str]]:
     rows = [
         (
             "Theta carry drag (annual, model)",
-            f"\u2212{_fmt_pct(rf.carry_drag_annual_pct)}",
+            _drag_text(rf),
         ),
     ]
     if (
@@ -1523,20 +1526,20 @@ def _theta_rows(rf: ReturnFramingSection) -> list[tuple[str, str]]:
             (
                 "Theta carry this period (model)",
                 (
-                    f"{_fmt_money(rf.weekly_carry_cost)} over "
-                    f"{rf.elapsed_days} day(s)"
+                    f"{format_money(rf.weekly_carry_cost)} over "
+                    f"{format_days(rf.elapsed_days)}"
                 ),
             ),
             (
-                f"Theta carry since {rf.cumulative_since} (model)",
-                _fmt_money(rf.cumulative_carry_cost),
+                f"Theta carry since {format_date(rf.cumulative_since)} (model)",
+                format_money(rf.cumulative_carry_cost),
             ),
         ]
     if rf.premium_paid_point_in_time is not None:
         rows.append(
             (
                 "Point-in-time premium invested",
-                _fmt_money(rf.premium_paid_point_in_time),
+                format_money(rf.premium_paid_point_in_time),
             ),
         )
     return [
@@ -1548,10 +1551,10 @@ def _reason_notes(
     breaks: tuple[Break, ...],
     *,
     lead: str,
-    count_word: str = "reason(s)",
+    noun: str = "reason",
 ) -> list[str]:
     """List every reason, grouped by kind: none is counted away."""
-    notes = [f"{lead} ({len(breaks)} {count_word}):"]
+    notes = [f"{lead} ({format_count(len(breaks), noun)}):"]
     for heading, texts in grouped_reasons(breaks):
         notes.append(f"{heading[0].upper()}{heading[1:]} ({len(texts)}):")
         notes.extend(f"- {text}" for text in texts)
@@ -1564,7 +1567,8 @@ def _break_notes(carry: RealizedCarry) -> list[str]:
     return _reason_notes(
         carry.breaks,
         lead=(
-            f"Since {carry.start}, realized carry cannot be reconciled "
+            f"Since {format_date(carry.start)}, realized carry cannot be "
+            "reconciled "
             "against statements"
         ),
     )
@@ -1590,10 +1594,11 @@ def _period_break_notes(
             notes += _reason_notes(
                 new,
                 lead=(
-                    f"From {period.start} to {period.end}, realized carry "
-                    "cannot be reconciled against statements"
+                    f"From {format_date(period.start)} to "
+                    f"{format_date(period.end)}, realized carry cannot be "
+                    "reconciled against statements"
                 ),
-                count_word="further reason(s)",
+                noun="further reason",
             )
     return notes
 
@@ -1621,8 +1626,9 @@ def _basis_notes(section: RealizedCarrySection) -> list[str]:
         return []
     return [
         (
-            f"The marks changed basis on {section.cost.basis_since}, so the "
-            "figures above start there."
+            f"The marks changed basis on "
+            f"{format_date(section.cost.basis_since)}, so the figures above "
+            "start there."
         ),
     ]
 
@@ -1675,7 +1681,7 @@ def _measured_rows(
     lines = section.lines
     if inception is None or lines is None:  # pragma: no cover - MEASURED
         return [], []
-    start = inception.start
+    start = format_date(inception.start)
     rows = [
         (
             f"Realized carry since {start}, gross",
@@ -1692,16 +1698,16 @@ def _measured_rows(
         rows.append(
             (
                 (
-                    f"Realized carry {section.latest.start} to "
-                    f"{section.latest.end}, gross"
+                    f"Realized carry {format_date(section.latest.start)} to "
+                    f"{format_date(section.latest.end)}, gross"
                 ),
                 NOT_MEASURED
                 if section.latest.leaves_out_lots
-                else money(section.latest.gross)
+                else format_money(section.latest.gross)
                 + (
                     ""
                     if section.latest.gross_annual_pct is None
-                    else f" ({_signed_pct(section.latest.gross_annual_pct)} "
+                    else f" ({_signed_rate(section.latest.gross_annual_pct)} "
                     "annualised)"
                 ),
             ),
@@ -1781,10 +1787,11 @@ def realized_framing_rows(
         carried_in = (
             f"mark, which left a lot out, so its value is {NOT_MEASURED}"
             if section.opening_leaves_out
-            else f"mark of {_fmt_money(section.opening_value or 0.0)}"
+            else f"mark of {format_money(section.opening_value or 0.0)}"
         )
         notes.append(
-            f"No position history before {section.history_start}. The book "
+            f"No position history before "
+            f"{format_date(section.history_start)}. The book "
             f"held then is carried in at its {str(section.basis).lower()} "
             f"{carried_in}.",
         )
@@ -1792,7 +1799,10 @@ def realized_framing_rows(
             rows.append(
                 (
                     "Realized carry",
-                    f"not yet measurable (one mark, {section.history_start})",
+                    (
+                        "not yet measurable (one mark, "
+                        f"{format_date(section.history_start)})"
+                    ),
                 ),
             )
         else:
@@ -1884,7 +1894,7 @@ _PREMIUM_LABEL: Final = "Put premium paid (long legs)"
 
 
 def _premium_text(p: ProtectionSection) -> str:
-    return f"{_fmt_money(p.premium_paid)} ({p.premium_basis})"
+    return f"{format_money(p.premium_paid)} ({p.premium_basis})"
 
 
 def _unpriced_cost_note(count: int) -> str:
@@ -1905,7 +1915,7 @@ def _pass_fail_md(value: bool | None) -> str:
 def _accepted_words(metric: str, accepted: Mapping[str, date]) -> str:
     """Say beside a row that its breach is accepted, or nothing."""
     day = accepted.get(metric)
-    return "" if day is None else f" (accepted {day.isoformat()})"
+    return "" if day is None else f" (accepted {format_date(day)})"
 
 
 def _action_lead(metric: str, accepted: Mapping[str, date]) -> str:
@@ -1924,7 +1934,7 @@ def _action_text(
     if day is None:
         return row.action or ""
     return (
-        f"You accepted this on {day.isoformat()}. It is still outside its "
+        f"You accepted this on {format_date(day)}. It is still outside its "
         "band and is looked at again at the quarterly review."
     )
 
@@ -2008,12 +2018,19 @@ def _expired_caveat_html(legs: tuple[str, ...]) -> str:
     return f'<div class="caveat">{escape(caveat)}</div>'
 
 
+def _priced_on(mc: MarketContextSection) -> str:
+    """Say the close a figure section is priced on, beside its heading."""
+    if mc.priced_session is None:
+        return "No close prices this section."
+    return f"Priced on the {format_date(mc.priced_session)} close."
+
+
 def _market_context_markdown(mc: MarketContextSection) -> list[str]:
     """Render §3: the feed alarm if up, the readings, what priced the book."""
     lines = ["## 3. Market Context", ""]
     if mc.alarm is not None:
         lines += [f"> ⚠ **{mc.alarm.headline}**", ""]
-    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "—"
+    vix_str = format_number(mc.vix, places=1) if mc.vix is not None else "—"
     skew_str = (
         describe_skew_percentile(mc.skew_percentile, mc.skew_lookback_days)
         if mc.skew_percentile is not None
@@ -2043,7 +2060,9 @@ def _market_context_html(mc: MarketContextSection) -> str:
             '<div class="caveat">&#9888;&#160;'
             f"<strong>{escape(mc.alarm.headline)}</strong></div>"
         )
-    vix_str = f"{mc.vix:.1f}" if mc.vix is not None else "&mdash;"
+    vix_str = (
+        format_number(mc.vix, places=1) if mc.vix is not None else "&mdash;"
+    )
     skew_str = (
         escape(
             describe_skew_percentile(
@@ -2096,15 +2115,18 @@ def _weekly_rows_if_known(
         ("Annual carry drag", _drag_text(rf)),
         (
             "Carry cost this period",
-            f"{_fmt_money(rf.weekly_carry_cost)} over {rf.elapsed_days} day(s)",
+            (
+                f"{format_money(rf.weekly_carry_cost)} over "
+                f"{format_days(rf.elapsed_days)}"
+            ),
         ),
         (
-            f"Cumulative carry cost since {rf.cumulative_since}",
-            _fmt_money(rf.cumulative_carry_cost),
+            f"Cumulative carry cost since {format_date(rf.cumulative_since)}",
+            format_money(rf.cumulative_carry_cost),
         ),
         (
             "Point-in-time premium invested",
-            _fmt_money(rf.premium_paid_point_in_time),
+            format_money(rf.premium_paid_point_in_time),
         ),
     ]
     return [
@@ -2113,13 +2135,23 @@ def _weekly_rows_if_known(
 
 
 def _drag_text(rf: ReturnFramingSection) -> str:
-    return f"\u2212{_fmt_pct(rf.carry_drag_annual_pct)}"
+    drag = format_pct(
+        rf.carry_drag_annual_pct,
+        of="book notional",
+        places=2,
+    )
+    return f"\u2212{drag} a year"
 
 
 def _return_framing_markdown(report: ProgramReport) -> list[str]:
     """Render §4: realized carry, else the week's theta, else pending."""
     rf = report.return_framing
-    lines = ["## 4. Return Framing", ""]
+    lines = [
+        "## 4. Return Framing",
+        "",
+        f"_{_priced_on(report.market_context)}_",
+        "",
+    ]
     weekly = _weekly_rows_if_known(rf)
     if rf.realized is not None:
         rows, notes = realized_framing_rows(rf)
@@ -2209,7 +2241,7 @@ def render_markdown(report: ProgramReport) -> str:
         "",
         f"**Program:** {h.program_name} ({h.instrument})  ",
         f"**Period:** {h.period_label}  ",
-        f"**As of:** {h.as_of}",
+        f"**As of:** {format_date(h.as_of)}",
         "",
         "---",
         "",
@@ -2217,14 +2249,17 @@ def render_markdown(report: ProgramReport) -> str:
 
     # ── 1. Cost ─────────────────────────────────────────────────────────
     c = report.cost
+    theta = format_carry_cost(c.total_theta_annual)
     lines += [
         "## 1. Cost",
+        "",
+        f"_{_priced_on(report.market_context)}_",
         "",
         "| Metric | Value |",
         "|--------|-------|",
         (
             "| Annual theta (carry cost) | "
-            f"{_whole_book(_fmt_money(c.total_theta_annual), c.unpriced_lots)}"
+            f"{_whole_book(theta, c.unpriced_lots)}"
             " |"
         ),
         (
@@ -2242,7 +2277,7 @@ def render_markdown(report: ProgramReport) -> str:
     # ── 2. Protection ───────────────────────────────────────────────────
     p = report.protection
     ratio_str = (
-        f"{p.payoff_vs_premium:.1f}\u00d7"
+        format_multiple(p.payoff_vs_premium)
         if p.payoff_vs_premium is not None
         else "—"
     )
@@ -2257,6 +2292,8 @@ def render_markdown(report: ProgramReport) -> str:
     lines += [
         "## 2. Protection",
         "",
+        f"_{_priced_on(report.market_context)}_",
+        "",
         "| Metric | Value |",
         "|--------|-------|",
         (
@@ -2265,7 +2302,7 @@ def render_markdown(report: ProgramReport) -> str:
         ),
         f"| IPS crash scenario | {crash_label} |",
         (
-            "| Payoff ratio at crash (long puts only) | "
+            "| Payoff-vs-premium multiple at crash (long puts only) | "
             f"{_whole_book(ratio_str, c.unpriced_lots)} |"
         ),
         f"| {CONVEXITY_ROW_LABEL} | {_convexity_text(p)} |",
@@ -2273,9 +2310,8 @@ def render_markdown(report: ProgramReport) -> str:
         f"| Status | {_pass_fail_md(p.meets_target)} |",
         "",
         (
-            '> "Payoff ratio at crash" is the handbook\'s '
-            "Payoff-vs-Premium Multiple (payoff per dollar of premium "
-            "paid) — distinct from the Offset Ratio (payoff per dollar "
+            "> The payoff-vs-premium multiple is crash payoff per dollar "
+            "of premium paid. It is not the offset ratio (payoff per dollar "
             "of underlying loss offset) shown on `/monitor`. See the "
             "handbook's [Ratio Disambiguation]"
             "(https://qwertytam.github.io/deltadewa-handbook/0.1/"
@@ -2300,6 +2336,8 @@ def render_markdown(report: ProgramReport) -> str:
     lines += [
         "## 5. Monetization Realized",
         "",
+        f"_{_priced_on(report.market_context)}_",
+        "",
         f"Realized gains: **{m.realized_label}**",
         "",
     ]
@@ -2307,14 +2345,18 @@ def render_markdown(report: ProgramReport) -> str:
         lines += [f"Recommended advisory: {m.unavailable_reason}", ""]
     if m.recommended_cumulative_sell_pct is not None:
         gain_str = (
-            f"{m.current_gain_pct:+.1f}%"
+            format_pct(m.current_gain_pct, of="premium paid", signed=True)
             if m.current_gain_pct is not None
             else "unknown (cost basis unavailable)"
         )
         harvest_str = (
-            _fmt_money(m.value_to_harvest)
+            format_money(m.value_to_harvest)
             if m.value_to_harvest is not None
             else "—"
+        )
+        sell_str = format_pct(
+            m.recommended_cumulative_sell_pct,
+            of="the long puts",
         )
         lines += [
             "Recommended advisory (not realized):",
@@ -2322,10 +2364,7 @@ def render_markdown(report: ProgramReport) -> str:
             "| Metric | Value |",
             "|--------|-------|",
             f"| Current hedge gain (long puts only) | {gain_str} |",
-            (
-                "| Recommended cumulative sell"
-                f" | {_fmt_pct(m.recommended_cumulative_sell_pct, 1)} |"
-            ),
+            f"| Recommended cumulative sell | {sell_str} |",
             f"| Estimated value to harvest | {harvest_str} |",
             "",
         ]
@@ -2334,7 +2373,7 @@ def render_markdown(report: ProgramReport) -> str:
             "_Monetization is reported separately and never netted"
             " against carry cost._  "
         ),
-        f"IPS schedule: {m.schedule_steps} step(s) defined.",
+        f"IPS schedule: {format_count(m.schedule_steps, 'step')} defined.",
         "",
     ]
 
@@ -2343,6 +2382,8 @@ def render_markdown(report: ProgramReport) -> str:
     stale = _stale_suffix(report.market_context)
     lines += [
         f"## 6. IPS Compliance{stale}",
+        "",
+        f"_{_priced_on(report.market_context)}_",
         "",
         "| Metric | Target | Actual | Status |",
         "|--------|--------|--------|--------|",
@@ -2500,7 +2541,7 @@ def render_html_body(report: ProgramReport) -> str:
     return_notes_html = _notes_html(_return_framing_notes(report))
 
     ratio_str = (
-        f"{p.payoff_vs_premium:.1f}&times;"
+        escape(format_multiple(p.payoff_vs_premium))
         if p.payoff_vs_premium is not None
         else "&mdash;"
     )
@@ -2560,17 +2601,19 @@ def render_html_body(report: ProgramReport) -> str:
     )
     if m.recommended_cumulative_sell_pct is not None:
         gain_str_h = (
-            escape(f"{m.current_gain_pct:+.1f}%")
+            escape(
+                format_pct(m.current_gain_pct, of="premium paid", signed=True)
+            )
             if m.current_gain_pct is not None
             else "unknown (cost basis unavailable)"
         )
         harvest_str_h = (
-            escape(_fmt_money(m.value_to_harvest))
+            escape(format_money(m.value_to_harvest))
             if m.value_to_harvest is not None
             else "&mdash;"
         )
         sell_pct_h = escape(
-            _fmt_pct(m.recommended_cumulative_sell_pct, 1),
+            format_pct(m.recommended_cumulative_sell_pct, of="the long puts"),
         )
         mon_advisory_html = (
             "<p>Recommended advisory (not realized):</p>\n"
@@ -2590,15 +2633,20 @@ def render_html_body(report: ProgramReport) -> str:
   <strong>Program:</strong> {escape(h.program_name)}\
  ({escape(h.instrument)})<br>
   <strong>Period:</strong> {escape(h.period_label)}<br>
-  <strong>As of:</strong> {h.as_of}
+  <strong>As of:</strong> {format_date(h.as_of)}
 </p>
 
 <h2>1. Cost</h2>
+<p class="note">{escape(_priced_on(mc))}</p>
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
 <tr><td>Annual theta (carry cost)</td>\
 <td>{
-        escape(_whole_book(_fmt_money(c.total_theta_annual), c.unpriced_lots))
+        escape(
+            _whole_book(
+                format_carry_cost(c.total_theta_annual), c.unpriced_lots
+            )
+        )
     }</td></tr>
 <tr><td>Carry as % of book notional</td>\
 <td>{escape(_whole_book(_carry_text(c), c.unpriced_lots))}</td></tr>
@@ -2609,22 +2657,22 @@ def render_html_body(report: ProgramReport) -> str:
 {unpriced_cost_html}
 
 <h2>2. Protection</h2>
+<p class="note">{escape(_priced_on(mc))}</p>
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
 <tr><td>{_PREMIUM_LABEL}</td>\
 <td>{escape(_whole_book(_premium_text(p), c.unpriced_lots))}</td></tr>
 <tr><td>IPS crash scenario</td><td>{escape(crash_label_html)}</td></tr>
-<tr><td>Payoff ratio at crash (long puts only)</td>\
+<tr><td>Payoff-vs-premium multiple at crash (long puts only)</td>\
 <td>{_whole_book(ratio_str, c.unpriced_lots)}</td></tr>
 <tr><td>{escape(CONVEXITY_ROW_LABEL)}</td>\
 <td>{escape(_convexity_text(p))}</td></tr>
 <tr><td>IPS convexity target</td><td>{target_band_html}</td></tr>
 <tr><td>Status</td><td>{_pass_fail_html(p.meets_target)}</td></tr>
 </table>
-<p class="note">&#8220;Payoff ratio at crash&#8221; is the handbook's \
-Payoff-vs-Premium Multiple (payoff per dollar of premium paid) &#8212; \
-distinct from the Offset Ratio (payoff per dollar of underlying loss \
-offset) shown on <code>/monitor</code>. See the handbook's \
+<p class="note">The payoff-vs-premium multiple is crash payoff per dollar \
+of premium paid. It is not the offset ratio (payoff per dollar of underlying \
+loss offset) shown on <code>/monitor</code>. See the handbook's \
 <a href="{_RATIO_DISAMBIGUATION_URL}">Ratio Disambiguation</a> page.</p>
 {expired_caveat_html}
 {protection_left_out_html}
@@ -2632,19 +2680,22 @@ offset) shown on <code>/monitor</code>. See the handbook's \
 {_market_context_html(mc)}
 
 <h2>4. Return Framing</h2>
+<p class="note">{escape(_priced_on(mc))}</p>
 {return_framing_html}
 {return_notes_html}
 
 <h2>5. Monetization Realized</h2>
+<p class="note">{escape(_priced_on(mc))}</p>
 <p>Realized gains: <strong>{escape(m.realized_label)}</strong></p>
 {mon_advisory_html}
 <p class="note">
   Monetization is reported separately and never netted against carry\
  cost.<br>
-  IPS schedule: {m.schedule_steps} step(s) defined.
+  IPS schedule: {format_count(m.schedule_steps, "step")} defined.
 </p>
 
 <h2>6. IPS Compliance{escape(_stale_suffix(mc))}</h2>
+<p class="note">{escape(_priced_on(mc))}</p>
 <table>
 <tr><th>Metric</th><th>Target</th><th>Actual</th><th>Status</th></tr>
 {compliance_rows_html}

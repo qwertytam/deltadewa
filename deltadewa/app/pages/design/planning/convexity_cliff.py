@@ -19,6 +19,7 @@ from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.formatters.values import format_days
 
 from ..book import BOOK_VERSION_STORE
 
@@ -53,10 +54,19 @@ def _cliff_verdict(days: int, conv: IpsConvexity) -> tuple[Level, str]:
     is no "too far from the cliff" verdict and deliberately no band bar.
     """
     if days <= conv.cliff_urgent_days:
-        return Level.LOOK, f"inside the {conv.cliff_urgent_days}-day line"
+        return (
+            Level.LOOK,
+            f"inside the line at {format_days(conv.cliff_urgent_days)}",
+        )
     if days <= conv.cliff_review_days:
-        return Level.LOOK, f"inside the {conv.cliff_review_days}-day line"
-    return Level.NOTHING, f"outside the {conv.cliff_review_days}-day line"
+        return (
+            Level.LOOK,
+            f"inside the line at {format_days(conv.cliff_review_days)}",
+        )
+    return (
+        Level.NOTHING,
+        f"outside the line at {format_days(conv.cliff_review_days)}",
+    )
 
 
 def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
@@ -85,12 +95,13 @@ def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
         )
     lead = (
         "A long put loses convexity quickly once its remaining maturity gets "
-        f"short. Counting from {conv.cliff_threshold_days} days to expiry as "
-        "the start of that high-gamma region, "
+        "short. Counting from "
+        f"{format_days(conv.cliff_threshold_days)} to expiry as the start of "
+        "that high-gamma region, "
     )
     lines = (
-        f"IPS lines: {conv.cliff_review_days} and "
-        f"{conv.cliff_urgent_days} days."
+        f"IPS lines: {format_days(conv.cliff_review_days)} and "
+        f"{format_days(conv.cliff_urgent_days)} to expiry."
     )
     level, line = _cliff_verdict(days, conv)
     if days == 0:
@@ -106,10 +117,10 @@ def _convexity_cliff_panel_view(days: int, conv: IpsConvexity) -> Component:
             f"fired first. {lines}"
         )
     else:
-        answer = f"Runway: {days:,} days, {line} — {level.value}."
+        answer = f"Runway: {format_days(days)}, {line} — {level.value}."
         detail = (
             lead + "the nearest long put in the book has "
-            f"{days:,} days of runway before it gets there. {lines}"
+            f"{format_days(days)} of runway before it gets there. {lines}"
         )
     return html.Div(
         [

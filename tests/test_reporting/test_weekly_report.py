@@ -34,7 +34,9 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.analysis.runs import roll_key
 from deltadewa.app.import_portfolio import main as import_portfolio_main
+from deltadewa.clock import describe_stamp, program_now
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.ips_config import load_ips_config
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.reporting import queue_inputs as queue_inputs_module
@@ -191,6 +193,7 @@ def _make_report(
                 else f"Prices from the {_day(-1)} close."
             ),
             skew_lookback_days=252,
+            priced_session=_day(-1),
         ),
         return_framing=ReturnFramingSection(carry_drag_annual_pct=1.15),
         monetization=MonetizationSection(
@@ -510,15 +513,16 @@ class TestTheDigestCarriesTheRollPlansAction:
         )
 
         (row,) = digest.roll_legs
-        assert row.word == f"ROLL BY {opens.isoformat()}"
-        assert row.action == f"ROLL BY {opens.isoformat()}"
+        assert row.word == f"ROLL BY {format_date(opens)}"
+        assert row.action == f"ROLL BY {format_date(opens)}"
         assert (
-            "approaching the roll window (opens at 180d; review starts at 270d)"
+            "approaching the roll window (opens at 180 days; "
+            "review starts at 270 days)"
         ) in row.reason
         markdown = render_weekly_digest_markdown(digest)
         html = render_weekly_digest_html(digest)
-        assert f"| ROLL BY {opens.isoformat()} | PUT " in markdown
-        assert f"<td>ROLL BY {opens.isoformat()}</td>" in html
+        assert f"| ROLL BY {format_date(opens)} | PUT " in markdown
+        assert f"<td>ROLL BY {format_date(opens)}</td>" in html
         assert digest.snapshot.worst_roll_action == row.action
 
     def test_a_dated_leg_beside_a_roll_leg_reports_the_roll(
@@ -860,8 +864,9 @@ class TestBuildWeeklyDigest:
         assert digest.elapsed_days == 7
         # The nominal week is in the total, so the date names its start.
         assert digest.snapshot.carry_since == _AS_OF - timedelta(days=7)
-        assert f"carry cost since {_AS_OF - timedelta(days=7)}" in (
-            render_weekly_digest_markdown(digest)
+        assert (
+            f"carry cost since {format_date(_AS_OF - timedelta(days=7))}"
+            in (render_weekly_digest_markdown(digest))
         )
         assert digest.weekly_carry_cost == pytest.approx(
             digest.snapshot.cumulative_carry_cost,
@@ -1363,6 +1368,13 @@ class TestBackupHeartbeatCaveat:
         assert "Offsite backup heartbeat ping failed" in html
 
 
+def _said_failure_day(offset: int) -> str:
+    """The backup script's 03:00:12 UTC stamp, said as the digest says it."""
+    day = _day(offset)
+    stamp = datetime.fromisoformat(f"{day}T03:00:12+00:00")
+    return describe_stamp(stamp, program_now().tzinfo)
+
+
 class TestReadBackupHeartbeatWarning:
     """_read_backup_heartbeat_warning() — the #252 status-file reader."""
 
@@ -1385,7 +1397,7 @@ class TestReadBackupHeartbeatWarning:
         warning = _read_backup_heartbeat_warning(tmp_path)
 
         assert warning is not None
-        assert f"{_day(-1)}T03:00:12Z" in warning
+        assert _said_failure_day(-1) in warning
         assert "ops/backup-exports.sh" in warning
 
     def test_corrupt_file_returns_none(self, tmp_path: Path) -> None:
@@ -1609,7 +1621,8 @@ class TestMainCli:
         )
         # A real prior was found — not the first-run message.
         assert "first snapshot" not in second_digest_md
-        assert f"Compared against the snapshot from {first}" in (
+        compared = format_date(date.fromisoformat(first))
+        assert f"Compared against the snapshot from {compared}" in (
             second_digest_md
         )
 
@@ -1640,7 +1653,8 @@ class TestMainCli:
             encoding="utf-8",
         )
         assert (
-            f"Compared against the snapshot from {first}, 3 weeks back: "
+            f"Compared against the snapshot from "
+            f"{format_date(date.fromisoformat(first))}, 3 weeks back: "
             "no snapshot was recorded in between" in text
         )
         html = (weekly_dir / f"digest-{run}.html").read_text(
@@ -1683,7 +1697,7 @@ class TestMainCli:
             export_dir / "reports" / "weekly" / f"digest-{run}.md"
         ).read_text(encoding="utf-8")
         assert "Offsite backup heartbeat ping failed" in digest_md
-        assert f"{_day(-1)}T03:00:12Z" in digest_md
+        assert _said_failure_day(-1) in digest_md
 
 
 class TestMainSendEmail:
@@ -2393,16 +2407,19 @@ class TestWhatChangedIsGuarded:
             _AS_OF,
         )
         assert said.startswith(
-            "What changed since the snapshot from 2026-07-29 could not be "
+            "What changed since the snapshot from 29 Jul 2026 could not be "
             "worked out (TypeError: a field of the wrong type)",
         )
 
     @pytest.mark.parametrize(
         ("days_back", "said"),
         [
-            (7, "Compared against the snapshot from 2026-07-29."),
-            (10, "Compared against the snapshot from 2026-07-26."),
-            (14, "Compared against the snapshot from 2026-07-22, 2 weeks back"),
+            (7, "Compared against the snapshot from 29 Jul 2026."),
+            (10, "Compared against the snapshot from 26 Jul 2026."),
+            (
+                14,
+                "Compared against the snapshot from 22 Jul 2026, 2 weeks back",
+            ),
         ],
     )
     def test_the_comparison_names_its_date_and_distance(

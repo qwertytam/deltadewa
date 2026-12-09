@@ -32,6 +32,7 @@ from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now, program_trading_date
+from deltadewa.formatters.values import format_date
 from deltadewa.reporting.queue_inputs import assemble_queue
 from deltadewa.reporting.queue_render import (
     CHOICES_HEADING,
@@ -313,7 +314,7 @@ def roll_answer(
             return f"{NOT_MEASURED.capitalize()}: {unchecked}."
         return "No."
     first = rolls[0]
-    by = "" if first.by is None else f", by {first.by.isoformat()}"
+    by = "" if first.by is None else f", by {format_date(first.by)}"
     more = f" (+{len(rolls) - 1} more above)" if len(rolls) > 1 else ""
     # A dated roll is a yes with its date (B4); a deferral or a check with
     # no date is not yet.

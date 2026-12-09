@@ -375,3 +375,20 @@ def grade_convexity(
         shock_pct=at_shock_pct,
         grade=grade,
     )
+
+
+def unmeasured_candidate(reason: str) -> str:
+    """Return what every candidate surface says of an unmeasured one (#521).
+
+    One sentence, so the strike candidates and the ladder composer cannot
+    word it differently.
+
+    Args:
+        reason: Why it cannot be priced
+            (``str(UnmeasuredVolError)``).
+
+    Returns:
+        "Not measured", the reason, and that it is not a breach.
+
+    """
+    return f"{NOT_MEASURED.capitalize()}: {reason}. {UNMEASURED_NOT_BREACHING}"

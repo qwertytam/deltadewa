@@ -670,10 +670,12 @@ class TestEvaluateHedgeTriggerSet:
             self._thresholds(),
         )
 
-        assert "+7.0pp from the 90% target" in triggers.delta.reason
-        assert "inner line 5pp, outer line 10pp" in triggers.delta.reason
-        assert "excellent under 1.0%" in triggers.theta.reason
-        assert "inner line 2.0%" in triggers.gamma.reason
+        assert (
+            "+7.0 pp from the 90% delta-ratio target" in triggers.delta.reason
+        )
+        assert "inner line 5 pp, outer line 10 pp" in triggers.delta.reason
+        assert "excellent under 1%" in triggers.theta.reason
+        assert "inner line 2%" in triggers.gamma.reason
 
     def test_thresholds_come_from_the_ips(self) -> None:
         """from_ips maps every band, so none stays on a dataclass literal."""
@@ -684,7 +686,7 @@ class TestEvaluateHedgeTriggerSet:
         )
 
         assert (
-            f"{ips.triggers.target_delta_ratio_pct:.0f}% target"
+            f"{ips.triggers.target_delta_ratio_pct:.0f}% delta-ratio target"
             in triggers.delta.reason
         )
 

@@ -29,7 +29,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
+from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.pricing_resolution import OverrideKind
+from deltadewa.formatters.values import format_index, format_number, format_pct
 from deltadewa.portfolio.book_record import (
     MAX_OVERRIDE_REASON,
     MAX_OVERRIDE_VOLATILITY,
@@ -182,8 +184,9 @@ def parse_entry(raw: Mapping[str, Any], state: ProgramState) -> InputEntry:
         pct = _number(raw.get("value"), "the dividend yield (in %)")
         if not 0.0 <= pct < _MAX_DIVIDEND_PCT:
             raise InputEntryError(
-                f"A dividend yield is between 0% and {_MAX_DIVIDEND_PCT:g}%; "
-                f"{pct:g}% is not one.",
+                f"A dividend yield is between 0% and "
+                f"{format_band_edge(_MAX_DIVIDEND_PCT)}%; "
+                f"{format_band_edge(pct)}% is not one.",
             )
         return InputEntry(EntryKind.DIVIDEND, pct / 100.0)
     if target == TARGET_SPOT:
@@ -205,8 +208,10 @@ def parse_entry(raw: Mapping[str, Any], state: ProgramState) -> InputEntry:
     pct = _number(raw.get("value"), "your IV (in %)")
     if pct < _MIN_IV_PCT or pct > _MAX_IV_PCT:
         raise InputEntryError(
-            f"An IV is entered in percent, between {_MIN_IV_PCT:g} and "
-            f"{_MAX_IV_PCT:g} (27.5 for 27.5%); {pct:g} is not one.",
+            f"An IV is entered in percent, between "
+            f"{format_band_edge(_MIN_IV_PCT)} and "
+            f"{format_band_edge(_MAX_IV_PCT)} (27.5 for 27.5%); "
+            f"{format_band_edge(pct)} is not one.",
         )
     return InputEntry(
         EntryKind.OVERRIDE_IV,
@@ -296,7 +301,7 @@ def _review_override_spot(
     warnings: list[str] = []
     if fed is not None and fed > 0.0:
         gap = (value - fed) / fed * 100.0
-        lines.insert(0, f"The feed says {fed:,.2f}.")
+        lines.insert(0, f"The feed says {format_index(fed, places=2)}.")
         threshold = (
             ips.market_environment.index_spot_divergence_warn_pct
             if ips is not None
@@ -304,14 +309,22 @@ def _review_override_spot(
         )
         if threshold is not None and abs(gap) >= threshold:
             warnings.append(
-                f"Your spot is {gap:+.2f}% from the feed's (the policy warns "
-                f"from {threshold:g}%).",
+                "Your spot is "
+                f"{format_pct(gap, of=None, places=2, signed=True)} from the "
+                "feed's (the policy warns from "
+                f"{format_band_edge(threshold)}%).",
             )
     return Review(
-        f"Price the book on spot {value:,.2f} until you clear it.",
+        "Price the book on spot "
+        f"{format_index(value, places=2)} until you clear it.",
         tuple(lines),
         tuple(warnings),
     )
+
+
+def _as_pct(fraction: float) -> str:
+    """Say a rate or volatility held as a fraction."""
+    return format_pct(fraction * 100, of=None, places=2)
 
 
 def _review_override_iv(
@@ -334,15 +347,17 @@ def _review_override_iv(
         lines.insert(
             0,
             f"The feed's IV for it, solved at the book's rate and yield, is "
-            f"{fed:.2%}.",
+            f"{_as_pct(fed)}.",
         )
         if policy is not None and abs(gap) >= policy.override_warn_vol_points:
             warnings.append(
-                f"Your IV is {gap:+.1f} vol points from the feed's (the "
-                f"policy warns from {policy.override_warn_vol_points:g}).",
+                "Your IV is "
+                f"{format_number(gap, places=1, signed=True)} vol points from "
+                "the feed's (the policy warns from "
+                f"{format_band_edge(policy.override_warn_vol_points)}).",
             )
     return Review(
-        f"Price {label} on IV {value:.2%} until you clear it.",
+        f"Price {label} on IV {_as_pct(value)} until you clear it.",
         tuple(lines),
         tuple(warnings),
     )
@@ -360,7 +375,7 @@ def _review_clear(
     )
     lines: list[str] = []
     if fed is not None:
-        shown = f"{fed:,.2f}" if what == "spot" else f"{fed:.2%}"
+        shown = format_index(fed, places=2) if what == "spot" else _as_pct(fed)
         lines.append(f"The feed says {shown}, and will price it again.")
     else:
         lines.append(
@@ -374,8 +389,8 @@ def _review_dividend(entry: InputEntry, state: ProgramState) -> Review:
     value = _set_value(entry)
     current = state.record.dividend_yield.value
     return Review(
-        f"Set the dividend yield to {value:.2%} (it is {current:.2%}), and "
-        "record it as confirmed today.",
+        f"Set the dividend yield to {_as_pct(value)} (it is "
+        f"{_as_pct(current)}), and record it as confirmed today.",
         (
             (
                 "It is never fetched: put-call parity measures the dividend, "

@@ -188,7 +188,7 @@ class TestTheRealizedCostIsOneFigureEverywhere:
         assert number.value == "$2,000"
         assert number.note is not None
         assert number.note.startswith(
-            "since 2026-11-07, to the 2026-11-14 mark, before monetization",
+            "since 7 Nov 2026, to the 14 Nov 2026 mark, before monetization",
         )
 
     def test_section_four_says_the_same_figure_note_and_detail(
@@ -211,7 +211,7 @@ class TestTheRealizedCostIsOneFigureEverywhere:
         assert number.value == section.lines.figure
         assert number.note == section.lines.note
         assert number.detail == section.lines.detail
-        gross = dict(rows)["Realized carry since 2026-11-07, gross"]
+        gross = dict(rows)["Realized carry since 7 Nov 2026, gross"]
         assert gross.startswith(number.value)
         assert all(f"- {line}" in notes for line in section.lines.repricings)
 
@@ -242,8 +242,8 @@ class TestTheRealizedCostIsOneFigureEverywhere:
 
         assert number.note is not None
         assert (
-            f"the 2026-11-14 mark was priced {limit + 1} sessions old, past "
-            f"the {limit}-session limit" in number.note
+            f"the 14 Nov 2026 mark was priced {limit + 1} sessions old, past "
+            f"the limit of {limit} sessions" in number.note
         )
 
     def test_a_lot_unpriced_today_does_not_unmeasure_it(

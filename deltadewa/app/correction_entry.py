@@ -16,7 +16,13 @@ from typing import TYPE_CHECKING, Any, Final
 from deltadewa.analysis.realized_carry import correction_effect
 from deltadewa.app import trade_entry as te
 from deltadewa.clock import program_now
-from deltadewa.formatters.values import format_currency
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_money,
+    format_price,
+    format_strike,
+)
 from deltadewa.portfolio.history import FillCorrection
 
 if TYPE_CHECKING:
@@ -65,11 +71,13 @@ def _name(fill: Fill) -> str:
     price = (
         _NOT_CAPTURED
         if fill.price_per_share is None
-        else f"{fill.price_per_share:,.2f}"
+        else format_price(fill.price_per_share)
     )
     return (
-        f"{fill.kind.value} {fill.quantity:+d} x {fill.terms.describe()} "
-        f"at {price}, dated {fill.trade_date}"
+        f"{fill.kind.value} "
+        f"{format_count(fill.quantity, 'contract', signed=True)} of "
+        f"{fill.terms.describe()} "
+        f"at {price}, dated {format_date(fill.trade_date)}"
     )
 
 
@@ -139,7 +147,8 @@ def parse_correction(
     traded = te.required_date(raw.get("date"), "Trade date")
     if traded > today:
         raise te.TradeEntryError(
-            f"Trade date is {traded}, after today ({today}).",
+            f"Trade date is {format_date(traded)}, after today "
+            f"({format_date(today)}).",
         )
     strike = quantity = expiry = None
     if "strike" in raw:
@@ -173,8 +182,10 @@ def parse_correction(
 def _shown(value: object) -> str:
     if value is None:
         return _NOT_CAPTURED
+    if isinstance(value, date):
+        return format_date(value)
     if isinstance(value, float):
-        return f"{value:,.2f}"
+        return format_price(value)
     return str(value)
 
 
@@ -188,9 +199,17 @@ def _changes(old: Fill, new: Fill) -> list[str]:
             old.reason.value if old.reason else None,
             new.reason.value if new.reason else None,
         ),
-        ("Strike", old.terms.strike, new.terms.strike),
+        (
+            "Strike",
+            format_strike(old.terms.strike),
+            format_strike(new.terms.strike),
+        ),
         ("Expiry", old.terms.expiry, new.terms.expiry),
-        ("Quantity", old.quantity, new.quantity),
+        (
+            "Quantity",
+            format_count(old.quantity, "contract"),
+            format_count(new.quantity, "contract"),
+        ),
         ("Note", old.note or "none", new.note or "none"),
     )
     lines = [
@@ -203,7 +222,7 @@ def _changes(old: Fill, new: Fill) -> list[str]:
         said = [
             _NOT_CAPTURED
             if cash is None
-            else format_currency(cash, show_sign=True)
+            else format_money(cash, signed=True, places=2)
             for cash in (was_cash, now_cash)
         ]
         lines.append(f"Cash: {said[0]} \u2192 {said[1]}")
@@ -211,7 +230,10 @@ def _changes(old: Fill, new: Fill) -> list[str]:
 
 
 def _spans(spans: tuple[tuple[date, date], ...]) -> str:
-    named = [f"{start} to {end}" for start, end in spans[:_SPANS_SHOWN]]
+    named = [
+        f"{format_date(start)} to {format_date(end)}"
+        for start, end in spans[:_SPANS_SHOWN]
+    ]
     more = len(spans) - len(named)
     if more:
         named.append(f"and {more} more")
@@ -232,8 +254,9 @@ def _warnings(
         )
     if effect.next_period_broken:
         warnings.append(
-            f"The period after the {history.marks[-1].mark_date} mark will "
-            "read as not reconcilable.",
+            "The period after the "
+            f"{format_date(history.marks[-1].mark_date)} mark will read as "
+            "not reconcilable.",
         )
     if effect.restated:
         warnings.append(
@@ -243,7 +266,7 @@ def _warnings(
     if old.roll_id is not None and old.trade_date != new.trade_date:
         warnings.append(
             "This is one half of a roll. Its other half keeps the date "
-            f"{old.trade_date} until you correct it too.",
+            f"{format_date(old.trade_date)} until you correct it too.",
         )
     return warnings
 
@@ -267,8 +290,8 @@ def review_correction(
     return te.Review(
         summary=(
             f"Correct the {old.kind.value} of {old.terms.describe()} dated "
-            f"{old.trade_date}. The original stays in the history, shown as "
-            "superseded."
+            f"{format_date(old.trade_date)}. The original stays in the "
+            "history, shown as superseded."
         ),
         lines=tuple(_changes(old, new)),
         warnings=tuple(_warnings(history, old, new)),

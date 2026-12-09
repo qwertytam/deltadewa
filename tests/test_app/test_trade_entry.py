@@ -26,7 +26,7 @@ from deltadewa.analysis.roll_target import NO_EXPIRY_IN_RANGE
 from deltadewa.app import trade_entry as te
 from deltadewa.app.pages.design.trades import _maturity_field, _strike_field
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.formatters.values import format_currency
+from deltadewa.formatters.values import format_date, format_money
 from deltadewa.portfolio.history import (
     CloseReason,
     FillKind,
@@ -374,7 +374,7 @@ class TestReviewSaysWhatWillBeRecorded:
         assert "Close 4 of 10 contracts" in review.summary
         assert "6 remain" in review.summary
         assert "(today)" in review.summary
-        assert review.lines[0].startswith("Sell 4 x PUT 4150")
+        assert review.lines[0].startswith("Sell 4 contracts of PUT 4,150")
 
     def test_closing_a_short_lot_buys_it_back(
         self,
@@ -390,7 +390,7 @@ class TestReviewSaysWhatWillBeRecorded:
             last_mark=None,
         )
 
-        assert review.lines[0].startswith("Buy back 4 x PUT 3800")
+        assert review.lines[0].startswith("Buy back 4 contracts of PUT 3,800")
 
     def test_the_cash_shown_is_the_cash_recorded(
         self,
@@ -410,7 +410,7 @@ class TestReviewSaysWhatWillBeRecorded:
 
         recorded = _history(state).load().fills[-1]
         assert recorded.cash_flow() is not None
-        shown = format_currency(recorded.cash_flow() or 0.0, show_sign=True)
+        shown = format_money(recorded.cash_flow() or 0.0, signed=True, places=2)
         assert shown in review.lines[0]
 
     def test_more_contracts_than_held_is_refused(
@@ -496,7 +496,7 @@ class TestTheBackdatingWarning:
 
         assert bool(review.warnings) is warned
         if warned:
-            assert str(last_mark) in review.warnings[0]
+            assert format_date(last_mark) in review.warnings[0]
             assert "taken without this trade" in review.warnings[0]
             # It promises that the figures will not tie, not that a break
             # will say so: a trade dated before the opening mark is listed
@@ -532,7 +532,7 @@ class TestTheBackdatingWarning:
         after = te.back_dating_warnings(state, mark_day + timedelta(days=1))
 
         assert "taken without this trade" in inside[0]
-        assert str(mark_day) in inside[0]
+        assert format_date(mark_day) in inside[0]
         assert on_the_day == ()
         # A blank date is today's, which is on the mark's day here.
         assert blank == te.back_dating_warnings(state, te.program_today(state))
@@ -701,7 +701,7 @@ class TestRollingASpread:
             for fill in _history(state).load().fills[-4:]
         )
         assert (
-            f"Package net {format_currency(total, show_sign=True)}"
+            f"Package net {format_money(total, signed=True, places=2)}"
             in (review.lines[-1])
         )
         assert "this total is not saved" in review.lines[-1]
@@ -766,8 +766,8 @@ class TestStructureChoices:
             f"tag:{_TAG}",
             f"lot:{alone.position_id}",
         ]
-        assert "PUT 4150" in options[0]["label"]
-        assert "PUT 3800" in options[0]["label"]
+        assert "PUT 4,150" in options[0]["label"]
+        assert "PUT 3,800" in options[0]["label"]
         legs = te.structure_legs(list(state.record.legs), options[0]["value"])
         assert [leg.position_id for leg in legs] == [
             long_leg.position_id,

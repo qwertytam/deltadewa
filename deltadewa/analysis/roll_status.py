@@ -24,6 +24,7 @@ from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
     display_matching,
+    format_band_edge,
     grade_convexity,
 )
 from deltadewa.analysis.crash_repricing import (
@@ -34,6 +35,7 @@ from deltadewa.analysis.crash_repricing import (
 )
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
+from deltadewa.formatters.values import format_date, format_days
 from deltadewa.portfolio.vol_quote import (
     BeyondChainError,
     ChainGapError,
@@ -354,15 +356,15 @@ def time_trigger_phrase(
     This says which side of the window the leg is on and where both edges
     are:
 
-    - ROLL: ``inside the 180d roll window``
-    - REVIEW: ``approaching the roll window (opens at 180d; review starts
-      at 270d)``
-    - HOLD: ``not near the roll window (opens at 180d; review starts at
-      270d)``
+    - ROLL: ``inside the 180-day roll window``
+    - REVIEW: ``approaching the roll window (opens at 180 days; review
+      starts at 270 days)``
+    - HOLD: ``not near the roll window (opens at 180 days; review starts at
+      270 days)``
 
     Both numbers are read from the IPS (``roll_at_months_remaining`` x the
     calendar month, and x ``roll_review_buffer``), never written here. They
-    print with ``:g`` so a non-integral edge shows as it is (``283.5d``)
+    print unrounded, so a non-integral edge shows as it is (``283.5 days``)
     rather than rounding to a day the trigger does not fire on.
 
     Args:
@@ -377,16 +379,18 @@ def time_trigger_phrase(
 
     """
     review_days = _review_days(roll_window_days, review_buffer)
+    window = format_band_edge(roll_window_days)
     edges = (
-        f"(opens at {roll_window_days:g}d; review starts at {review_days:g}d)"
+        f"(opens at {window} days; review starts at "
+        f"{format_band_edge(review_days)} days)"
     )
     if verdict is RollVerdict.ROLL:
-        rule = f"inside the {roll_window_days:g}d roll window"
+        rule = f"inside the {window}-day roll window"
     elif verdict is RollVerdict.REVIEW:
         rule = f"approaching the roll window {edges}"
     else:
         rule = f"not near the roll window {edges}"
-    return f"{days_to_maturity}d to maturity \u2014 {rule}"
+    return f"{format_days(days_to_maturity)} to maturity \u2014 {rule}"
 
 
 def _edge(days: float) -> float:
@@ -483,7 +487,7 @@ def _convexity_trigger_verdict(convexity: ConvexityGrading) -> TriggerReason:
             unmeasured=True,
         )
     reason = (
-        f"{convexity.display()} convexity vs "
+        f"{convexity.display()} of book crash convexity against "
         f"{convexity.band_display(sep='-')} band"
     )
     if convexity.grade is ConvexityGrade.BELOW:
@@ -654,8 +658,8 @@ def _rally_trigger_verdict(
         return TriggerReason(
             RollVerdict.ROLL,
             reason=(
-                f"{reading} — urgent band ({triggers.rally_urgent_pct:g}% and"
-                " over):"
+                f"{reading} — urgent band "
+                f"({format_band_edge(triggers.rally_urgent_pct)}% and over):"
                 " original strikes may provide negligible protection; close"
                 " and re-establish"
             ),
@@ -664,18 +668,20 @@ def _rally_trigger_verdict(
         return TriggerReason(
             RollVerdict.ROLL,
             reason=(
-                f"{reading} — action band ({triggers.rally_action_pct:g}-"
-                f"{triggers.rally_urgent_pct:g}%): strikes likely too deep"
-                " OTM; roll the ladder closer to spot"
+                f"{reading} — action band "
+                f"({format_band_edge(triggers.rally_action_pct)}-"
+                f"{format_band_edge(triggers.rally_urgent_pct)}%): strikes "
+                "likely too deep OTM; roll the ladder closer to spot"
             ),
         )
     if rally_pct >= triggers.rally_review_pct:
         return TriggerReason(
             RollVerdict.REVIEW,
             reason=(
-                f"{reading} — review band ({triggers.rally_review_pct:g}-"
-                f"{triggers.rally_action_pct:g}%): roll strikes up if the"
-                " convexity target is no longer met."
+                f"{reading} — review band "
+                f"({format_band_edge(triggers.rally_review_pct)}-"
+                f"{format_band_edge(triggers.rally_action_pct)}%): roll "
+                "strikes up if the convexity target is no longer met."
                 f" {_convexity_recheck(convexity)}"
             ),
         )
@@ -683,16 +689,17 @@ def _rally_trigger_verdict(
         return TriggerReason(
             RollVerdict.MONITOR,
             reason=(
-                f"{reading} — monitor band ({triggers.rally_monitor_pct:g}-"
-                f"{triggers.rally_review_pct:g}%): recompute crash convexity"
-                " at current spot"
+                f"{reading} — monitor band "
+                f"({format_band_edge(triggers.rally_monitor_pct)}-"
+                f"{format_band_edge(triggers.rally_review_pct)}%): recompute "
+                "crash convexity at current spot"
             ),
         )
     return TriggerReason(
         RollVerdict.HOLD,
         reason=(
-            f"{reading} — below the {triggers.rally_monitor_pct:g}% monitor"
-            " band"
+            f"{reading} — below the "
+            f"{format_band_edge(triggers.rally_monitor_pct)}% monitor band"
         ),
     )
 
@@ -781,12 +788,14 @@ def expired_reason(position: OptionPosition, days_to_maturity: int) -> str:
             :func:`~deltadewa.clock.days_between` computed it.
 
     Returns:
-        E.g. ``"expired 2025-06-17 (435d ago) — no roll recommendation"``.
+        E.g. ``"expired 17 Jun 2025 (435 days ago) — no roll
+        recommendation"``.
 
     """
     expiry = position.option.maturity_date.date()
     return (
-        f"expired {expiry} ({abs(days_to_maturity)}d ago)"
+        f"expired {format_date(expiry)} "
+        f"({format_days(abs(days_to_maturity))} ago)"
         " — no roll recommendation"
     )
 

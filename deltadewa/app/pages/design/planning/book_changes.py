@@ -31,8 +31,12 @@ from deltadewa.analysis.realized_carry import reconcile_book
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
-from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE
-from deltadewa.formatters.values import format_currency
+from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE, describe_stamp
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_money,
+)
 from deltadewa.history_store import HistoryCorruptError
 
 from ..book import BOOK_VERSION_STORE
@@ -75,7 +79,7 @@ def _cash_cell(change: BookChange) -> str:
         return "—"
     if change.cash is None:
         return "not captured"
-    return format_currency(change.cash, show_sign=True)
+    return format_money(change.cash, signed=True, places=2)
 
 
 def _type_cell(change: BookChange) -> str:
@@ -93,10 +97,9 @@ def _change_row(
     zone: ZoneInfo,
 ) -> html.Tr:
     # The program's clock, named in the column header (#505).
-    recorded = change.recorded_at.astimezone(zone)
     cells = [
-        html.Td(recorded.strftime("%Y-%m-%d %H:%M %Z")),
-        html.Td(str(change.when)),
+        html.Td(describe_stamp(change.recorded_at, zone)),
+        html.Td(format_date(change.when)),
         html.Td(_type_cell(change)),
         html.Td(change.lot or "whole book"),
         html.Td(change.detail),
@@ -114,10 +117,12 @@ def _change_row(
 
 
 def _headline(log: BookChangeLog) -> str:
-    noun = "change" if log.total == 1 else "changes"
-    text = f"{log.total} {noun} recorded"
+    text = f"{format_count(log.total, 'change')} recorded"
     if log.since_last_mark is not None:
-        text += f", {log.since_last_mark} since the {log.last_mark_date} mark"
+        text += (
+            f", {log.since_last_mark} since the "
+            f"{format_date(log.last_mark_date)} mark"
+        )
     if log.truncated:
         text += f"; showing the latest {len(log.rows)}"
     return text + "."
@@ -130,7 +135,7 @@ def _history_note(log: BookChangeLog) -> str:
             "changes are recorded, but realized carry is not measured until "
             "it does. Run `python -m deltadewa.history_cli init`."
         )
-    return f"No position history before {log.history_start}."
+    return f"No position history before {format_date(log.history_start)}."
 
 
 def _reconcile_block(

@@ -14,6 +14,7 @@ from deltadewa.analysis.realized_carry import (
     BreakKind,
     cost_since_inception,
 )
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.history import (
     CloseReason,
     FillKind,
@@ -23,13 +24,13 @@ from deltadewa.reporting.program_cost import (
     NOT_YET,
     cost_lines,
     grouped_reasons,
-    money,
 )
 from tests.history_builders import fill, leg, mark
 
 D0 = date(2026, 11, 7)
 D1 = date(2026, 11, 14)
 D2 = date(2026, 11, 21)
+SAID0, SAID1 = format_date(D0), format_date(D1)
 
 
 def _lines(history: PositionHistory, budget_pct: float | None = 1.0):
@@ -73,7 +74,7 @@ class TestWhenThereIsNoFigure:
 
         assert lines.figure == "not measured"
         assert lines.net_figure is None
-        assert lines.note == "a lot was unpriced at the 2026-11-07 mark"
+        assert lines.note == "a lot was unpriced at the 7 Nov 2026 mark"
 
 
 class TestAnUnpricedMarkInsideTheSpan:
@@ -99,7 +100,7 @@ class TestAnUnpricedMarkInsideTheSpan:
         assert lines.figure == "$2,000"
         assert lines.measured
         assert lines.inside is not None
-        assert "unpriced at the 2026-11-14 mark inside the span" in lines.note
+        assert "unpriced at the 14 Nov 2026 mark inside the span" in lines.note
         assert "not reconciled" not in lines.note
 
 
@@ -126,19 +127,19 @@ class TestHowOldTheMarksPricesWere:
         lines = _lines(self._history(5, 0))
 
         assert (
-            f"the {D0} mark was priced 5 sessions old, past the 3-session "
-            "limit" in lines.note
+            f"the {SAID0} mark was priced 5 sessions old, past the limit "
+            "of 3 sessions" in lines.note
         )
         assert lines.ages == (
-            f"On {D0} the book was marked on prices 5 sessions old.",
+            f"On {SAID0} the book was marked on prices 5 sessions old.",
         )
         assert set(lines.ages) <= set(lines.detail)
 
     def test_both_ends_past_the_limit_are_both_said(self) -> None:
         lines = _lines(self._history(4, 6))
 
-        assert f"the {D0} mark was priced 4 sessions old and " in lines.note
-        assert f"the {D1} mark was priced 6 sessions old, past" in lines.note
+        assert f"the {SAID0} mark was priced 4 sessions old and " in lines.note
+        assert f"the {SAID1} mark was priced 6 sessions old, past" in lines.note
 
     def test_inside_the_limit_it_is_listed_under_the_figure_only(
         self,
@@ -147,8 +148,8 @@ class TestHowOldTheMarksPricesWere:
 
         assert "sessions old" not in lines.note
         assert lines.ages == (
-            f"The {D0} mark was priced on a close 1 session old.",
-            f"The {D1} mark was priced on a close 2 sessions old.",
+            f"The {SAID0} mark was priced on a close 1 session old.",
+            f"The {SAID1} mark was priced on a close 2 sessions old.",
         )
 
     def test_a_current_close_says_nothing(self) -> None:
@@ -158,8 +159,8 @@ class TestHowOldTheMarksPricesWere:
         lines = _lines(self._history(None, 6))
 
         assert lines.ages == (
-            f"The {D0} mark does not record how old its prices were.",
-            f"On {D1} the book was marked on prices 6 sessions old.",
+            f"The {SAID0} mark does not record how old its prices were.",
+            f"On {SAID1} the book was marked on prices 6 sessions old.",
         )
 
 
@@ -176,7 +177,7 @@ class TestTheNote:
 
         assert lines.figure == "$2,000"
         assert lines.note == (
-            "since 2026-11-07, to the 2026-11-14 mark, before monetization"
+            "since 7 Nov 2026, to the 14 Nov 2026 mark, before monetization"
         )
 
     def test_monetization_is_said_net_beside_it(self) -> None:
@@ -231,14 +232,10 @@ class TestTheNote:
 
         assert "includes 2 re-pricings, the first: " in lines.note
         assert (
-            "its fill price to the feed, at the 2026-11-14 mark" in lines.note
+            "its fill price to the feed, at the 14 Nov 2026 mark" in lines.note
         )
         assert len(lines.repricings) == 2
         assert "your override" in lines.repricings[1]
-
-    def test_a_negative_figure_keeps_its_sign_ahead_of_the_symbol(self) -> None:
-        assert money(-1234.4) == "-$1,234"
-        assert money(1234.6) == "$1,235"
 
 
 class TestTheGauge:
@@ -273,7 +270,7 @@ class TestTheGauge:
 
         assert within is not None
         assert over is not None
-        assert "0.04% a year of the portfolio's value on 2026-11-07" in within
+        assert "0.04% a year of the portfolio's value on 7 Nov 2026" in within
         assert within.endswith(
             "within it. The theta carry row stays the budget's one grade.",
         )
@@ -361,8 +358,8 @@ class TestTheGaugeIsHonestAboutWhatItGrades:
 
         assert lines.budget is not None
         assert (
-            "within it. It includes 1 re-pricing(s), which are not carry."
-            in (lines.budget)
+            "within it. It includes 1 re-pricing, and a re-pricing is "
+            "not carry." in (lines.budget)
         )
 
 
@@ -377,8 +374,6 @@ class TestTheRepricingCaveat:
 
         lines = _lines(history)
 
-        lead = next(
-            d for d in lines.detail if "re-pricing(s) in this span" in d
-        )
+        lead = next(d for d in lines.detail if "re-pricing in this span" in d)
         assert "Part of the figure is that, not carry" in lead
         assert "not a break in the reconciliation" in lead

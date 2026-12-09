@@ -37,15 +37,23 @@ from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.development.base_component import Component
 
 from deltadewa.analysis.crash_repricing import is_expiry_reached
-from deltadewa.app import format as fmt
 from deltadewa.app import trade_entry as te
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_guard import safe_value
 from deltadewa.app.panel_guard import status_message as _status
 from deltadewa.app.section_nav import SectionSpec, back_to_top_link
 from deltadewa.app.unpriced import names_unpriced_in_totals
-from deltadewa.clock import program_now
+from deltadewa.clock import describe_stamp, program_now
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_index,
+    format_money,
+    format_number,
+    format_price,
+    format_strike,
+)
 from deltadewa.persistence import PortfolioSerializer
 from deltadewa.state import ConfirmationRequiredError
 
@@ -132,15 +140,16 @@ def _position_row(
 ) -> html.Tr:
     """Build one editable <tr>: the position, plus a confirm-gated remove."""
     entry_premium_text = (
-        f"{position.entry_premium:,.2f}"
+        format_price(position.entry_premium)
         if position.entry_premium is not None
         else "—"
     )
     confirm_message = (
-        f"Remove position {index}: {position.quantity:,.0f}x "
+        f"Remove position {index}: "
+        f"{format_count(position.quantity, 'contract')} of "
         f"{position.option_type.value} "
-        f"{position.strike_price:,.0f} exp "
-        f"{position.expiry}? This "
+        f"{format_strike(position.strike_price)} exp "
+        f"{format_date(position.expiry)}? This "
         "records a deletion with no cash, so the period it falls in "
         "cannot be reconciled, and it cannot be turned into a close "
         "later. A lot entered with Add keeps its opening fill in the "
@@ -158,13 +167,13 @@ def _position_row(
                 ),
             ),
             html.Td(
-                f"{position.strike_price:,.0f}"
+                format_strike(position.strike_price)
                 + ("" if priced else " (not priced)"),
             ),
             html.Td(position.option_type.value),
             html.Td(position.exercise_style.value),
-            html.Td(f"{position.expiry}"),
-            html.Td(f"{position.quantity:,.0f}"),
+            html.Td(format_date(position.expiry)),
+            html.Td(format_number(position.quantity)),
             html.Td(entry_premium_text),
             # Legs sharing a tag roll as one (#505).
             html.Td(position.structure_id or ""),
@@ -209,8 +218,9 @@ def _net_delta_readout(*, portfolio: OptionPortfolio) -> Component:
         "combined"
     )
     return html.P(
-        f"Net delta {net_delta:,.0f} against "
-        f"{portfolio.underlying_quantity:,.0f} shares of underlying — "
+        f"Net delta {format_count(net_delta, 'share')} against "
+        f"{format_count(portfolio.underlying_quantity, 'share')} of "
+        "underlying — "
         f"{exposure}.",
         className="plain-language",
     )
@@ -226,9 +236,9 @@ def _total_underlying_value_readout(portfolio: OptionPortfolio) -> Component:
     """
     return html.P(
         f"Total underlying value: "
-        f"{fmt.currency(portfolio.total_underlying_value())} — "
-        f"{portfolio.underlying_quantity:,.0f} shares at "
-        f"{fmt.currency(portfolio.spot_price, decimals=2)}.",
+        f"{format_money(portfolio.total_underlying_value())} — "
+        f"{format_count(portfolio.underlying_quantity, 'share')} at SPX "
+        f"{format_index(portfolio.spot_price, places=2)}.",
         className="plain-language",
     )
 
@@ -258,8 +268,8 @@ def _render_position_table_logic(
             html.Th("Type"),
             html.Th("Exercise"),
             html.Th("Expiry"),
-            html.Th("Quantity"),
-            html.Th("Entry premium"),
+            html.Th("Contracts"),
+            html.Th("Entry premium, per share"),
             html.Th("Structure"),
             html.Th(""),
         ],
@@ -725,7 +735,7 @@ def _import_logic(
         if is_expiry_reached(lot.expiry, valuation_date=state.valuation_date)
     )
     count = len(state.record.legs)
-    lots = "1 lot" if count == 1 else f"{count} lots"
+    lots = format_count(count, "lot")
     message = f"Imported {_source_name(source)}: {lots}."
     if expired_count:
         leg_word = "leg" if expired_count == 1 else "legs"
@@ -783,7 +793,7 @@ def _import_picker_options(
         {
             "label": (
                 f"{candidate.path.name} — modified "
-                f"{candidate.modified_at:%Y-%m-%d %H:%M} UTC"
+                f"{describe_stamp(candidate.modified_at, program_now().tzinfo)}"
             ),
             "value": str(candidate.path),
         }

@@ -82,7 +82,7 @@ class TestOneWording:
     def test_how_long_and_accepted_follow_in_brackets(self) -> None:
         said = replace(_SHORT, run="3rd week", accepted=date(2026, 8, 3))
 
-        assert breach_line(said).endswith("(3rd week, accepted 2026-08-03)")
+        assert breach_line(said).endswith("(3rd week, accepted 3 Aug 2026)")
 
     def test_a_row_is_read_as_it_prints(self) -> None:
         row = IpsComplianceRow(
@@ -179,7 +179,7 @@ class TestWhatARollForConvexityWaitsOn:
         said = convexity_waits_on(_queue(item))
 
         assert said is not None
-        assert said.endswith("by 2026-09-01.")
+        assert said.endswith("by 1 Sep 2026.")
 
     def test_a_decision_to_amend_is_not_a_choice_still_open(self) -> None:
         item = _item(readings=(_SHORT,), deferred=True)

@@ -24,6 +24,8 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.formatters.values import format_date, format_strike
+
 if TYPE_CHECKING:
     from datetime import date, datetime
 
@@ -172,8 +174,8 @@ class LegRecord:  # pylint: disable=too-many-instance-attributes  # one field pe
     def label(self) -> str:
         """Return a short name for a reader, e.g. ``put 4150 exp ...``."""
         return (
-            f"{self.option_type.value} {self.strike_price:g} exp "
-            f"{self.expiry:%Y-%m-%d}"
+            f"{self.option_type.value} {format_strike(self.strike_price)} "
+            f"exp {format_date(self.expiry)}"
         )
 
 

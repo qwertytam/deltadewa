@@ -38,6 +38,7 @@ from deltadewa.analysis.vol_source import (
     vol_basis_note,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.ips_config import IpsPricingFeed
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from deltadewa.portfolio.core import OptionPortfolio
@@ -287,7 +288,7 @@ class TestTheBasisNote:
         )
 
         assert note is not None
-        assert f"({SESSION} close)" in note
+        assert f"({format_date(SESSION)} close)" in note
         assert "2 at a listed contract" in note
         assert "1 between listed strikes" in note
 

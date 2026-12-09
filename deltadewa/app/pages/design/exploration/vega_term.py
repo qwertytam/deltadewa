@@ -22,6 +22,7 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
+from deltadewa.formatters.values import PER_VOL_POINT, format_money
 
 from ..book import BOOK_VERSION_STORE
 
@@ -47,9 +48,11 @@ def _vega_term_panel_view(exposure: MaturityVegaExposure) -> Component:
     ``_BASIS_BOOK_GREEKS`` chip (like the PLANNING zone's hedge triggers
     panel) rather than EXPLORATION's default proportional-vol basis.
     """
-    header = html.Tr([html.Th("Maturity bucket"), html.Th("Vega")])
+    header = html.Tr(
+        [html.Th("Maturity bucket"), html.Th("Vega, $ per vol point")],
+    )
     rows = [
-        html.Tr([html.Td(bucket), html.Td(f"{vega:,.1f}")])
+        html.Tr([html.Td(bucket), html.Td(format_money(vega))])
         for bucket, vega in exposure.vega_by_bucket.items()
     ]
     return html.Div(
@@ -62,7 +65,8 @@ def _vega_term_panel_view(exposure: MaturityVegaExposure) -> Component:
                 className="plain-language",
             ),
             html.P(
-                f"Total vega {exposure.total_vega:,.1f}.",
+                "Total vega "
+                f"{format_money(exposure.total_vega, per=PER_VOL_POINT)}.",
                 className="env-verdict",
             ),
             html.Table(

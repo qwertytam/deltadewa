@@ -35,6 +35,7 @@ from deltadewa.app.pages.design.planning.roll_plan import (
     _roll_plan_panel_view,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.ips_config import load_ips_config
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
 from tests.book_helpers import FlatVolPortfolio, FlatVolSource
@@ -335,10 +336,10 @@ class TestCountsAndCost:
         target = _target(book, ips)
         line = target_line(target)
 
-        assert f"the {_CHOSEN.isoformat()} expiry" in line
+        assert f"the {format_date(_CHOSEN)} expiry" in line
         assert "as held, 10 contracts" in line
         assert "to cover the crash offset" in line
-        assert f"from the {book.chain_session} close" in line
+        assert f"from the {format_date(book.chain_session)} close" in line
         assert "Before fees" in line
         assert "budget" in target_detail(target)
 
@@ -477,7 +478,10 @@ class TestAStructureThatIsNotWhole:
         (planned,) = build_roll_plan(book, ips)
 
         expiry = (_TODAY + timedelta(days=days)).date()
-        reason = f"the short PUT 3,500 {expiry} of this structure is not priced"
+        reason = (
+            f"the short PUT 3,500 {format_date(expiry)} of this structure "
+            "is not priced"
+        )
         assert planned.roll_up_cost is None
         if planned.time_target is None:
             assert planned.roll_cost_gap == reason
@@ -582,7 +586,7 @@ class TestAStructureThatIsNotWhole:
 
         long_leg, short = build_roll_plan(book, ips)
 
-        assert "2 other leg(s)." in long_leg.rationale
+        assert "2 other legs." in long_leg.rationale
         assert short.excluded_reason is not None
         assert "no netted cost" in short.excluded_reason
         assert "priced in" not in short.excluded_reason

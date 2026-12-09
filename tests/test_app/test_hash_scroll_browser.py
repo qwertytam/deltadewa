@@ -38,6 +38,15 @@ def _top_of(page: Page, anchor: str) -> float:
     )
 
 
+def _header_bottom(page: Page) -> float:
+    return float(
+        page.evaluate(
+            "() => document.querySelector('.chrome-shell')"
+            ".getBoundingClientRect().bottom",
+        ),
+    )
+
+
 def _assert_in_view_near_the_top(page: Page, anchor: str) -> None:
     page.wait_for_selector(f"#{anchor}", state="attached", timeout=_LOAD_MS)
     page.wait_for_load_state("networkidle", timeout=_LOAD_MS)
@@ -45,10 +54,14 @@ def _assert_in_view_near_the_top(page: Page, anchor: str) -> None:
     height = page.viewport_size["height"]
     top = _top_of(page, anchor)
     assert -5 <= top <= height / 2, f"#{anchor} is at {top}px"
+    # #609: clear of the sticky header, not under it.
+    bar = _header_bottom(page)
+    assert top >= bar - 1, f"#{anchor} at {top}px is under a {bar}px header"
     # A target inside a closed disclosure has no box and would read as 0px.
     assert page.locator(f"#{anchor}").is_visible(), f"#{anchor} is hidden"
 
 
+@pytest.mark.parametrize("width", [1400, 900])
 @pytest.mark.parametrize(
     "anchor",
     [
@@ -62,7 +75,9 @@ def test_a_fresh_load_with_a_fragment_lands_on_the_section(
     page: Page,
     trade_app: TradeApp,  # ruff: ignore[redefined-while-unused]
     anchor: str,
+    width: int,
 ) -> None:
+    page.set_viewport_size({"width": width, "height": 800})
     page.goto(f"{trade_app.url}/design#{anchor}", timeout=_LOAD_MS)
 
     _assert_in_view_near_the_top(page, anchor)

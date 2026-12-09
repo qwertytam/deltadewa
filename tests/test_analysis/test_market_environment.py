@@ -394,7 +394,7 @@ class TestDescribeLookback:
             (504, "trailing 2y"),
             (1260, "trailing 5y"),
             (100, "trailing 100 sessions"),
-            (1254, "trailing 1254 sessions"),
+            (1254, "trailing 1,254 sessions"),
         ],
     )
     def test_describe_lookback(self, sessions: int, expected: str) -> None:

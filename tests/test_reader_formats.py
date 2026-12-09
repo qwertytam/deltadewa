@@ -1,0 +1,432 @@
+"""Reader-facing dates and figures go through one module (#594, #584).
+
+``deltadewa/formatters/values.py`` is the only place that words a date or a
+figure for a person. A date built by hand (``strftime``, ``isoformat``, a
+bare date in an f-string) reads one way here and another way there, and a
+number built with its own format spec drops its unit or its basis. This
+test reads every module of the package and fails on a new one.
+
+It is default-deny: a module is scanned unless it is in :data:`_STORAGE`
+(the files whose job is to write ISO to disk). Three rules, each with a test
+of the rule itself further down:
+
+A. **No ``strftime``, ``isoformat`` or ``%``-date spec** outside
+   ``formatters/values.py`` and ``clock.py``. A site that is not for a reader
+   (a stored value, a form input, a key, a filename, a log or console line)
+   is listed in :data:`_DATE_CALLS` by file and function, with its reason.
+B. **No date-named value in an f-string with no format spec.** The name is
+   a heuristic (``expiry``, ``as_of``, ``session`` ...), so a site that
+   formats a name that is not a date, or a date already turned to words, is
+   listed in :data:`_DATE_FIELDS` with its reason.
+C. **A numeric format spec** (``:.2f``, ``:,``) outside the formatters is
+   counted per file against :data:`_NUMERIC_SPECS`. A count that rises
+   fails; a count that falls fails too, until the table is lowered, so the
+   table can only move toward zero. ``format_auditor`` is the other half:
+   the AST cannot see a unit.
+
+The scan is of source text; it never imports the package.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections import Counter
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+_ROOT: Final = Path(__file__).parent.parent / "deltadewa"
+
+#: Files and folders that write storage, not text for a reader.
+_STORAGE: Final = (
+    "persistence.py",
+    "history_store.py",
+    "portfolio/book_record.py",
+    "marketdata/",
+    "upgrade_to_4.py",
+)
+
+#: The formatters themselves: rule A and C do not apply to them.
+_FORMATTERS: Final = ("formatters/values.py", "clock.py")
+
+_DATE_NAME: Final = re.compile(
+    r"(^|_)(date|day|expiry|since|as_of|start|end|due|until|maturity"
+    r"|session|observed)$|_(by|at|on)$",
+)
+_DATE_SPEC: Final = re.compile(r"%[YmdHMbBaAjy]")
+_NUMBER_SPEC: Final = re.compile(r"[0-9.,]*[fFeEgGd%,]$")
+
+_Key = tuple[str, str]
+
+#: A ``strftime``/``isoformat`` call that is not for a reader, by
+#: (file, function). The reason says which of: stored, input, key,
+#: filename, log or console, data.
+_DATE_CALLS: Final[dict[_Key, str]] = {
+    ("analysis/cache.py", "create_scenario_cache_key"): (
+        "key: a cache key, never shown"
+    ),
+    ("analysis/cache.py", "get_portfolio_state_hash"): (
+        "key: a cache key, never shown"
+    ),
+    ("analysis/queue_sources.py", "expiry_items"): (
+        "key: the run key `expiry:<date>`"
+    ),
+    (
+        "analysis/recommendations.py",
+        "RecommendationsMixin._calculate_option_alternatives",
+    ): ("data: a dict field no page or digest renders"),
+    ("app/factory.py", "_iso"): ("data: the /health JSON"),
+    ("app/factory.py", "_market_data_payload"): ("data: the /health JSON"),
+    ("app/factory.py", "_pricing_payload"): ("data: the /health JSON"),
+    ("app/factory.py", "_feed_payload"): ("data: the /health JSON"),
+    ("app/pages/design/book.py", "_export_logic"): (
+        "filename: the export's timestamp"
+    ),
+    ("app/pages/design/planning/fill_correction.py", "correction_inputs"): (
+        "input: a date field's value"
+    ),
+    ("app/pages/design/planning/roll_status.py", "_item_keys"): (
+        "key: the run key `expiry:<date>`"
+    ),
+    ("app/pages/design/review_form.py", "_breach"): (
+        "input: a date field's value"
+    ),
+    ("app/pages/design/trades.py", "review_trade"): (
+        "input: a date field's value"
+    ),
+    ("portfolio/core.py", "OptionPortfolioBase.to_dataframe"): (
+        "data: a column read by analysis, never shown"
+    ),
+    ("portfolio/decisions.py", "BreachDecision.to_json"): (
+        "stored: decisions.jsonl"
+    ),
+    ("portfolio/decisions.py", "ReviewRecord.to_json"): (
+        "stored: decisions.jsonl"
+    ),
+    ("portfolio/history.py", "_optional_date_iso"): (
+        "stored: the history's JSON"
+    ),
+    ("portfolio/history.py", "ContractTerms.to_json"): (
+        "stored: the history's JSON"
+    ),
+    ("portfolio/history.py", "Fill.to_json"): ("stored: the history's JSON"),
+    ("portfolio/history.py", "BookEdit.to_json"): (
+        "stored: the history's JSON"
+    ),
+    ("portfolio/history.py", "BookMark.to_json"): (
+        "stored: the history's JSON"
+    ),
+    ("reporting/audit.py", "PortfolioChangeTracker.track"): (
+        "console: the audit log's own lines"
+    ),
+    ("reporting/audit.py", "PortfolioChangeTracker._describe_position"): (
+        "console: the audit log's own lines"
+    ),
+    ("reporting/weekly_report.py", "_write_snapshot"): (
+        "filename: snapshot-<date>.json"
+    ),
+    ("reporting/weekly_report.py", "main"): ("filename: digest-<date>.md"),
+    ("reporting/weekly_snapshot.py", "WeeklySnapshot.to_json_dict"): (
+        "stored: the weekly snapshot"
+    ),
+    ("state.py", "ProgramState.save_if_dirty"): (
+        "data: loaded_at, an identifier compared byte for byte"
+    ),
+    ("valuation.py", "OptionValuation.__repr__"): ("log: a developer repr"),
+}
+
+#: A date-named value in a spec-less f-string that is not a bare date, by
+#: (file, function).
+_DATE_FIELDS: Final[dict[_Key, str]] = {
+    ("analysis/hedge_triggers.py", "_print_expiry_trigger"): (
+        "console: a day count, printed by the console reporter"
+    ),
+    ("analysis/roll_target.py", "_figures"): (
+        "already words: `session` is built with format_date above"
+    ),
+    ("app/health_checks.py", "check_state_file_undisturbed"): (
+        "not a date: the stamp goes through _said_stamp; written_by is a label"
+    ),
+    ("app/import_portfolio.py", "_report_live_divergence"): (
+        "not a date: written_by is a label; loaded_at is an identifier "
+        "compared byte for byte"
+    ),
+    ("app/pages/design/exploration/monte_carlo.py", "_diffusion_vol"): (
+        "already words: `observed` is built with format_date above"
+    ),
+    ("app/pages/design/review_form.py", "_breach"): (
+        "already words: holds_until is a sentence"
+    ),
+    ("app/pages/design/trades.py", "_maturity_field"): (
+        "already words: no_expiry is a sentence"
+    ),
+    ("app/review_entry.py", "BreachRow.lapsed"): (
+        "already words: act_by is built with format_date above"
+    ),
+    ("reporting/program_cost.py", "_since"): (
+        "already words: since and to are built with format_date above"
+    ),
+    ("reporting/program_cost.py", "cost_lines"): (
+        "already words: since is built with format_date above"
+    ),
+    ("reporting/program_report.py", "_measured_rows"): (
+        "already words: start is built with format_date above"
+    ),
+    ("reporting/queue_render.py", "on_breach_sentence"): (
+        "already words: waits_on is a sentence"
+    ),
+    ("valuation.py", "OptionValuation._closed_form_accuracy_message"): (
+        "not a date: a day count of the pricing engine's own warning"
+    ),
+}
+
+#: Numeric format specs outside the formatters, per file. Lower it, never
+#: raise it: a new figure goes through ``formatters/values.py``.
+_NUMERIC_SPECS: Final[dict[str, int]] = {
+    "analysis/convexity_band.py": 7,
+    "analysis/hedge_triggers.py": 27,
+    "analysis/summary.py": 26,
+    "app/pages/design/planning/ladder_composer.py": 1,
+    "app/review_entry.py": 1,
+    "portfolio/core.py": 10,
+    "reporting/audit.py": 1,
+    "reporting/console.py": 1,
+    "valuation.py": 9,
+}
+
+
+def _modules() -> list[tuple[str, ast.Module]]:
+    """Parse every scanned module, as (path relative to the package, tree)."""
+    found = []
+    for path in sorted(_ROOT.rglob("*.py")):
+        rel = path.relative_to(_ROOT).as_posix()
+        if any(rel == s or rel.startswith(s) for s in _STORAGE):
+            continue
+        found.append((rel, ast.parse(path.read_text(encoding="utf-8"))))
+    return found
+
+
+def _functions(tree: ast.AST) -> dict[ast.AST, str]:
+    """Map each node to the qualified name of the function holding it."""
+    owner: dict[ast.AST, str] = {}
+
+    def walk(node: ast.AST, scope: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = scope
+            if isinstance(
+                child,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+            ):
+                inner = f"{scope}.{child.name}" if scope else child.name
+            owner[child] = inner or "<module>"
+            walk(child, inner)
+
+    walk(tree, "")
+    return owner
+
+
+def _spec_text(spec: ast.JoinedStr) -> str:
+    """Return a format spec's literal text, with a hole for each field."""
+    return "".join(
+        v.value if isinstance(v, ast.Constant) else "{}" for v in spec.values
+    )
+
+
+def _field_name(value: ast.expr) -> str | None:
+    """Return the last name of the expression an f-string field formats."""
+    if isinstance(value, ast.Name):
+        return value.id
+    if isinstance(value, ast.Attribute):
+        return value.attr
+    return None
+
+
+def scan(rel: str, tree: ast.Module) -> dict[str, list[tuple[str, int]]]:
+    """Return one module's violations as rule -> [(function, line)]."""
+    owner = _functions(tree)
+    found: dict[str, list[tuple[str, int]]] = {"A": [], "B": [], "C": []}
+    for node in ast.walk(tree):
+        where = owner.get(node, "<module>")
+        if isinstance(node, ast.Call) and isinstance(
+            node.func,
+            ast.Attribute,
+        ):
+            if node.func.attr in ("strftime", "isoformat"):
+                found["A"].append((where, node.lineno))
+        elif isinstance(node, ast.FormattedValue):
+            if node.format_spec is None:
+                name = _field_name(node.value)
+                if name is not None and _DATE_NAME.search(name):
+                    found["B"].append((where, node.lineno))
+                continue
+            spec = _spec_text(node.format_spec)  # type: ignore[arg-type]
+            if _DATE_SPEC.search(spec):
+                found["A"].append((where, node.lineno))
+            elif _NUMBER_SPEC.search(spec) or "," in spec:
+                found["C"].append((where, node.lineno))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "format"
+            and len(node.args) == 2
+        ):
+            found["C"].append((where, node.lineno))
+    return found
+
+
+def _violations() -> dict[str, dict[str, list[tuple[str, int]]]]:
+    return {rel: scan(rel, tree) for rel, tree in _modules()}
+
+
+# --- the rules, on the package ---------------------------------------------
+
+
+def test_no_date_is_worded_outside_the_formatters() -> None:
+    """Rule A: a date reaches a reader only through ``format_date``."""
+    loose = sorted(
+        f"{rel}:{line} in {where}"
+        for rel, found in _violations().items()
+        if rel not in _FORMATTERS
+        for where, line in found["A"]
+        if (rel, where) not in _DATE_CALLS
+    )
+
+    assert not loose, (
+        "a date for a reader goes through deltadewa.formatters.values."
+        "format_date; a site that is not for a reader is listed in "
+        "_DATE_CALLS with its reason:\n" + "\n".join(loose)
+    )
+
+
+def test_no_date_named_value_is_left_bare_in_text() -> None:
+    """Rule B: a date in a sentence is worded by ``format_date``."""
+    loose = sorted(
+        f"{rel}:{line} in {where}"
+        for rel, found in _violations().items()
+        if rel not in _FORMATTERS
+        for where, line in found["B"]
+        if (rel, where) not in _DATE_FIELDS
+    )
+
+    assert not loose, (
+        "a date-named value formatted with no spec reads as ISO; use "
+        "format_date, or list it in _DATE_FIELDS if it is not a date:\n"
+        + "\n".join(loose)
+    )
+
+
+def test_the_numeric_spec_count_only_moves_toward_zero() -> None:
+    """Rule C: a figure is worded by the formatters, not a format spec."""
+    counted = Counter(
+        {
+            rel: len(found["C"])
+            for rel, found in _violations().items()
+            if rel not in _FORMATTERS and found["C"]
+        },
+    )
+
+    assert dict(counted) == _NUMERIC_SPECS, (
+        "a figure for a reader goes through formatters/values.py. If a "
+        "count fell, lower _NUMERIC_SPECS to it; if one rose, use a "
+        "formatter."
+    )
+
+
+def test_every_exemption_still_matches_a_site() -> None:
+    """A stale entry is a hole: the site it excused is gone."""
+    seen: dict[str, set[_Key]] = {"A": set(), "B": set()}
+    for rel, found in _violations().items():
+        for rule in ("A", "B"):
+            seen[rule].update((rel, where) for where, _ in found[rule])
+
+    assert set(_DATE_CALLS) <= seen["A"], set(_DATE_CALLS) - seen["A"]
+    assert set(_DATE_FIELDS) <= seen["B"], set(_DATE_FIELDS) - seen["B"]
+    assert all(_DATE_CALLS.values()), "every exemption states its reason"
+    assert all(_DATE_FIELDS.values()), "every exemption states its reason"
+
+
+# --- the guard itself --------------------------------------------------------
+
+
+def _scan_source(source: str) -> dict[str, list[tuple[str, int]]]:
+    return scan("pretend.py", ast.parse(source))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(d):\n    return d.strftime('%d %b')\n",
+        "def f(d):\n    return d.isoformat()\n",
+        "def f(d):\n    return f'{d:%Y-%m-%d}'\n",
+        "def f(d):\n    return f'{d:%H:%M}'\n",
+    ],
+    ids=["strftime", "isoformat", "date-spec", "time-spec"],
+)
+def test_rule_a_sees_a_hand_built_date(source: str) -> None:
+    assert _scan_source(source)["A"] == [("f", 2)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(expiry):\n    return f'ends {expiry}'\n",
+        "def f(p):\n    return f'on {p.mark_date}'\n",
+        "def f(p):\n    return f'seen {p.session}'\n",
+        "def f(p):\n    return f'by {p.act_by}'\n",
+    ],
+    ids=["name", "attribute", "session", "by"],
+)
+def test_rule_b_sees_a_bare_date_in_a_sentence(source: str) -> None:
+    assert _scan_source(source)["B"] == [("f", 2)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(n):\n    return f'{n:.2f}'\n",
+        "def f(n):\n    return f'{n:,.0f}'\n",
+        "def f(n):\n    return f'{n:+.1%}'\n",
+        "def f(n):\n    return f'{n:,}'\n",
+        "def f(n):\n    return format(n, '.2f')\n",
+    ],
+    ids=["fixed", "grouped", "percent", "comma", "format-call"],
+)
+def test_rule_c_sees_a_numeric_spec(source: str) -> None:
+    assert _scan_source(source)["C"] == [("f", 2)]
+
+
+def test_a_formatted_value_passes_all_three_rules() -> None:
+    source = "def f(d, n):\n    return f'{format_date(d)} {format_money(n)}'\n"
+
+    assert _scan_source(source) == {"A": [], "B": [], "C": []}
+
+
+def test_a_name_that_is_not_a_date_is_not_flagged() -> None:
+    source = "def f(update, wound):\n    return f'{update} {wound}'\n"
+
+    assert _scan_source(source)["B"] == []
+
+
+def test_the_function_is_named_so_an_exemption_is_narrow() -> None:
+    source = (
+        "class A:\n"
+        "    def one(self, d):\n"
+        "        return d.isoformat()\n"
+        "def two(d):\n"
+        "    return d.isoformat()\n"
+    )
+
+    found = _scan_source(source)["A"]
+
+    assert sorted(w for w, _ in found) == ["A.one", "two"]
+
+
+def test_storage_modules_are_the_only_ones_skipped() -> None:
+    scanned = {rel for rel, _ in _modules()}
+
+    assert "formatters/values.py" in scanned
+    assert "app/pages/monitor.py" in scanned
+    assert not any(rel.startswith("marketdata/") for rel in scanned)
+    assert "persistence.py" not in scanned

@@ -81,7 +81,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from email.utils import formataddr
 from html import escape
 from pathlib import Path
@@ -130,7 +130,16 @@ from deltadewa.analysis.vocabulary import (
     leg_word,
     legend_lines,
 )
-from deltadewa.clock import program_now, program_trading_date
+from deltadewa.clock import (
+    describe_stamp,
+    program_now,
+    program_trading_date,
+)
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_index,
+)
 from deltadewa.heartbeat import ping
 from deltadewa.history_cli import MarkOutcome, take_mark
 from deltadewa.marketdata import read_only_provider_for
@@ -252,6 +261,13 @@ _GLOSSARY: Final[tuple[tuple[str, str], ...]] = (
         ),
     ),
     (
+        "Days and sessions",
+        (
+            "a day is a calendar day; a session is a trading day, the "
+            "unit a price's age is counted in."
+        ),
+    ),
+    (
         "IPS",
         (
             "Investment Policy Statement — this program's own written "
@@ -320,7 +336,7 @@ def _rolls_to(
     )
     if target.expiry is None or strike is None:
         return f"later expiry {NOT_MEASURED}: {target.gap}"
-    return f"{target.expiry.isoformat()} at {strike:,.0f}"
+    return f"{format_date(target.expiry)} at {format_index(strike)}"
 
 
 def _roll_leg_rows(
@@ -389,7 +405,7 @@ def _leg_action(
 def _leg_label(record: RollStatusRecord) -> str:
     """Name one leg the way both dashboards do: ``"PUT 4150"``."""
     option = record.position.option
-    return f"{option.option_type.value} {option.strike_price:,.0f}"
+    return f"{option.option_type.value} {format_index(option.strike_price)}"
 
 
 def _worst_roll_record(
@@ -995,17 +1011,19 @@ def _compared_against(diff: SnapshotDiff, as_of: date) -> str:
     prior = diff.prior_as_of
     if diff.error is not None:
         return (
-            f"What changed since the snapshot from {prior} could not be "
+            f"What changed since the snapshot from {format_date(prior)} could "
+            "not be "
             f"worked out ({diff.error}), so no change is listed."
         )
-    said = f"Compared against the snapshot from {prior}"
+    said = f"Compared against the snapshot from {format_date(prior)}"
     if prior is None:  # pragma: no cover - a first run says so instead
         return f"{said}."
     weeks = round((as_of - prior).days / WEEK_DAYS)
     if weeks <= 1:
         return f"{said}."
     return (
-        f"{said}, {weeks} weeks back: no snapshot was recorded in between, "
+        f"{said}, {format_count(weeks, 'week')} back: no snapshot was "
+        "recorded in between, "
         "so these changes span all of them."
     )
 
@@ -1063,7 +1081,7 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
     lines: list[str] = [
         f"# Weekly Digest — {digest.headline}",
         "",
-        f"**As of:** {s.as_of}",
+        f"**As of:** {format_date(s.as_of)}",
         "",
     ]
 
@@ -1190,7 +1208,7 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
     # the embedded report's own §4 (Issue #171; see the markdown
     # renderer's matching comment).
     lede = f"""<h1>Weekly Digest &mdash; {digest.headline}</h1>
-<p><strong>As of:</strong> {s.as_of}</p>
+<p><strong>As of:</strong> {format_date(s.as_of)}</p>
 {caveat_html}
 {backup_heartbeat_html}
 {queue_html(digest.queue)}
@@ -1243,6 +1261,20 @@ def _write_snapshot(export_dir: Path, snapshot: WeeklySnapshot) -> Path:
 _BACKUP_HEARTBEAT_STATUS_FILENAME: Final[str] = ".backup-heartbeat-status.json"
 
 
+def _said_failure_stamp(failed_at: str) -> str:
+    """Say the backup script's UTC stamp in the program's zone.
+
+    A stamp that will not parse is quoted as written: it is evidence.
+    """
+    try:
+        parsed = datetime.fromisoformat(failed_at)
+    except ValueError:
+        return failed_at
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return describe_stamp(parsed, program_now().tzinfo)
+
+
 def _read_backup_heartbeat_warning(export_dir: Path) -> str | None:
     """Surface ``ops/backup-exports.sh``'s last heartbeat failure (#252).
 
@@ -1278,7 +1310,8 @@ def _read_backup_heartbeat_warning(export_dir: Path) -> str | None:
         )
         return None
     return (
-        f"Offsite backup heartbeat ping failed as of {failed_at} (see "
+        "Offsite backup heartbeat ping failed as of "
+        f"{_said_failure_stamp(str(failed_at))} (see "
         "ops/backup-exports.sh, RUNBOOK.md §13) — the nightly exports/ "
         "backup itself may still be fine; only the dead-man's-switch "
         "ping did not go through."
@@ -1650,7 +1683,7 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
         [
             f"# Weekly Digest — {headline}",
             "",
-            f"**As of:** {as_of}",
+            f"**As of:** {format_date(as_of)}",
             "",
             f"> ⚠ **{alarm.sentence}**",
             "",
@@ -1677,7 +1710,7 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
 <body>
 
 <h1>Weekly Digest &mdash; {escape(headline)}</h1>
-<p><strong>As of:</strong> {as_of}</p>
+<p><strong>As of:</strong> {format_date(as_of)}</p>
 <div class="caveat">&#9888;&#160;<strong>{escape(alarm.sentence)}</strong></div>
 {queue_html(queue)}
 {body}
@@ -1746,7 +1779,7 @@ def _send_build_failure_alert(exc: Exception, *, as_of: date) -> None:
         f'<p class="note">{_linkify_urls(escape(fact))}</p>'
         for fact in _footer_facts(glossary=False, legend=False)
     )
-    subject = f"Weekly Hedge Digest — FAILED to build ({as_of})"
+    subject = f"Weekly Hedge Digest — FAILED to build ({format_date(as_of)})"
     body_html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1899,7 +1932,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ips_config.program.timezone if ips_config is not None else None,
             ).date()
         )
-        period_label = args.period_label or f"Week of {as_of}"
+        period_label = args.period_label or f"Week of {format_date(as_of)}"
 
         # Before the refusals and the build: see _take_weekly_mark.
         mark_outcome = _take_weekly_mark(state, as_of=as_of)
@@ -2034,7 +2067,7 @@ def _send_digest_email(
         password=password,
     )
     message = EmailMessage(
-        subject=f"Weekly Hedge Digest — {headline} ({as_of})",
+        subject=f"Weekly Hedge Digest — {headline} ({format_date(as_of)})",
         html_body=html_text,
         to_addr=to_addr,
         from_addr=_from_header(from_addr),

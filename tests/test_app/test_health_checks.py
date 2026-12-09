@@ -274,7 +274,7 @@ class TestCheckCacheManifestMatches:
         result = check_cache_manifest_matches(cache_dir)
 
         assert result.ok is True
-        assert "~0.0h ago" in result.detail
+        assert "about 0.0 hours ago" in result.detail
 
 
 class TestRunChecksAndSummarize:

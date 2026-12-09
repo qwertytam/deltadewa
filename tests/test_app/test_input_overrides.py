@@ -201,7 +201,7 @@ class TestReview:
             state,
         )
 
-        assert "PUT 4000 exp " in review.summary
+        assert "PUT 4,000 exp " in review.summary
         assert any(
             "solved at the book's rate and yield" in x for x in review.lines
         )

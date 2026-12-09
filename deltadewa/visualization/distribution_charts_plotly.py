@@ -15,7 +15,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from deltadewa.colours import DEFAULT_PALETTE
-from deltadewa.formatters.values import format_ordinal
+from deltadewa.formatters.values import (
+    format_money,
+    format_ordinal_percentile,
+    format_pct,
+)
 from deltadewa.portfolio.monte_carlo import drift_measure_label
 
 if TYPE_CHECKING:
@@ -145,7 +149,7 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
         x=expected_pnl,
         line_dash="dash",
         line_color=_EXPECTED_COLOR,
-        annotation_text=f"Expected: ${expected_pnl:,.0f}",
+        annotation_text=f"Expected: {format_money(expected_pnl)}",
         annotation_position="top",
         annotation_yshift=next_pdf_yshift,
         row=1,
@@ -156,7 +160,7 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
         x=var_95,
         line_dash="dash",
         line_color=_VAR_COLOR,
-        annotation_text=f"95% VaR: ${var_95:,.0f}",
+        annotation_text=f"95% VaR: {format_money(var_95)}",
         annotation_position="top",
         annotation_yshift=next_pdf_yshift,
         row=1,
@@ -168,7 +172,7 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
             x=cvar_95,
             line_dash="dash",
             line_color=_CVAR_COLOR,
-            annotation_text=f"95% CVaR: ${cvar_95:,.0f}",
+            annotation_text=f"95% CVaR: {format_money(cvar_95)}",
             annotation_position="top",
             annotation_yshift=next_pdf_yshift,
             row=1,
@@ -180,7 +184,7 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
             x=max_loss,
             line_dash="dot",
             line_color=_CVAR_COLOR,
-            annotation_text=f"Worst case: ${max_loss:,.0f}",
+            annotation_text=f"Worst case: {format_money(max_loss)}",
             annotation_position="top",
             annotation_yshift=next_pdf_yshift,
             row=1,
@@ -189,8 +193,9 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
     if is_concentrated and most_common_pnl is not None:
         fig.add_annotation(
             text=(
-                f"Most common: ${most_common_pnl[0]:,.2f}<br>"
-                f"({concentration_pct:.1f}% of scenarios)"
+                f"Most common: "
+                f"{format_money(most_common_pnl[0], places=2)}<br>"
+                f"({format_pct(concentration_pct, of='scenarios')})"
             ),
             xref="x domain",
             yref="y domain",
@@ -249,7 +254,7 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
         line_color=_EXPECTED_COLOR,
         annotation_text=(
             "Expected (~"
-            f"{format_ordinal(round(expected_percentile * 100))} %ile, "
+            f"{format_ordinal_percentile(expected_percentile)} percentile, "
             f"{drift_label} drift)"
         ),
         # #332: the CDF curve asymptotes toward 1.0 at the top of this
@@ -263,11 +268,11 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
         col=2,
     )
 
-    fig.update_xaxes(title_text="P&L ($)", tickprefix="$", row=1, col=1)
+    fig.update_xaxes(title_text="P&L ($)", tickformat="$,.0f", row=1, col=1)
     fig.update_yaxes(title_text="Probability density", row=1, col=1)
-    fig.update_xaxes(title_text="P&L ($)", tickprefix="$", row=1, col=2)
+    fig.update_xaxes(title_text="P&L ($)", tickformat="$,.0f", row=1, col=2)
     fig.update_yaxes(
-        title_text="Cumulative probability",
+        title_text="Cumulative probability, of simulations",
         tickformat=".0%",
         row=1,
         col=2,

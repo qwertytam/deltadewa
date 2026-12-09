@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import plotly.graph_objects as go
 
 from deltadewa.colours import DEFAULT_PALETTE
+from deltadewa.formatters.values import format_index, format_pct
 
 if TYPE_CHECKING:
     from deltadewa.analysis.monitor_scenario import ScenarioCurvePoint
@@ -87,7 +88,8 @@ def _x_ticks(
 
     tickvals = [curve[i].shock_pct for i in indices]
     ticktext = [
-        f"{curve[i].shock_pct:+.0f}%<br>{curve[i].shocked_spot_price:,.0f}"
+        f"{format_pct(curve[i].shock_pct, of=None, places=0, signed=True)}"
+        f"<br>SPX {format_index(curve[i].shocked_spot_price)}"
         for i in indices
     ]
     return tickvals, ticktext
@@ -213,13 +215,13 @@ def plot_scenario_curve(
     tickvals, ticktext = _x_ticks(curve)
     fig.update_layout(
         title="Crash Scenario Curve",
-        xaxis_title="Shock (%) / spot price",
+        xaxis_title="SPX move (%) and level",
         xaxis_tickmode="array",
         xaxis_tickvals=tickvals,
         xaxis_ticktext=ticktext,
         yaxis_title="P&L / value ($)",
-        yaxis_tickprefix="$",
-        yaxis_tickformat=".3s",
+        # d3's own currency form puts the sign ahead of the symbol.
+        yaxis_tickformat="$.3s",
         yaxis2={
             "title": "Offset ratio (x)",
             "overlaying": "y",

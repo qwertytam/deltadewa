@@ -142,6 +142,14 @@ with a test — not in a page callback.
   host is converted; the tags `v2.0.1` and `v3.0.0` still hold them
   (RUNBOOK §7). 3.x files are converted once by `deltadewa/upgrade_to_4.py`
   (RUNBOOK §9); delete it when the host is converted.
+- **A date or a figure a person reads goes through
+  `deltadewa/formatters/values.py`** (#594, #584): `format_date` ("6 Dec 2026"),
+  `format_money`, `format_pct(..., of=)`, `format_count`, `format_multiple` and
+  the rest. No `strftime`, `isoformat` or numeric f-string spec in a page,
+  panel, digest line or message. Stored values, form inputs, keys, filenames
+  and `/health`'s JSON keep ISO. `tests/test_reader_formats.py` fails a new
+  site, and its tables of exceptions each say why. Days are calendar days;
+  sessions are trading sessions.
 - **Line length 80**, target `py311`.
 - **Docstrings required** (`pydocstyle`/`D`) on modules, classes, and public functions.
 - **Type annotations required** (`ANN`) on all new code; keep `mypy` clean.

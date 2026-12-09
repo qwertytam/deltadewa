@@ -21,17 +21,29 @@ from dash import Input, Output, html
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.queue_items import convexity_waits_on
-from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
+from deltadewa.analysis.roll_planner import (
+    RollAction,
+    action_lines,
+    build_roll_plan,
+)
 from deltadewa.analysis.roll_status import RollVerdict, convexity_unchecked
 from deltadewa.analysis.roll_target import target_detail, target_line
 from deltadewa.analysis.vocabulary import NO_WORD, say
-from deltadewa.app import format as fmt
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.queue_block import build_queue
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
+from deltadewa.formatters.values import (
+    GAMMA_UNIT,
+    PER_DAY,
+    format_date,
+    format_index,
+    format_money,
+    format_number,
+    format_strike,
+)
 from deltadewa.reporting.queue_render import on_breach_sentence
 
 from ..book import BOOK_VERSION_STORE
@@ -61,10 +73,20 @@ _KEEPS_EXPIRY: Final = (
 )
 
 
+def _roll_cost(cost: float | None, gap: str | None) -> str:
+    """Show a roll's cost, why it is unmeasured, or that none applies."""
+    if cost is not None:
+        return format_money(cost, signed=True)
+    if gap is not None:
+        return f"{NOT_MEASURED}: {gap}"
+    return NO_WORD
+
+
 def _held(record: RollPlanRecord) -> str:
     """Name the expiry and contract count a leg's figures assume."""
     position = record.position
-    return f"{position.option.maturity_date.date()} x {position.quantity:+,.0f}"
+    held_to = format_date(position.option.maturity_date)
+    return f"{held_to} x {format_number(position.quantity, signed=True)}"
 
 
 def _restruck(record: RollPlanRecord) -> str:
@@ -74,7 +96,8 @@ def _restruck(record: RollPlanRecord) -> str:
         return f"{leg}, {_held(record)} (expired, not in the netted cost)"
     if record.leg_target_strike is None:
         return f"{leg}, {_held(record)}"
-    return f"{leg}, {_held(record)} to {record.leg_target_strike:,.0f}"
+    target = format_index(record.leg_target_strike)
+    return f"{leg}, {_held(record)} to {target}"
 
 
 def _assumes(record: RollPlanRecord) -> str:
@@ -109,11 +132,7 @@ def _cost_cell(
         # Only the leg the target is built around carries it in the table.
         if record.action is None:
             return [NO_WORD]
-        cost = fmt.roll_cost(
-            target.net_cost,
-            target.gap,
-            show=fmt.signed_currency,
-        )
+        cost = _roll_cost(target.net_cost, target.gap)
         if grouped:
             return [cost]
         return [
@@ -121,10 +140,9 @@ def _cost_cell(
             html.Div(target_line(target), className="field-hint"),
             html.Div(_detail(target), className="field-hint"),
         ]
-    cost = fmt.roll_cost(
+    cost = _roll_cost(
         record.roll_up_cost,
         record.roll_cost_gap,
-        show=fmt.signed_currency,
     )
     if grouped:
         return [cost]
@@ -162,12 +180,16 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
         if record.leg_target_strike is not None
         else record.target_strike
     )
-    strike_text = f"{own:,.0f}" if record.target_strike is not None else NO_WORD
+    strike_text = (
+        format_index(own)
+        if own is not None and record.target_strike is not None
+        else NO_WORD
+    )
     excluded = record.action is None
     # The label carries the date for a dated action (#461), from the one
     # function every surface uses.
     action_text = (
-        fmt.action_lines(record.action_label)
+        action_lines(record.action_label)
         if record.action_label is not None
         # HOLD is nothing to do, and no page prints it (9c.5, B3).
         and record.action is not RollAction.HOLD
@@ -192,7 +214,10 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
             html.Td(_plan_leg_text(record, show_structure_suffix=not grouped)),
             html.Td(strike_text),
             html.Td(_cost_cell(record, grouped=grouped)),
-            html.Td(f"{record.gamma:,.4f} / {record.theta:,.2f}"),
+            html.Td(
+                f"{format_number(record.gamma, places=4)} / "
+                f"{format_money(record.theta, places=2)}",
+            ),
             html.Td(record.rationale, className="plan-rationale"),
         ],
         className=row_classes or None,
@@ -213,7 +238,7 @@ def _plan_leg_text(
     position = record.position
     leg = (
         f"{position.option.option_type.value} "
-        f"{position.option.strike_price:,.0f}"
+        f"{format_strike(position.option.strike_price)}"
     )
     if record.structure_id is None or not show_structure_suffix:
         return leg
@@ -275,19 +300,19 @@ def _plan_group_header_row(
         )
     priced = next((r for r in legs if r.target_strike is not None), None)
     left_out = "" if note is None else f" {note}"
-    if priced is None:
+    if priced is None or priced.target_strike is None:
         # Nothing anchors a roll: no claim that the legs move together.
         text = f"{structure_id} — {len(legs)} legs: no roll target.{left_out}"
     else:
-        cost_text = fmt.roll_cost(
+        cost_text = _roll_cost(
             priced.roll_up_cost,
             priced.roll_cost_gap,
-            show=fmt.signed_currency,
         )
         assumed = "; ".join(_restruck(r) for r in legs)
+        strike = format_index(priced.target_strike)
         text = (
             f"{structure_id} — {len(legs)} legs{together} "
-            f"(if rolled today: target {priced.target_strike:,.0f}; the "
+            f"(if rolled today: target {strike}; the "
             f"structure, netted: {cost_text}). Each leg re-struck at its held "
             f"expiry with the same contracts: {assumed}. "
             f"{_KEEPS_EXPIRY}{left_out}"
@@ -439,7 +464,7 @@ def _roll_plan_panel_view(
             html.Th("Position"),
             html.Th("Target strike"),
             html.Th("Roll-up cost (structure, netted; + is paid)"),
-            html.Th("Gamma / theta"),
+            html.Th(f"Gamma ({GAMMA_UNIT}) / theta ($ {PER_DAY})"),
             html.Th("Reasoning"),
         ],
     )

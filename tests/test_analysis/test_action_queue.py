@@ -47,6 +47,7 @@ from deltadewa.analysis.queue_sources import (
 from deltadewa.analysis.roll_status import RollStatusRecord, RollVerdict
 from deltadewa.analysis.runs import breach_key, roll_key
 from deltadewa.constants import ExerciseStyle
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.reporting.queue_render import item_facts
 from tests.queue_helpers import (
@@ -253,7 +254,7 @@ class TestEachSource:
         assert item.level is Level.LOOK
         assert item.by is not None
         assert queue.headline().startswith("WORTH A LOOK: Roll ")
-        assert f"by {item.by.isoformat()}" in queue.headline()
+        assert f"by {format_date(item.by)}" in queue.headline()
 
     @pytest.mark.parametrize("verdict", [RollVerdict.HOLD, RollVerdict.MONITOR])
     def test_a_leg_with_nothing_to_do_has_no_item(
@@ -973,10 +974,8 @@ class TestTheHeadline:
         assert (item.weeks, item.unrecorded_weeks) == (4, 1)
         assert item.since == _weeks_ago(3)
         facts = item_facts(item, None)
-        assert (
-            f"Standing since {_weeks_ago(3)} (4th week, 1 not recorded)."
-            in facts
-        )
+        since = format_date(_weeks_ago(3))
+        assert f"Standing since {since} (4th week, 1 not recorded)." in facts
 
     def test_a_grouped_breach_says_its_longest_runs_missing_weeks(
         self,

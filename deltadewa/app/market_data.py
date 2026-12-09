@@ -32,6 +32,13 @@ from deltadewa.analysis.pricing_resolution import (
     origin_at,
 )
 from deltadewa.analysis.vocabulary import say
+from deltadewa.formatters.values import (
+    format_date,
+    format_index,
+    format_number,
+    format_pct,
+    format_price,
+)
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
     rate_sessions_behind,
@@ -102,12 +109,13 @@ def origin_words(value: ResolvedValue, *, now: datetime) -> str:
     )
     match value.origin:
         case InputOrigin.FETCHED if not behind:
-            return f"Fetched, {value.session} close"
+            return f"Fetched, {format_date(value.session)} close"
         case InputOrigin.FETCHED | InputOrigin.LAST_GOOD:
             unit = "session" if behind == 1 else "sessions"
-            return f"Last good, {value.session} close ({behind} {unit} old)"
+            close = format_date(value.session)
+            return f"Last good, {close} close ({behind} {unit} old)"
         case InputOrigin.FILL:
-            return f"From your fill, {value.session}"
+            return f"From your fill, {format_date(value.session)}"
         case InputOrigin.OVERRIDE:
             return value.detail.capitalize()
         case InputOrigin.EXPIRED:
@@ -122,9 +130,10 @@ def rate_words(value: ResolvedValue, *, now: datetime) -> str:
         return "Fetched"
     behind = rate_sessions_behind(value.session, now=now)
     if not behind:
-        return f"Fetched, observed {value.session}"
+        return f"Fetched, observed {format_date(value.session)}"
     unit = "session" if behind == 1 else "sessions"
-    return f"Last good, observed {value.session} ({behind} {unit} old)"
+    seen = format_date(value.session)
+    return f"Last good, observed {seen} ({behind} {unit} old)"
 
 
 def _rate_class(rate: ResolvedValue | None, *, now: datetime) -> str:
@@ -162,7 +171,7 @@ def _iv_text(value: ResolvedValue | None) -> str:
         return _DASH
     if value.origin is InputOrigin.EXPIRED:
         return _DASH
-    return f"{value.value:.2%}"
+    return format_pct(value.value * 100, of=None, places=2)
 
 
 def _graded(text: str, grade: str) -> str:
@@ -176,7 +185,7 @@ def _spread_text(
     if quote is None or quote.spread_pct is None:
         return _DASH
     return _graded(
-        f"{quote.spread_pct:.1f}%",
+        format_pct(quote.spread_pct, of=None),
         say(grade_spread(quote, policy)),
     )
 
@@ -189,11 +198,13 @@ def _open_interest_text(
     if quote is None or quote.open_interest is None:
         return _DASH
     text = _graded(
-        f"{quote.open_interest:,}",
+        format_number(quote.open_interest),
         say(grade_open_interest(quote, policy)),
     )
     share = held_share_of_oi_pct(quantity, quote)
-    return text if share is None else f"{text}; you hold {share:.1f}%"
+    if share is None:
+        return text
+    return f"{text}; you hold {format_pct(share, of='it')}"
 
 
 def lot_name(leg: LegRecord) -> str:
@@ -221,7 +232,10 @@ def _lot_row(
     bid_ask = (
         _DASH
         if quote is None
-        else f"{quote.bid:,.2f} / {quote.ask:,.2f} ({quote.mid:,.2f})"
+        else (
+            f"{format_price(quote.bid)} / {format_price(quote.ask)} "
+            f"({format_price(quote.mid)})"
+        )
     )
     return html.Tr(
         [
@@ -234,7 +248,7 @@ def _lot_row(
             html.Td(
                 _DASH
                 if quote is None or quote.volume is None
-                else f"{quote.volume:,}",
+                else format_number(quote.volume),
             ),
             html.Td(flags or _DASH),
         ],
@@ -245,8 +259,8 @@ _LOT_HEADER: Final = (
     "Leg",
     "IV",
     "From",
-    "Bid / ask (mid)",
-    "Spread",
+    "Bid / ask (mid), a share",
+    "Spread, of mid",
     "Open interest",
     "Volume",
     "Flags",
@@ -282,7 +296,7 @@ def _book_rows(
                 html.Td(
                     _DASH
                     if spot is None or spot.value is None
-                    else f"{spot.value:,.2f}",
+                    else format_index(spot.value, places=2),
                 ),
                 _origin_cell(
                     spot,
@@ -302,7 +316,10 @@ def _book_rows(
                 html.Td(
                     _DASH
                     if rate is None or rate.value is None
-                    else f"{rate.value:.2%} continuous",
+                    else (
+                        f"{format_pct(rate.value * 100, of=None, places=2)} "
+                        "a year, continuous"
+                    ),
                 ),
                 html.Td(
                     _DASH if rate is None else rate_words(rate, now=now),
@@ -322,7 +339,10 @@ def _book_rows(
             html.Tr(
                 [
                     html.Td("Dividend yield"),
-                    html.Td(f"{dividend.value:.2%}"),
+                    html.Td(
+                        format_pct(dividend.value * 100, of=None, places=2)
+                        + " a year",
+                    ),
                     html.Td(
                         "Your value",
                         className="origin origin--due"
@@ -436,7 +456,7 @@ def build_market_data(
                 + (
                     ""
                     if session is None
-                    else f" The priced session is {session}."
+                    else f" The priced session is {format_date(session)}."
                 ),
                 className="plain-language",
             ),

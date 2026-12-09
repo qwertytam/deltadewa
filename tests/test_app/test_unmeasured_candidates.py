@@ -12,6 +12,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from deltadewa.analysis.convexity_band import unmeasured_candidate
 from deltadewa.analysis.roll_planner import _delta_target
 from deltadewa.analysis.roll_status import roll_cost_gap, roll_target_vol
 from deltadewa.analysis.strike_ladder import (
@@ -19,9 +20,9 @@ from deltadewa.analysis.strike_ladder import (
     strike_for_delta,
 )
 from deltadewa.analysis.vol_source import ChainVolSource
-from deltadewa.app import format as fmt
 from deltadewa.app.pages.design.planning import ladder as grid_panel
 from deltadewa.app.pages.design.planning import ladder_composer
+from deltadewa.app.pages.design.planning.roll_plan import _roll_cost
 from deltadewa.constants import OptionType
 from deltadewa.ips_config import IpsPricingFeed
 from deltadewa.marketdata.marketdata_chain import parse_marketdata_chain
@@ -136,7 +137,7 @@ class TestTheThreeCandidateSurfacesAgree:
 
     def test_in_the_same_words(self) -> None:
         book = _book()
-        sentence = fmt.unmeasured_candidate(_reason(book, _PAST))
+        sentence = unmeasured_candidate(_reason(book, _PAST))
 
         assert f"last listed expiry, {_last_listed()}," in sentence
         assert "Unmeasured, not breaching." in sentence
@@ -235,7 +236,7 @@ class TestARollCostWithNoMarketVolatility:
         gap: str | None,
         shown: str,
     ) -> None:
-        text = fmt.roll_cost(cost, gap, show=fmt.signed_currency)
+        text = _roll_cost(cost, gap)
 
         assert text.startswith(shown)
 

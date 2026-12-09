@@ -148,6 +148,7 @@ from deltadewa.analysis.pricing_resolution import (
 from deltadewa.analysis.quarterly_review import review_by
 from deltadewa.analysis.vol_source import ChainVolSource
 from deltadewa.clock import program_now, program_trading_date
+from deltadewa.formatters.values import format_date, format_number
 from deltadewa.history_store import HISTORY_DIRNAME, HistoryStore
 from deltadewa.ips_config import IpsConfigError, load_ips_config
 from deltadewa.marketdata.chain_history import read_recent_sessions
@@ -1164,7 +1165,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
     @staticmethod
     def _describe_lot(lot: tuple[ContractTerms, int]) -> str:
         terms, quantity = lot
-        return f"{quantity:+d} x {terms.describe()}"
+        size = format_number(quantity, signed=True)
+        return f"{size} x {terms.describe()}"
 
     # ── Mutators ────────────────────────────────────────────────────────
 
@@ -1859,8 +1861,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             settled_on = trade_date or self._program_date()
             if settled_on < leg.expiry:
                 raise ValueError(
-                    f"lot expires {leg.expiry}; it cannot settle on "
-                    f"{settled_on}",
+                    f"lot expires {format_date(leg.expiry)}; it cannot "
+                    f"settle on {format_date(settled_on)}",
                 )
             fill = self._fill(
                 FillKind.SETTLE,
@@ -1981,8 +1983,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                 and fixed.terms.expiry <= self._valuation_date.date()
             ):
                 raise ValueError(
-                    f"expiry {fixed.terms.expiry} is at or before the book's "
-                    "valuation date",
+                    f"expiry {format_date(fixed.terms.expiry)} is at or before "
+                    "the book's valuation date",
                 )
             if fixed.terms.strike <= 0:
                 raise ValueError("strike must be > 0")
@@ -1996,7 +1998,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         """Refuse a date no trade of this lot could have had."""
         day = fixed.trade_date
         if day > self._program_date():
-            raise ValueError(f"trade date {day} is in the future")
+            raise ValueError(f"trade date {format_date(day)} is in the future")
         others = [
             f
             for f in history.fills
@@ -2005,25 +2007,28 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         ]
         if fixed.kind is FillKind.SETTLE and day < fixed.terms.expiry:
             raise ValueError(
-                f"lot expires {fixed.terms.expiry}; it cannot settle on {day}",
+                f"lot expires {format_date(fixed.terms.expiry)}; it cannot "
+                f"settle on {format_date(day)}",
             )
         if fixed.kind is FillKind.OPEN:
             if day > fixed.terms.expiry:
                 raise ValueError(
-                    f"lot expires {fixed.terms.expiry}; it cannot open "
-                    f"on {day}",
+                    f"lot expires {format_date(fixed.terms.expiry)}; it "
+                    f"cannot open on {format_date(day)}",
                 )
             ends = [f.trade_date for f in others if f.kind is not FillKind.OPEN]
             if ends and day > min(ends):
                 raise ValueError(
-                    f"the lot was traded out on {min(ends)}; it cannot open "
-                    f"on {day}",
+                    f"the lot was traded out on {format_date(min(ends))}; it "
+                    "cannot open "
+                    f"on {format_date(day)}",
                 )
             return
         opened = [f.trade_date for f in others if f.kind is FillKind.OPEN]
         if opened and day < opened[0]:
             raise ValueError(
-                f"the lot was opened on {opened[0]}; it cannot close on {day}",
+                f"the lot was opened on {format_date(opened[0])}; it cannot "
+                f"close on {format_date(day)}",
             )
 
     def _lot_after_correction(

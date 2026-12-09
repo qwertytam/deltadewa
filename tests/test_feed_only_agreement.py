@@ -16,6 +16,7 @@ asked here:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -24,6 +25,7 @@ from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages import design, monitor
 from deltadewa.clock import program_trading_date
+from deltadewa.formatters.values import format_date
 from deltadewa.marketdata import default_cache_dir, write_cache_manifest
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
@@ -179,7 +181,7 @@ def _row(rows: list[list[str]], starts_with: str) -> list[str]:
 
 
 def _lot(rows: list[list[str]], strike: float) -> list[str]:
-    return _row(rows, f"PUT {strike:g} ")
+    return _row(rows, f"PUT {strike:,.0f} ")
 
 
 def _assert_pages_agree(seen: _Surfaces) -> None:
@@ -211,7 +213,9 @@ class TestOneBookFourSurfaces:
         _assert_pages_agree(seen)
         rows = seen.monitor_market_data
         assert _row(rows, "Spot")[1] == f"{SPOT:,.2f}"
-        assert _row(rows, "Risk-free rate")[1] == f"{RATE:.2%} continuous"
+        assert (
+            _row(rows, "Risk-free rate")[1] == f"{RATE:.2%} a year, continuous"
+        )
         for strike in STRIKES:
             cells = _lot(rows, strike)
             assert cells[1] == f"{smile(strike):.2%}"
@@ -242,8 +246,8 @@ class TestOneBookFourSurfaces:
         )
 
     def test_all_four_name_the_same_close(self, seen: _Surfaces) -> None:
-        session = seen.health["pricing"]["priced_session"]
-        sentence = f"Prices from the {session} close."
+        session = date.fromisoformat(seen.health["pricing"]["priced_session"])
+        sentence = f"Prices from the {format_date(session)} close."
 
         assert sentence in seen.monitor
         assert sentence in seen.design

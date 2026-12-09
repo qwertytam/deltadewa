@@ -23,6 +23,13 @@ __all__ = ["NOT_GRADED", "collapsed_section", "question_line"]
 #: What a panel that grades nothing says in place of an answer.
 NOT_GRADED: Final = "For information: nothing here passes or fails."
 
+#: What a position's value is, said under every table that shows one (#584).
+MODEL_VALUE_NOTE: Final = (
+    "Model value: the pricing model's value of the lot on its own IV source, "
+    "at the priced close, so it is not the quoted mid times the contract "
+    "size times the contracts."
+)
+
 
 def question_line(question: str, answer: str = NOT_GRADED) -> html.P:
     """Return the question a panel answers, followed by the answer."""

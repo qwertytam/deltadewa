@@ -18,6 +18,7 @@ import pytest
 
 from deltadewa.analysis.roll_planner import (
     RollAction,
+    action_lines,
     build_roll_plan,
     leg_action_label,
     leg_reason,
@@ -29,9 +30,9 @@ from deltadewa.analysis.roll_status import (
     verdict_reason,
 )
 from deltadewa.analysis.vocabulary import NO_WORD
-from deltadewa.app.format import action_lines
 from deltadewa.app.pages import monitor
 from deltadewa.app.pages.design.planning import roll_plan, roll_status
+from deltadewa.formatters.values import format_date
 from deltadewa.marketdata.releases import previous_trading_day
 from deltadewa.reporting.weekly_report import (
     build_weekly_digest,
@@ -53,7 +54,9 @@ from ..test_reporting.test_weekly_report import (
     _prior_snapshot,
 )
 
-_RULE = "approaching the roll window (opens at 180d; review starts at 270d)"
+_RULE = (
+    "approaching the roll window (opens at 180 days; review starts at 270 days)"
+)
 
 
 def _all_text(component: Any) -> str:
@@ -97,10 +100,10 @@ class TestFiveSurfacesOneStatement:
         (planned,) = plan
         opens = days_from_today(days).date() - timedelta(days=180)
         label = (
-            f"ROLL BY {previous_trading_day(opens)}; the window opens "
-            f"{opens}, a closed day"
+            f"ROLL BY {format_date(previous_trading_day(opens))}; the "
+            f"window opens {format_date(opens)}, a closed day"
             if closed
-            else f"ROLL BY {opens.isoformat()}"
+            else f"ROLL BY {format_date(opens)}"
         )
         # A badge puts the two-part form on two lines; the words are one.
         shown = action_lines(label)

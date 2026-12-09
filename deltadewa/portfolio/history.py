@@ -63,6 +63,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date, format_strike
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -219,8 +220,11 @@ class ContractTerms:
         )
 
     def describe(self) -> str:
-        """Return a short label, e.g. ``PUT 4150 2027-08-13``."""
-        return f"{self.option_type.value} {self.strike:g} {self.expiry}"
+        """Return a short label, e.g. ``PUT 4,150 13 Aug 2027``."""
+        return (
+            f"{self.option_type.value} {format_strike(self.strike)} "
+            f"{format_date(self.expiry)}"
+        )
 
     def to_json(self) -> dict[str, Any]:
         """Serialize to a JSON-safe dict."""
@@ -964,8 +968,8 @@ def _contract_fix_refusal(
     taken = [m for m in marks if original.recorded_at <= m.marked_at <= at]
     if taken:
         return (
-            f"a weekly mark ({taken[0].mark_date}) has been taken since this "
-            "trade was recorded"
+            f"a weekly mark ({format_date(taken[0].mark_date)}) has been "
+            "taken since this trade was recorded"
         )
     if any(
         other.position_id == fill.position_id

@@ -42,6 +42,7 @@ from deltadewa.analysis.roll_status import (
 )
 from deltadewa.clock import days_between
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.ips_config import (
     IpsBudget,
     IpsConfig,
@@ -200,7 +201,7 @@ class TestABufferZoneReviewIsADatedAction:
         opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
         assert record.action is RollAction.ROLL_BY
         assert record.window_opens == opens
-        assert record.action_label == f"ROLL BY {opens.isoformat()}"
+        assert record.action_label == f"ROLL BY {format_date(opens)}"
         assert record.driver == "time"
 
     def test_the_rationale_names_the_time_trigger_and_its_rule(
@@ -211,10 +212,11 @@ class TestABufferZoneReviewIsADatedAction:
 
         assert record.rationale.startswith("Time trigger:")
         assert (
-            "approaching the roll window (opens at 180d; review starts at 270d)"
+            "approaching the roll window (opens at 180 days; "
+            "review starts at 270 days)"
         ) in record.rationale
         assert record.window_opens is not None
-        assert record.window_opens.isoformat() in record.rationale
+        assert format_date(record.window_opens) in record.rationale
 
     def test_no_roll_never_appears_beside_the_action(
         self,
@@ -283,7 +285,7 @@ class TestABufferZoneReviewIsADatedAction:
 
         assert at_edge.time_trigger.verdict is RollVerdict.ROLL
         assert past_edge.time_trigger.verdict is RollVerdict.REVIEW
-        assert "opens at 181.5d" in past_edge.time_trigger.reason
+        assert "opens at 181.5 days" in past_edge.time_trigger.reason
         opens = roll_window_opens(past_edge)
         assert opens == maturity.date() - timedelta(days=181)
         assert (
@@ -331,7 +333,7 @@ class TestWhatDoesNotMove:
         assert record.action is RollAction.ROLL_NOW
         assert record.driver == "time"
         assert record.window_opens is None
-        assert "inside the 180d roll window" in record.rationale
+        assert "inside the 180-day roll window" in record.rationale
 
     def test_the_day_before_the_window_is_still_a_date(
         self,
@@ -500,7 +502,9 @@ class TestAWindowOpeningOnAClosedDay:
         assert decided is not None
         assert decided.action is RollAction.ROLL_BY
         assert decided.window_opens == opens
-        assert decided.label.startswith(f"ROLL BY {roll_by_day(opens)};")
+        assert decided.label.startswith(
+            f"ROLL BY {format_date(roll_by_day(opens))};"
+        )
 
     def test_from_the_first_trading_day_it_is_roll_now(
         self,
@@ -624,7 +628,7 @@ class TestAnUnmeasuredBandGivesARallyReviewNoAction:
 
         assert record.action is RollAction.ROLL_NOW
         assert record.driver == "time"
-        assert "inside the 180d roll window" in record.rationale
+        assert "inside the 180-day roll window" in record.rationale
         assert "adds no roll action" in record.rationale
 
     def test_a_buffer_zone_roll_by_still_names_its_date(
@@ -734,7 +738,7 @@ class TestTheActionScale:
         opens = date(2027, 6, 22)  # a Tuesday
 
         assert action_label(RollAction.ROLL_BY, opens) == (
-            f"ROLL BY {opens.isoformat()}"
+            f"ROLL BY {format_date(opens)}"
         )
         assert action_label(RollAction.ROLL_NOW) == "ROLL NOW"
         assert action_label(RollAction.CHECKED) == "CHECKED"
@@ -763,7 +767,8 @@ class TestTheActionScale:
         due = roll_by_day(opens)
         assert due < opens < first
         assert action_label(RollAction.ROLL_BY, opens) == (
-            f"ROLL BY {due}; the window opens {opens}, a closed day"
+            f"ROLL BY {format_date(due)}; the window opens "
+            f"{format_date(opens)}, a closed day"
         )
 
     def test_the_rationale_says_both_days_and_the_edge_does_not_move(
@@ -779,10 +784,10 @@ class TestTheActionScale:
         first = first_trading_day(opens)
         assert first > opens
         assert (
-            f"Window opens {opens}; first trading day {first}."
-            in record.rationale
+            f"Window opens {format_date(opens)}; first trading day "
+            f"{format_date(first)}." in record.rationale
         )
-        assert f"Roll by {opens}" not in record.rationale
+        assert f"Roll by {format_date(opens)}" not in record.rationale
 
 
 class TestLegActionIsTheSourceTheSurfacesShare:

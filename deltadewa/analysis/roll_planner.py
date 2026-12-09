@@ -78,6 +78,7 @@ from deltadewa.analysis.roll_target import (
 from deltadewa.analysis.runs import roll_key
 from deltadewa.analysis.strike_ladder import strike_for_delta
 from deltadewa.constants import OptionType
+from deltadewa.formatters.values import format_count, format_date, format_index
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 from deltadewa.marketdata.releases import previous_trading_day
 from deltadewa.portfolio.position import OptionPosition
@@ -203,14 +204,31 @@ def action_label(action: RollAction, window_opens: date | None = None) -> str:
     if action is RollAction.ROLL_BY and window_opens is not None:
         due = roll_by_day(window_opens)
         if due == window_opens:
-            return f"ROLL BY {due.isoformat()}"
+            return f"ROLL BY {format_date(due)}"
         return (
-            f"ROLL BY {due.isoformat()}; the window opens "
-            f"{window_opens.isoformat()}, a closed day"
+            f"ROLL BY {format_date(due)}; the window opens "
+            f"{format_date(window_opens)}, a closed day"
         )
     if action is RollAction.ON_BREACH:
         return ROLL_IF_ADDING
     return action.value.replace("_", " ")
+
+
+def action_lines(label: str) -> str:
+    """Return a roll action's *label* as a badge shows it.
+
+    The words are the plan's own and unchanged. The one two-part form, for a
+    roll window that opens on a closed day (#522), is put on two lines: the
+    action styles keep line breaks and add none, so a date is never split.
+
+    Args:
+        label: From :func:`action_label`.
+
+    Returns:
+        *label*, with a line break between its two parts when it has two.
+
+    """
+    return label.replace("; ", ";\n")
 
 
 def window_dates(window_opens: date) -> str:
@@ -229,10 +247,10 @@ def window_dates(window_opens: date) -> str:
 
     """
     if is_trading_day(window_opens):
-        return f"window opens {window_opens.isoformat()}"
+        return f"window opens {format_date(window_opens)}"
     return (
-        f"window opens {window_opens.isoformat()}; first trading day "
-        f"{first_trading_day(window_opens).isoformat()}"
+        f"window opens {format_date(window_opens)}; first trading day "
+        f"{format_date(first_trading_day(window_opens))}"
     )
 
 
@@ -588,11 +606,11 @@ def _delay_rationale(
         lambda value: value > window,
     )
     return (
-        f"Roll warranted ({record.time_trigger.verdict}) but deferring:"
-        f" the put has moved {nearer}% nearer the money since"
-        " entry, so it is gaining gamma;"
-        f" {months} mo to expiry is still outside the"
-        f" {ips_triggers.roll_at_months_remaining:g} mo roll window;"
+        f"Roll warranted ({record.time_trigger.verdict.value}) but deferring:"
+        f" the put has moved {nearer} points of %OTM nearer the money"
+        " since entry, so it is gaining gamma;"
+        f" {months} months to expiry is still outside the"
+        f" {format_band_edge(window)}-month roll window;"
         f" and crash convexity {record.convexity.display()} is inside the"
         f" {record.convexity.band_display(sep='-')} IPS target band."
         " Revisit when any of the three stops holding."
@@ -706,7 +724,10 @@ def leg_name(
 ) -> str:
     """Name a leg as the plan and the queue do: side, type, strike, expiry."""
     side = "short" if quantity < 0 else "long"
-    return f"{side} {option_type.value} {strike:,.0f} {expiry:%Y-%m-%d}"
+    return (
+        f"{side} {option_type.value} {format_index(strike)} "
+        f"{format_date(expiry)}"
+    )
 
 
 def _named(lots: Sequence[OptionPosition] | Sequence[LegRecord]) -> str:
@@ -1177,7 +1198,7 @@ def _roll_by_rationale(record: RollStatusRecord) -> str:
     """State the rule and the date for a leg in Rule 1's review buffer."""
     opens = roll_window_opens(record)
     by = (
-        f"Roll by {opens.isoformat()}, when the window opens."
+        f"Roll by {format_date(opens)}, when the window opens."
         if is_trading_day(opens)
         else f"{_capitalised(window_dates(opens))}."
     )
@@ -1761,7 +1782,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             netted = "" if unpriced else "; cost is netted"
             rationale = (
                 f"{rationale} Rolls as one structure with "
-                f"{others} other leg(s){netted}."
+                f"{format_count(others, 'other leg')}{netted}."
             )
 
         out[leg.position_id] = RollPlanRecord(

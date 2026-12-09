@@ -23,7 +23,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from deltadewa.analysis.convexity_band import NOT_MEASURED
+from deltadewa.analysis.convexity_band import NOT_MEASURED, format_depth
 from deltadewa.analysis.monitor_scenario import (
     build_scenario,
     ips_anchor_dials,
@@ -42,7 +42,14 @@ from deltadewa.analysis.roll_status import (
     roll_window_opens,
 )
 from deltadewa.analysis.vocabulary import NO_WORD
-from deltadewa.formatters.values import format_currency
+from deltadewa.formatters.values import (
+    PER_YEAR,
+    format_carry_cost,
+    format_date,
+    format_days,
+    format_money,
+    format_multiple,
+)
 from deltadewa.reporting.program_cost import cost_lines
 
 if TYPE_CHECKING:
@@ -80,13 +87,6 @@ class HeadlineNumber:
     value: str
     note: str | None = None
     detail: tuple[str, ...] = ()
-
-
-def _money(value: float, *, signed: bool = False) -> str:
-    """Print whole dollars with the sign ahead of the symbol."""
-    rounded = round(value)
-    sign = "-" if rounded < 0 else ("+" if signed else "")
-    return sign + format_currency(abs(rounded), precision=0)
 
 
 def _unmeasured(why: str) -> tuple[str, str]:
@@ -146,8 +146,8 @@ def _hedge_gain(
 ) -> tuple[str, str | None]:
     result = _scenario(state, ips_config)
     return (
-        _money(result.hedge_gain, signed=True),
-        f"at a {result.spot_pct:+g}% SPX shock",
+        format_money(result.hedge_gain, signed=True),
+        f"at a {format_depth(result.spot_pct, signed=True)}% SPX shock",
     )
 
 
@@ -159,7 +159,7 @@ def _offset_ratio(
     if result.offset_ratio is None:
         return NO_WORD, "no underlying loss to offset"
     return (
-        f"{result.offset_ratio:.2f}x",
+        format_multiple(result.offset_ratio, places=2),
         "of the underlying's loss at that shock",
     )
 
@@ -171,8 +171,11 @@ def _annual_carry(
     theta = _scenario(state, ips_config).carry.theta_annual
     # Theta is negative when holding costs money, which is the usual case.
     if theta <= 0:
-        return f"{_money(-theta)} a year", "what holding the hedge costs"
-    return f"{_money(theta)} a year", "the book earns rather than pays"
+        return format_carry_cost(theta), "what holding the hedge costs"
+    return (
+        format_money(theta, per=PER_YEAR),
+        "the book earns rather than pays",
+    )
 
 
 def _realized_cost(
@@ -233,11 +236,12 @@ def _next_roll(
     # closed day, so the countdown and "Due by" are one date.
     due = roll_by_day(first)
     days = max((due - as_of).days, 0)
-    unit = "day" if days == 1 else "days"
-    note = f"roll by {due}"
+    note = f"roll by {format_date(due)}"
     if due != first:
-        note += f"; the window's opening day, {first}, is a closed day"
-    return f"{days:,} {unit}", note
+        note += (
+            f"; the window's opening day, {format_date(first)}, is a closed day"
+        )
+    return format_days(days), note
 
 
 def build_headline_numbers(

@@ -6,10 +6,13 @@ from typing import TYPE_CHECKING
 
 from dash import html
 
-from deltadewa.analysis.roll_planner import leg_action, leg_action_label
+from deltadewa.analysis.roll_planner import (
+    action_lines,
+    leg_action,
+    leg_action_label,
+)
 from deltadewa.analysis.roll_status import RollVerdict
 from deltadewa.analysis.vocabulary import leg_word
-from deltadewa.app import format as fmt
 
 if TYPE_CHECKING:
     from deltadewa.analysis.roll_status import RollStatusRecord
@@ -35,6 +38,6 @@ def leg_badge(
         leg_action_label(record, ips_triggers=ips_triggers),
     )
     return html.Span(
-        fmt.action_lines(word),
+        action_lines(word),
         className=f"verdict-badge verdict-badge--{modifier}",
     )

@@ -27,6 +27,7 @@ from deltadewa.analysis.provenance import (
     build_provenance_ledger,
 )
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.book_record import (
     BookRecord,
     DividendYield,
@@ -143,7 +144,7 @@ class TestTheFreshnessLine:
 
         assert ledger.alarm is None
         assert ledger.freshness_sentence == (
-            f"Prices from the {_SESSION} close."
+            f"Prices from the {format_date(_SESSION)} close."
         )
 
     def test_behind_inside_the_limit_says_how_far(self) -> None:
@@ -162,8 +163,8 @@ class TestTheFreshnessLine:
 
         assert ledger.alarm is None
         assert ledger.freshness_sentence.startswith(
-            f"Prices from the {_SESSION} close; the rate, observed "
-            "2026-11-12, is ",
+            f"Prices from the {format_date(_SESSION)} close; the rate, "
+            "observed 12 Nov 2026, is ",
         )
         assert ledger.freshness_sentence.endswith(
             " behind the newest published rate."
@@ -232,7 +233,7 @@ class TestTheDividend:
     @pytest.mark.parametrize(
         ("confirmed", "due", "words"),
         [
-            (date(2026, 11, 1), False, "confirmed 2026-11-01"),
+            (date(2026, 11, 1), False, "confirmed 1 Nov 2026"),
             (date(2026, 7, 1), True, "due for review"),
             (None, True, "never confirmed"),
         ],
@@ -280,11 +281,11 @@ class TestOverrides:
         spot, leg = _ledger(record, resolution).overrides
 
         assert spot.sentence() == (
-            "Override active: Spot is your 4,900.00, set 1d ago; "
+            "Override active: Spot is your 4,900.00, set 1 day ago; "
             "the feed says 5,000.00. Reason given: the close is wrong."
         )
         assert spot.row_words().endswith("reason given: the close is wrong")
-        assert "is your 31.00%, set 7d ago; the feed says 27.00%" in (
+        assert "is your 31.00%, set 7 days ago; the feed says 27.00%" in (
             leg.sentence()
         )
 

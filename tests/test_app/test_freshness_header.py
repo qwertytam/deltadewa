@@ -70,7 +70,7 @@ class TestAHealthyProgramIsQuiet:
             "chrome-priced",
             "chrome-priced",
         ]
-        assert lines[0][1] == "Prices from the 2026-11-16 close."
+        assert lines[0][1] == "Prices from the 16 Nov 2026 close."
         assert "does not update them" in lines[1][1]
         assert lines[2][1].startswith("Market readings as of ")
 
@@ -80,7 +80,7 @@ class TestAHealthyProgramIsQuiet:
         )
 
         assert any(
-            "A newer close (2026-11-17) is cached" in text for _, text in lines
+            "A newer close (17 Nov 2026) is cached" in text for _, text in lines
         )
 
 

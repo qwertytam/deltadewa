@@ -16,7 +16,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
-from deltadewa.formatters.values import format_ordinal_percentile
+from deltadewa.formatters.values import (
+    format_ordinal_percentile,
+    format_sessions,
+)
 from deltadewa.ips_config import (
     NO_POLICY_MARKET_ENVIRONMENT,
     IpsMarketEnvironment,
@@ -236,7 +239,7 @@ def describe_lookback(sessions: int) -> str:
     years, remainder = divmod(sessions, _SESSIONS_PER_YEAR)
     if remainder == 0 and years > 0:
         return f"trailing {years}y"
-    return f"trailing {sessions} sessions"
+    return f"trailing {format_sessions(sessions)}"
 
 
 def describe_skew_percentile(

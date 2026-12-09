@@ -34,6 +34,7 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.queue_block import build_queue, queue_pointer
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.formatters.values import format_pct
 
 from ..book import BOOK_VERSION_STORE
 
@@ -74,8 +75,9 @@ def _theta_text(triggers: HedgeTriggerSet) -> str:
     if pct is None:
         return _banded(triggers.theta)
     return (
-        f"{pct:.2f}% of the book a year. It is checked once, against the "
-        "carry budget: the Annual carry cost row under Compliance."
+        f"{format_pct(pct, of='the book', places=2)} a year. It is checked "
+        "once, against the carry budget: the Annual carry cost row under "
+        "Compliance."
     )
 
 

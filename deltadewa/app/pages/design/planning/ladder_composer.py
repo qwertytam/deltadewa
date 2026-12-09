@@ -42,7 +42,9 @@ from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
+    format_band_edge,
     format_depth,
+    unmeasured_candidate,
 )
 from deltadewa.analysis.ladder import (
     LadderSource,
@@ -60,7 +62,6 @@ from deltadewa.analysis.ladder import (
 from deltadewa.analysis.sizing import GROSS_SIZING_NOTE, sizing_basis
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.analysis.vol_source import vol_basis_note, vol_origin_words
-from deltadewa.app import format as fmt
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.compliance import Scorecard, scorecard
@@ -69,6 +70,15 @@ from deltadewa.app.panel_guard import incomplete_notice as _incomplete
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
+from deltadewa.formatters.values import (
+    PER_YEAR,
+    format_count,
+    format_index,
+    format_money,
+    format_multiple,
+    format_number,
+    format_pct,
+)
 
 from ..book import BOOK_VERSION_STORE
 from .ladder import ADD_RUNG_TYPE
@@ -379,11 +389,20 @@ def _badge(passes: bool | None) -> html.Span:
     )
 
 
+def _otm_text(pct_otm: float) -> str:
+    return f"{format_pct(pct_otm, of=None)} OTM"
+
+
+def _years_text(years: float) -> str:
+    return f"{format_number(years, places=2)} years"
+
+
 def _efficiency_text(efficiency: HedgeEfficiency) -> str:
     """Write the efficiency ratio and its band reading in words."""
     if efficiency.ratio is None or efficiency.verdict is None:
         return f"{NO_WORD} (no carry)"
-    return f"{efficiency.ratio:.1f}x ({say(efficiency.verdict).lower()})"
+    multiple = format_multiple(efficiency.ratio)
+    return f"{multiple} ({say(efficiency.verdict).lower()})"
 
 
 def _convexity_row(
@@ -436,10 +455,13 @@ def _scorecard_table(
     rows.append(
         html.Tr(
             [
-                html.Td("Hedge efficiency (crash gain per $ of carry)"),
                 html.Td(
-                    f"{conv.efficiency_min_ratio:g}-"
-                    f"{conv.efficiency_max_ratio:g}x",
+                    "Hedge efficiency (crash payoff, as a multiple of a "
+                    "year's carry)",
+                ),
+                html.Td(
+                    f"{format_band_edge(conv.efficiency_min_ratio)}-"
+                    f"{format_band_edge(conv.efficiency_max_ratio)}\u00d7",
                 ),
                 html.Td(_efficiency_text(baseline.efficiency)),
                 html.Td(_efficiency_text(proposal.efficiency)),
@@ -484,13 +506,40 @@ def _scorecard_table(
     )
 
 
+def _unmeasured_notes(
+    baseline: Scorecard,
+    proposal: Scorecard,
+) -> list[html.P]:
+    """Say, as text, why each unmeasured cell of the scorecard is (#533).
+
+    The badge's hover title is lost on a touch screen and in print. The
+    reason is the row's own ``action``, said once and named for the column
+    or columns it applies to.
+    """
+    columns: dict[str, list[str]] = {}
+    for column, card in (
+        ("Current book", baseline),
+        ("This ladder", proposal),
+    ):
+        for row in card.compliance.rows:
+            if row.passes is None:
+                reason = row.action or f"{row.metric}: {NOT_MEASURED}."
+                columns.setdefault(reason, []).append(column)
+    return [
+        html.P(
+            f"{' and '.join(names)}: {reason}",
+            className="plain-language scorecard-unmeasured",
+        )
+        for reason, names in columns.items()
+    ]
+
+
 def _rung_iv_text(quote: VolQuote | None) -> str:
     """Show a rung's IV and how it was decided (9b, D3)."""
     if quote is None:
         return NO_WORD
-    return (
-        f"{fmt.percent(quote.vol * 100.0)} ({vol_origin_words(quote.origin)})"
-    )
+    iv = format_pct(quote.vol * 100.0, of=None)
+    return f"{iv} ({vol_origin_words(quote.origin)})"
 
 
 def _rung_table(sized: SizedLadder, *, floor: bool = False) -> html.Table:
@@ -510,12 +559,12 @@ def _rung_table(sized: SizedLadder, *, floor: bool = False) -> html.Table:
     rows = [
         html.Tr(
             [
-                html.Td(f"{rung.spec.pct_otm:.1f}% OTM"),
-                html.Td(f"{rung.metrics.strike:,.0f}"),
-                html.Td(f"{rung.spec.maturity_years:.2f}y"),
+                html.Td(_otm_text(rung.spec.pct_otm)),
+                html.Td(format_index(rung.metrics.strike)),
+                html.Td(_years_text(rung.spec.maturity_years)),
                 html.Td(_rung_iv_text(rung.metrics.vol_quote), className="num"),
                 *(
-                    html.Td(fmt.currency(value, decimals=2), className="num")
+                    html.Td(format_money(value, places=2), className="num")
                     for value in (
                         rung.metrics.per_contract_payoff,
                         *(
@@ -526,22 +575,22 @@ def _rung_table(sized: SizedLadder, *, floor: bool = False) -> html.Table:
                         rung.metrics.per_contract_carry,
                     )
                 ),
-                html.Td(fmt.percent(weight * 100.0), className="num"),
-                html.Td(f"{rung.contracts:,}", className="num"),
+                html.Td(format_pct(weight * 100.0, of=None), className="num"),
+                html.Td(format_number(rung.contracts), className="num"),
                 # Achieved, not asked: rounding each rung up moves it.
                 html.Td(
-                    fmt.percent(rung.contracts / total * 100.0)
+                    format_pct(rung.contracts / total * 100.0, of=None)
                     if total
                     else NO_WORD,
                     className="num",
                 ),
                 html.Td(
-                    fmt.currency(rung.contracts * rung.metrics.premium),
+                    format_money(rung.contracts * rung.metrics.premium),
                     className="num",
                 ),
                 html.Td(
-                    fmt.currency(
-                        rung.contracts * rung.metrics.per_contract_carry,
+                    format_money(
+                        rung.contracts * rung.metrics.per_contract_carry
                     ),
                     className="num",
                 ),
@@ -554,18 +603,18 @@ def _rung_table(sized: SizedLadder, *, floor: bool = False) -> html.Table:
             [
                 html.Td("Ladder"),
                 *(html.Td("") for _ in range(7 if floor else 6)),
-                html.Td(f"{sized.total_contracts:,}", className="num"),
+                html.Td(format_number(sized.total_contracts), className="num"),
                 html.Td(""),
                 html.Td(
-                    fmt.currency(
+                    format_money(
                         sum(
                             r.contracts * r.metrics.premium for r in sized.rungs
-                        ),
+                        )
                     ),
                     className="num",
                 ),
                 html.Td(
-                    fmt.currency(sized.implied_annual_carry),
+                    format_money(sized.implied_annual_carry),
                     className="num",
                 ),
             ],
@@ -615,9 +664,9 @@ def _rung_labels(sized: SizedLadder) -> list[str]:
     """
     strikes = [round(r.spec.pct_otm, 1) for r in sized.rungs]
     return [
-        f"{r.spec.pct_otm:.1f}% OTM, {r.spec.maturity_years:.2f}y"
+        f"{_otm_text(r.spec.pct_otm)}, {_years_text(r.spec.maturity_years)}"
         if strikes.count(round(r.spec.pct_otm, 1)) > 1
-        else f"{r.spec.pct_otm:.1f}% OTM"
+        else _otm_text(r.spec.pct_otm)
         for r in sized.rungs
     ]
 
@@ -629,7 +678,7 @@ def _depth_label(shock_pct: float) -> str:
 
 def _percent_or_dash(value: float | None) -> str:
     """Format a percent, or an em dash for a reading that was not measured."""
-    return "\u2014" if value is None else fmt.percent(value)
+    return "\u2014" if value is None else format_pct(value, of=None)
 
 
 def _depth_table(
@@ -676,10 +725,10 @@ def _depth_table(
                 [
                     html.Td(_depth_label(row.shock_pct)),
                     *(
-                        html.Td(fmt.currency(g), className="num")
+                        html.Td(format_money(g), className="num")
                         for g in row.rung_gains
                     ),
-                    html.Td(fmt.currency(row.combined_gain), className="num"),
+                    html.Td(format_money(row.combined_gain), className="num"),
                     html.Td(combined_pct, className="num"),
                     html.Td(book_pct, className="num"),
                     *graded,
@@ -754,10 +803,11 @@ def _rung_vol_text(sized: SizedLadder) -> str:
 def _rationale(basis: SizingBasis) -> str:
     """Say what every ladder is sized to, and where the figure comes from."""
     return (
-        f"Book notional {fmt.currency(basis.book_notional)} x beta "
-        f"{basis.portfolio_beta:.2f} = beta-adjusted notional "
-        f"{fmt.currency(basis.beta_adjusted_notional)}. The hedge must "
-        f"recover {fmt.currency(basis.required_crash_offset)} beyond the "
+        f"Book notional {format_money(basis.book_notional)} x beta "
+        f"{format_number(basis.portfolio_beta, places=2)} = beta-adjusted "
+        "notional "
+        f"{format_money(basis.beta_adjusted_notional)}. The hedge must "
+        f"recover {format_money(basis.required_crash_offset)} beyond the "
         "drawdown tolerance at the IPS crash."
     )
 
@@ -769,15 +819,17 @@ def _budget_children(sized: SizedLadder) -> list[Component]:
     afford = (
         "no carry, so no limit"
         if limit is None
-        else f"max affordable {limit:,} contracts at these weights"
+        else f"max affordable {format_count(limit, 'contract')} "
+        "at these weights"
     )
     return [
         html.P(
-            f"{sized.total_contracts:,} contracts needed: implied annual "
-            f"carry {fmt.currency(sized.implied_annual_carry)} vs "
-            f"{fmt.currency(basis.carry_budget)} budget "
+            f"{format_count(sized.total_contracts, 'contract')} needed: "
+            "implied carry "
+            f"{format_money(sized.implied_annual_carry, per=PER_YEAR)} "
+            f"vs {format_money(basis.carry_budget)} budget "
             f"({'within' if sized.within_budget else 'over'} budget, "
-            f"headroom {fmt.signed_currency(sized.carry_headroom)}; "
+            f"headroom {format_money(sized.carry_headroom, signed=True)}; "
             f"{afford}).",
             className="plain-language",
         ),
@@ -785,7 +837,7 @@ def _budget_children(sized: SizedLadder) -> list[Component]:
             value=sized.implied_annual_carry,
             low=0.0,
             high=basis.carry_budget,
-            fmt=fmt.currency,
+            fmt=format_money,
         ),
     ]
 
@@ -806,10 +858,10 @@ def _unmeasured_ladder_view(
     rows = [
         html.Tr(
             [
-                html.Td(f"{spec.pct_otm:.1f}% OTM"),
-                html.Td(f"{spec.maturity_years:.2f}y"),
+                html.Td(_otm_text(spec.pct_otm)),
+                html.Td(_years_text(spec.maturity_years)),
                 html.Td(
-                    fmt.unmeasured_candidate(reasons[spec])
+                    unmeasured_candidate(reasons[spec])
                     if spec in reasons
                     else "Not sized: the ladder is unmeasured.",
                 ),
@@ -854,7 +906,7 @@ def _ladder_answer(
     compliance: IpsComplianceSection,
 ) -> str:
     """Answer from the ladder's own scorecard, shown below."""
-    size = f"{sized.total_contracts:,} contracts"
+    size = format_count(sized.total_contracts, "contract")
     if compliance.standing is ComplianceStanding.PASS:
         return f"{size}, and it passes every IPS check."
     if compliance.standing is ComplianceStanding.INCOMPLETE:
@@ -905,6 +957,7 @@ def _composer_view(
         _rung_table(sized, floor=ips_config.convexity.crash_floor_reported),
         html.H4("Scorecard"),
         _scorecard_table(baseline, proposal, ips_config=ips_config),
+        *_unmeasured_notes(baseline, proposal),
         html.P(_CONVEXITY_CAVEAT, className="plain-language"),
         html.H4("Crash gain by depth"),
         _depth_table(sized, portfolio, shadow, baseline, proposal),

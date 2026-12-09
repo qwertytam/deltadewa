@@ -156,6 +156,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
+from deltadewa.clock import describe_stamp, program_now
+from deltadewa.formatters.values import format_number
 from deltadewa.marketdata import read_cache_manifest
 
 if TYPE_CHECKING:
@@ -274,9 +276,10 @@ def check_state_file_undisturbed(state: ProgramState) -> CheckResult:
         else (
             f"{state.state_path} has changed since this worker last read "
             "it (this worker's own last known write: "
-            f"written_by={state.written_by!r}, "
-            f"loaded_at={state.loaded_at!r}) — this worker has not "
-            "reloaded; a restart is required to pick up whatever wrote it"
+            f"written by {state.written_by}, "
+            f"loaded {_said_stamp(state.loaded_at or 'never')}) — this "
+            "worker has not reloaded; a restart is required to pick up "
+            "whatever wrote it"
         )
     )
     return CheckResult(
@@ -376,7 +379,7 @@ def check_cache_manifest_matches(cache_dir: Path) -> CheckResult:
     if matches:
         detail = (
             "refresh manifest matches this app's resolved cache_dir "
-            f"(written_at={manifest.written_at}"
+            f"(written {_said_stamp(manifest.written_at)}"
             f"{_age_suffix(manifest.written_at)})"
         )
     else:
@@ -404,6 +407,20 @@ def check_cache_manifest_matches(cache_dir: Path) -> CheckResult:
     )
 
 
+def _said_stamp(written_at: str) -> str:
+    """Say a manifest's ``written_at`` as a reader reads an instant.
+
+    A stamp that will not parse is quoted as written: it is evidence.
+    """
+    try:
+        parsed = datetime.fromisoformat(written_at)
+    except ValueError:
+        return written_at
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return describe_stamp(parsed, program_now().tzinfo)
+
+
 def _age_suffix(written_at: str) -> str:
     """Render ``", ~Nh ago"`` for a manifest's ``written_at``, or ``""``.
 
@@ -423,7 +440,8 @@ def _age_suffix(written_at: str) -> str:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     age_hours = (datetime.now(tz=UTC) - parsed).total_seconds() / 3600
-    return f", ~{age_hours:.1f}h ago"
+    # Wall time since a file was written, not a count of program days.
+    return f", about {format_number(age_hours, places=1)} hours ago"
 
 
 def run_checks(
