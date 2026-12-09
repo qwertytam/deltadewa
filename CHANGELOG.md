@@ -82,6 +82,19 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **After midnight New York, an expiry-day lot reads the same everywhere
+  without a restart** (#578). A process that outlives midnight now prices the
+  book on the new program day (the prices are still the ones read at start),
+  so the roll records, the Roll plan, `/monitor`'s Decisions, aging, the
+  next-roll headline and the cliff all judge expiry on the day the queue
+  does. Before, the queue said Settle while those said ROLL NOW until the
+  nightly restart.
+- **A page and the digest count a breach's weeks the same, whatever days the
+  history was written on** (#581). The live reading is counted at the
+  reader's day and nothing else, so a snapshot from a digest run by hand or
+  with `--as-of` cannot make a page keep one set of snapshots and the digest
+  another. A pass a few days before a newer snapshot is no longer skipped on
+  a page, so a breach it had ended is no longer counted as longer than it is.
 - **Sizing and the net-loss row ask for the same hedge at any beta** (#582).
   The drawdown tolerance is a share of the book's actual value, as the row
   reads it, so the crash offset sizing covers is `book * (beta * crash -
