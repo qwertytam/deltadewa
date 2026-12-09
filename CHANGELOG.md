@@ -82,6 +82,11 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **The spot/vol grid leaves out expired lots, as the crash figures do**
+  (#590). A put that expired before the fall no longer adds a gain it can no
+  longer pay to the grid's P&L, and its value is out of the baseline too. The
+  panel names the lots it left out. A lot that expires between today and the
+  days-forward date is still priced: it is held until then.
 - **Monetization says there is no long put, not that an entry price is
   missing** (#589). A book holding no long put now has its own basis and its
   own sentence on `/monitor`, `/design` and the digest; a long put without an

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from deltadewa.analysis.crash_repricing import partition_expired_legs
 from deltadewa.analysis.volatility import calculate_portfolio_avg_volatility
 
 if TYPE_CHECKING:
@@ -39,7 +40,8 @@ class SpotVolGridSpec:
         vol_max: Upper bound of ``vol_scenarios`` (post-clamp).
         avg_vol: Vega-weighted average volatility at the base state.
         original_spot: The portfolio's spot price at build time.
-        baseline_value: ``portfolio.total_value()`` at build time.
+        baseline_value: The value of the lots not yet expired at build
+            time: what the grid's P&L is measured from (#590).
         max_days: Days to the portfolio's furthest-dated position (or 90
             when the portfolio holds no positions).
 
@@ -118,7 +120,11 @@ def build_spot_vol_grid_spec(
         )
 
     original_spot = portfolio.spot_price
-    baseline_value = portfolio.total_value()
+    live, _ = partition_expired_legs(
+        portfolio.positions,
+        valuation_date=portfolio.valuation_date,
+    )
+    baseline_value = sum(pos.position_value() for pos in live)
     avg_vol = calculate_portfolio_avg_volatility(portfolio) or 0.0
 
     spot_min = original_spot * (1 - spot_shock_pct)

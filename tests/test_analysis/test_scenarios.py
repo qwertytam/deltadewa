@@ -454,3 +454,96 @@ class TestDeltaDrift:
         )
         with pytest.raises(ValueError, match="at least one option position"):
             PortfolioAnalyzer(portfolio).calculate_delta_drift()
+
+
+class TestSpotVolGridDropsExpiredLots:
+    """An expired lot is no current hedge, in the grid as in the crash (#590).
+
+    Invented books: one live protective put, and the same book with an expired
+    put added. At a lower spot the expired put would pay intrinsic value if the
+    grid priced it, which the crash surfaces never do.
+    """
+
+    _SPOTS = np.array([3500.0, 5000.0, 6000.0])
+    _VOLS = np.array([0.15, 0.20, 0.30])
+
+    @staticmethod
+    def _book(*, expired_days_ago: int | None = None) -> OptionPortfolio:
+        book = FlatVolPortfolio(
+            underlying_quantity=1000.0,
+            spot_price=5000.0,
+            volatility=0.20,
+            risk_free_rate=0.04,
+            dividend_yield=0.015,
+            default_exercise_style=ExerciseStyle.EUROPEAN,
+        )
+        book.add_position(
+            strike_price=4000.0,
+            maturity_date=book.valuation_date + timedelta(days=400),
+            quantity=10,
+            option_type=OptionType.PUT,
+        )
+        if expired_days_ago is not None:
+            book.add_position(
+                strike_price=4500.0,
+                maturity_date=book.valuation_date
+                - timedelta(days=expired_days_ago),
+                quantity=10,
+                option_type=OptionType.PUT,
+                reject_expired=False,
+            )
+        return book
+
+    def _grid(self, book: OptionPortfolio, metric: str = "pnl") -> list[float]:
+        frame = PortfolioAnalyzer(book).scenario_grid_spot_vol(
+            spot_scenarios=self._SPOTS,
+            vol_scenarios=self._VOLS,
+            vol_mapping=proportional_vol,
+            metric=metric,
+        )
+        return [float(v) for v in frame["value"]]
+
+    @pytest.mark.parametrize("days_ago", [10, 0])
+    @pytest.mark.parametrize("metric", ["pnl", "value", "net_delta"])
+    def test_an_expired_lot_changes_no_cell(
+        self,
+        days_ago: int,
+        metric: str,
+    ) -> None:
+        """Days past expiry, or the expiry day itself: no gain it cannot pay."""
+        without = self._grid(self._book(), metric)
+        with_expired = self._grid(self._book(expired_days_ago=days_ago), metric)
+
+        assert with_expired == pytest.approx(without)
+
+    def test_a_lot_expiring_after_today_is_still_priced(self) -> None:
+        """Held until its expiry: days_forward past it is real, not dropped."""
+        book = self._book()
+        book.add_position(
+            strike_price=4500.0,
+            maturity_date=book.valuation_date + timedelta(days=5),
+            quantity=10,
+            option_type=OptionType.PUT,
+        )
+        analyzer = PortfolioAnalyzer(book)
+
+        frame = analyzer.scenario_grid_spot_vol(
+            spot_scenarios=np.array([3500.0]),
+            vol_scenarios=np.array([0.20]),
+            vol_mapping=proportional_vol,
+            metric="pnl",
+            days_forward=10,
+        )
+
+        without = PortfolioAnalyzer(self._book()).scenario_grid_spot_vol(
+            spot_scenarios=np.array([3500.0]),
+            vol_scenarios=np.array([0.20]),
+            vol_mapping=proportional_vol,
+            metric="pnl",
+            days_forward=10,
+        )
+        # The put that expires in 5 days is 1,000 points in the money at the
+        # fall, so ten lots add a real gain by the date 10 days on.
+        assert float(frame["value"].iloc[0]) > float(
+            without["value"].iloc[0],
+        )
