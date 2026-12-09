@@ -2224,8 +2224,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         valuation_day = self.valuation_date.date()
         if order.maturity_date.date() <= valuation_day:
             raise ValueError(
-                f"maturity {order.maturity_date.date()} is at or before the "
-                f"book's valuation date {valuation_day} — "
+                f"maturity {format_date(order.maturity_date)} is at or before "
+                f"the book's valuation date {format_date(valuation_day)} — "
                 "refusing to add an already-expired position",
             )
         view = self._view

@@ -165,6 +165,10 @@ class FlatFeedState(ProgramState):
                 self.flat_vol = volatility
             if valuation_date is not None:
                 self._valuation_date = valuation_date
+                # A date stated on purpose is the book's date: it no longer
+                # follows the program's day (#578), so a test can hold the
+                # app behind it.
+                self._follows_program_day = False
             if dividend_yield is not None:
                 self._record = self._with_dividend(dividend_yield)
                 self._mutate_and_save()
