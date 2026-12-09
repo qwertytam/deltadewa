@@ -179,8 +179,9 @@ _UNDERLYING_LOSS_HELP: Final = (
 )
 #: Said where the net would be, for a scenario holding no underlying (#591).
 _NO_UNDERLYING_NET: Final = (
-    "There is no underlying to net the hedge against, so the net is not "
-    "measured. The hedge's gain alone is not hedge and underlying together."
+    "There is no underlying to net the hedge against, so the net is "
+    f"{NOT_MEASURED}. The hedge's gain alone is not hedge and underlying "
+    "together."
 )
 
 _NET_HELP: Final = (

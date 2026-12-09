@@ -62,14 +62,12 @@ class GridCell:
             (``IpsSizing.portfolio_beta``); a user input, not estimated. Same
             for all rungs.
         beta_adjusted_notional: SPX-equivalent exposure
-            (``book_notional * portfolio_beta``); the notional the crash offset
-            is measured against (the convexity reading is on the book
-            notional, #410). Equals ``book_notional`` at beta
-            1.0. Same for all rungs.
+            (``book_notional * portfolio_beta``); equals ``book_notional`` at
+            beta 1.0. Same for all rungs.
         required_crash_offset: Dollars of crash loss beyond the drawdown
-            tolerance that the hedge must offset, measured on the
-            ``beta_adjusted_notional`` (same for all rungs given fixed
-            portfolio and IPS config).
+            tolerance that the hedge must offset: the net-loss row's own
+            requirement at the book's beta (#582), same for all rungs given
+            fixed portfolio and IPS config.
         contracts_needed: Minimum whole contracts to cover
             ``required_crash_offset`` (ceiling division).
         implied_annual_carry: ``contracts_needed * per_contract_carry``.

@@ -82,6 +82,15 @@ under "Changed"; #618 lists what a conversion must handle).
 
 ### Fixed
 
+- **Sizing and the net-loss row ask for the same hedge at any beta** (#582).
+  The drawdown tolerance is a share of the book's actual value, as the row
+  reads it, so the crash offset sizing covers is `book * (beta * crash -
+  tolerance)`, not `beta * book * (crash - tolerance)`. At beta 1 nothing
+  moves; at another beta the Strike candidates, the Ladder composer and the
+  roll target ask for more hedge above 1 and less below it (and none where
+  the beta-scaled crash is already inside the tolerance). The gross-payoff
+  basis (#436) still leaves a ladder sized exactly to the offset just under it
+  net of premium.
 - **With no underlying, the crash explorer says the net is not measured**
   (#591), as the net-loss row does. It used to show the hedge's gain alone as
   "net", described as hedge and underlying together. The headline still says
