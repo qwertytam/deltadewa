@@ -45,7 +45,10 @@ date, such as a decision or the review itself, is for today. Each says why,
 and what doing it looks like. A breach is a small table: the reading now, the
 limit, and whether it needs more hedge or less. **Standing since** a date,
 **(3rd week)**, means it has now been there three weeks running; **new this
-week** means it started with the latest Monday email.
+week** means it started with the latest Monday email. An item with several
+readings says either that **both** (or **all**) have stood since a date, or,
+when they differ, that **the oldest**, naming it, has; each row then gives its
+own week.
 
 Then read **Worth a look**: a roll with a date can be there. If an item says
 the review record cannot be read, tell the operator: until it is mended, no

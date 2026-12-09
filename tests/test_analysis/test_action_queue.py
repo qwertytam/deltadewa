@@ -1054,6 +1054,53 @@ class TestTheHeadline:
         # Each row says its own run where they differ, oldest first.
         assert [r.run for r in item.readings] == ["10th week", "new this week"]
 
+    def test_rows_that_differ_name_the_oldest_in_the_item(self) -> None:
+        """B10: 'new this week' beside 'standing since' read as a clash."""
+        rows = [row(CONVEXITY, False, REDUCE), row(CARRY, False, REDUCE)]
+        history = [
+            _Snap(
+                _weeks_ago(n),
+                ips_compliance_rows=((CONVEXITY, False), (CARRY, True)),
+            )
+            for n in range(3, 0, -1)
+        ]
+
+        queue = _q(rows=rows, history=history)
+
+        (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
+        facts = item_facts(item, None)
+        since = format_date(_weeks_ago(3))
+        assert (
+            f"The oldest, {CONVEXITY}, has stood since {since} (4th week)."
+            in (facts)
+        )
+        assert not any(f.startswith("Standing since") for f in facts)
+
+    def test_rows_that_agree_say_so_for_all_of_them(self) -> None:
+        rows = [row(CONVEXITY, False, REDUCE), row(CARRY, False, REDUCE)]
+        history = [
+            _Snap(
+                _weeks_ago(n),
+                ips_compliance_rows=((CONVEXITY, False), (CARRY, False)),
+            )
+            for n in (2, 1)
+        ]
+
+        queue = _q(rows=rows, history=history)
+
+        (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
+        since = format_date(_weeks_ago(2))
+        assert f"Both readings have stood since {since} (3rd week)." in (
+            item_facts(item, None)
+        )
+        assert all(r.run == "" for r in item.readings)
+
+    def test_one_reading_keeps_the_plain_line(self) -> None:
+        queue = _q(rows=[row(CARRY, False, REDUCE)])
+
+        (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
+        assert "Standing since" in " ".join(item_facts(item, None))
+
     def test_a_missing_week_is_counted_and_said(self) -> None:
         """9d.3 (#548): a roll held on both sides of a missing digest."""
         record = _roll_record(RollVerdict.ROLL)
