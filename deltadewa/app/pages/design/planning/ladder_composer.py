@@ -400,7 +400,7 @@ def _years_text(years: float) -> str:
 def _efficiency_text(efficiency: HedgeEfficiency) -> str:
     """Write the efficiency ratio and its band reading in words."""
     if efficiency.ratio is None or efficiency.verdict is None:
-        return f"{NO_WORD} (no carry)"
+        return f"{NO_WORD} (no carry, or a lot is not priced)"
     multiple = format_multiple(efficiency.ratio)
     return f"{multiple} ({say(efficiency.verdict).lower()})"
 

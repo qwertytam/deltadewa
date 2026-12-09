@@ -228,7 +228,12 @@ def _form(view: ReviewView) -> html.Div:
                 [
                     html.P(
                         f"The next roll{view.next_roll}. Where a choice is "
-                        "'at the next roll', act by that date.",
+                        "'at the next roll', "
+                        + (
+                            "it is due now: give an act-by date from today."
+                            if "due now" in view.next_roll
+                            else "act by that date."
+                        ),
                         className="plain-language",
                     ),
                 ]
