@@ -2755,6 +2755,112 @@ the two are not like for like):
 - Filed: #583 (two urgencies for one reading), #584 (figures with no units or
   basis), #585 (no figures for a time roll's later expiry).
 
+### Cold read (9e.7, 2026-12-09)
+
+Run on `main` at 9e.5 (#632 merged). **9e.6 is not on `main`**: the carry row
+and the theta keys are as 9c.6 left them, so the carry readings below are
+pre-9e.6 and must be re-read after it. The harness (`tests/cold_read.py`)
+built the four states of the invented book and dumped their pages. One
+`cold-reader` per state was given only its pages, the checklist and the eight
+questions: no source, no docs. The baseline is CU-5, the last tracked read,
+because the 9e.1 orient was a session report and was never tracked.
+
+| Checklist | Answered | Guessed | Stuck |
+| --- | --- | --- | --- |
+| Feed healthy | 6 | 1 | 1 |
+| Feed down | 6 | 1 | 1 |
+| Override | 6 | 1 | 1 |
+| After a time roll | 6 | 1 | 1 |
+| 9e.7, four states (32 readings) | 24 | 4 | 4 |
+| CU-5, three states (24 readings) | 14 | 7 | 3 |
+| 9e.7, the same three states | 18 | 3 | 3 |
+
+| Eight questions | Answered | Guessed | Stuck |
+| --- | --- | --- | --- |
+| Feed healthy | 5 | 3 | 0 |
+| Feed down | 7 | 1 | 0 |
+| Override | 5 | 3 | 0 |
+| After a time roll | 5 | 3 | 0 |
+| 9e.7, four states (32 readings) | 22 | 10 | 0 |
+| CU-5, three states (24 readings) | 11 | 11 | 2 |
+
+**B10 is not met.** Every state has a step that is guessed or stuck. Step 7,
+the dividend-yield check, is stuck in all four. Amending that step alone
+would still leave guessed steps in three states, so B10 needs fixes as well
+as the decision below.
+
+**Stopped here, as the plan asks: the partner test waits.** The fixes, each
+with where it came from (the reader's state, or an auditor):
+
+1. **The dividend-yield check (step 7, all four states).** The published S&P
+   figure is on no page, and the program cannot show it. This is the
+   operator's decision before 9e.8: change the checklist step, or amend B10.
+   No screen change answers it.
+2. **The decision's date (steps 3 and 6; "by when" in two states).** An
+   undated **Do this** item prints no date, and the form's Act-by field takes
+   a date for a choice that reads "at the next roll". Fix: the form takes the
+   roll's date for that choice, and an undated item says it is for today.
+3. **Two runs for one item (healthy).** The same convexity item reads "new
+   this week" in one place and "standing since … (7th week)" in another. Fix:
+   one run per item, as 9e.4 decided.
+4. **Two sizes for one roll cost (step 5, healthy and feed down).** "As held"
+   and "covering count" are printed without the count named.
+5. **A realized cost with no stated basis (step 6, override; "by when" and
+   cost in other states).** The cost is shown on `/monitor` while `/design`
+   says no book change is recorded, and "marks" is never defined. Fix: say
+   what the figure is measured from.
+6. **Readings that move at Confirm (override).** Carry and convexity change
+   between the screen before Confirm and the one after, with no reason given.
+   Fix: say on the post-Confirm screen that the override was cleared and the
+   book is priced on the feed again.
+7. **Urgency that disagrees with its own text (healthy, feed down).** A
+   reading past its outer line is queued **Worth a look**, while its How says
+   to rebalance. The 9e.5 trigger-table change should cover this; confirm.
+8. **ROLL means two things (digest, every state).** "Worst roll verdict: ROLL"
+   can be a convexity shortfall, which is ROLL IF ADDING. Fix: the digest
+   prints the convexity case as ROLL IF ADDING (vocabulary collision C1).
+9. **FAIL against accepted (override, after review).** The legend gives FAIL
+   the level **Do this**, but an accepted FAIL reads **Nothing needs you**.
+   Fix: the legend says an accepted FAIL is listed quietly.
+10. **Words with no gloss (every state).** "Keep", "Leave it, not renewed",
+    "Revisit if", "Decide later", "before monetization", "marks", "skew
+    beta", "VaR", "gamma drift", "hedge efficiency", "Your value" against
+    "Override", and "delta-ratio target". PRICING FEED DOWN is glossed only in
+    a footnote. Fix: a glossary entry in the PR that owns each surface.
+11. **A favourable word on a failing reading (override).** "ATTRACTIVE" sits
+    beside a multiple above its band. The false-green audit of that strip has
+    not been run; run it before deciding.
+12. **Three words for not measured.** "Not yet measurable", "not graded yet"
+    and "not measured" all say the same thing. Fix: one word for one state.
+13. **The clock on `/health` and on the pages (every state).** `/health`
+    reads the wall clock; the pages read the program's pinned day. The
+    harness pins the day, so part of this is the harness. Part may be
+    `health_checks.py` reading wall time, which the plan already lists to
+    check. Fix: confirm, and state the reason at the site.
+14. **Feed down, outside its own state (Q8 guessed in three states).** Only
+    the feed-down state answers "what if the feed is down". Fix: a pointer on
+    the healthy pages to what the book is priced on if the feed stops.
+15. **Old quotes counted two ways (feed down).** `/health` counts no lots on
+    old quotes, while each leg on `/design` says its quote is past the
+    feed-down limit. Fix: one test, or say the two are different tests.
+16. **Formatter bypasses (format-auditor).** 135 render sites: 63 through the
+    shared formatter, 54 bypass it, 13 are ambiguous, 5 are unitless (three of
+    the bypasses are `/health`'s ISO fields, which are sanctioned). Priorities:
+    the digest's "What changed" labels percentage-point moves as "%"; instants
+    print in New York whatever `program.timezone` says; and "days" appears
+    with no count basis. The 9e.4 ratchet did not catch any of these. Fix:
+    `format_pp` for the moves, a timezone argument at each instant, and a basis
+    in `format_days`.
+17. **Registry words that never print (vocabulary).** `ACT_OVERDUE` is never
+    rendered. Several words are typed into the queue, not printed through
+    `say()`, and `UNGRADED` is blank. Fix: render or remove `ACT_OVERDUE`, and
+    route the typed copies through `say()`.
+
+Vocabulary, for the record: about 110 words; 11 collisions, 12 synonym sets
+and 11 orphans. The format-auditor's and vocabulary-auditor's reports are in
+the session only, and the readers' reports too: they quote page text and so
+are not tracked here.
+
 ### Partner test
 
 **Not yet run with a partner.** On 2026-12-04 the operator ran the setup and
@@ -3218,7 +3324,9 @@ What the orient found, so it is not re-derived:
   `HedgeTriggerThresholds`' defaults. Until then the theta lines are shown
   nowhere: where the budget is above `theta_cost_acceptable_pct`, a reading
   between the two is flagged by nothing.
-- **9e.7** — the cold re-read. **9e.8** — release 5.0.0.
+- **9e.7** — the cold re-read, run on `main` at 9e.5: **B10 not met**; the
+  fixes and the decision are in "Cold read (9e.7, 2026-12-09)". The partner
+  test waits. **9e.8** — release 5.0.0, not started.
 
 Also open under #558: the dividend-yield check needs a figure published
 outside the program, so either the checklist changes or B10 is amended; and
