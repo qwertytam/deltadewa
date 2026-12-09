@@ -207,3 +207,20 @@ def test_no_surface_says_graded(tmp_path: Path, feed: str) -> None:
         ("word key", " ".join(meaning for _w, _l, meaning in word_key())),
     ):
         assert not re.search(r"(?i)\b(un)?grad(e|ed|es|ing)\b", text), name
+
+
+class TestTheWordsAddedForTheColdRead:
+    """B10: a gloss a reader depends on is pinned, not only present."""
+
+    def test_fail_says_it_goes_quiet_once_accepted(self) -> None:
+        rows = {word: meaning for word, _l, meaning in word_key()}
+
+        assert rows["FAIL"] == "outside policy; once accepted, listed quietly"
+
+    def test_the_feed_alarm_is_in_the_key_as_do_this(self) -> None:
+        rows = {word: (levels, meaning) for word, levels, meaning in word_key()}
+
+        levels, meaning = rows["PRICING FEED DOWN"]
+        assert levels == (Level.DO,)
+        assert "last good close" in meaning
+        assert "rate" in meaning
