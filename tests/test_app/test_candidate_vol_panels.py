@@ -87,7 +87,7 @@ class TestComposer:
         book.vol_source = _Smile()
         sized = size_ladder(book, _ips(), _ladder())
 
-        text = _collect_text(ladder_composer._rung_table(sized))
+        text = _collect_text(ladder_composer._rung_table(sized, floor=False))
 
         assert "IV (basis)" in text
         assert "between listed strikes" in text
