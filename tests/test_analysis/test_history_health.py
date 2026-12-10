@@ -220,7 +220,7 @@ class TestLost:
         recorded = HistoryRecords(marks=None, events=None, decisions=None)
         assert _assess(store, today=OPENED, recorded=recorded).findings == ()
 
-    def test_trades_with_no_mark_are_lost_marks(
+    def test_trades_with_no_mark_have_their_own_word(
         self,
         store: HistoryStore,
     ) -> None:
@@ -228,8 +228,10 @@ class TestLost:
             [fill(FillKind.OPEN, "A", 2, 50.0, day=OPENED)],
         )
         health = _assess(store, today=OPENED)
-        assert HistoryCondition.LOST in _conditions(health)
+        assert HistoryCondition.NO_MARK in _conditions(health)
+        assert HistoryCondition.LOST not in _conditions(health)
         assert health.degraded
+        assert health.damaged
 
 
 class TestDuplicate:
@@ -454,6 +456,7 @@ def test_the_damaging_set_is_the_documented_one() -> None:
     assert {
         HistoryCondition.UNREADABLE,
         HistoryCondition.LOST,
+        HistoryCondition.NO_MARK,
         HistoryCondition.DUPLICATE,
     } == DAMAGING
     assert DAMAGING <= DEGRADING

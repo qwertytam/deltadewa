@@ -503,6 +503,7 @@ class TestTheCleanLine:
         "condition",
         [
             HistoryCondition.LOST,
+            HistoryCondition.NO_MARK,
             HistoryCondition.UNREADABLE,
             HistoryCondition.DUPLICATE,
         ],

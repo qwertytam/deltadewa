@@ -1352,7 +1352,7 @@ inside policy"; an accepted breach made that untrue, so it now says nothing
 is asked of you and that an accepted breach is still outside policy. `confirm_dividend_yield` and its button are gone.
 
 **Also here.** Two wording faults left from 9c.5: a verdict with an unread
-trigger says "not all measured", and convexity over its band says it asks no
+trigger says "not fully checked", and convexity over its band says it asks no
 roll. No verdict changed. `ips_config --check` names every missing key with no
 default when a file does not load.
 

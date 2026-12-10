@@ -927,7 +927,7 @@ class TestAWordSaysWhenPartOfItWasNotRead:
 
     @pytest.mark.parametrize(
         ("entry_spot", "word"),
-        [(5000.0, NO_WORD), (None, f"{NO_WORD}, not all measured")],
+        [(5000.0, NO_WORD), (None, f"{NO_WORD}, not fully checked")],
         ids=["every trigger read", "no entry spot"],
     )
     def test_the_printed_word(

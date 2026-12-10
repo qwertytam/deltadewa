@@ -21,6 +21,7 @@ cannot reach a screen without a level and a gloss.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.roll_status import RollStatusRecord
 
 __all__ = [
+    "FEED_DOWN_WORD",
     "LEGEND",
     "NOT_STATUS",
     "NO_WORD",
@@ -66,14 +68,23 @@ __all__ = [
     "level_of",
     "say",
     "word_key",
+    "words_in",
 ]
 
 #: What a surface prints when there is nothing to show. "Not measured" is
 #: different: it means the program tried and could not.
 NO_WORD: Final = "—"
 
+#: What a grade says when there is nothing to grade it with or against.
+NOT_GRADED: Final = "not graded"
+
 #: What a roll verdict carries when one of its triggers could not be read.
-PARTLY_UNMEASURED: Final = "not all measured"
+PARTLY_UNMEASURED: Final = "not fully checked"
+
+#: The one freshness alarm's word. A banner and a headline prefix, not a
+#: status of any table row, so the registry has no member for it; every
+#: surface that says it says this constant.
+FEED_DOWN_WORD: Final = "PRICING FEED DOWN"
 
 
 @dataclass(frozen=True)
@@ -135,7 +146,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
     # reads FAIL in every one of these.
     BreachState: {
         BreachState.BREACH: Word(
-            "out of policy",
+            "outside policy",
             _DO,
             "a compliance row is outside its band",
         ),
@@ -152,9 +163,9 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "next quarterly review",
         ),
         BreachState.ACTING: Word(
-            "as you decided",
+            "act, as you decided",
             _DO,
-            "outside its band, with the action and date you recorded",
+            "outside its band; you decided to act by the date you recorded",
         ),
         BreachState.ACT_OVERDUE: Word(
             "past your act-by date",
@@ -162,7 +173,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "still outside its band after the date you set to act",
         ),
         BreachState.AMENDING: Word(
-            "as you decided",
+            "amend, as you decided",
             _DO,
             "outside its band until the change you recorded is made in "
             "ips.yaml",
@@ -396,7 +407,12 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
     SpreadGrade: {
         SpreadGrade.OK: Word("OK", None, "spread inside the IPS line"),
         SpreadGrade.WIDE: Word("Over limit", None, "spread over the IPS line"),
-        SpreadGrade.UNGRADED: Word("", None, "no spread to check"),
+        SpreadGrade.UNGRADED: Word(
+            NOT_GRADED,
+            None,
+            "no spread to check, or no liquidity line in ips.yaml to grade it "
+            "against",
+        ),
     },
     OpenInterestGrade: {
         OpenInterestGrade.OK: Word(
@@ -405,7 +421,12 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         OpenInterestGrade.THIN: Word(
             "Thin", None, "open interest below the minimum"
         ),
-        OpenInterestGrade.UNGRADED: Word("", None, "no open interest to check"),
+        OpenInterestGrade.UNGRADED: Word(
+            NOT_GRADED,
+            None,
+            "no open interest to check, or no liquidity line in ips.yaml to "
+            "grade it against",
+        ),
     },
     HistoryCondition: {
         HistoryCondition.UNREADABLE: Word(
@@ -416,7 +437,14 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         HistoryCondition.LOST: Word(
             "LOST",
             _DO,
-            "a position-history file holds fewer records than it did",
+            "a position-history file holds fewer records than the last weekly "
+            "digest counted",
+        ),
+        HistoryCondition.NO_MARK: Word(
+            "NO MARK",
+            _DO,
+            "trades are recorded and the position history has no weekly mark "
+            "at all: its marks file is missing, or it was never started",
         ),
         HistoryCondition.LOSS_UNCHECKED: Word(
             "LOSS UNCHECKED",
@@ -494,6 +522,26 @@ NOT_STATUS: Final[dict[str, str]] = {
 }
 
 
+#: Terms printed beside the status words that are not members of any enum.
+_TERMS: Final[dict[str, str]] = {
+    "weekly mark": (
+        "the program's record of the book's value at the close of a week, "
+        "taken by Monday's digest; the realized cost is what was lost "
+        "between two of them"
+    ),
+    "(Nth week)": (
+        "beside an item: the Nth weekly digest running with it; where the "
+        "count may be short, the item says so"
+    ),
+}
+
+#: How a printed string shows each term in :data:`_TERMS`.
+_TERM_PATTERNS: Final[dict[str, re.Pattern[str]]] = {
+    "weekly mark": re.compile(r"\bweekly marks?\b", re.IGNORECASE),
+    "(Nth week)": re.compile(r"\(\d+(?:st|nd|rd|th) week\)"),
+}
+
+
 def say(member: StrEnum) -> str:
     """Return the word a surface prints for *member*.
 
@@ -562,9 +610,15 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
         "one of the leg's triggers could not be read, so what is said of the "
         "leg rests on the others": None,
     }
+    # The weekly record the digest takes, and the digest's run count: terms a
+    # page or the digest prints beside a word, with no member of their own.
+    for term, meaning in _TERMS.items():
+        spelt[term.casefold()] = term
+        levels[term.casefold()] = {None: None}
+        glosses[term.casefold()] = {meaning: None}
     # The one freshness alarm: a banner and a headline prefix, not a status
     # of any table row, so the registry has no member for it (B10).
-    alarm = "PRICING FEED DOWN"
+    alarm = FEED_DOWN_WORD
     spelt[alarm.casefold()] = alarm
     levels[alarm.casefold()] = {_DO: None}
     glosses[alarm.casefold()] = {
@@ -576,6 +630,30 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
         (spelt[key], tuple(levels[key]), "; or ".join(glosses[key]))
         for key in sorted(spelt)
     )
+
+
+def words_in(
+    text: str,
+) -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
+    """Return the :func:`word_key` rows for the words *text* prints.
+
+    A word counts when it appears in *text* as a whole word in the
+    registry's own spelling, so a glossary built from it explains what a
+    reader met and no more. A bare lower-case detail word (``within``,
+    ``below``) is skipped: it is ordinary prose as often as it is a status.
+    """
+    found = []
+    for row in word_key():
+        word, levels, _ = row
+        pattern = _TERM_PATTERNS.get(word)
+        if pattern is None:
+            plain = word.islower() and word.isalpha()
+            if plain and all(level is None for level in levels):
+                continue
+            pattern = re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])")
+        if pattern.search(text):
+            found.append(row)
+    return tuple(found)
 
 
 def legend_lines() -> tuple[str, ...]:

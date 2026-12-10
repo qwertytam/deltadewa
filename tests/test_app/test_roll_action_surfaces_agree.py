@@ -383,7 +383,7 @@ class TestARallyReviewAcrossTheConvexityGrid:
         assert digest.snapshot.worst_roll_action == label
         # A trigger that could not be read is said beside the word (9c.6),
         # in the digest, the status table and /monitor alike.
-        unread = ", not all measured" if convexity is None else ""
+        unread = ", not fully checked" if convexity is None else ""
         assert row.word == f"{label or NO_WORD}{unread}"
         assert row.word in table
         assert row.word in monitor_row

@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
+from deltadewa.analysis.breach_escalation import BreachStanding, BreachState
 from deltadewa.analysis.compliance import HedgeDirection, IpsComplianceRow
 from deltadewa.analysis.provenance import DividendReview, OverrideNote
 from deltadewa.analysis.queue_items import (
@@ -18,6 +19,8 @@ from deltadewa.analysis.queue_items import (
     Where,
 )
 from deltadewa.analysis.runs import breach_key
+from deltadewa.analysis.vocabulary import say
+from deltadewa.app.review_entry import BreachRow
 from deltadewa.portfolio.decisions import (
     BreachChoice,
     BreachDecision,
@@ -250,7 +253,7 @@ class TestActingAndAmending:
         )
 
         assert queue.headline() == (
-            "DO THIS: Act on Vega sufficiency, still outside its band, as you "
+            "DO THIS: Vega sufficiency still outside its band: act, as you "
             "decided by 1 Sep 2026"
         )
 
@@ -263,8 +266,39 @@ class TestActingAndAmending:
         )
 
         assert item.what.startswith("Decision needed")
-        assert "act on Vega sufficiency by" in item.why
+        assert f"{VEGA}: {say(BreachState.ACT_OVERDUE)}." in item.why
+        assert "to act by" in item.why
         assert not item.deferred
+
+    def test_the_review_line_says_the_registry_word_for_it(self) -> None:
+        past = _decision(BreachChoice.ACT, act_by=AS_OF - timedelta(days=1))
+        standing = BreachStanding(VEGA, BreachState.ACT_OVERDUE, past)
+
+        said = BreachRow(VEGA, "a reading", standing, _breach()).lapsed
+
+        assert said is not None
+        assert say(BreachState.ACT_OVERDUE).capitalize() in said
+        assert "has passed" in said
+
+    def test_acting_and_amending_read_as_two_different_words(self) -> None:
+        acting = _item(
+            _queue(
+                _breach(),
+                review_log=_reviewed(_decision(BreachChoice.ACT)),
+            ),
+            breach_key(VEGA),
+        )
+        amending = _item(
+            _queue(
+                _breach(),
+                review_log=_reviewed(_decision(BreachChoice.AMEND)),
+            ),
+            breach_key(VEGA),
+        )
+
+        assert say(BreachState.ACTING) in acting.what
+        assert say(BreachState.AMENDING) in amending.what
+        assert say(BreachState.ACTING) != say(BreachState.AMENDING)
 
     def test_amend_names_the_key_to_change(self) -> None:
         item = _item(

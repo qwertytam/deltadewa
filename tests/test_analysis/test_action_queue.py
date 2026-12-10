@@ -1218,6 +1218,10 @@ class TestThePositionHistory:
             (HistoryCondition.UNREADABLE, "Repair the position history"),
             (HistoryCondition.LOST, "Restore the position history"),
             (
+                HistoryCondition.NO_MARK,
+                "Restore the position history's marks",
+            ),
+            (
                 HistoryCondition.DUPLICATE,
                 "Remove a record held twice in the position history",
             ),
