@@ -16,13 +16,18 @@ from pathlib import Path
 import pytest
 
 import deltadewa
+from deltadewa.analysis.history_health import HistoryCondition
+from deltadewa.analysis.liquidity import OpenInterestGrade, SpreadGrade
 from deltadewa.analysis.queue_items import Level
 from deltadewa.analysis.vocabulary import (
     LEGEND,
+    NO_LIMIT,
     NO_WORD,
     NOT_STATUS,
     VOCABULARY,
     legend_lines,
+    level_of,
+    say,
     word_key,
 )
 from tests.feed_fixtures import FedProvider, make_provider, write_book
@@ -207,6 +212,29 @@ def test_no_surface_says_graded(tmp_path: Path, feed: str) -> None:
         ("word key", " ".join(meaning for _w, _l, meaning in word_key())),
     ):
         assert not re.search(r"(?i)\b(un)?grad(e|ed|es|ing)\b", text), name
+
+
+class TestOneWordPerState:
+    """B10 PR 4: two states of one enum never print as the same word."""
+
+    @pytest.mark.parametrize("enum", VOCABULARY, ids=lambda e: e.__name__)
+    def test_no_two_members_share_a_word(self, enum: type) -> None:
+        if enum is Level:
+            return
+        words = [word.text for word in VOCABULARY[enum].values()]
+        # A grade that prints nothing is the empty word; the dash is the
+        # roll plan's "nothing to do". Neither is a status word.
+        said = [text for text in words if text not in {"", NO_WORD}]
+
+        assert len(said) == len(set(said)), enum.__name__
+
+    def test_ungraded_says_something(self) -> None:
+        for enum in (SpreadGrade, OpenInterestGrade):
+            assert VOCABULARY[enum][enum.UNGRADED].text == NO_LIMIT
+
+    def test_a_history_with_trades_and_no_mark_is_not_a_lost_file(self) -> None:
+        assert say(HistoryCondition.NO_MARK) != say(HistoryCondition.LOST)
+        assert level_of(HistoryCondition.NO_MARK) is Level.DO
 
 
 class TestTheWordsAddedForTheColdRead:

@@ -44,12 +44,13 @@ from deltadewa.analysis.pricing_resolution import (
     old_quotes,
     sessions_behind,
 )
+from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
-    format_count,
     format_date,
     format_days,
     format_index,
     format_pct,
+    format_sessions,
 )
 
 if TYPE_CHECKING:
@@ -59,6 +60,7 @@ if TYPE_CHECKING:
     from deltadewa.portfolio.book_record import BookRecord, Override
 
 __all__ = [
+    "SERIES_WORDS",
     "STALE_OR_WORSE",
     "DividendReview",
     "OverrideNote",
@@ -255,14 +257,13 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
             return self.alarm.sentence
         sentence = f"Prices from the {format_date(self.priced_session)} close"
         if self.sessions_behind:
-            age = f"{format_count(self.sessions_behind, 'session')} behind"
+            age = format_sessions(self.sessions_behind, old=True)
             sentence += (
-                f" ({age} the newest released close)"
+                f" ({age})"
                 if self.lagging_rate is None
                 else (
                     f"; the rate, observed {format_date(self.lagging_rate)}, "
-                    f"is {age} the "
-                    "newest published rate"
+                    f"is {age}"
                 )
             )
         return sentence + "."
@@ -274,11 +275,22 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
             return None
         note = (
             "Market readings (VIX, term structure, SKEW) are "
-            f"{self.market_data_quality.value}"
+            f"{say(self.market_data_quality)}"
         )
         if self.oldest_series is not None:
-            note += f" (oldest series: {self.oldest_series})"
+            oldest = SERIES_WORDS.get(self.oldest_series, self.oldest_series)
+            note += f" (the oldest is the {oldest})"
         return note + "; they do not price the book."
+
+
+#: What a reader calls each market reading, by the key the environment
+#: stores it under.
+SERIES_WORDS: Final = {
+    "vix": "VIX",
+    "vix_term_structure": "VIX term structure",
+    "skew_index": "SKEW index",
+    "skew_percentile": "SKEW percentile",
+}
 
 
 def _unreviewed_days(as_of: date, pin: Override) -> int:

@@ -165,13 +165,13 @@ class TestCli:
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """#608: ``check`` calls this LOST, so ``status`` does too."""
+        """#608: ``check`` calls this NO MARK, so ``status`` does too."""
         assert state.history is not None
 
         assert _cli(tmp_path, "status") == 20
 
         out = capsys.readouterr().out
-        assert "LOST in marks.jsonl" in out
+        assert "NO MARK in marks.jsonl" in out
         assert "never started with history_cli init" in out
 
     def test_init_once(

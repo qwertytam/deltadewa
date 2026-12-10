@@ -129,7 +129,7 @@ _FIRST_AS_OF = _day(-35)
 
 #: The feed alarm a stale report carries: four sessions past the limit.
 _FEED_DOWN = FeedAlarm(priced=True, sessions=4, session=_day(-6))
-_FEED_DOWN_PREFIX = "PRICING FEED DOWN (4 sessions) — "
+_FEED_DOWN_PREFIX = "PRICING FEED DOWN (4 sessions old) — "
 
 
 def _make_decision(verdict: str = "MAINTAIN") -> DecisionSection:
@@ -1091,6 +1091,40 @@ class TestLinkifyUrls:
         result = _linkify_urls(text)
 
         assert result.count("<a href=") == 2
+
+
+class TestTheGlossaryIsTheWordsPrinted:
+    """B10 PR 4: the footer glosses the registry words the digest printed."""
+
+    def test_a_printed_word_is_glossed_in_the_registrys_words(self) -> None:
+        facts = _footer_facts(printed="Carry budget: PASS \u2192 FAIL")
+
+        assert any(f.startswith("FAIL: outside policy") for f in facts)
+        assert any(f.startswith("PASS: inside policy") for f in facts)
+
+    def test_a_longer_word_does_not_also_gloss_its_prefix(self) -> None:
+        facts = _footer_facts(printed="HOLD \u2192 ROLL NOW (a leg)")
+
+        assert any(f.startswith("ROLL NOW: ") for f in facts)
+        assert not any(f.startswith("ROLL: ") for f in facts)
+
+    def test_a_word_not_printed_is_not_glossed(self) -> None:
+        facts = _footer_facts(printed="nothing here")
+
+        assert not any(f.startswith(("FAIL: ", "ROLL NOW: ")) for f in facts)
+
+    def test_a_message_with_no_sections_glosses_nothing(self) -> None:
+        facts = _footer_facts(glossary=False, printed="FAIL PASS")
+
+        assert not any(f.startswith("FAIL: ") for f in facts)
+
+    def test_the_weekly_mark_and_the_run_count_are_glossed(self) -> None:
+        facts = _footer_facts(
+            printed="since the 5 Oct weekly mark; (3rd week) beside it",
+        )
+
+        assert any(f.startswith("weekly mark: ") for f in facts)
+        assert any(f.startswith("(Nth week): ") for f in facts)
 
 
 class TestGoldenMarkdown:

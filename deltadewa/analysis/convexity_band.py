@@ -85,7 +85,7 @@ NOT_MEASURED: Final[str] = "not measured"
 COULD_NOT_BE_MEASURED: Final[str] = "could not be measured"
 """The same fact as a clause in a sentence ("X could not be measured")."""
 
-UNMEASURED_NOT_BREACHING: Final[str] = "Unmeasured, not breaching."
+UNMEASURED_NOT_BREACHING: Final[str] = "Not measured, not breaching."
 """The closing sentence of any explanation of an UNMEASURED row (#433).
 
 ``build_vega_section``'s own rule, said the same way wherever a reader could

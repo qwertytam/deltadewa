@@ -42,6 +42,40 @@ deploying, run `python -m deltadewa.upgrade_to_5` on `config/ips.yaml`**
 
 ### Changed
 
+- **The vocabulary registry: a status word is printed once, through `say()`**
+  (decision 12 of the B10 close-out; #558). No verdict, grade or level moves;
+  the words do, and one `/health` value (below) with them. The queue's breach
+  words ("Decision needed", "outside policy", "accepted"), the Market data panel's origins, the header's and digest's
+  quality words, the efficiency verdict, PASS / FAIL / INCOMPLETE and the
+  digest's regime, term-shape and hedge-cost words now come from
+  `analysis/vocabulary.py`, and `tests/test_typed_words.py` fails a new typed
+  copy. What a reader will notice:
+  - **A breach past its act-by date says so**: "past your act-by date" on the
+    queue's decision note and the review form (it had never printed). The
+    "act" and "amend" states now read differently ("act, as you decided" and
+    "amend, as you decided"; both had read "as you decided").
+  - **`NO MARK`** is its own history condition (trades recorded and no weekly
+    mark at all); `LOST` keeps meaning a file with fewer records than the last
+    digest counted. Both degrade `/health` and queue a Do this item, as before;
+    RUNBOOK §12 says the remedy for each.
+  - **"no limit set"** beside a spread or open interest when `ips.yaml` has no
+    liquidity line (the cell was blank).
+  - **One word each:** "not measured" for a lot's label (was "not priced" in
+    the positions table and the Book panel); "N sessions old" for a price's age
+    (the header and the alarm said "behind"); "not fully checked" for a
+    reading that could not be read; "outside policy" (was "out of policy");
+    PASS and FAIL for the carry budget (was "within budget" and "over budget");
+    one phrase for a stale quote ("a quote 7 sessions old, past the limit of
+    5"); "old readings" for market data past its time; "Trading cost now" for
+    what acting costs (was "Costs"); "Not checked yet" for a record shorter than
+    a year (was "Not graded yet", a word the registry's own test forbids).
+  - **The digest's footer glossary** lists each status word that digest
+    printed, with the registry's gloss, so it cannot fall behind. RUNBOOK §12
+    glosses `/health`'s words.
+  - **`/health`'s `feed.chain` and `feed.rate`** say `PRICING FEED DOWN` where
+    nothing is cached (they said `UNAVAILABLE`); `market_data.series` keeps its
+    market-quality words.
+  - "oldest series: vix_term_structure" names the reading in words.
 - **The format pass: one route to "%", "pp" and "days", and the program's
   zone for every instant** (decision 11 of the B10 close-out; #558). Words and
   units only: no verdict, grade or figure moves. A move between two

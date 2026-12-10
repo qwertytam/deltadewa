@@ -371,7 +371,7 @@ class TestTheAge:
         assert alarm is not None
         assert alarm.sessions is not None
         assert alarm.headline == (
-            f"PRICING FEED DOWN ({alarm.sessions} sessions)"
+            f"PRICING FEED DOWN ({alarm.sessions} sessions old)"
         )
         assert alarm.stale_mark == f"on prices {alarm.sessions} sessions old"
 

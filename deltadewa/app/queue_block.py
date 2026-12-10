@@ -28,6 +28,7 @@ from deltadewa.analysis.queue_items import (
     Level,
     convexity_waits_on,
 )
+from deltadewa.analysis.vocabulary import PARTLY_UNMEASURED
 from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
 from deltadewa.app.section_nav import SectionSpec
@@ -326,7 +327,7 @@ def roll_answer(
         else ""
     )
     if unchecked:
-        unread = f" Not checked: {unchecked}."
+        unread = f" {PARTLY_UNMEASURED.capitalize()}: {unchecked}."
     acting = (
         " "
         + on_breach_sentence(

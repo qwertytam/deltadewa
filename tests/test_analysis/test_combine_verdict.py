@@ -413,17 +413,21 @@ class TestTheActChoiceLeadsWithItsCost:
     def test_a_trim_at_a_roll_costs_nothing_today(self) -> None:
         detail = self._act(REDUCE, DecisionVerdict.MAINTAIN)
 
-        assert detail.startswith("Costs nothing today. Trim at the next roll")
+        assert detail.startswith(
+            "Trading cost now: nothing today. Trim at the next roll"
+        )
 
     def test_an_add_costs_the_premium(self) -> None:
         detail = self._act(ADD, DecisionVerdict.MAINTAIN)
 
-        assert detail.startswith("Costs the premium of the protection added.")
+        assert detail.startswith(
+            "Trading cost now: the premium of the protection added."
+        )
 
     def test_selling_into_strength_costs_the_protection_sold(self) -> None:
         detail = self._act(REDUCE, DecisionVerdict.MONETIZE)
 
-        assert detail.startswith("Costs the protection you sell.")
+        assert detail.startswith("Trading cost now: the protection you sell.")
 
     def test_a_conflict_says_the_cost_depends_on_the_band(self) -> None:
         (item,) = _combine(
@@ -432,5 +436,5 @@ class TestTheActChoiceLeadsWithItsCost:
 
         assert item.key == CONFLICT_KEY
         assert item.choices[0].detail.startswith(
-            "What it costs depends on the band",
+            "Trading cost now: it depends on the band",
         )

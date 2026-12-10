@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from deltadewa.analysis.vocabulary import FEED_DOWN_WORD
 from deltadewa.app.factory import create_app
 from deltadewa.clock import program_now
 from deltadewa.marketdata import StaticProvider, write_cache_manifest
@@ -40,7 +41,7 @@ def _isolated_cache_dir(
     monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
 
 
-_UNAVAILABLE = {"quality": "UNAVAILABLE", "as_of": None, "fetched_at": None}
+_UNAVAILABLE = {"quality": FEED_DOWN_WORD, "as_of": None, "fetched_at": None}
 
 
 def _health(app) -> dict:
@@ -106,14 +107,14 @@ class TestFeedSeries:
 
         assert payload["market_data"]["feed"] == {
             "chain": {
-                "quality": "UNAVAILABLE",
+                "quality": FEED_DOWN_WORD,
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
                 "sessions_behind": None,
             },
             "rate": {
-                "quality": "UNAVAILABLE",
+                "quality": FEED_DOWN_WORD,
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
@@ -135,7 +136,7 @@ class TestFeedSeries:
         payload = _health(app)
 
         assert (
-            payload["market_data"]["feed"]["chain"]["quality"] == "UNAVAILABLE"
+            payload["market_data"]["feed"]["chain"]["quality"] == FEED_DOWN_WORD
         )
         assert payload["status"] == "ok"
         assert payload["freshness_reason"] is None
@@ -163,7 +164,7 @@ class TestFeedSeries:
 
         assert payload["market_data"]["feed"]["chain"]["quality"] == "ERROR"
         assert (
-            payload["market_data"]["feed"]["rate"]["quality"] == "UNAVAILABLE"
+            payload["market_data"]["feed"]["rate"]["quality"] == FEED_DOWN_WORD
         )
         assert "parser bug" in caplog.text
         assert payload["provenance_error"] is None
@@ -245,4 +246,4 @@ class TestFeedSeries:
         )
         assert state.resolution.resolved_at < later
         assert feed["chain"]["fetched_at"] is not None
-        assert feed["rate"]["quality"] == "UNAVAILABLE"
+        assert feed["rate"]["quality"] == FEED_DOWN_WORD

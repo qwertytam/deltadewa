@@ -36,6 +36,7 @@ import yaml
 from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.development.base_component import Component
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.crash_repricing import is_expiry_reached
 from deltadewa.app import trade_entry as te
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -169,7 +170,7 @@ def _position_row(
             ),
             html.Td(
                 format_strike(position.strike_price)
-                + ("" if priced else " (not priced)"),
+                + ("" if priced else f" ({NOT_MEASURED})"),
             ),
             html.Td(position.option_type.value),
             html.Td(position.exercise_style.value),

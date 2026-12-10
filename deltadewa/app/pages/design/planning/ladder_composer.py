@@ -367,6 +367,11 @@ def _status(note: str | None) -> Component | str:
 # ---------------------------------------------------------------------------
 
 
+def _standing_word(passes: bool) -> str:
+    """Say PASS or FAIL for a yes or no, as the badge beside it does."""
+    return say(ComplianceStanding.PASS if passes else ComplianceStanding.FAIL)
+
+
 def _badge(passes: bool | None) -> html.Span:
     """Build a PASS/FAIL badge in the compliance strip's own classes.
 
@@ -831,7 +836,7 @@ def _budget_children(sized: SizedLadder) -> list[Component]:
             "implied carry "
             f"{format_money(sized.implied_annual_carry, per=PER_YEAR)} "
             f"vs {format_money(basis.carry_budget)} budget "
-            f"({'within' if sized.within_budget else 'over'} budget, "
+            f"({_standing_word(sized.within_budget)}, "
             f"headroom {format_money(sized.carry_headroom, signed=True)}; "
             f"{afford}).",
             className="plain-language",

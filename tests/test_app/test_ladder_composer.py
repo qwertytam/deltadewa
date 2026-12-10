@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 from datetime import timedelta
 
 import pytest
@@ -334,6 +335,14 @@ class TestRender:
         # The two things a reader must not misread.
         assert composer._CONVEXITY_CAVEAT in text
         assert composer._DEPTH_FOOTNOTE in text
+
+    def test_the_carry_clause_says_pass_or_fail_with_headroom(self) -> None:
+        """The budget standing is the registry's word, not "within budget"."""
+        text = _text(self._render("20@1.5:35, 30@1.5:40, 40@1.5:25"))
+
+        assert re.search(r"\((PASS|FAIL), headroom ", text), text
+        assert "within budget" not in text
+        assert "over budget" not in text
 
     def test_only_the_ips_depth_is_graded(self) -> None:
         """Four depths are shown ungraded; the IPS depth carries one badge."""

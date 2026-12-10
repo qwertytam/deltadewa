@@ -276,8 +276,8 @@ curl http://<tailscale-ip>:8050/health
 
 **The first deploy that carries the 9b cache move (the `./cache` mount)**
 needs one extra step: the new cache folder starts empty, so `/health` reads
-`market_data` `UNAVAILABLE` (and `status` degraded) until the refresh job
-has run once. Run it by hand right after `up -d` (§11; `.env` must already
+`feed.chain` and `feed.rate` `PRICING FEED DOWN` (and `status` degraded) until
+the refresh job has run once. Run it by hand right after `up -d` (§11; `.env` must already
 carry the SMTP block, §10) instead of waiting for the scheduled run, then remove
 the old `exports/marketdata-cache` (§1). Later deploys need neither. Then
 `docker compose restart app`: the app reads the cache once, when it starts
@@ -2009,7 +2009,8 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   (9d.3), each with its `condition`, the `file`, a `detail` sentence and
   whether it `degrades` `status`. These degrade it: `UNREADABLE` (a file
   does not parse), `LOST` (a file holds fewer records than the last weekly
-  snapshot counted, or trades are recorded and there is no mark), `DUPLICATE`
+  snapshot counted), `NO MARK` (trades are recorded and there is no mark
+  file at all), `DUPLICATE`
   (one record twice), `UNEXPLAINED` (the history cannot explain a lot the
   book holds; run §5.1's `history_cli status` for which) and `MARK LATE`
   (the newest weekly mark is older than `history.mark_late_after_days`).
@@ -2027,6 +2028,9 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   - `UNREADABLE`, `LOST`, `DUPLICATE`: **restore the one file from the
     backup (§7; §7.1 step 5 shows taking a single file from an earlier
     commit)**. Do not edit it by hand, and do not run `init` again.
+  - `NO MARK`: trades are recorded but `marks.jsonl` is not there. If the
+    file was lost, restore it from the backup (§7) and do not run `init`. Only
+    if the history was never started does §5.1's `history_cli init` apply.
   - `UNEXPLAINED`: the history does not account for a lot the book holds.
     Run §5.1's `history_cli status` for which lot, then record the missing
     trade through `/design` (§6.1), or group or correct the lot there.
@@ -2079,6 +2083,26 @@ cached chain and rate and their `sessions_behind`) and `pricing`:
   the same way as `cache_dir_writable` above. `compose.yaml` hardcodes
   both services' `DELTADEWA_CACHE_DIR` identically today, so this is a
   detector for future drift, not a live failure mode as shipped.
+
+**What `/health`'s words mean.** Each is a word the pages and the digest
+also say; none is a new status.
+
+- **`status`**: `ok` (the boot wiring holds, the feed alarm is not raised and the
+  history has no degrading finding) or `degraded` (one of those is not true;
+  the sibling fields say which).
+- **A feed series' `quality`** (`feed.chain`, `feed.rate`, and each
+  `market_data.series` reading): `LIVE`, fetched over the network just now;
+  `CACHED`, fetched earlier and still inside `market_environment.
+  data_ttl_minutes`; `STALE`, fetched data kept past that time; `STATIC`,
+  made-up reference data, not a market reading; `UNAVAILABLE`, the provider
+  returned nothing (market readings only). For `feed.chain` and `feed.rate`
+  the word for nothing cached is `PRICING FEED DOWN`, the feed alarm's own
+  word, since a book with no chain or rate cannot be priced (the cache is read
+  on every request, while `status` follows the alarm graded on the prices the
+  app started with, so the two can differ until the next restart); `ERROR` means
+  reading the cache raised, and the log has the traceback. Only the feed
+  alarm moves `status`, never a market reading's quality.
+- **A history `condition`**: said above, one clause each.
 
 Also check the healthchecks.io (or equivalent) dashboard — all three
 checks should show green with a "last ping" time inside their schedule +

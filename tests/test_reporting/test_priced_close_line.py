@@ -80,7 +80,7 @@ class TestALateOrFailedRefresh:
 
         assert line == (
             "Priced on the Thursday 4 Feb 2027 close from the pricing feed. "
-            "It is 1 session behind the newest close the source had "
+            "It is 1 session old, behind the newest close the source had "
             "released: check the refresh log."
         )
 
@@ -89,7 +89,7 @@ class TestALateOrFailedRefresh:
             date(2027, 1, 12), _digest_run(date(2027, 1, 18)), _NEW_YORK
         )
 
-        assert "2 sessions behind" in line
+        assert "2 sessions old" in line
         assert "holiday" not in line
 
 

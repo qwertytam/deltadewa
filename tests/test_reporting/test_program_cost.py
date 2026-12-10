@@ -265,7 +265,7 @@ class TestTheGauge:
         lines = _lines(self._span(364))
 
         assert lines.budget is not None
-        assert "Not graded yet" in lines.budget
+        assert "Not checked yet" in lines.budget
         assert "364 days" in lines.budget
 
     def test_the_year_itself_is_graded(self) -> None:

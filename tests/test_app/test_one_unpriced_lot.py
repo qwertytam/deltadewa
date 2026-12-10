@@ -251,7 +251,7 @@ class TestThePanelsThatListLots:
         )
 
         assert lead in text
-        assert f"({_DAYS_LEFT} days to expiry): not priced." in text
+        assert f"({_DAYS_LEFT} days to expiry): not measured." in text
         assert "No positions in the book yet" not in text
         assert "Add a position" not in text
 

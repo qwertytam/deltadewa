@@ -151,10 +151,7 @@ class TestTheFreshnessLine:
         ledger = _ledger(now=datetime(2026, 11, 18, 12, tzinfo=_NEW_YORK))
 
         assert ledger.alarm is None
-        assert (
-            "(1 session behind the newest released close)"
-            in ledger.freshness_sentence
-        )
+        assert "(1 session old)" in ledger.freshness_sentence
 
     def test_a_lagging_rate_is_named_not_blamed_on_the_close(self) -> None:
         resolution = replace(_resolution(), rate_session=date(2026, 11, 12))
@@ -166,9 +163,7 @@ class TestTheFreshnessLine:
             f"Prices from the {format_date(_SESSION)} close; the rate, "
             "observed 12 Nov 2026, is ",
         )
-        assert ledger.freshness_sentence.endswith(
-            " behind the newest published rate."
-        )
+        assert ledger.freshness_sentence.endswith(" old.")
 
     def test_priced_with_no_chain_close_is_the_alarm(self) -> None:
         """An override spot and a cached rate price a book with no chain."""
@@ -346,3 +341,21 @@ class TestWhatEveryLotIsPricedOn:
 
         assert ledger.faults[0] == "Pricing fault: boom."
         assert "no surface" in ledger.faults[1]
+
+
+def test_the_oldest_market_reading_is_named_in_words_not_as_a_key() -> None:
+    env = replace(_environment(DataQuality.STALE), oldest_series="skew_index")
+    ledger = build_provenance_ledger(
+        env,
+        BookRecord(),
+        _REVIEW,
+        resolution=_resolution(),
+        now=_NOW,
+        as_of=_AS_OF,
+    )
+
+    note = ledger.market_readings_note
+
+    assert note is not None
+    assert "(the oldest is the SKEW index)" in note
+    assert "skew_index" not in note

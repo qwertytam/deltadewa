@@ -19,7 +19,10 @@ can mend now:
 - ``UNREADABLE``: a file does not parse;
 - ``LOST``: a file holds fewer records than the newest weekly snapshot
   counted, so records were deleted, truncated or restored from an older
-  copy; or trades are recorded and there is no mark at all;
+  copy;
+- ``NO_MARK``: trades are recorded and there is no mark at all, so the
+  marks file is missing or the history was never started (a different fault
+  from ``LOST``, with a different remedy);
 - ``DUPLICATE``: one id, or one mark date, recorded twice;
 - ``UNEXPLAINED``: the history cannot explain a lot the book holds
   (:func:`~deltadewa.analysis.realized_carry.reconcile_book`);
@@ -82,6 +85,7 @@ class HistoryCondition(StrEnum):
 
     UNREADABLE = "UNREADABLE"
     LOST = "LOST"
+    NO_MARK = "NO MARK"
     LOSS_UNCHECKED = "LOSS UNCHECKED"
     DUPLICATE = "DUPLICATE"
     UNEXPLAINED = "UNEXPLAINED"
@@ -97,6 +101,7 @@ DEGRADING: Final = frozenset(
     {
         HistoryCondition.UNREADABLE,
         HistoryCondition.LOST,
+        HistoryCondition.NO_MARK,
         HistoryCondition.DUPLICATE,
         HistoryCondition.UNEXPLAINED,
         HistoryCondition.MARK_LATE,
@@ -109,6 +114,7 @@ DAMAGING: Final = frozenset(
     {
         HistoryCondition.UNREADABLE,
         HistoryCondition.LOST,
+        HistoryCondition.NO_MARK,
         HistoryCondition.DUPLICATE,
     },
 )
@@ -298,7 +304,7 @@ def _grade_files(
         if history.recorded_fills:
             findings.append(
                 HistoryFinding(
-                    HistoryCondition.LOST,
+                    HistoryCondition.NO_MARK,
                     "trades are recorded but there is no weekly mark: "
                     "marks.jsonl is missing, or the history was never "
                     "started with history_cli init",

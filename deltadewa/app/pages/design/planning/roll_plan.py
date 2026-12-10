@@ -28,7 +28,7 @@ from deltadewa.analysis.roll_planner import (
 )
 from deltadewa.analysis.roll_status import RollVerdict, convexity_unchecked
 from deltadewa.analysis.roll_target import target_detail, target_line
-from deltadewa.analysis.vocabulary import NO_WORD, say
+from deltadewa.analysis.vocabulary import NO_WORD, PARTLY_UNMEASURED, say
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
@@ -361,7 +361,7 @@ def _plan_answer(
     ]
     unread = f" {lots_not_priced(unpriced)}: not checked." if unpriced else ""
     if unchecked:
-        unread = f" Not checked: {unchecked}."
+        unread = f" {PARTLY_UNMEASURED.capitalize()}: {unchecked}."
     if asks:
         return f"Yes: {', '.join(asks)}.{acting}{unread}"
     if deferred:

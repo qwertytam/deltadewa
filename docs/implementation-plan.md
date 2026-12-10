@@ -3331,7 +3331,7 @@ supplies the dividend-yield figure, and the partner test is retired from B10.
 
 ## Batch 9e — B10 Close out Decisions
 
-**Status: decided; PR 1 in progress.** It covers everything left before 9e.8,
+**Status: decided; PRs 1-3 merged, PR 4 in review.** It covers everything left before 9e.8,
 done now:
 
 - the B10 fixes;
@@ -3511,6 +3511,22 @@ contradictions in every state.
     - The digest glossary gains the verdict and market words it prints.
       `/health`'s status words are glossed in RUNBOOK §12, its reader.
     - `vocabulary-auditor` runs before and after.
+    - **As built (PR 4).** The registry's words are the only copies, and
+      `tests/test_typed_words.py` fails a new one (its table of exceptions says
+      why each stays). Where the plan said "a second word" the words are `NO
+      MARK` (trades recorded, no weekly mark; `HistoryCondition.NO_MARK`),
+      "act, as you decided" and "amend, as you decided", and "no limit set" for
+      `UNGRADED` ("graded" is a word `test_level_registry` forbids a reader
+      surface). `ACT_OVERDUE` prints as "past your act-by date" in the queue's
+      decision note and the review form's line. The digest glossary is
+      generated from the words that digest printed (`vocabulary.words_in`).
+      `/health`'s `feed.chain` and `feed.rate` say `PRICING FEED DOWN` where
+      nothing is cached. Deferred from #639 and done here: "Costs" (now
+      "Trading cost now"), the two stale-quote phrasings, "Not graded yet",
+      "weekly mark" glossed, "oldest series" in words. Accepted collisions and
+      the ones the auditor found beyond decision 12's list are in
+      `docs/part-x-coverage.md`, "The vocabulary registry". Not built: the
+      digest's hedge-efficiency line (#640), which decision 12 does not name.
 
 13. **The re-read, then the release.** The 9e.7 method runs on all four
     states, against the amended B10. If it is met, 9e.8 tags 5.0.0. If not,

@@ -146,7 +146,10 @@ class BreachRow:
                 f"{LAPSED_WORDS[self.standing.lapse]}."
             )
         act_by = format_date(decision.act_by)
-        return f"{said} The act-by date, {act_by}, has passed."
+        return (
+            f"{said} {say(BreachState.ACT_OVERDUE).capitalize()}: the "
+            f"act-by date, {act_by}, has passed."
+        )
 
 
 @dataclass(frozen=True)

@@ -546,7 +546,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
         assert row.passes is None
         assert row.actual == "—"
         assert row.action is not None
-        assert "Unmeasured, not breaching" in row.action
+        assert "Not measured, not breaching" in row.action
         assert row.metric in compliance.unmeasured_metrics
         assert row.metric not in compliance.failing_metrics
         assert compliance.all_pass is False
@@ -584,7 +584,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
         verdict = compliance_strip(compliance, stale_mark=None).children[0]
 
         assert verdict.children == (
-            "IPS compliance: INCOMPLETE \u2014 nothing is out of policy, "
+            "IPS compliance: INCOMPLETE \u2014 nothing is outside policy, "
             "but Crash convexity (-25% shock) could not be measured."
         )
         assert "compliance-verdict--incomplete" in verdict.className
@@ -675,7 +675,7 @@ class TestAnEmptyBookIsUnmeasuredOnVegaToo:
         assert vega.passes is None
         assert vega.actual == "\u2014"
         assert vega.action is not None
-        assert "Unmeasured, not breaching" in vega.action
+        assert "Not measured, not breaching" in vega.action
         assert compliance.failing_metrics == ()
         assert set(compliance.unmeasured_metrics) == {
             vega.metric,
@@ -918,7 +918,9 @@ class TestTheCandidateGridNamesWhatFails:
         cell = self._cell_for((reading + 1.0, reading + 10.0))
         broke = replace(cell, within_budget=False)
 
-        assert grid._budget_band_verdict(broke) == "over budget, below band"
+        assert (
+            grid._budget_band_verdict(broke) == "carry budget FAIL, below band"
+        )
 
     def test_the_figure_printed_is_the_referees_display(self) -> None:
         from deltadewa.app.pages.design.planning import ladder as grid

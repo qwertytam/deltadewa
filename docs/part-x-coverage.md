@@ -1556,3 +1556,49 @@ typed spot, rate or volatility**, or any fallback to one.
   at-the-money IV, or at VIX as a labelled proxy.
 
 The full rules are in `docs/market-data.md`, "Pricing inputs: the feed".
+
+## The vocabulary registry (9e, B10 close-out PR 4)
+
+`analysis/vocabulary.py` is the one place a status word, its level and its
+gloss live (9c.5). The close-out audit found it leaking, and PR 4 closed what
+decision 12 named. Words only: no verdict, grade or level moved.
+
+**Built.** Every status word a surface prints goes through `say()`; the typed
+copies are gone (the queue's breach words, the origin panel's words, the
+header's and digest's quality word, the efficiency verdict, PASS / FAIL /
+INCOMPLETE in the digest, the regime, term-shape and hedge-cost words).
+`tests/test_typed_words.py` fails a new one, and its table of exceptions says
+why each stays. `ACT_OVERDUE` is rendered where an act-by date has passed (the
+queue item's note and the review form's line); `UNGRADED` prints "no limit set" (a reader surface may not say "graded");
+`LOST` split from the new `NO MARK` (trades recorded, no weekly mark at all);
+`ACTING` and `AMENDING` read "act, as you decided" and "amend, as you
+decided"; `/health`'s chain and rate say the feed alarm's word where nothing is
+cached; "cached readings" is "old readings". One word each: "not measured",
+"N sessions old", "not fully checked", "outside policy", and FAIL (never "over
+budget"). The digest's footer glossary is generated from the registry, from the
+words that digest printed, so it cannot fall behind.
+
+**Accepted, with the reason.** Each pair is told apart by where it stands, and
+renaming one would move no reading.
+
+| Word | Where it differs | Why it stays |
+| --- | --- | --- |
+| "live book" | the book since the last mark (an `UNEXPLAINED` detail) against the `LIVE` quality word | one is a held position, the other a fetch; they never share a line |
+| Yes / Not yet / No | the queue's answer and a roll's answer | each answers its own panel's question; "No" is never the whole answer |
+| "Action" | the roll table's column, the override control, "Recommended action" | a column, a button and a prefix |
+| "checked" | the `CHECKED` roll action and "not fully checked" | the action says a check was asked for; the phrase says a reading was missing |
+
+**Left, not named in decision 12** (the auditor found them; none changes a
+reading): `stale` for market readings and for prices (each says which it is
+about); `Fetched` against `LIVE` (origin against quality); a trigger's `ROLL`
+and `REVIEW` printed in two roll-planner sentences against the roll actions;
+`EXPIRED` for a verdict and for a lot's origin; "cheap" in the cost panel's
+prose against `CHEAP`; the dash for nothing to show; "Nothing to do" against
+the level "Nothing needs you". The two spread words (`Over limit`, `Thin`)
+stay two glossed words, the digest subject stays upper case as an email
+subject, "N/A" (the stored worst-leg word for a book with no positions, and
+for one with no gradable leg) is one word for two states and is left, "Not
+checked yet" (a record shorter than a year) is not "not fully checked" (a
+reading that could not be read), `ERROR` on `/health` is glossed in RUNBOOK
+§12 only, and "in band", "within policy" and "all pass" remain three phrasings
+of PASS.

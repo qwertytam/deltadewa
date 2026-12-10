@@ -26,7 +26,7 @@ from deltadewa.analysis.breach_text import (
     breach_reading,
     hedge_phrase,
 )
-from deltadewa.analysis.compliance import HedgeDirection
+from deltadewa.analysis.compliance import ComplianceStanding, HedgeDirection
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     UNMEASURED_NOT_BREACHING,
@@ -62,6 +62,7 @@ from deltadewa.analysis.runs import (
     describe_weeks,
     roll_key,
 )
+from deltadewa.analysis.vocabulary import say
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
     format_count,
@@ -70,6 +71,7 @@ from deltadewa.formatters.values import (
     format_money,
     format_pct,
 )
+from deltadewa.portfolio.decisions import BreachChoice
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -196,6 +198,15 @@ _HISTORY_ASKS: Final[dict[HistoryCondition, tuple[str, str]]] = {
         (
             "Restore the file from the offsite backup (docs/RUNBOOK.md section "
             "7). Record no trade until it is back."
+        ),
+    ),
+    HistoryCondition.NO_MARK: (
+        "Restore the position history's marks",
+        (
+            "Restore marks.jsonl from the offsite backup (docs/RUNBOOK.md "
+            "section 7); only if the history was never started, run "
+            "python -m deltadewa.history_cli init (section 5.1). Record no "
+            "trade until it is back."
         ),
     ),
     HistoryCondition.DUPLICATE: (
@@ -693,7 +704,8 @@ def _ladder_notes(
         decided = format_date(standing.decision.decided_at)
         if standing.state is BreachState.ACT_OVERDUE:
             notes.append(
-                f"You decided on {decided} to act on {row.metric} by "
+                f"{row.metric}: {say(BreachState.ACT_OVERDUE)}. You decided "
+                f"on {decided} to act by "
                 f"{format_date(standing.decision.act_by)}, and it is still "
                 "outside its band",
             )
@@ -719,7 +731,7 @@ def _needs_decision(
 #: What a decision item says happens when nothing is chosen.
 NOTHING_CHOSEN: Final = (
     "If you choose nothing, the book does not change, and this stays under "
-    "Do this with its week count growing."
+    f"{say(Level.DO)} with its week count growing."
 )
 
 _RESTRUCTURE: Final = Choice(
@@ -740,14 +752,14 @@ def _act_cost(
     """
     if direction is None:
         return (
-            "What it costs depends on the band: adding costs premium, "
+            "Trading cost now: it depends on the band; adding costs premium, "
             "trimming at a roll costs nothing today"
         )
     if direction is HedgeDirection.ADD:
-        return "Costs the premium of the protection added"
+        return "Trading cost now: the premium of the protection added"
     if decision is not None and decision.verdict is DecisionVerdict.MONETIZE:
-        return "Costs the protection you sell"
-    return "Costs nothing today"
+        return "Trading cost now: the protection you sell"
+    return "Trading cost now: nothing today"
 
 
 def _act_choice(
@@ -777,7 +789,7 @@ def _amend_choice(rows: Sequence[IpsComplianceRow]) -> Choice:
     """Return the choice to change a band in the policy."""
     keys = ", ".join(row.band_key for row in rows if row.band_key is not None)
     return Choice(
-        "Amend a band",
+        f"{say(BreachChoice.AMEND)} a band",
         f"No cash. Change {keys or 'the band'} in ips.yaml with a written "
         "rationale; the breach stands until the new band is loaded and the "
         "app restarted.",
@@ -787,8 +799,10 @@ def _amend_choice(rows: Sequence[IpsComplianceRow]) -> Choice:
 def _accept_choice() -> Choice:
     """Return the choice to live with a breach until the next review."""
     return Choice(
-        "Accept until the next quarterly review",
-        "Nothing to pay now. The row still reads FAIL, marked accepted.",
+        f"{say(BreachChoice.ACCEPT)} until the next quarterly review",
+        "Nothing to pay now. The row still reads "
+        f"{say(ComplianceStanding.FAIL)}, marked "
+        f"{say(BreachState.ACCEPTED)}.",
     )
 
 
@@ -818,7 +832,7 @@ def _group_item(  # pylint: disable=too-many-arguments  # one keyword each, all 
     readings = _item_readings(rows, runs)
     phrase = hedge_phrase(readings)
     title = (
-        f"Decision needed: the hedge {phrase}"
+        f"{say(BreachState.DECISION_NEEDED)}: the hedge {phrase}"
         if needed
         else f"Add to the hedge: it {phrase}"
         if direction is HedgeDirection.ADD
@@ -853,7 +867,12 @@ def _group_item(  # pylint: disable=too-many-arguments  # one keyword each, all 
         readings=readings,
         choices=(
             (
-                _act_choice("Act", act, rows, _act_cost(direction, decision)),
+                _act_choice(
+                    say(BreachChoice.ACT),
+                    act,
+                    rows,
+                    _act_cost(direction, decision),
+                ),
                 _amend_choice(rows),
                 _accept_choice(),
             )
@@ -885,7 +904,10 @@ def _conflict_item(
     return ActionItem(
         key=CONFLICT_KEY,
         level=Level.DO,
-        what=f"Decision needed: the hedge {hedge_phrase(readings)}",
+        what=(
+            f"{say(BreachState.DECISION_NEEDED)}: the hedge "
+            f"{hedge_phrase(readings)}"
+        ),
         why=_breach_why(
             rows,
             runs,
@@ -954,7 +976,8 @@ def _held_item(
     if standing.state is BreachState.ACCEPTED:
         level = Level.NOTHING
         what = (
-            f"{row.metric} outside its band, accepted {decided}; review "
+            f"{row.metric} outside its band, {say(BreachState.ACCEPTED)} "
+            f"{decided}; review "
             "quarterly"
         )
         how = (
@@ -965,12 +988,12 @@ def _held_item(
         )
     elif standing.state is BreachState.ACTING:
         level, by = Level.DO, recorded.act_by
-        what = f"Act on {row.metric}, still outside its band, as you decided"
+        what = f"{row.metric} still outside its band: {say(BreachState.ACTING)}"
         how = _sized(_how(row.direction, decision, plan, next_roll), [row])
     else:
         level = Level.DO
         what = (
-            f"Amend the band for {row.metric}, still outside it, as you decided"
+            f"{row.metric} still outside its band: {say(BreachState.AMENDING)}"
         )
         how = (
             f"Change {row.band_key} in ips.yaml with a written rationale, "
@@ -1021,7 +1044,7 @@ def _no_direction_item(
     return ActionItem(
         key=key,
         level=Level.DO,
-        what=f"Fix {row.metric}: out of policy",
+        what=f"Fix {row.metric}: {say(BreachState.BREACH)}",
         why=" ".join(
             part
             for part in (

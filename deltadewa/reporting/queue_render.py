@@ -13,6 +13,7 @@ import logging
 from html import escape
 from typing import TYPE_CHECKING
 
+from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_line, needs_word
 from deltadewa.analysis.queue_items import ActionQueue, Level, Where
 from deltadewa.analysis.roll_planner import RollAction
@@ -48,16 +49,16 @@ _logger = logging.getLogger(__name__)
 _ASKING = (Level.DO, Level.LOOK)
 
 _NOTHING_SENTENCE = (
-    "Nothing needs you: every IPS band the program checks is met, and nothing "
-    "else is due."
+    f"{say(Level.NOTHING)}: every IPS band the program checks is met, and "
+    "nothing else is due."
 )
 #: Over the quiet lines, and in place of the sentence above when the only
 #: items are quiet ones: a breach is then standing, so "every band is met"
 #: would be untrue.
 QUIET_HEADING = "Accepted: nothing to do before the review"
 QUIET_SENTENCE = (
-    "Nothing needs you. What you have accepted is listed below; each is still "
-    "outside policy."
+    f"{say(Level.NOTHING)}. What you have accepted is listed below; each is "
+    f"still {say(BreachState.BREACH)}."
 )
 _UNAVAILABLE_SENTENCE = (
     "The action queue could not be built ({reason}), so this report cannot "

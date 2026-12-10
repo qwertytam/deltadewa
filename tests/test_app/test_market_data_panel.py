@@ -15,6 +15,7 @@ from dash import no_update
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.analysis.provenance import build_provenance_ledger
+from deltadewa.analysis.vocabulary import NO_LIMIT
 from deltadewa.app.factory import create_app
 from deltadewa.app.market_data import build_market_data
 from deltadewa.app.pages.design.planning import market_data as panel
@@ -183,7 +184,7 @@ class TestTheLotColumns:
 
         assert row["From"].startswith("Last good, ")
         assert "sessions old)" in row["From"]
-        assert row["Flags"] == "quote 8 sessions old (limit 3)"
+        assert row["Flags"] == "quote 8 sessions old, past the limit of 3"
 
 
 class TestAProcessNotRestarted:
@@ -247,11 +248,14 @@ class TestTheLiquidityGrades:
         assert row["Spread, of mid"].endswith(spread)
         assert open_interest in row["Open interest"]
 
-    def test_with_no_policy_nothing_is_graded(self, tmp_path: Path) -> None:
+    def test_with_no_policy_it_says_no_limit_is_set(
+        self,
+        tmp_path: Path,
+    ) -> None:
         row = _lot(_view(_state(tmp_path), None), STRIKES[0])
 
-        assert "(" not in row["Spread, of mid"]
-        assert "(" not in row["Open interest"]
+        assert row["Spread, of mid"].endswith(f"({NO_LIMIT})")
+        assert f"({NO_LIMIT})" in row["Open interest"]
 
     def test_what_the_feed_cannot_see_is_said(self, tmp_path: Path) -> None:
         text = collect_text(_view(_state(tmp_path)))

@@ -111,32 +111,37 @@ def origin_words(value: ResolvedValue, *, now: datetime) -> str:
     )
     match value.origin:
         case InputOrigin.FETCHED if not behind:
-            return f"Fetched, {format_date(value.session)} close"
+            fetched = say(InputOrigin.FETCHED)
+            return f"{fetched}, {format_date(value.session)} close"
         case InputOrigin.FETCHED | InputOrigin.LAST_GOOD:
             close = format_date(value.session)
             return (
-                f"Last good, {close} close "
+                f"{say(InputOrigin.LAST_GOOD)}, {close} close "
                 f"({format_sessions(behind or 0, old=True)})"
             )
         case InputOrigin.FILL:
-            return f"From your fill, {format_date(value.session)}"
+            fill = say(InputOrigin.FILL)
+            return f"{fill}, {format_date(value.session)}"
         case InputOrigin.OVERRIDE:
             return value.detail.capitalize()
         case InputOrigin.EXPIRED:
-            return "Expired: intrinsic value"
+            return f"{say(InputOrigin.EXPIRED)}: intrinsic value"
         case InputOrigin.UNMEASURED:
-            return NOT_MEASURED.capitalize()
+            return say(InputOrigin.UNMEASURED).capitalize()
 
 
 def rate_words(value: ResolvedValue, *, now: datetime) -> str:
     """Return where the rate came from, aged on the bond-market calendar."""
     if value.session is None:
-        return "Fetched"
+        return say(InputOrigin.FETCHED)
     behind = rate_sessions_behind(value.session, now=now)
-    if not behind:
-        return f"Fetched, observed {format_date(value.session)}"
     seen = format_date(value.session)
-    return f"Last good, observed {seen} ({format_sessions(behind, old=True)})"
+    if not behind:
+        return f"{say(InputOrigin.FETCHED)}, observed {seen}"
+    return (
+        f"{say(InputOrigin.LAST_GOOD)}, observed {seen} "
+        f"({format_sessions(behind, old=True)})"
+    )
 
 
 def _rate_class(rate: ResolvedValue | None, *, now: datetime) -> str:

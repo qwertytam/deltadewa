@@ -137,7 +137,7 @@ class TestEachSource:
         assert item.source is ItemSource.FEED
         assert "RUNBOOK" in item.how
         assert queue.headline().startswith(
-            "PRICING FEED DOWN (5 sessions) — "
+            "PRICING FEED DOWN (5 sessions old) — "
             "DO THIS: Restore the pricing feed",
         )
 
@@ -982,7 +982,7 @@ class TestTheHeadline:
         )
 
         head = queue.headline()
-        assert head.startswith("PRICING FEED DOWN (5 sessions) — DO THIS: ")
+        assert head.startswith("PRICING FEED DOWN (5 sessions old) — DO THIS: ")
         assert head.endswith("(+1 more)")
 
     def test_a_standing_roll_now_is_do_this_and_outranks_a_look(self) -> None:
@@ -1180,7 +1180,7 @@ class TestAQueueThatCouldNotBeBuilt:
         )
 
         assert outcome.headline().startswith(
-            "PRICING FEED DOWN (5 sessions) — "
+            "PRICING FEED DOWN (5 sessions old) — "
         )
 
 
@@ -1217,6 +1217,10 @@ class TestThePositionHistory:
         [
             (HistoryCondition.UNREADABLE, "Repair the position history"),
             (HistoryCondition.LOST, "Restore the position history"),
+            (
+                HistoryCondition.NO_MARK,
+                "Restore the position history's marks",
+            ),
             (
                 HistoryCondition.DUPLICATE,
                 "Remove a record held twice in the position history",

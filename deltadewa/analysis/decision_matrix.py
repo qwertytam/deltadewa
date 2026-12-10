@@ -53,11 +53,11 @@ _VERDICT_QUALITIES: Final[frozenset[DataQuality]] = frozenset(
 # attribute name. LIVE/CACHED are absent: they never withhold a verdict.
 _WITHHELD_QUALITY_MEANING: Final[dict[DataQuality, str]] = {
     # Not "the refresh failed": the deployed app is read-only, so STALE
-    # there means only that the cached readings are past their trust
+    # there means only that the old readings are past their trust
     # window (ips.yaml data_ttl_minutes) — the refresh job may simply not
     # have run yet, or may have failed; this layer cannot tell which.
     DataQuality.STALE: (
-        "these cached readings are older than the IPS trusts them for "
+        "these old readings are past what the IPS trusts them for "
         "(data_ttl_minutes) — the market-data refresh has not renewed them"
     ),
     DataQuality.STATIC: (
@@ -71,8 +71,8 @@ def _withheld_quality_note(quality: DataQuality, what: str) -> str:
     """Explain, in operator terms, why *what* was withheld for *quality*."""
     meaning = _WITHHELD_QUALITY_MEANING.get(quality, "it is not usable")
     return (
-        f"Market readings are {quality.value}: {meaning}. {what} needs live "
-        "or recently cached readings."
+        f"Market readings are {quality.value}: {meaning}. {what} needs "
+        "readings that are not old."
     )
 
 

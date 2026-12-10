@@ -36,6 +36,7 @@ from dash.exceptions import PreventUpdate
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.carry import CARRY_BASIS, NO_NOTIONAL, display_carry
+from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     ConvexityGrade,
@@ -459,7 +460,7 @@ def _efficiency_sentence(
             className="plain-language",
         )
 
-    verdict_word = efficiency.verdict.value.lower()
+    verdict_word = say(efficiency.verdict).lower()
     band = (
         f"{format_band_edge(efficiency.band_min_ratio)}-"
         f"{format_band_edge(efficiency.band_max_ratio)}\u00d7 band"
@@ -532,11 +533,12 @@ def _cost_panel(
         )
         verdict_class = "unmeasured"
     elif result.carry.earns:
-        verdict, verdict_class = "within budget: it spends nothing", "within"
+        verdict = f"{say(ComplianceStanding.PASS)}: it spends nothing"
+        verdict_class = "within"
     elif result.carry.within_budget:
-        verdict, verdict_class = "within budget", "within"
+        verdict, verdict_class = say(ComplianceStanding.PASS), "within"
     else:
-        verdict, verdict_class = "over budget", "over"
+        verdict, verdict_class = say(ComplianceStanding.FAIL), "over"
     return [
         html.Div(
             [
@@ -877,7 +879,7 @@ def _unpriced_position_row(leg: LegRecord) -> html.Tr:
             html.Td(format_date(leg.maturity_date)),
             html.Td("—"),
             html.Td(format_number(leg.quantity)),
-            html.Td("not priced"),
+            html.Td(NOT_MEASURED),
         ],
     )
 

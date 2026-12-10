@@ -234,7 +234,7 @@ def _forward_variance_row(market_env: MarketEnvironment) -> Component:
         )
 
     shape_text = (
-        f"The term-structure shape ({market_env.term_shape.value.lower()})"
+        f"The term-structure shape ({say(market_env.term_shape).lower()})"
         if market_env.term_shape is not None
         else "The term-structure shape"
     )
