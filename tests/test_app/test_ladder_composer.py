@@ -9,7 +9,10 @@ import pytest
 from dash.development.base_component import Component
 
 from deltadewa.analysis.convexity_band import ConvexityGrade, grade_convexity
-from deltadewa.analysis.hedge_efficiency import HedgeEfficiency
+from deltadewa.analysis.hedge_efficiency import (
+    EfficiencyVerdict,
+    HedgeEfficiency,
+)
 from deltadewa.analysis.ladder import (
     LadderSource,
     ProposedLadder,
@@ -668,3 +671,19 @@ def test_an_efficiency_with_no_ratio_says_why_it_is_missing() -> None:
     text = composer._efficiency_text(missing)  # the cell's wording
 
     assert "no carry, or a lot is not priced" in text
+
+
+def test_the_efficiency_multiple_is_shown_to_two_places() -> None:
+    """The ladder says the multiple as /monitor does, to two places."""
+    reading = HedgeEfficiency(
+        ratio=4.5,
+        crash_payoff=45_000.0,
+        annual_carry=10_000.0,
+        band_min_ratio=3.0,
+        band_max_ratio=6.0,
+        verdict=next(iter(EfficiencyVerdict)),
+    )
+
+    text = composer._efficiency_text(reading)
+
+    assert text.startswith("4.50")

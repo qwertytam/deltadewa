@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from deltadewa.reporting.program_report import _priced_close_line
 
 _NEW_YORK = ZoneInfo("America/New_York")
+_AUCKLAND = ZoneInfo("Pacific/Auckland")
 
 
 def _digest_run(day: date) -> datetime:
@@ -90,3 +91,21 @@ class TestALateOrFailedRefresh:
 
         assert "2 sessions behind" in line
         assert "holiday" not in line
+
+
+class TestTheProgramsOwnZone:
+    """The day a run is on is the program's day, not New York's."""
+
+    def test_the_same_instant_is_a_holiday_in_one_zone_and_not_another(
+        self,
+    ) -> None:
+        run = _digest_run(date(2027, 1, 18))
+        session = date(2027, 1, 14)
+
+        in_new_york = _priced_close_line(session, run, _NEW_YORK)
+        in_auckland = _priced_close_line(session, run, _AUCKLAND)
+
+        assert "is a market holiday" in in_new_york
+        assert in_auckland == (
+            "Priced on the Thursday 14 Jan 2027 close from the pricing feed."
+        )
