@@ -2863,6 +2863,133 @@ and 11 orphans. The format-auditor's and vocabulary-auditor's reports are in
 the session only, and the readers' reports too: they quote page text and so
 are not tracked here.
 
+### Cold read (B10 close-out, 2026-12-10)
+
+Run on `main` after close-out PR 4 (#643), so 9e.6 and the close-out's four
+PRs are all in. The harness (`tests/cold_read.py`) built the four states of the
+invented book. One `cold-reader` (Haiku) per state was given only that state's
+pages, `docs/quarterly-review.md` as the checklist and the eight questions:
+no source, no other docs. The readers' reports quote page text and so are
+kept in the session, not here.
+
+The eight checklist steps, by state:
+
+| Step | Healthy | Feed down | Override | After a time roll |
+| --- | --- | --- | --- | --- |
+| 1. The email's subject | answered | answered | answered | answered |
+| 2. The price line | answered | answered | answered | answered |
+| 3. "Does anything need doing?" | guessed | guessed | guessed | guessed |
+| 4. "Where the program stands" | answered | answered | answered | guessed |
+| 5. The roll plan | answered | answered | answered | answered |
+| 6. A decision's choices | answered | answered | answered | answered |
+| 7. The quarterly review | stuck | guessed | stuck | guessed |
+| 8. Confirm | answered | answered | answered | answered |
+
+| Checklist | Answered | Guessed | Stuck |
+| --- | --- | --- | --- |
+| Feed healthy | 6 | 1 | 1 |
+| Feed down | 6 | 2 | 0 |
+| Override | 6 | 1 | 1 |
+| After a time roll | 5 | 3 | 0 |
+| This read, four states (32 readings) | 23 | 7 | 2 |
+| 9e.7, four states (32 readings) | 24 | 4 | 4 |
+
+The eight questions, by state:
+
+| Question | Healthy | Feed down | Override | After a time roll |
+| --- | --- | --- | --- | --- |
+| Does anything need me? | answered | answered | answered | answered |
+| By when? | guessed | guessed | guessed | answered |
+| Inside policy; if not, which rule and for how long? | answered | answered | answered | guessed |
+| Is any number stale or typed? | guessed | answered | guessed | guessed |
+| The next roll, and when? | answered | answered | answered | guessed |
+| What did it cost? | answered | answered | guessed | guessed |
+| What must I confirm? | answered | answered | answered | answered |
+| What if the feed is down? | guessed | answered | answered | answered |
+
+| Eight questions | Answered | Guessed | Stuck |
+| --- | --- | --- | --- |
+| Feed healthy | 5 | 3 | 0 |
+| Feed down | 7 | 1 | 0 |
+| Override | 5 | 3 | 0 |
+| After a time roll | 4 | 4 | 0 |
+| This read, four states (32 readings) | 21 | 11 | 0 |
+| 9e.7, four states (32 readings) | 22 | 10 | 0 |
+
+**B10 is not met.** Two steps fail in every state: step 3 (guessed in all
+four) and step 7 (stuck or guessed in all four). A fifth step, 4, is guessed
+after a time roll. The bar was 32 of 32; it is 23. The read is no better than
+9e.7's, and the questions, which are not the bar, are no better either. **9e.8
+waits.**
+
+What failed, and where it comes from:
+
+1. **Step 3, the decision's date (all four states).** The decision item
+   prints no date of its own, and the checklist says an undated **Do this** is
+   for today. But its **Act** choice carries a "by" date, which a reader takes
+   for the decision's, or cannot reconcile with "today". 9e.7's fix 2 reached
+   the checklist and the form, not the item. Fix: the item says what it is
+   due, in its own words.
+2. **Step 7, the yield and the form (all four states).** (a) The harness's
+   `published-yield.txt` has no as-of day and does not name the S&P page, so
+   a reader cannot call it current. That is the harness's fault. (b) Two
+   readers could not fill the breach part of the form "from the pages": it
+   asks for a choice, a reason and a "Revisit if", which are the operator's
+   words. That is the brief's fault: the harness should supply the operator's
+   decisions, as it supplies the published yield. (c) After a roll, step 7.3
+   points at "the date on the roll's item" and the form at "the date above",
+   but no roll item exists in that state. That is the checklist's and the
+   form's fault.
+3. **Step 4, after a time roll.** A vega row reads "new this week" and sits in
+   the breach form, while the Monday email's compliance rows read it PASS and
+   the checklist says a breach only just begun is not in the form yet.
+4. **Contradictions between surfaces**, by class (the states they were
+   found in):
+   - `/health`'s cache-manifest age against the page's "prices read" time
+     (all four). **The harness:** its pin returns noon in whatever zone a
+     caller asks for, so two stamps from one pinned moment differ by the
+     zone's offset. Not a product fault.
+   - **Fetched** on the pages, **CACHED** on `/health` and in the digest, for
+     the same readings (healthy, override, after a roll); and **STALE** on
+     `/health` where the pages say **Last good** (feed down).
+   - **ACCEPTED: nothing to do before the review** on a confirmed breach,
+     against the legend's level for **accepted**, **Nothing needs you**
+     (override, after a roll).
+   - The digest's compliance rows include a net-loss row that no page shows
+     (healthy, feed down, after a roll).
+   - A decision "holds until" one date and is to be acted on "by" another
+     (healthy, override).
+   - The digest's theta carry starts a week before the history the pages say
+     begins (healthy, override).
+   - A roll's cost is printed for two sizes ("as held" and "covering count")
+     and no page says which is the trade (healthy, feed down, override).
+     9e.7's fix 4 named the count; it did not say which to use.
+   - "Leave it, not renewed" "does not cancel it" in the checklist and
+     "lapses on its date" on the form (healthy, after a roll).
+   - Old quotes counted two ways: `/health` counts no lot on an old quote,
+     while each leg on `/design` says its quote is past the limit (feed down;
+     9e.7's item 15, still there).
+   - The digest's figures and the pages' differ with no valuation day beside
+     each (feed down, healthy).
+   - After a roll only: the digest's replacement strike against Book changes;
+     "Hedge cost: FAIR" beside a decision that says the hedge costs more than
+     the budget allows; "with any trades recorded" against trades marked
+     after the last mark.
+   - The checklist says the cost line reads **Not yet measurable**; the page
+     says **Not checked yet** (close-out PR 4 reworded the page; the
+     checklist was not updated).
+5. **Words with no gloss on `/monitor` and `/design`** (every state): IPS (the
+   digest glosses it, the pages do not), theta, vega, gamma, convexity, IV,
+   chain, OTM, DTE, "runway", "high-gamma window", "a closed day", "tasks" as a
+   count word.
+
+The fixes, in order of how many states each clears: the decision item's own
+date (1), the harness's published yield, operator decisions and clock pin
+(2a, 2b, 4), the checklist and form for a state with no roll item (2c), the
+checklist's cost wording (4), the vega row (3), and one word per reading for
+Fetched / CACHED / STALE and for **accepted** (4). Each is filed or noted in
+the issues raised from this read; none is made here.
+
 ### Partner test
 
 **Retired from B10 (2026-12-09), by the operator's decision.** It was never
@@ -3331,7 +3458,7 @@ supplies the dividend-yield figure, and the partner test is retired from B10.
 
 ## Batch 9e — B10 Close out Decisions
 
-**Status: decided; PRs 1-3 merged, PR 4 in review.** It covers everything left before 9e.8,
+**Status: decided; PRs 1-4 merged; the re-read (2026-12-10) did not meet B10.** It covers everything left before 9e.8,
 done now:
 
 - the B10 fixes;
