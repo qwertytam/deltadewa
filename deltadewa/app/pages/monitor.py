@@ -35,7 +35,7 @@ from dash.exceptions import PreventUpdate
 
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.carry import NO_NOTIONAL, display_carry
+from deltadewa.analysis.carry import CARRY_BASIS, NO_NOTIONAL, display_carry
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     ConvexityGrade,
@@ -114,6 +114,7 @@ from deltadewa.app.unpriced import (
 )
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.formatters.values import (
+    PER_YEAR,
     format_band_edge,
     format_carry_cost,
     format_count,
@@ -566,7 +567,7 @@ def _cost_panel(
                     className="big-number",
                 ),
                 html.Span(
-                    f" of notional a year vs a budget of "
+                    f" of {CARRY_BASIS} vs a budget of "
                     f"{format_pct(budget_pct, of='notional', places=2)} "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
@@ -594,9 +595,9 @@ def _cost_panel(
             ],
         ),
         html.P(
-            f"This "
-            f"{format_money(abs(result.carry.theta_annual), compact=True)} "
-            f"a year {'net theta gain' if result.carry.earns else 'carry cost'}"
+            "This "
+            f"{_theta_a_year(result)} "
+            f"{'net theta gain' if result.carry.earns else 'carry cost'}"
             " doesn't change with the quantity dial — "
             "only the percentage of book (and the budget verdict) does, "
             "since a smaller book turns the same dollars into a "
@@ -624,6 +625,15 @@ def _carry_figure(result: ScenarioResult, budget_pct: float) -> str:
         carry.carry_pct_of_notional,
         budget_pct,
         of=None,
+    )
+
+
+def _theta_a_year(result: ScenarioResult) -> str:
+    """Say the net theta, unsigned, as a dollar figure a year."""
+    return format_money(
+        abs(result.carry.theta_annual),
+        per=PER_YEAR,
+        compact=True,
     )
 
 

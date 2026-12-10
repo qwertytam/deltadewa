@@ -16,6 +16,7 @@ from html import escape
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.carry import (
+    CARRY_BASIS,
     NO_NOTIONAL,
     carry_split,
     carry_trim,
@@ -2001,7 +2002,7 @@ def _carry_notes(cost: CostSection) -> list[str]:
     if cost.earned_pct_of_notional > 0:
         earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
         notes.append(
-            f"The book earns {earned} of notional a year; nothing is spent "
+            f"The book earns {earned} of {CARRY_BASIS}; nothing is spent "
             "against the budget."
         )
     return notes

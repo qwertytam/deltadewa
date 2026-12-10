@@ -329,7 +329,7 @@ def _book_rows(
                     if rate is None or rate.value is None
                     else (
                         f"{format_pct(rate.value * 100, of=None, places=2)} "
-                        "a year, continuous"
+                        f"{PER_YEAR}, continuous"
                     ),
                 ),
                 html.Td(
