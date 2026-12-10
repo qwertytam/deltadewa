@@ -35,7 +35,7 @@ from tests.feed_fixtures import (
     write_book,
 )
 
-from .conftest import open_sections
+from .conftest import open_sections, wait_until_usable
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -106,6 +106,7 @@ def failures(page: Page) -> list[str]:
 def _open(page: Page, url: str) -> None:
     page.goto(url, timeout=_LOAD_MS)
     page.wait_for_selector("#market-data-apply", state="attached")
+    wait_until_usable(page)
     # Survives a redraw in place, and is gone after a page load.
     page.evaluate("window.sameDocument = true")
 

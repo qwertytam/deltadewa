@@ -25,8 +25,6 @@ if TYPE_CHECKING:
     from playwright.sync_api import Page
 
 _LOAD_MS = 30_000
-#: Long enough for the panels above a target to finish filling in.
-_SETTLE_MS = 3_000
 
 
 def _top_of(page: Page, anchor: str) -> float:
@@ -50,7 +48,18 @@ def _header_bottom(page: Page) -> float:
 def _assert_in_view_near_the_top(page: Page, anchor: str) -> None:
     page.wait_for_selector(f"#{anchor}", state="attached", timeout=_LOAD_MS)
     page.wait_for_load_state("networkidle", timeout=_LOAD_MS)
-    page.wait_for_timeout(_SETTLE_MS)
+    # The landing is a smooth scroll that ends when the target is in view and
+    # clear of the sticky header: wait for that, not for a fixed time.
+    page.wait_for_function(
+        """id => {
+            const top = document.getElementById(id).getBoundingClientRect().top;
+            const bar = document.querySelector('.chrome-shell')
+                .getBoundingClientRect().bottom;
+            return top >= bar - 1 && top <= window.innerHeight / 2;
+        }""",
+        arg=anchor,
+        timeout=_LOAD_MS,
+    )
     height = page.viewport_size["height"]
     top = _top_of(page, anchor)
     assert -5 <= top <= height / 2, f"#{anchor} is at {top}px"
@@ -106,7 +115,18 @@ def test_the_reader_is_not_pulled_back_after_scrolling_away(
     _assert_in_view_near_the_top(page, "section-compliance")
 
     page.mouse.wheel(0, -20_000)
-    page.wait_for_timeout(1_500)
+    page.wait_for_function("window.scrollY === 0", timeout=_LOAD_MS)
+    page.wait_for_load_state("networkidle", timeout=_LOAD_MS)
+    # Nothing may pull the page back once the callbacks have settled: let a
+    # run of frames go by, which is what a late scroll would need.
+    page.evaluate(
+        """() => new Promise(resolve => {
+            let frames = 0;
+            const tick = () => (++frames < 30 ? requestAnimationFrame(tick)
+                : resolve());
+            requestAnimationFrame(tick);
+        })""",
+    )
 
     assert page.evaluate("window.scrollY") == 0
 
