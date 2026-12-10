@@ -61,12 +61,15 @@ __all__ = [
     "NOT_STATUS",
     "NO_WORD",
     "PARTLY_UNMEASURED",
+    "TERMS",
     "VOCABULARY",
+    "Term",
     "Word",
     "leg_word",
     "legend_lines",
     "level_of",
     "say",
+    "terms_in",
     "word_key",
     "words_in",
 ]
@@ -545,6 +548,167 @@ def say(member: StrEnum) -> str:
 
     """
     return VOCABULARY[type(member)][member].text
+
+
+@dataclass(frozen=True)
+class Term:
+    """A word of jargon a reader may not know, and what it means here.
+
+    Not a status: it has no level and no member. The page key and the
+    digest's footer print the same gloss (#649).
+
+    Attributes:
+        word: The term as the key lists it.
+        gloss: What it means, in one sentence.
+        pattern: How a printed string shows it, for the digest to explain
+            only what it printed.
+
+    """
+
+    word: str
+    gloss: str
+    pattern: re.Pattern[str]
+
+
+def _term(word: str, gloss: str, regex: str | None = None) -> Term:
+    return Term(
+        word,
+        gloss,
+        re.compile(
+            regex if regex is not None else rf"\b{re.escape(word)}\b",
+            re.IGNORECASE,
+        ),
+    )
+
+
+#: The jargon the pages and the digest print, glossed once. The first four are
+#: the digest's long-standing glossary; the rest were met unexplained (#649).
+TERMS: Final[tuple[Term, ...]] = (
+    _term(
+        "Theta",
+        "the ongoing daily cost of holding this hedge in a normal market, "
+        "like an insurance premium",
+    ),
+    _term(
+        "Convexity",
+        "how much value the hedge itself gains if a crash happens, the "
+        "reason it is held",
+    ),
+    _term(
+        "Days and sessions",
+        "a day is a calendar day; a session is a trading day, the unit a "
+        "price's age is counted in",
+        r"\b(?:days?|sessions?)\b",
+    ),
+    _term(
+        "IPS",
+        "Investment Policy Statement, this program's own written rules "
+        f"behind every {say(ComplianceStanding.PASS)}/"
+        f"{say(ComplianceStanding.FAIL)}",
+        r"\bIPS\b",
+    ),
+    _term(
+        "Vega",
+        "how much a lot's value changes for each point of change in implied "
+        "volatility",
+    ),
+    _term(
+        "Gamma",
+        "how fast a lot's delta changes as the index moves; it is largest "
+        "for a put near the index close to expiry",
+    ),
+    _term(
+        "Delta",
+        "how much a lot's value moves for a move in the index; a long put's "
+        "is negative",
+    ),
+    _term(
+        "Net delta",
+        "the delta of the whole book, every long and short lot added together",
+    ),
+    _term(
+        "Delta-ratio target",
+        "the share of the portfolio's equity delta the policy says the "
+        "hedge should offset",
+        r"\bdelta[- ]ratio\b",
+    ),
+    _term(
+        "Notional",
+        "the value of what the book protects: the base a percentage is a "
+        "share of",
+    ),
+    _term(
+        "IV",
+        "implied volatility: the volatility an option's price implies, "
+        "solved from its quote",
+        r"\bIV\b",
+    ),
+    _term(
+        "Chain",
+        "the list of every option contract quoted on one day, with its "
+        "bid, ask and open interest",
+    ),
+    _term(
+        "Mid",
+        "halfway between a quote's bid and ask",
+    ),
+    _term(
+        "OTM",
+        "out of the money: a put whose strike is below the index (a call, "
+        "above it)",
+        r"\bOTM\b",
+    ),
+    _term(
+        "DTE",
+        "days to expiry",
+        r"\bDTE\b",
+    ),
+    _term(
+        "Runway",
+        "the days left before the longest put reaches the high-gamma "
+        "window, where its convexity decays quickly",
+    ),
+    _term(
+        "High-gamma window",
+        "the last stretch before expiry, where a put's value turns "
+        "sharply with the index and its convexity fades",
+        r"\bhigh-gamma\b",
+    ),
+    _term(
+        "Roll window",
+        "the span before expiry in which the policy asks a leg to be "
+        "rolled; it opens on the date shown",
+        r"\broll windows?\b",
+    ),
+    _term(
+        "A closed day",
+        "a day the market is shut, a weekend or a holiday; a roll window "
+        "that opens on one is dated on the day it opens",
+        r"\bclosed day\b",
+    ),
+    _term(
+        "Task",
+        "something to do that needs no judgment, such as recording a "
+        "settlement; a decision is the other kind of item",
+        r"\btasks?\b",
+    ),
+    _term(
+        "As held",
+        "with the contract count the book holds now, before any resize",
+        r"\bas held\b",
+    ),
+    _term(
+        "Covering count",
+        "the contract count that covers the crash offset with the other "
+        "lots as held",
+        r"\bcovering count\b",
+    ),
+)
+
+
+def terms_in(text: str) -> tuple[Term, ...]:
+    """Return the :data:`TERMS` that *text* prints, in the table's order."""
+    return tuple(term for term in TERMS if term.pattern.search(text))
 
 
 def leg_word(record: RollStatusRecord, action: str | None) -> str:

@@ -100,7 +100,6 @@ from deltadewa.analysis import (
     evaluate_roll_status,
     verdict_reason,
 )
-from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.drawdown import grade_crash_loss
 from deltadewa.analysis.hedge_triggers import (
@@ -135,6 +134,7 @@ from deltadewa.analysis.vocabulary import (
     leg_word,
     legend_lines,
     say,
+    terms_in,
     words_in,
 )
 from deltadewa.clock import (
@@ -202,6 +202,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.analysis.roll_target import RollTarget
+    from deltadewa.analysis.vocabulary import Term
     from deltadewa.history_store import HistoryRecords
     from deltadewa.ips_config import IpsConfig, IpsTriggers
     from deltadewa.reporting.headline_numbers import HeadlineNumber
@@ -251,43 +252,16 @@ _MONITOR_PORT: Final[int] = 8050
 _CONTINUITY_ANNEX_URL: Final[str] = (
     "https://qwertytam.github.io/deltadewa-handbook/part-7/continuity-planning/"
 )
-# Two or three terms, tied to the sections that render on every digest —
-# Cost (theta), Protection (convexity), IPS Compliance (IPS itself) — so
-# a definition is never printed for a term this week's reader can't
-# actually find above it. See docs/continuity-annex.md for what the
-# whole program (not just these three words) can be trusted for.
-_GLOSSARY: Final[tuple[tuple[str, str], ...]] = (
-    (
-        "Theta",
-        (
-            "the ongoing daily cost of holding this hedge in a normal "
-            "market — like an insurance premium (§1 Cost, above)."
-        ),
-    ),
-    (
-        "Convexity",
-        (
-            "how much value the hedge itself gains if a crash happens "
-            "— the reason it's held (§2 Protection, above)."
-        ),
-    ),
-    (
-        "Days and sessions",
-        (
-            "a day is a calendar day; a session is a trading day, the "
-            "unit a price's age is counted in."
-        ),
-    ),
-    (
-        "IPS",
-        (
-            "Investment Policy Statement — this program's own written "
-            "rules behind every "
-            f"{say(ComplianceStanding.PASS)}/{say(ComplianceStanding.FAIL)} "
-            "above (§6 IPS Compliance)."
-        ),
-    ),
-)
+# The jargon is glossed once, in deltadewa.analysis.vocabulary.TERMS, which
+# the pages' word key prints too. The digest explains a term when it printed
+# it, and points the first few at the section that carries the figure, which
+# a full digest always renders (see docs/continuity-annex.md for what the
+# whole program can be trusted for).
+_SECTION_POINTERS: Final[dict[str, str]] = {
+    "Theta": "§1 Cost, above",
+    "Convexity": "§2 Protection, above",
+    "IPS": "§6 IPS Compliance",
+}
 
 
 @dataclass(frozen=True)
@@ -741,6 +715,13 @@ def _monitor_url() -> str | None:
     return f"http://{bind_addr}:{_MONITOR_PORT}/monitor"
 
 
+def _term_fact(term: Term) -> str:
+    """Say a glossary line: the term, its gloss and, where it has one, where."""
+    pointer = _SECTION_POINTERS.get(term.word)
+    where = "" if pointer is None else f" ({pointer})"
+    return f"{term.word}: {term.gloss}{where}."
+
+
 def _footer_facts(
     *,
     glossary: bool = True,
@@ -752,11 +733,11 @@ def _footer_facts(
     Everything here is either always true (the version, the dashboard) or,
     with *glossary*, explains a term by pointing at a section (Cost,
     Protection, IPS Compliance) that a full digest renders — see
-    :data:`_GLOSSARY`. A message with no sections (the unpriced notice,
-    the build-failure alert) passes ``glossary=False``, so it never points
-    a reader at something that is not there. A tuple, not a hardcoded
-    string, so a further fact can be added without restructuring this
-    function or its callers.
+    :data:`~deltadewa.analysis.vocabulary.TERMS`. A message with no sections
+    (the unpriced notice, the build-failure alert) passes ``glossary=False``,
+    so it never points a reader at something that is not there. A tuple,
+    not a hardcoded string, so a further fact can be added without
+    restructuring this function or its callers.
 
     With *legend*, the three levels the queue ranks by are explained, in the
     words the pages use (9c.5); a message with no queue passes ``False``.
@@ -787,7 +768,7 @@ def _footer_facts(
     if legend:
         facts.extend(legend_lines())
     if glossary:
-        facts.extend(f"{term}: {definition}" for term, definition in _GLOSSARY)
+        facts.extend(_term_fact(term) for term in terms_in(printed))
         facts.extend(
             f"{word}: {meaning}" for word, _levels, meaning in words_in(printed)
         )

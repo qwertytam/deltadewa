@@ -1080,12 +1080,12 @@ class TestFooterFacts:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Exactly the terms tied to sections that render on every
-        digest (Cost, Protection, IPS Compliance) — see _GLOSSARY.
+        """The terms tied to sections that render on every digest (Cost,
+        Protection, IPS Compliance), glossed when the digest prints them.
         """
         monkeypatch.delenv("BIND_ADDR", raising=False)
 
-        facts = _footer_facts()
+        facts = _footer_facts(printed="theta, convexity and the IPS")
 
         assert any(f.startswith("Theta:") for f in facts)
         assert any(f.startswith("Convexity:") for f in facts)

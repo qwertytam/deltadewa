@@ -162,10 +162,13 @@ No digest for two weeks usually means the system itself is down, not a quiet mar
 Do this — something needs a decision or an action, by its date where one is shown.
 Worth a look — something changed or is coming due; it can wait.
 Nothing needs you — nothing is asked of you. A breach you accepted is still listed, and is still outside policy.
-Theta: the ongoing daily cost of holding this hedge in a normal market — like an insurance premium (§1 Cost, above).
-Convexity: how much value the hedge itself gains if a crash happens — the reason it's held (§2 Protection, above).
+Theta: the ongoing daily cost of holding this hedge in a normal market, like an insurance premium (§1 Cost, above).
+Convexity: how much value the hedge itself gains if a crash happens, the reason it is held (§2 Protection, above).
 Days and sessions: a day is a calendar day; a session is a trading day, the unit a price's age is counted in.
-IPS: Investment Policy Statement — this program's own written rules behind every PASS/FAIL above (§6 IPS Compliance).
+IPS: Investment Policy Statement, this program's own written rules behind every PASS/FAIL (§6 IPS Compliance).
+Vega: how much a lot's value changes for each point of change in implied volatility.
+Notional: the value of what the book protects: the base a percentage is a share of.
+Roll window: the span before expiry in which the policy asks a leg to be rolled; it opens on the date shown.
 CACHED: fetched earlier, still in its time
 EXPIRED: past maturity: record its settlement; or priced at intrinsic value until settled
 FAIL: outside policy; once accepted, listed quietly
