@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+# Every job here checks out the code and reads it; none writes to the
+# repository, an issue or a pull request, so the token needs read access to
+# the contents and nothing else (code scanning alerts 1 and 5).
+permissions:
+  contents: read
+
 jobs:
   gate:
     name: Gate
