@@ -560,24 +560,21 @@ class Term:
     Attributes:
         word: The term as the key lists it.
         gloss: What it means, in one sentence.
-        pattern: How a printed string shows it, for the digest to explain
-            only what it printed.
+        regex: How a printed string shows it (matched without regard to
+            case), for the digest to explain only what it printed.
 
     """
 
     word: str
     gloss: str
-    pattern: re.Pattern[str]
+    regex: str
 
 
 def _term(word: str, gloss: str, regex: str | None = None) -> Term:
     return Term(
         word,
         gloss,
-        re.compile(
-            regex if regex is not None else rf"\b{re.escape(word)}\b",
-            re.IGNORECASE,
-        ),
+        regex if regex is not None else rf"\b{re.escape(word)}\b",
     )
 
 
@@ -683,7 +680,8 @@ TERMS: Final[tuple[Term, ...]] = (
     _term(
         "A closed day",
         "a day the market is shut, a weekend or a holiday; a roll window "
-        "that opens on one is dated on the day it opens",
+        "that opens on one is to be rolled by the last trading day before "
+        "it",
         r"\bclosed day\b",
     ),
     _term(
@@ -694,7 +692,8 @@ TERMS: Final[tuple[Term, ...]] = (
     ),
     _term(
         "As held",
-        "with the contract count the book holds now, before any resize",
+        "at the contract count held now for the leg or structure being "
+        "rolled, before any resize",
         r"\bas held\b",
     ),
     _term(
@@ -708,7 +707,9 @@ TERMS: Final[tuple[Term, ...]] = (
 
 def terms_in(text: str) -> tuple[Term, ...]:
     """Return the :data:`TERMS` that *text* prints, in the table's order."""
-    return tuple(term for term in TERMS if term.pattern.search(text))
+    return tuple(
+        term for term in TERMS if re.search(term.regex, text, re.IGNORECASE)
+    )
 
 
 def leg_word(record: RollStatusRecord, action: str | None) -> str:
