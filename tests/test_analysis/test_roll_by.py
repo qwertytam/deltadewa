@@ -278,7 +278,7 @@ class TestABufferZoneReviewIsADatedAction:
     ) -> None:
         record = _buffer_leg(monkeypatch)
 
-        assert "The rally trigger is also at REVIEW" in record.rationale
+        assert "The rally trigger also asks for a review" in record.rationale
         assert "not a reason to roll sooner" in record.rationale
         assert "Rally trigger:" not in record.rationale
 

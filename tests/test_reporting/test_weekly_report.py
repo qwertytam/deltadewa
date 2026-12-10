@@ -66,6 +66,7 @@ from deltadewa.reporting.weekly_report import (
     _from_header,
     _linkify_urls,
     _monitor_url,
+    _no_verdict_word,
     _read_backup_heartbeat_warning,
     _worst_roll_record,
     build_weekly_digest,
@@ -385,6 +386,23 @@ class TestWorstRollRecordExcludesExpired:
         records = [_roll_record(RollVerdict.EXPIRED) for _ in range(2)]
 
         assert _worst_roll_record(records) is None
+
+    @pytest.mark.parametrize(
+        ("records", "unpriced", "word"),
+        [
+            ([], 0, "no positions"),
+            ([_roll_record(RollVerdict.EXPIRED)] * 2, 0, "all legs expired"),
+            ([], 3, "nothing priced"),
+        ],
+    )
+    def test_each_reason_for_no_verdict_has_its_own_word(
+        self,
+        records: list,
+        unpriced: int,
+        word: str,
+    ) -> None:
+        """One stored word per reason, never one word for three states."""
+        assert _no_verdict_word(records, unpriced) == word
 
     def test_expired_legs_are_counted_separately(self) -> None:
         records = [
@@ -805,7 +823,7 @@ class TestDigestNamesTheLegAndReason:
         assert "Worst leg's plan action" not in labels
 
     def test_a_leg_expiring_is_reported_as_its_own_crossing(self) -> None:
-        """Otherwise ROLL -> N/A reads as the problem solving itself."""
+        """Otherwise ROLL -> all legs expired reads as the problem solving."""
         report = _make_report()
         prior_digest = build_weekly_digest(
             queue=NO_QUEUE,

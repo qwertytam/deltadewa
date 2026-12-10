@@ -92,6 +92,7 @@ if TYPE_CHECKING:
 __all__ = [
     "FEED_DOWN_WORD",
     "FEED_ORIGINS",
+    "NOTHING_CACHED_WORD",
     "BookInputs",
     "FeedAlarm",
     "FeedInputs",
@@ -128,6 +129,13 @@ _FLAG_REASONS: Final[dict[MatchFlag, str]] = {
 #: (:mod:`deltadewa.analysis.vocabulary`) has no member for it, and it is
 #: defined here because the registry imports this module.
 FEED_DOWN_WORD: Final = "PRICING FEED DOWN"
+
+#: ``/health``'s word for a feed series the cache holds nothing of. It reads
+#: the cache on every request, whereas the alarm above is graded on the
+#: prices the app started with, so the two can differ: a cache emptied since
+#: start says this word beside a ``status`` the alarm still reads ``ok``. It
+#: is not the alarm, so it is not the alarm's word.
+NOTHING_CACHED_WORD: Final = "NOTHING CACHED"
 
 #: The volatility an expired option is built with. Its price is intrinsic
 #: value, which does not depend on it (``OptionValuation``), so no figure

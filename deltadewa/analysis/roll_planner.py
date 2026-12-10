@@ -714,11 +714,11 @@ def _unchecked_note(record: RollStatusRecord) -> str:
     """Return the sentence for a leg whose other trigger decided its action."""
     if rally_review_over(record):
         return (
-            "The rally trigger is also at REVIEW; crash convexity is above"
+            "The rally trigger also asks for a review; crash convexity is above"
             " its band, which asks no roll up, so it adds no roll action."
         )
     return (
-        "The rally trigger is also at REVIEW; its condition could not be"
+        "The rally trigger also asks for a review; its condition could not be"
         f" checked because crash convexity {COULD_NOT_BE_MEASURED}, so it"
         " adds no roll action."
     )
@@ -1537,8 +1537,8 @@ def _also_note(
     """
     if action is RollAction.CHECKED:
         return (
-            "The rally trigger is also at REVIEW; convexity is in band, so it"
-            " is not a reason to roll sooner."
+            "The rally trigger also asks for a review; convexity is in band,"
+            " so it is not a reason to roll sooner."
         )
     if (
         name == "time"

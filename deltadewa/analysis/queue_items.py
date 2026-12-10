@@ -345,7 +345,7 @@ class ActionQueue:
             tail = f"; {look}" if look else ""
             return f"{prefix}Yes: {' and '.join(asked)}{tail}."
         if look:
-            return f"{prefix}Nothing to do; {look}."
+            return f"{prefix}No: nothing needs you; {look}."
         return f"{prefix}No: nothing needs you."
 
     def headline(self) -> str:

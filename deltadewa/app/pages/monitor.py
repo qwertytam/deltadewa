@@ -505,8 +505,8 @@ def _efficiency_sentence(
             if is_short
         ]
         sentence += (
-            " That is cheap because the book is small, not because it is "
-            f"efficient: {' and '.join(short_reasons)}. Cheap, but too "
+            " The price is low because the book is small, not because it is "
+            f"efficient: {' and '.join(short_reasons)}. Low, but too "
             "small."
         )
 
@@ -536,12 +536,12 @@ def _cost_panel(
         )
         verdict_class = "unmeasured"
     elif result.carry.earns:
-        verdict = f"{say(ComplianceStanding.PASS)}: it spends nothing"
+        verdict = f"{_would(ComplianceStanding.PASS)}: it spends nothing"
         verdict_class = "within"
     elif result.carry.within_budget:
-        verdict, verdict_class = say(ComplianceStanding.PASS), "within"
+        verdict, verdict_class = _would(ComplianceStanding.PASS), "within"
     else:
-        verdict, verdict_class = say(ComplianceStanding.FAIL), "over"
+        verdict, verdict_class = _would(ComplianceStanding.FAIL), "over"
     return [
         html.Div(
             [
@@ -640,6 +640,16 @@ def _theta_a_year(result: ScenarioResult) -> str:
         per=PER_YEAR,
         compact=True,
     )
+
+
+def _would(standing: ComplianceStanding) -> str:
+    """Say a what-if's standing as a conditional: ``would pass``.
+
+    The scenario's carry is the dials' what-if, not the book's own reading,
+    so it never wears the compliance row's word (``PASS`` or ``FAIL`` is the
+    book's grade, on the strip above).
+    """
+    return f"would {say(standing).lower()}"
 
 
 def _gains_or_loses(value: float) -> str:

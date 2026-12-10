@@ -106,6 +106,7 @@ _TERMS = frozenset(
         "DOWN",
         "FEED",
         "PRICING",
+        "NOTHING",
         "THIS",
         "MONETIZATION",
         "ROUTINE",

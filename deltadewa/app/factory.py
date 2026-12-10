@@ -28,7 +28,7 @@ from deltadewa.analysis.pricing_resolution import (
 )
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.spot_reading import check_spot
-from deltadewa.analysis.vocabulary import FEED_DOWN_WORD, say
+from deltadewa.analysis.vocabulary import NOTHING_CACHED_WORD, say
 from deltadewa.app import hash_scroll
 from deltadewa.app.chrome import (
     NAV_ID,
@@ -297,8 +297,9 @@ def _feed_payload(
     ``assess_market_environment`` (the four VIX-family readings), and it
     never sets ``status``: only the one feed alarm does.
 
-    Never raises. A series nothing has cached says the feed alarm's own word
-    (``PRICING FEED DOWN``) with null times (an ordinary state, not logged;
+    Never raises. A series nothing has cached says ``NOTHING CACHED`` (not the
+    feed alarm's word, which is graded on the prices the app started with)
+    with null times (an ordinary state, not logged;
     a book with no chain or rate cannot be priced); anything else that goes
     wrong reading it is ``ERROR``, logged with its traceback, so a code fault
     never reads as an empty cache.
@@ -318,7 +319,7 @@ def _feed_payload(
             observation = read()
         except MarketDataError:
             payload[name] = {
-                "quality": FEED_DOWN_WORD,
+                "quality": NOTHING_CACHED_WORD,
                 "origin": None,
                 "session_date": None,
                 "as_of": None,

@@ -276,7 +276,7 @@ curl http://<tailscale-ip>:8050/health
 
 **The first deploy that carries the 9b cache move (the `./cache` mount)**
 needs one extra step: the new cache folder starts empty, so `/health` reads
-`feed.chain` and `feed.rate` `PRICING FEED DOWN` (and `status` degraded) until
+`feed.chain` and `feed.rate` `NOTHING CACHED` (and `status` degraded) until
 the refresh job has run once. Run it by hand right after `up -d` (§11; `.env` must already
 carry the SMTP block, §10) instead of waiting for the scheduled run, then remove
 the old `exports/marketdata-cache` (§1). Later deploys need neither. Then
@@ -2098,11 +2098,11 @@ also say; none is a new status.
   data_ttl_minutes`; `STALE`, fetched data kept past that time; `STATIC`,
   made-up reference data, not a market reading; `UNAVAILABLE`, the provider
   returned nothing (market readings only). For `feed.chain` and `feed.rate`
-  the word for nothing cached is `PRICING FEED DOWN`, the feed alarm's own
-  word, since a book with no chain or rate cannot be priced (the cache is read
-  on every request, while `status` follows the alarm graded on the prices the
-  app started with, so the two can differ until the next restart); `ERROR` means
-  reading the cache raised, and the log has the traceback. Only the feed
+  the word for nothing cached is `NOTHING CACHED`. It is not the feed alarm's
+  word: the cache is read on every request, while `status` follows the alarm
+  read on the prices the app started with, so the two can differ until the
+  next restart (an emptied cache reads `NOTHING CACHED` beside `status: ok`);
+  `ERROR` means reading the cache raised, and the log has the traceback. Only the feed
   alarm moves `status`, never a market reading's quality.
 - **A feed series' `origin`** (`feed.chain`, `feed.rate`): where the price
   came from, in the pages' own word: `Fetched`, or `Last good` once a newer

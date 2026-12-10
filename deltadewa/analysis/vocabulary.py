@@ -43,7 +43,11 @@ from deltadewa.analysis.market_environment import (
     RegimeLabel,
     TermShape,
 )
-from deltadewa.analysis.pricing_resolution import FEED_DOWN_WORD, InputOrigin
+from deltadewa.analysis.pricing_resolution import (
+    FEED_DOWN_WORD,
+    NOTHING_CACHED_WORD,
+    InputOrigin,
+)
 from deltadewa.analysis.queue_items import Level
 from deltadewa.analysis.roll_planner import ROLL_IF_ADDING, RollAction
 from deltadewa.analysis.roll_status import RollVerdict
@@ -58,6 +62,7 @@ if TYPE_CHECKING:
 __all__ = [
     "FEED_DOWN_WORD",
     "LEGEND",
+    "NOTHING_CACHED_WORD",
     "NOT_STATUS",
     "NO_WORD",
     "PARTLY_UNMEASURED",
@@ -785,6 +790,17 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
         "the feed has not delivered a new close or rate inside the policy "
         "limit, or nothing can be priced; the book is still priced on the "
         "last good close, and every verdict says its prices are old": None,
+    }
+    # ``/health``'s word for a feed series the cache holds nothing of: read
+    # from the cache on each request, so it is not the alarm above, which
+    # reads the prices the app started with.
+    empty = NOTHING_CACHED_WORD
+    spelt[empty.casefold()] = empty
+    levels[empty.casefold()] = {None: None}
+    glosses[empty.casefold()] = {
+        "``/health`` finds nothing cached for this series right now; the "
+        "alarm reads the prices the app started with, so the two can differ "
+        "until the app restarts": None,
     }
     return tuple(
         (spelt[key], tuple(levels[key]), "; or ".join(glosses[key]))

@@ -224,7 +224,12 @@ _ROLL_SEVERITY: Final[dict[str, int]] = {
     "REVIEW": 2,
     "ROLL": 3,
 }
-_NO_POSITIONS_ROLL_VERDICT: Final[str] = "N/A"
+#: What the snapshot stores as the worst roll verdict when no leg has one,
+#: one word per reason so a book with nothing held never reads as one whose
+#: every leg is past maturity or one that nothing prices.
+_NO_POSITIONS_ROLL_VERDICT: Final[str] = "no positions"
+_ALL_EXPIRED_ROLL_VERDICT: Final[str] = "all legs expired"
+_NOTHING_PRICED_ROLL_VERDICT: Final[str] = "nothing priced"
 
 #: The per-leg table's Action cell for a leg the plan makes no
 #: recommendation for, or that has no active trigger (#461).
@@ -441,6 +446,20 @@ def _worst_roll_record(
     return max(gradable, key=rank)
 
 
+def _no_verdict_word(
+    records: Sequence[RollStatusRecord],
+    unpriced_lots: int,
+) -> str:
+    """Say why no leg has a roll verdict this week, in one stored word."""
+    if records:
+        # Every verdict but EXPIRED is gradable, so a book with legs and no
+        # worst one has only expired legs.
+        return _ALL_EXPIRED_ROLL_VERDICT
+    if unpriced_lots:
+        return _NOTHING_PRICED_ROLL_VERDICT
+    return _NO_POSITIONS_ROLL_VERDICT
+
+
 def _expired_leg_count(records: Sequence[RollStatusRecord]) -> int:
     """Count legs already past maturity (#373)."""
     return sum(1 for record in records if record.verdict is RollVerdict.EXPIRED)
@@ -598,7 +617,7 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
     worst_roll = (
         worst_roll_record.verdict.value
         if worst_roll_record is not None
-        else _NO_POSITIONS_ROLL_VERDICT
+        else _no_verdict_word(roll_records, report.cost.unpriced_lots)
     )
     # The running total is integrated week by week, so it can only cover
     # weeks that priced every lot: after one that did not, it starts again.

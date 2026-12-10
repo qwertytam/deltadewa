@@ -991,7 +991,7 @@ def _held_item(
             "quarterly"
         )
         how = (
-            "Nothing to do before then: this holds until "
+            f"{say(Level.NOTHING)} before then: this holds until "
             f"{format_date(recorded.review_by)}, the next review's due date "
             "plus its grace period. Each Monday's digest checks whether it "
             "has got worse."

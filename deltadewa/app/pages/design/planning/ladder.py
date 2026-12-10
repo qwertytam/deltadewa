@@ -328,7 +328,10 @@ def _budget_band_verdict(rung: GridCell) -> str:
     """
     failures = []
     if not rung.within_budget:
-        failures.append(f"carry budget {say(ComplianceStanding.FAIL)}")
+        failures.append(
+            "this rung alone would "
+            f"{say(ComplianceStanding.FAIL).lower()} the carry budget"
+        )
     grade = rung.achieved_convexity.grade
     if grade is ConvexityGrade.UNMEASURED:
         failures.append(f"band {NOT_MEASURED}")

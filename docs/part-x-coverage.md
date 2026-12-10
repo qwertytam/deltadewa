@@ -1596,8 +1596,9 @@ and `REVIEW` printed in two roll-planner sentences against the roll actions;
 prose against `CHEAP`; the dash for nothing to show; "Nothing to do" against
 the level "Nothing needs you". The two spread words (`Over limit`, `Thin`)
 stay two glossed words, the digest subject stays upper case as an email
-subject, "N/A" (the stored worst-leg word for a book with no positions, and
-for one with no gradable leg) is one word for two states and is left, "Not
+subject, the stored worst-leg word is one word per reason ("no positions", "all
+legs expired", "nothing priced"), no longer "N/A" (a saved snapshot holding
+"N/A" costs the first digest after deploy one crossing line), "Not
 checked yet" (a record shorter than a year) is not "not fully checked" (a
 reading that could not be read), `ERROR` on `/health` is glossed in RUNBOOK
 §12 only, and "in band", "within policy" and "all pass" remain three phrasings

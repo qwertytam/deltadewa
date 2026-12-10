@@ -134,7 +134,9 @@ class TestTheAnswerAPageGives:
     def test_only_looks_are_nothing_to_do(self) -> None:
         queue = _queue(_item("a", Level.LOOK), _item("b", Level.LOOK))
 
-        assert queue.summary() == "Nothing to do; 2 things worth a look."
+        assert (
+            queue.summary() == "No: nothing needs you; 2 things worth a look."
+        )
 
     def test_an_accepted_line_asks_nothing(self) -> None:
         assert _queue(_item("a", Level.NOTHING)).summary() == (
