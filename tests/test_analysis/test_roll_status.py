@@ -543,7 +543,8 @@ class TestTheTimeTriggerStatesItsRule:
             return roll_status.time_trigger_phrase(days, 180.0, 1.5, verdict)
 
         assert reason(150, RollVerdict.ROLL) == (
-            "150 days to maturity \u2014 inside the 180-day roll window"
+            "150 days to maturity \u2014 inside the roll window "
+            "(opens at 180 days)"
         )
         assert reason(233, RollVerdict.REVIEW) == (
             "233 days to maturity \u2014 approaching the roll window "

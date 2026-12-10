@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -92,6 +93,7 @@ from tests.state_helpers import FlatFeedState, patch_flat_state
 if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import QueueOutcome
 
+_NEW_YORK = ZoneInfo("America/New_York")
 _GOLDEN_PATH = Path(__file__).parent / "goldens" / "weekly_digest.md"
 _EXAMPLE_IPS_YAML = (
     Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
@@ -1379,7 +1381,7 @@ class TestReadBackupHeartbeatWarning:
     """_read_backup_heartbeat_warning() — the #252 status-file reader."""
 
     def test_missing_file_returns_none(self, tmp_path: Path) -> None:
-        assert _read_backup_heartbeat_warning(tmp_path) is None
+        assert _read_backup_heartbeat_warning(tmp_path, _NEW_YORK) is None
 
     def test_present_and_valid_returns_a_warning(
         self,
@@ -1394,7 +1396,7 @@ class TestReadBackupHeartbeatWarning:
             ),
         )
 
-        warning = _read_backup_heartbeat_warning(tmp_path)
+        warning = _read_backup_heartbeat_warning(tmp_path, _NEW_YORK)
 
         assert warning is not None
         assert _said_failure_day(-1) in warning
@@ -1403,14 +1405,14 @@ class TestReadBackupHeartbeatWarning:
     def test_corrupt_file_returns_none(self, tmp_path: Path) -> None:
         (tmp_path / ".backup-heartbeat-status.json").write_text("not json")
 
-        assert _read_backup_heartbeat_warning(tmp_path) is None
+        assert _read_backup_heartbeat_warning(tmp_path, _NEW_YORK) is None
 
     def test_missing_expected_key_returns_none(self, tmp_path: Path) -> None:
         (tmp_path / ".backup-heartbeat-status.json").write_text(
             json.dumps({"unexpected": "shape"}),
         )
 
-        assert _read_backup_heartbeat_warning(tmp_path) is None
+        assert _read_backup_heartbeat_warning(tmp_path, _NEW_YORK) is None
 
 
 class TestFirstRunRendering:

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY, breach_line
-from deltadewa.formatters.values import format_date
+from deltadewa.formatters.values import format_count, format_date
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -329,17 +329,14 @@ class ActionQueue:
         look = (
             ""
             if not looking
-            else f"{_counted(looking, 'thing', 'things')} worth a look"
+            else f"{format_count(looking, 'thing')} worth a look"
         )
         if doing:
             decisions = sum(item.needs_decision for item in doing)
             tasks = len(doing) - decisions
             asked = [
-                _counted(count, one, many)
-                for count, one, many in (
-                    (decisions, "decision", "decisions"),
-                    (tasks, "task", "tasks"),
-                )
+                format_count(count, noun)
+                for count, noun in ((decisions, "decision"), (tasks, "task"))
                 if count
             ]
             tail = f"; {look}" if look else ""
@@ -421,11 +418,6 @@ class QueueUnavailable:
 
 #: What a surface gets back: the queue, or why there is none.
 QueueOutcome = ActionQueue | QueueUnavailable
-
-
-def _counted(count: int, one: str, many: str) -> str:
-    """Say a count and its noun: ``"1 task"``, ``"2 tasks"``."""
-    return f"{count} {one if count == 1 else many}"
 
 
 def keys_reading(outcome: QueueOutcome, band_key: str) -> tuple[str, ...]:

@@ -618,7 +618,9 @@ class TestSkewWindow:
 
         skew = [m for m in diff.material_moves if m.label == "SKEW percentile"]
         assert len(skew) == 1
-        assert "30.00% → 80.00%" in skew[0].detail
+        assert "30th percentile → 80th percentile" in skew[0].detail
+        assert "+50.00 pp" in skew[0].detail
+        assert "trailing 1y" in skew[0].detail
 
 
 class TestDiffSnapshotsMaterialMoves:
@@ -807,3 +809,47 @@ class TestTheRollKeysSurviveTheJsonFile:
 
         with pytest.raises(KeyError):
             WeeklySnapshot.from_json_dict(data)
+
+
+class TestMovesAreSaidInTheirOwnUnit:
+    """A move between two percentages is percentage points, never percent."""
+
+    @staticmethod
+    def _moves(**after: object) -> dict[str, str]:
+        prior = _snapshot()
+        current = replace(prior, **after)  # type: ignore[arg-type]
+        diff = diff_snapshots(prior, current)
+        return {m.label: m.detail for m in diff.material_moves}
+
+    def test_a_convexity_move_is_in_pp(self) -> None:
+        """The level is a percentage and the move is points."""
+        prior = _snapshot()
+        moves = self._moves(convexity_pct=(prior.convexity_pct or 0.0) + 3.0)
+
+        detail = moves["Convexity"]
+        assert detail.endswith(" pp)")
+        assert "%)" not in detail
+
+    def test_a_rally_move_is_in_pp(self) -> None:
+        """Rally since entry moves in points of the entry spot."""
+        prior = replace(_snapshot(), worst_rally_pct=10.0)
+        current = replace(prior, worst_rally_pct=14.0)
+
+        diff = diff_snapshots(prior, current)
+
+        detail = next(
+            m.detail
+            for m in diff.material_moves
+            if m.label.startswith("Rally since entry")
+        )
+        assert detail == "10.00% → 14.00% (+4.00 pp)"
+
+    def test_a_vix_move_names_vol_points(self) -> None:
+        """The index level is bare; its move says vol points."""
+        prior = replace(_snapshot(), vix=18.0)
+        current = replace(prior, vix=22.0)
+
+        diff = diff_snapshots(prior, current)
+
+        detail = next(m.detail for m in diff.material_moves if m.label == "VIX")
+        assert detail == "18.00 → 22.00 (+4.00 vol points)"

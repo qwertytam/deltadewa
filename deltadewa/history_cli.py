@@ -193,8 +193,8 @@ def take_mark(
                 f"{format_date(as_of)}"
             ),
         )
-    tz = state.ips_config.program.timezone if state.ips_config else None
-    now = program_now(tz)
+    zone = state.program_timezone
+    now = program_now(zone)
     mark = mark_book(
         portfolio,
         marked_at=now,
@@ -229,7 +229,7 @@ def take_mark(
         written=False,
         message=(
             f"kept the {format_date(kept.mark_date)} mark already taken at "
-            f"{describe_stamp(kept.marked_at)}"
+            f"{describe_stamp(kept.marked_at, zone)}"
         ),
     )
 

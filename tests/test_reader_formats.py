@@ -7,7 +7,7 @@ number built with its own format spec drops its unit or its basis. This
 test reads every module of the package and fails on a new one.
 
 It is default-deny: a module is scanned unless it is in :data:`_STORAGE`
-(the files whose job is to write ISO to disk). Three rules, each with a test
+(the files whose job is to write ISO to disk). Four rules, each with a test
 of the rule itself further down:
 
 A. **No ``strftime``, ``isoformat`` or ``%``-date spec** outside
@@ -23,6 +23,14 @@ C. **A numeric format spec** (``:.2f``, ``:,``) outside the formatters is
    fails; a count that falls fails too, until the table is lowered, so the
    table can only move toward zero. ``format_auditor`` is the other half:
    the AST cannot see a unit.
+D. **No unit written by hand beside a number**: no inline ``%``, ``pp``,
+   ``days``, ``d``, ``vol points`` or ``years`` after a formatted value,
+   or added to a string (``x + "%"``). A fixed label that names a unit with
+   a literal figure ("95% VaR", "a 5% fall") is a name, not a reading.
+   ``format_pct``, ``format_pp``, ``format_days`` and the rest write the
+   unit. A site that is not for a reader is listed in :data:`_UNIT_LITERALS`
+   (by file and function) or :data:`_UNIT_MODULES` (whole file), with its
+   reason. It starts at zero outside those.
 
 The scan is of source text; it never imports the package.
 """
@@ -56,6 +64,12 @@ _DATE_NAME: Final = re.compile(
 )
 _DATE_SPEC: Final = re.compile(r"%[YmdHMbBaAjy]")
 _NUMBER_SPEC: Final = re.compile(r"[0-9.,]*[fFeEgGd%,]$")
+#: A unit written by hand straight after a formatted value: ``{x}%``,
+#: ``{x} pp``, ``{n} days``, ``{n}d``, ``{x} vol points``, ``{x} years``.
+_UNIT_AFTER: Final = re.compile(
+    r"^(%|\s?pp\b|\s?days?\b|-days?\b|d\b|\s?vol[ -]points?\b"
+    r"|\s?hours?\b|\s?years?\b)",
+)
 
 _Key = tuple[str, str]
 
@@ -184,15 +198,40 @@ _DATE_FIELDS: Final[dict[_Key, str]] = {
 #: Numeric format specs outside the formatters, per file. Lower it, never
 #: raise it: a new figure goes through ``formatters/values.py``.
 _NUMERIC_SPECS: Final[dict[str, int]] = {
-    "analysis/convexity_band.py": 7,
     "analysis/hedge_triggers.py": 17,
     "analysis/summary.py": 26,
     "app/pages/design/planning/ladder_composer.py": 1,
-    "app/review_entry.py": 1,
     "portfolio/core.py": 10,
     "reporting/audit.py": 1,
     "reporting/console.py": 1,
     "valuation.py": 9,
+}
+
+
+#: Whole files where a unit beside a number is not for a reader, with why.
+_UNIT_MODULES: Final[dict[str, str]] = {
+    "app/bands.py": "CSS left and width offsets in percent, not text",
+    "analysis/summary.py": (
+        "console text with no product caller (9e.4 left it on purpose)"
+    ),
+    "reporting/console.py": "the console progress bar, not a report",
+    "valuation.py": "the engine's own warning text, logged, not a panel",
+}
+
+_CONSOLE_PRINTER = (
+    "the console printers of evaluate_hedge_triggers, which have no product "
+    "caller (9e.4 left them on purpose)"
+)
+#: A unit beside a number in one function, by (file, function), with why.
+_UNIT_LITERALS: Final[dict[_Key, str]] = {
+    ("analysis/hedge_triggers.py", fn): _CONSOLE_PRINTER
+    for fn in (
+        "_print_delta_trigger",
+        "_print_expiry_trigger",
+        "_print_gamma_trigger",
+        "_print_action_summary",
+        "_build_action_list",
+    )
 }
 
 
@@ -242,12 +281,47 @@ def _field_name(value: ast.expr) -> str | None:
     return None
 
 
+def _hand_written_unit(node: ast.AST) -> bool:
+    """Whether *node* writes a unit beside a number by hand (rule D)."""
+    if isinstance(node, ast.JoinedStr):
+        pairs = zip(node.values, node.values[1:], strict=False)
+        return any(
+            isinstance(a, ast.FormattedValue)
+            and isinstance(b, ast.Constant)
+            and isinstance(b.value, str)
+            and _UNIT_AFTER.match(b.value)
+            for a, b in pairs
+        )
+    if isinstance(node, ast.BinOp):
+        if isinstance(node.op, ast.Add):
+            right = node.right
+            return (
+                isinstance(right, ast.Constant)
+                and isinstance(right.value, str)
+                and bool(_UNIT_AFTER.match(right.value))
+            )
+        return (
+            isinstance(node.op, ast.Mod)
+            and isinstance(node.left, ast.Constant)
+            and isinstance(node.left.value, str)
+            and "%" in node.left.value
+        )
+    return False
+
+
 def scan(rel: str, tree: ast.Module) -> dict[str, list[tuple[str, int]]]:
     """Return one module's violations as rule -> [(function, line)]."""
     owner = _functions(tree)
-    found: dict[str, list[tuple[str, int]]] = {"A": [], "B": [], "C": []}
+    found: dict[str, list[tuple[str, int]]] = {
+        "A": [],
+        "B": [],
+        "C": [],
+        "D": [],
+    }
     for node in ast.walk(tree):
         where = owner.get(node, "<module>")
+        if _hand_written_unit(node):
+            found["D"].append((where, node.lineno))
         if isinstance(node, ast.Call) and isinstance(
             node.func,
             ast.Attribute,
@@ -333,12 +407,35 @@ def test_the_numeric_spec_count_only_moves_toward_zero() -> None:
     )
 
 
+def test_no_unit_is_written_by_hand_beside_a_number() -> None:
+    """Rule D: ``%``, ``pp`` and ``days`` come from the formatters."""
+    loose = sorted(
+        f"{rel}:{line} in {where}"
+        for rel, found in _violations().items()
+        if rel not in _FORMATTERS and rel not in _UNIT_MODULES
+        for where, line in found["D"]
+        if (rel, where) not in _UNIT_LITERALS
+    )
+
+    assert not loose, (
+        "a figure and its unit go through formatters/values.py "
+        "(format_pct, format_pp, format_days ...); a site that is not for a "
+        "reader is listed in _UNIT_MODULES or _UNIT_LITERALS with its "
+        "reason:\n" + "\n".join(loose)
+    )
+
+
 def test_every_exemption_still_matches_a_site() -> None:
     """A stale entry is a hole: the site it excused is gone."""
-    seen: dict[str, set[_Key]] = {"A": set(), "B": set()}
+    seen: dict[str, set[_Key]] = {"A": set(), "B": set(), "D": set()}
     for rel, found in _violations().items():
-        for rule in ("A", "B"):
+        for rule in ("A", "B", "D"):
             seen[rule].update((rel, where) for where, _ in found[rule])
+
+    assert set(_UNIT_LITERALS) <= seen["D"], set(_UNIT_LITERALS) - seen["D"]
+    assert {rel for rel, _ in seen["D"]} >= set(_UNIT_MODULES)
+    assert all(_UNIT_LITERALS.values()), "every exemption states its reason"
+    assert all(_UNIT_MODULES.values()), "every exemption states its reason"
 
     assert set(_DATE_CALLS) <= seen["A"], set(_DATE_CALLS) - seen["A"]
     assert set(_DATE_FIELDS) <= seen["B"], set(_DATE_FIELDS) - seen["B"]
@@ -396,10 +493,54 @@ def test_rule_c_sees_a_numeric_spec(source: str) -> None:
     assert _scan_source(source)["C"] == [("f", 2)]
 
 
-def test_a_formatted_value_passes_all_three_rules() -> None:
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(n):\n    return f'{n}%'\n",
+        "def f(n):\n    return f'moved {n} pp'\n",
+        "def f(n):\n    return f'{n} days to go'\n",
+        "def f(n):\n    return f'in {n}d'\n",
+        "def f(n):\n    return f'{n} vol points'\n",
+        "def f(n):\n    return f'{n} years'\n",
+        "def f(n):\n    return str(n) + '%'\n",
+        "def f(n):\n    return '%.1f%%' % n\n",
+    ],
+    ids=[
+        "percent",
+        "pp",
+        "days",
+        "d",
+        "vol-points",
+        "years",
+        "concatenated",
+        "percent-operator",
+    ],
+)
+def test_rule_d_sees_a_unit_written_by_hand(source: str) -> None:
+    assert _scan_source(source)["D"] == [("f", 2)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(n):\n    return f'{format_pct(n, of=None)}'\n",
+        "def f(n):\n    return f'{n} contracts, {n} legs'\n",
+        'def f():\n    """Say 5% or 3 days in a docstring."""\n',
+        "def f(n):\n    return f'95% VaR {n}'\n",
+        "def f(n):\n    return f'{n}-' + 'x'\n",
+    ],
+    ids=["formatter", "other-units", "docstring", "fixed-label", "dash"],
+)
+def test_rule_d_passes_a_formatted_value_and_a_fixed_label(
+    source: str,
+) -> None:
+    assert _scan_source(source)["D"] == []
+
+
+def test_a_formatted_value_passes_all_four_rules() -> None:
     source = "def f(d, n):\n    return f'{format_date(d)} {format_money(n)}'\n"
 
-    assert _scan_source(source) == {"A": [], "B": [], "C": []}
+    assert _scan_source(source) == {"A": [], "B": [], "C": [], "D": []}
 
 
 def test_a_name_that_is_not_a_date_is_not_flagged() -> None:

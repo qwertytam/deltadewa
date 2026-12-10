@@ -14,9 +14,9 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from html import escape
 from typing import TYPE_CHECKING, Any, Final
-from zoneinfo import ZoneInfo
 
 from deltadewa.analysis.carry import (
+    CARRY_BASIS,
     NO_NOTIONAL,
     carry_split,
     carry_trim,
@@ -30,13 +30,13 @@ from deltadewa.analysis.compliance import (
     IpsComplianceSection,
 )
 from deltadewa.analysis.convexity_band import (
+    CONVEXITY_BASIS,
     COULD_NOT_BE_MEASURED,
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
     ConvexityGrade,
     classify_band,
     display_graded,
-    format_band_edge,
     format_depth,
     grade_convexity,
     same_crash_depth,
@@ -48,6 +48,7 @@ from deltadewa.analysis.decision_matrix import (
     decision_matrix,
     entry_timing_tree,
 )
+from deltadewa.analysis.drawdown import CRASH_LOSS_BASIS
 from deltadewa.analysis.history_health import HistoryCondition
 from deltadewa.analysis.market_environment import describe_skew_percentile
 from deltadewa.analysis.priced_book import lots_not_priced
@@ -65,6 +66,9 @@ from deltadewa.analysis.realized_carry import (
 from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.formatters.values import (
+    PER_YEAR,
+    edge_places,
+    format_band_edge,
     format_carry_cost,
     format_count,
     format_date,
@@ -74,6 +78,7 @@ from deltadewa.formatters.values import (
     format_multiple,
     format_number,
     format_pct,
+    format_pct_band,
 )
 from deltadewa.marketdata.chain import is_trading_day
 from deltadewa.marketdata.releases import (
@@ -107,9 +112,6 @@ if TYPE_CHECKING:
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.history import PositionHistory
 
-#: The exchange's zone: the release rule a priced close is explained by.
-_NEW_YORK: Final[ZoneInfo] = ZoneInfo("America/New_York")
-
 #: ``date.weekday()`` of a Saturday; this and Sunday's are the weekend.
 _SATURDAY: Final = 5
 
@@ -128,6 +130,8 @@ _RATIO_DISAMBIGUATION_URL: Final[str] = (
 #: ``crash_charts_plotly``) "net" means ``hedge_gain + underlying_loss``. The
 #: Ratio Disambiguation page exists to keep those two apart. Both renderers
 #: read this one constant, and a test pins it against the figure's definition.
+#: What the vega sufficiency band is a percentage of.
+VEGA_BASIS: Final[str] = "total portfolio value per +10 vol pts"
 CONVEXITY_ROW_LABEL: Final[str] = "Crash convexity (hedge gain % of book)"
 
 #: Section 7's title and what it covers (9c.4, #483). The verdict is the
@@ -638,7 +642,7 @@ class VegaSection:
             self.ceiling_pct,
         )
 
-    def display(self) -> str:
+    def display(self, *, of: str | None) -> str:
         """Return the reading as a reader should see it, matching its grade.
 
         The convexity display rule, by the same implementation
@@ -653,19 +657,25 @@ class VegaSection:
             self.floor_pct,
             self.ceiling_pct,
             self.grade,
+            of=of,
         )
 
-    def band_display(self, *, sep: str = "\u2013") -> str:
+    def band_display(self, *, of: str | None, sep: str = "\u2013") -> str:
         """Return the band as text, without rounding an edge away.
 
         Args:
+            of: What the band is a percentage of (:data:`VEGA_BASIS`), or
+                ``None``.
             sep: Between the edges. An en dash by default, as the compliance
                 table prints it; ``/design``'s vega panel keeps its hyphen.
 
         """
-        return (
-            f"{format_band_edge(self.floor_pct, min_places=1)}%{sep}"
-            f"{format_band_edge(self.ceiling_pct, min_places=1)}%"
+        return format_pct_band(
+            self.floor_pct,
+            self.ceiling_pct,
+            of=of,
+            min_places=1,
+            sep=sep,
         )
 
 
@@ -797,7 +807,11 @@ def build_program_report(  # pylint: disable=too-many-arguments
         sufficiency_pct=vega_sufficiency_pct,
         ips_vega=ips_config.vega,
     )
-    market_context = _build_market_context(market_env, provenance_ledger)
+    market_context = _build_market_context(
+        market_env,
+        provenance_ledger,
+        ips_config.program.timezone,
+    )
     ips_compliance = build_ips_compliance(cost, protection, vega, crash_loss)
     decision = _build_decision(
         ips_config=ips_config,
@@ -1074,6 +1088,7 @@ def build_vega_section(
 def _build_market_context(
     market_env: MarketEnvironment,
     provenance_ledger: ProvenanceLedger,
+    zone: datetime.tzinfo,
 ) -> MarketContextSection:
     """Build the MarketContextSection from a MarketEnvironment.
 
@@ -1100,13 +1115,14 @@ def _build_market_context(
         freshness=provenance_ledger.freshness_sentence,
         priced_session=provenance_ledger.priced_session,
         skew_lookback_days=market_env.skew_lookback_days,
-        input_lines=_input_lines(provenance_ledger),
+        input_lines=_input_lines(provenance_ledger, zone),
     )
 
 
 def _priced_close_line(
     session: datetime.date,
     priced_at: datetime.datetime,
+    zone: datetime.tzinfo,
 ) -> str:
     """Name the close the book was priced on, and why it is not a later one.
 
@@ -1119,6 +1135,8 @@ def _priced_close_line(
     Args:
         session: The session of the close priced on.
         priced_at: When the process read the feed (aware).
+        zone: The program's timezone: the day the run is on, and so whether
+            it is a weekend day or a market holiday, is its day.
 
     Returns:
         One or two sentences.
@@ -1131,7 +1149,7 @@ def _priced_close_line(
             f"{plain} It is {describe_sessions_behind(behind)} the newest "
             "close the source had released: check the refresh log."
         )
-    run_day = priced_at.astimezone(_NEW_YORK).date()
+    run_day = priced_at.astimezone(zone).date()
     last_session = previous_trading_day(run_day)
     if is_trading_day(run_day) or session >= last_session:
         return plain
@@ -1148,7 +1166,10 @@ def _priced_close_line(
     )
 
 
-def _input_lines(ledger: ProvenanceLedger) -> tuple[str, ...]:
+def _input_lines(
+    ledger: ProvenanceLedger,
+    zone: datetime.tzinfo,
+) -> tuple[str, ...]:
     """Say what else a reader must know about what priced the book.
 
     The digest is its own fresh process, so "priced on the <close>" is
@@ -1160,7 +1181,11 @@ def _input_lines(ledger: ProvenanceLedger) -> tuple[str, ...]:
     lines: list[str] = []
     if ledger.priced_at is not None and ledger.priced_session is not None:
         lines.append(
-            _priced_close_line(ledger.priced_session, ledger.priced_at),
+            _priced_close_line(
+                ledger.priced_session,
+                ledger.priced_at,
+                zone,
+            ),
         )
     lines.extend(note.sentence() for note in ledger.overrides)
     lines.extend(ledger.unmeasured)
@@ -1237,24 +1262,26 @@ def build_ips_compliance(
         carry_action = None
         earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
         carry_actual = (
-            f"earns {earned} a year, spends nothing"
+            f"earns {earned} {PER_YEAR}, spends nothing"
             if cost.earned_pct_of_notional > 0
             else display_carry(
                 cost.carry_pct_of_notional,
                 cost.budget_annual_pct,
+                of=None,
             )
         )
     else:
         carry_actual = display_carry(
             cost.carry_pct_of_notional,
             cost.budget_annual_pct,
+            of=None,
         )
         carry_action = (
             None
             if cost.within_budget is None
             else (
                 "Carry is above the IPS budget of "
-                f"{budget} a year — trim position"
+                f"{budget} {PER_YEAR} — trim position"
                 " size, or roll to a less expensive structure, to"
                 " bring theta back within budget."
             )
@@ -1262,7 +1289,7 @@ def build_ips_compliance(
     rows: list[IpsComplianceRow] = [
         IpsComplianceRow(
             metric="Annual carry cost",
-            target=f"≤ {budget} a year",
+            target=f"≤ {budget} {PER_YEAR}",
             actual=carry_actual,
             passes=cost.within_budget,
             action=carry_action,
@@ -1283,10 +1310,10 @@ def build_ips_compliance(
     p = protection
     grading = p.convexity
     if grading is not None:
-        target_str = f"{_band_text(grading)} of book"
+        target_str = _band_text(grading, of=CONVEXITY_BASIS)
         # The referee's display rule: one decimal, more only when rounding
         # would put the figure on the wrong side of the band from its grade.
-        actual_str = grading.display()
+        actual_str = grading.display(of=None)
         passes = grading.meets
         action: str | None = None
         direction: HedgeDirection | None = None
@@ -1315,8 +1342,7 @@ def build_ips_compliance(
         rows.append(
             IpsComplianceRow(
                 metric=(
-                    "Crash convexity "
-                    f"({format_depth(grading.shock_pct)}% shock)"
+                    f"Crash convexity ({format_depth(grading.shock_pct)} shock)"
                 ),
                 target=target_str,
                 actual=actual_str,
@@ -1369,9 +1395,13 @@ def _crash_loss_row(grading: CrashLossGrading) -> IpsComplianceRow:
     breach is a loss *over* a ceiling that asks the hedge to *add*, so the
     row says its edge itself (``beyond``).
     """
-    metric = f"Net loss ({format_depth(grading.shock_pct)}% shock)"
-    ceiling = format_band_edge(grading.tolerance_pct)
-    target = f"≤ {ceiling}% of book"
+    metric = f"Net loss ({format_depth(grading.shock_pct)} shock)"
+    ceiling = format_pct(
+        grading.tolerance_pct,
+        of=CRASH_LOSS_BASIS,
+        places=None,
+    )
+    target = f"≤ {ceiling}"
     if not math.isclose(grading.portfolio_beta, 1.0):
         beta = format_band_edge(grading.portfolio_beta)
         target += f" (underlying at beta {beta} to SPX)"
@@ -1392,7 +1422,7 @@ def _crash_loss_row(grading: CrashLossGrading) -> IpsComplianceRow:
     return IpsComplianceRow(
         metric=metric,
         target=target,
-        actual=grading.display(),
+        actual=grading.display(of=None),
         passes=passes,
         action=action,
         direction=HedgeDirection.ADD if breached else None,
@@ -1431,7 +1461,7 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
     # The en dash matches the convexity row's own target string above,
     # built the same way and read on the same table, and an edge is never
     # rounded away: a 1.45 floor is "1.45%", not "1.4%" or "1.5%" (#469).
-    target = f"{vega.band_display()} of total portfolio value per +10 vol pts"
+    target = vega.band_display(of=VEGA_BASIS)
     if vega.sufficiency_pct is None:
         return IpsComplianceRow(
             metric="Vega sufficiency",
@@ -1469,7 +1499,7 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
         target=target,
         # The referee's display rule, as the convexity row beside it uses:
         # the printed figure never contradicts the grade (#469).
-        actual=vega.display(),
+        actual=vega.display(of=None),
         passes=passes,
         action=action,
         direction=direction,
@@ -1491,11 +1521,13 @@ def _vega_compliance_row(vega: VegaSection) -> IpsComplianceRow:
 # ── Formatting helpers (module-private) ───────────────────────────────────
 
 
-def _band_text(grading: ConvexityGrading) -> str:
+def _band_text(grading: ConvexityGrading, *, of: str | None) -> str:
     """Return the band as the reports print it, edges never rounded away."""
-    return (
-        f"{format_band_edge(grading.min_pct, min_places=1)}%\u2013"
-        f"{format_band_edge(grading.max_pct, min_places=1)}%"
+    return format_pct_band(
+        grading.min_pct,
+        grading.max_pct,
+        of=of,
+        min_places=1,
     )
 
 
@@ -1507,19 +1539,27 @@ def _convexity_text(protection: ProtectionSection) -> str:
     """
     if protection.convexity is None:
         return "—"
-    return protection.convexity.display()
+    return protection.convexity.display(of=None)
 
 
 def _carry_text(cost: CostSection) -> str:
     """Section 1's carry, printed as the budget test judges it (#493)."""
     if cost.within_budget is None and not cost.unpriced_lots:
         return NOT_MEASURED
-    return display_carry(cost.carry_pct_of_notional, cost.budget_annual_pct)
+    return display_carry(
+        cost.carry_pct_of_notional,
+        cost.budget_annual_pct,
+        of=None,
+    )
 
 
 def _budget_text(cost: CostSection) -> str:
     """Section 1's budget, never rounded away."""
-    return f"{format_band_edge(cost.budget_annual_pct, min_places=2)}%"
+    return format_pct(
+        cost.budget_annual_pct,
+        of=None,
+        places=edge_places(cost.budget_annual_pct, min_places=2),
+    )
 
 
 _REALIZED_VS_THETA_NOTE: Final = (
@@ -1962,7 +2002,7 @@ def _carry_notes(cost: CostSection) -> list[str]:
     if cost.earned_pct_of_notional > 0:
         earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
         notes.append(
-            f"The book earns {earned} of notional a year; nothing is spent "
+            f"The book earns {earned} of {CARRY_BASIS}; nothing is spent "
             "against the budget."
         )
     return notes
@@ -2058,13 +2098,13 @@ def expired_legs_caveat(legs: tuple[str, ...]) -> str | None:
     """
     if not legs:
         return None
-    noun = "leg" if len(legs) == 1 else "legs"
     shown = legs[:_MAX_NAMED_EXPIRED_LEGS]
     remainder = len(legs) - len(shown)
     named = ", ".join(shown)
     if remainder > 0:
         named += f", …and {remainder} more"
-    return f"Convexity excludes {len(legs)} expired {noun}: {named}."
+    excluded = format_count(len(legs), "expired leg")
+    return f"Convexity excludes {excluded}: {named}."
 
 
 def _expired_caveat_html(legs: tuple[str, ...]) -> str:
@@ -2206,8 +2246,8 @@ def _drag_text(rf: ReturnFramingSection) -> str:
         places=2,
     )
     if rf.carry_drag_annual_pct == 0:
-        return f"{drag} a year"
-    return f"\u2212{drag} a year"
+        return f"{drag} {PER_YEAR}"
+    return f"\u2212{drag} {PER_YEAR}"
 
 
 def _return_framing_markdown(report: ProgramReport) -> list[str]:
@@ -2352,12 +2392,14 @@ def render_markdown(report: ProgramReport) -> str:
         else "—"
     )
     crash_label = (
-        f"{format_depth(p.ips_crash_pct)}% shock"
+        f"{format_depth(p.ips_crash_pct)} shock"
         if p.ips_crash_pct is not None
         else f"{NO_WORD} (no IPS scenario)"
     )
     target_band = (
-        f"{_band_text(p.convexity)} of book" if p.convexity is not None else "—"
+        _band_text(p.convexity, of=CONVEXITY_BASIS)
+        if p.convexity is not None
+        else "—"
     )
     lines += [
         "## 2. Protection",
@@ -2616,12 +2658,14 @@ def render_html_body(report: ProgramReport) -> str:
         else "&mdash;"
     )
     crash_label_html = (
-        f"{format_depth(p.ips_crash_pct)}% shock"
+        f"{format_depth(p.ips_crash_pct)} shock"
         if p.ips_crash_pct is not None
         else f"{NO_WORD} (no IPS scenario)"
     )
     target_band_html = (
-        f"{_band_text(p.convexity).replace(chr(0x2013), '&ndash;')} of book"
+        _band_text(p.convexity, of=CONVEXITY_BASIS).replace(
+            chr(0x2013), "&ndash;"
+        )
         if p.convexity is not None
         else "&mdash;"
     )

@@ -46,7 +46,6 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any, Final
 
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.crash_repricing import is_expiry_reached
 from deltadewa.analysis.roll_planner import (
     build_roll_plan,
@@ -55,6 +54,7 @@ from deltadewa.analysis.roll_planner import (
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.formatters.values import (
+    format_band_edge,
     format_count,
     format_date,
     format_money,
@@ -777,7 +777,11 @@ def review_close(
     moved = -direction * entry.contracts
     terms = ContractTerms.from_leg(position)
     remaining = abs(held) - entry.contracts
-    left = f"{remaining} remain" if remaining else "the lot is closed"
+    left = (
+        f"{format_count(remaining, 'contract')} remain"
+        if remaining
+        else "the lot is closed"
+    )
     return Review(
         summary=(
             f"Close {entry.contracts} of "
@@ -921,7 +925,7 @@ def review_roll(
     count = len(entry.legs)
     return Review(
         summary=(
-            f"Roll {count} leg{'s' if count != 1 else ''} "
+            f"Roll {format_count(count, 'leg')} "
             f"({entry.reason.value}), each as a close and an open at its own "
             f"price and fees. Dated {_when(entry.trade_date, today)}. "
             "All legs are recorded together, or none are."
@@ -993,7 +997,8 @@ def review_group(
         )
     return Review(
         summary=(
-            f"Group {len(lots)} lots into structure {entry.tag!r}. No cash "
+            f"Group {format_count(len(lots), 'lot')} into structure "
+            f"{entry.tag!r}. No cash "
             "moves, and no lot's contract, quantity or entry data changes."
         ),
         lines=tuple(lot_label(lot) for lot in lots),
@@ -1034,7 +1039,8 @@ def review_ungroup(
     lots = [_lot(positions, position_id) for position_id in entry.position_ids]
     return Review(
         summary=(
-            f"Remove structure {tag!r} from {len(lots)} lots, which then "
+            f"Remove structure {tag!r} from "
+            f"{format_count(len(lots), 'lot')}, which then "
             "roll one by one. No cash moves."
         ),
         lines=tuple(lot_label(lot) for lot in lots),

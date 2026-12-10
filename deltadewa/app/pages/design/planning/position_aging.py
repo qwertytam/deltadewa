@@ -24,6 +24,7 @@ from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
 from deltadewa.formatters.values import (
     format_date,
+    format_day_range,
     format_days,
     format_money,
     format_number,
@@ -63,7 +64,7 @@ def _day_range_text(low: int, high: int) -> str:
     """
     if low > high:
         return "none (IPS windows meet)"
-    return f"{low}-{high} days"
+    return format_day_range(low, high)
 
 
 def _bucket_words(
@@ -103,7 +104,7 @@ def _expiry_window_text(
     exactly.
     """
     windows = {
-        ExpiryBucketLabel.EXPIRED: "0 days or less",
+        ExpiryBucketLabel.EXPIRED: f"{format_days(0)} or less",
         ExpiryBucketLabel.URGENT: (
             f"under {format_days(boundaries.urgent_days)}"
         ),

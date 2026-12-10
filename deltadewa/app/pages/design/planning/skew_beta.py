@@ -16,14 +16,18 @@ from typing import TYPE_CHECKING, Final
 
 from dash import Input, Output, html
 
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.skew_beta import calculate_skew_beta
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
-from deltadewa.formatters.values import format_money, format_pct
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_count,
+    format_money,
+    format_pct,
+)
 
 from ..book import BOOK_VERSION_STORE
 
@@ -83,8 +87,7 @@ def _skew_beta_view(beta: SkewBeta | None) -> Component:
         signed=True,
     )
     expired_text = (
-        f" {beta.excluded_expired} expired leg"
-        f"{'s' if beta.excluded_expired != 1 else ''} left out."
+        f" {format_count(beta.excluded_expired, 'expired leg')} left out."
         if beta.excluded_expired
         else ""
     )

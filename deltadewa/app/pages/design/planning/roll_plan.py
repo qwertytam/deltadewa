@@ -38,6 +38,7 @@ from deltadewa.app.unpriced import with_unpriced_note
 from deltadewa.formatters.values import (
     GAMMA_UNIT,
     PER_DAY,
+    format_count,
     format_date,
     format_index,
     format_money,
@@ -289,7 +290,8 @@ def _plan_group_header_row(
             html.Td(
                 [
                     (
-                        f"{structure_id} — {len(legs)} legs{together}. "
+                        f"{structure_id} — "
+                        f"{format_count(len(legs), 'leg')}{together}. "
                         f"{target_line(target)}"
                     ),
                     html.Div(_detail(target), className="field-hint"),
@@ -302,7 +304,10 @@ def _plan_group_header_row(
     left_out = "" if note is None else f" {note}"
     if priced is None or priced.target_strike is None:
         # Nothing anchors a roll: no claim that the legs move together.
-        text = f"{structure_id} — {len(legs)} legs: no roll target.{left_out}"
+        text = (
+            f"{structure_id} — {format_count(len(legs), 'leg')}: "
+            f"no roll target.{left_out}"
+        )
     else:
         cost_text = _roll_cost(
             priced.roll_up_cost,
@@ -311,7 +316,7 @@ def _plan_group_header_row(
         assumed = "; ".join(_restruck(r) for r in legs)
         strike = format_index(priced.target_strike)
         text = (
-            f"{structure_id} — {len(legs)} legs{together} "
+            f"{structure_id} — {format_count(len(legs), 'leg')}{together} "
             f"(if rolled today: target {strike}; the "
             f"structure, netted: {cost_text}). Each leg re-struck at its held "
             f"expiry with the same contracts: {assumed}. "
@@ -346,7 +351,7 @@ def _plan_answer(
         else ""
     )
     asks = [
-        f"{count} {'leg' if count == 1 else 'legs'} {phrase}"
+        f"{format_count(count, 'leg')} {phrase}"
         for count, phrase in (
             (now, "at ROLL NOW"),
             (dated, "to roll by a date"),
@@ -360,9 +365,9 @@ def _plan_answer(
     if asks:
         return f"Yes: {', '.join(asks)}.{acting}{unread}"
     if deferred:
-        noun = "leg" if deferred == 1 else "legs"
         return (
-            f"Not yet, but watch: {deferred} {noun} deferred.{acting}{unread}"
+            f"Not yet, but watch: {format_count(deferred, 'leg')} deferred."
+            f"{acting}{unread}"
         )
     if on_breach:
         shortfall = on_breach_sentence(on_breach, waits_on=waits_on)

@@ -21,7 +21,7 @@ Pure: no clock, no Dash, no pandas.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from datetime import date
@@ -56,6 +56,9 @@ PER_YEAR = "a year"
 PER_VOL_POINT = "per vol point"
 #: The unit of the book's gamma.
 GAMMA_UNIT = "delta per SPX point"
+
+#: The most decimals an exact band edge is shown with.
+EDGE_MAX_PLACES: Final = 4
 
 _COMPACT_UNITS: tuple[tuple[float, str], ...] = (
     (1_000_000_000, "B"),
@@ -111,7 +114,7 @@ def format_pct(
     value: float,
     *,
     of: str | None,
-    places: int = 1,
+    places: int | None = 1,
     signed: bool = False,
 ) -> str:
     """Return a percentage: ``2.8% of notional``.
@@ -120,10 +123,13 @@ def format_pct(
         value: A percent number (``12.3`` for 12.3%), never a fraction.
         of: What it is a percentage of. ``None`` only where the sentence or
             the column header already says.
-        places: Decimal places.
+        places: Decimal places; ``None`` for a policy edge, which keeps every
+            decimal it has (:func:`edge_places`).
         signed: Lead a positive value with ``+``.
 
     """
+    if places is None:
+        places = edge_places(value)
     text = f"{format_number(value, places=places, signed=signed)}%"
     return text if of is None else f"{text} of {of}"
 
@@ -132,11 +138,75 @@ def format_pp(
     value: float,
     *,
     of: str | None = None,
-    places: int = 1,
+    places: int | None = 1,
     signed: bool = True,
 ) -> str:
-    """Return a difference between percentages: ``+1.2 pp of OTM``."""
+    """Return a difference between percentages: ``+1.2 pp of OTM``.
+
+    ``places=None`` is as :func:`format_pct`'s: a policy edge, every decimal.
+    """
+    if places is None:
+        places = edge_places(value)
     text = f"{format_number(value, places=places, signed=signed)} pp"
+    return text if of is None else f"{text} of {of}"
+
+
+def edge_places(value: float, *, min_places: int = 0) -> int:
+    """Return the fewest decimals that print *value* exactly.
+
+    From *min_places* up to :data:`EDGE_MAX_PLACES`. A 10.0 edge needs none,
+    a 10.5 edge one and a 10.04 edge two, where ``:.1f`` would print it as
+    the 10.0 it is not. A band edge printed wrong is the same defect as a
+    reading printed wrong.
+    """
+    for places in range(min_places, EDGE_MAX_PLACES + 1):
+        if math.isclose(
+            float(f"{value:.{places}f}"), value, rel_tol=0.0, abs_tol=1e-12
+        ):
+            return places
+    return EDGE_MAX_PLACES
+
+
+def format_band_edge(value: float, *, min_places: int = 0) -> str:
+    """Format a band edge without rounding it away: ``10``, ``10.5``.
+
+    Shows at least *min_places* decimals and as many more (up to four) as it
+    takes to represent *value* exactly (:func:`edge_places`). No unit: the
+    caller says it, through :func:`format_pct_band` for a percentage.
+
+    Args:
+        value: The edge.
+        min_places: The fewest decimals to show.
+
+    """
+    return f"{value:.{edge_places(value, min_places=min_places)}f}"
+
+
+def format_pct_band(
+    low: float,
+    high: float,
+    *,
+    of: str | None,
+    min_places: int = 0,
+    sep: str = "\u2013",
+) -> str:
+    """Return a band of percentages: ``10\u201320% of the book``.
+
+    The one band form, so the same band reads the same on every surface.
+    Each edge keeps every decimal it has (:func:`format_band_edge`).
+
+    Args:
+        low: The floor, as a percent number.
+        high: The ceiling, as a percent number.
+        of: What it is a percentage of; ``None`` as :func:`format_pct`.
+        min_places: The fewest decimals on each edge.
+        sep: Between the edges.
+
+    """
+    text = (
+        f"{format_band_edge(low, min_places=min_places)}{sep}"
+        f"{format_band_edge(high, min_places=min_places)}%"
+    )
     return text if of is None else f"{text} of {of}"
 
 
@@ -243,9 +313,57 @@ def format_count(
     return f"{shown} {word}"
 
 
-def format_days(days: int) -> str:
-    """Return a count of calendar days: ``42 days``."""
-    return format_count(days, "day")
+def format_days(days: float) -> str:
+    """Return a count of calendar days: ``42 days``, ``1.5 days``.
+
+    A whole number reads as a count. A policy edge that is not whole keeps
+    every decimal it has, and is plural.
+    """
+    if float(days).is_integer():
+        return format_count(days, "day")
+    return f"{format_band_edge(days)} days"
+
+
+def format_day_range(low: int, high: int | None) -> str:
+    """Return a range of calendar days: ``31-60 days``, ``181+ days``.
+
+    Args:
+        low: The first day of the range.
+        high: The last day, or ``None`` for a range with no end.
+
+    """
+    if high is None:
+        return f"{low}+ days"
+    if high == low:
+        return format_days(low)
+    return f"{low}-{high} days"
+
+
+def format_years(value: float, *, places: int = 2) -> str:
+    """Return a span in years: ``0.50 years``, ``1.00 year``."""
+    text = format_number(value, places=places)
+    return f"{text} {'year' if round(value, places) == 1 else 'years'}"
+
+
+def format_vol_points(
+    value: float,
+    *,
+    places: int = 1,
+    signed: bool = False,
+) -> str:
+    """Return an implied-volatility amount: ``2.5 vol points``.
+
+    A volatility *level* or a gap between two is in vol points. A change
+    between two percentages is :func:`format_pp`, and does not use this.
+    """
+    text = format_number(value, places=places, signed=signed)
+    return f"{text} vol {'point' if round(value, places) == 1 else 'points'}"
+
+
+def format_hours_ago(hours: float) -> str:
+    """Return a wall-clock age: ``about 3.5 hours ago``."""
+    text = format_number(hours, places=1)
+    return f"about {text} {'hour' if round(hours, 1) == 1 else 'hours'} ago"
 
 
 def format_sessions(

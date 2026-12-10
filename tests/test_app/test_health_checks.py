@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -32,6 +33,8 @@ from deltadewa.state import ProgramState
 from tests import cold_read
 from tests.clock_helpers import days_from_today
 from tests.state_helpers import FlatFeedState
+
+_NEW_YORK = ZoneInfo("America/New_York")
 
 _MISSING_IPS = Path("does-not-exist-ips.yaml")
 _EXAMPLE_IPS = (
@@ -196,7 +199,7 @@ class TestCheckCacheManifestMatches:
     def test_not_ok_when_no_manifest_exists(self, tmp_path: Path) -> None:
         cache_dir = tmp_path / "cache"
 
-        result = check_cache_manifest_matches(cache_dir)
+        result = check_cache_manifest_matches(cache_dir, _NEW_YORK)
 
         assert result.ok is False
         assert "no refresh manifest" in result.detail
@@ -213,7 +216,7 @@ class TestCheckCacheManifestMatches:
         cache_dir = tmp_path / "cache"
         write_cache_manifest(cache_dir, {})
 
-        result = check_cache_manifest_matches(cache_dir)
+        result = check_cache_manifest_matches(cache_dir, _NEW_YORK)
 
         assert result.ok is True
         assert result.value is not None
@@ -237,7 +240,7 @@ class TestCheckCacheManifestMatches:
             encoding="utf-8",
         )
 
-        result = check_cache_manifest_matches(resolved_dir)
+        result = check_cache_manifest_matches(resolved_dir, _NEW_YORK)
 
         assert result.ok is False
         assert str(recorded_dir) in result.detail
@@ -257,7 +260,7 @@ class TestCheckCacheManifestMatches:
             encoding="utf-8",
         )
 
-        result = check_cache_manifest_matches(cache_dir)
+        result = check_cache_manifest_matches(cache_dir, _NEW_YORK)
 
         assert result.ok is False
         assert "no refresh manifest" in result.detail
@@ -274,7 +277,7 @@ class TestCheckCacheManifestMatches:
         manifest["written_at"] = manifest["written_at"].removesuffix("+00:00")
         path.write_text(json.dumps(manifest), encoding="utf-8")
 
-        result = check_cache_manifest_matches(cache_dir)
+        result = check_cache_manifest_matches(cache_dir, _NEW_YORK)
 
         assert result.ok is True
         assert "about 0.0 hours ago" in result.detail

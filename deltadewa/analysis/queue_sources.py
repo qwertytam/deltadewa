@@ -1585,7 +1585,7 @@ def expiry_items(
             by_date.setdefault(expiry, []).append(record)
     items: list[ActionItem] = []
     for expiry, legs in sorted(by_date.items()):
-        lots = "1 lot" if len(legs) == 1 else f"{len(legs)} lots"
+        lots = format_count(len(legs), "lot")
         names = ", ".join(describe_leg(leg.position) for leg in legs)
         items.append(
             ActionItem(

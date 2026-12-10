@@ -3227,7 +3227,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 
 ## Batch 9e — the decisions
 
-**Status: 9e.3, 9e.4 and 9e.5 built.** The target is #558: the quarterly operator design's
+**Status: 9e.3, 9e.4, 9e.5 and 9e.6 built; the format pass (decision 11) built.** The target is #558: the quarterly operator design's
 cold-read bar (B10). A reader with no context answers the eight questions
 without guessing. Steps: 9e.1 orient, 9e.2 this note, 9e.3–9e.6 the PRs, 9e.7
 the cold re-read on four states (feed healthy, feed down, override, after a
@@ -3279,12 +3279,12 @@ What the orient found, so it is not re-derived:
   show.
   Left on purpose, not missed: the console-only reports with no product caller
   (`analysis/summary.py`, `OptionPortfolio.summary`, the `evaluate_hedge_triggers`
-  printers, `reporting/audit.py`) and the engine's own warning text; the
+  printers, `reporting/audit.py`) and the engine's own warning text; Plotly's
+  tick and hover formats (d3 strings, no per-point formatter). **The format
+  pass (decision 11, PR 3) reversed two of the original exceptions:** the
   percent helpers in `analysis/convexity_band.py`, `carry.py` and
-  `drawdown.py`, which keep a graded reading's display precision (#493) and
-  say their unit and basis where they are used; Plotly's tick and hover
-  formats (d3 strings, no per-point formatter); and the "N lots are not
-  priced" sentences, whose plural carries a verb.
+  `drawdown.py` now call `format_pct` (keeping their #493 precision), and the
+  "N lots not priced" header goes through `lots_not_priced`.
 - **9e.5** — readings that disagree: #588, #607, #589, #590, #591, #578, #581,
   #582. It also takes what 9e.3 left because a verdict would move:
   - the rally review recheck rolls strikes up above the convexity ceiling as

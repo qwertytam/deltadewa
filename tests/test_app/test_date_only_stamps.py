@@ -132,7 +132,7 @@ def test_the_banner_prints_the_date_health_reports_for_the_oldest_series(
         as_of=program_now().date(),
         now=program_now(),
     )
-    banner = _collect_text(build_chrome(ledger))
+    banner = _collect_text(build_chrome(ledger, ZoneInfo("America/New_York")))
 
     wanted = format_date(reported)
     assert reported == dated.replace(day=dated.day - 1)

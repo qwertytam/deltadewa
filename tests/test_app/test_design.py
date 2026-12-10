@@ -36,7 +36,6 @@ from deltadewa.analysis.candidate import CandidateMetrics
 from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
-    format_band_edge,
 )
 from deltadewa.analysis.crash_repricing import (
     CrashShock,
@@ -86,7 +85,11 @@ from deltadewa.app.pages.design.planning.market_env import (
 )
 from deltadewa.app.queue_block import build_queue
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.formatters.values import format_date, format_money
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_date,
+    format_money,
+)
 from deltadewa.marketdata import StaticProvider
 from deltadewa.persistence import PortfolioSerializer
 from deltadewa.portfolio.book_record import BookRecord, LegRecord
@@ -3057,7 +3060,7 @@ class TestVegaSufficiency:
         text = _collect_text(self._panel(app))
 
         assert (
-            f"{ips_config.vega.sufficiency_min_pct:.1f}%-"
+            f"{ips_config.vega.sufficiency_min_pct:.1f}-"
             f"{ips_config.vega.sufficiency_max_pct:.1f}%"
         ) in text
 

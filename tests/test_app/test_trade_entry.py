@@ -372,7 +372,7 @@ class TestReviewSaysWhatWillBeRecorded:
         )
 
         assert "Close 4 of 10 contracts" in review.summary
-        assert "6 remain" in review.summary
+        assert "6 contracts remain" in review.summary
         assert "(today)" in review.summary
         assert review.lines[0].startswith("Sell 4 contracts of PUT 4,150")
 

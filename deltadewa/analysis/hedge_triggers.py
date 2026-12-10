@@ -30,8 +30,7 @@ import pandas as pd
 import deltadewa.constants as const
 from deltadewa.analysis.convexity_band import (
     UNMEASURED_NOT_BREACHING,
-    display_matching,
-    format_band_edge,
+    matching_places,
 )
 from deltadewa.analysis.crash_repricing import is_expired
 from deltadewa.analysis.health import delta_deviation_from_target
@@ -42,6 +41,7 @@ from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
     format_days,
     format_pct,
+    format_pct_band,
     format_pp,
     format_strike,
 )
@@ -360,11 +360,17 @@ def _delta_reason(
             ),
         )
 
+    target = format_pct(t.target_delta_ratio_pct, of=None, places=None)
+    inner = format_pp(
+        t.delta_ratio_deviation_warn_pct, signed=False, places=None
+    )
+    outer = format_pp(
+        t.delta_ratio_deviation_action_pct, signed=False, places=None
+    )
     reason = (
         f"{format_pp(delta_ratio_deviation_pct)} from the "
-        f"{format_band_edge(t.target_delta_ratio_pct)}% delta-ratio target; "
-        f"inner line {format_band_edge(t.delta_ratio_deviation_warn_pct)} pp, "
-        f"outer line {format_band_edge(t.delta_ratio_deviation_action_pct)} pp"
+        f"{target} delta-ratio target; "
+        f"inner line {inner}, outer line {outer}"
     )
     drift = abs(delta_ratio_deviation_pct)
     if drift < t.delta_ratio_deviation_warn_pct:
@@ -382,8 +388,8 @@ def _expiry_reason(
     label = "Expiry"
     reason = (
         f"{format_days(days_to_nearest_expiry)} to the nearest expiry; "
-        "urgent under "
-        f"{t.expiry_urgent_days}d, plan rolls under {t.expiry_soon_days}d"
+        f"urgent under {format_days(t.expiry_urgent_days)}, "
+        f"plan rolls under {format_days(t.expiry_soon_days)}"
     )
     if days_to_nearest_expiry > t.expiry_soon_days:
         return HedgeTriggerReason(label, TriggerStatus.OK, reason)
@@ -426,10 +432,12 @@ def _gamma_reason(
             ),
         )
 
+    one_pct = format_pct(1, of=None, places=0)
+    inner = format_pct(t.gamma_drift_moderate_pct, of=None, places=None)
+    outer = format_pct(t.gamma_drift_high_pct, of=None, places=None)
     reason = (
-        f"{format_pct(gamma_drift_pct, of='equity', places=2)} per 1% spot "
-        f"move; inner line {format_band_edge(t.gamma_drift_moderate_pct)}%, "
-        f"outer line {format_band_edge(t.gamma_drift_high_pct)}%"
+        f"{format_pct(gamma_drift_pct, of='equity', places=2)} per {one_pct} "
+        f"spot move; inner line {inner}, outer line {outer}"
     )
     if gamma_drift_pct < t.gamma_drift_moderate_pct:
         return HedgeTriggerReason(label, TriggerStatus.OK, reason)
@@ -536,17 +544,35 @@ def rally_reason(
         t.rally_action_pct,
         t.rally_urgent_pct,
     )
-    shown = display_matching(
+    shown = format_pct(
         rally,
-        lambda value: sum(value >= edge for edge in edges),
+        of=None,
+        places=matching_places(
+            rally,
+            lambda value: sum(value >= edge for edge in edges),
+        ),
         signed=True,
     )
-    reading = f"{leg} is {shown}% from its entry spot"
+    reading = f"{leg} is {shown} from its entry spot"
+    urgent, action, monitor = (
+        format_pct(edge, of=None, places=None)
+        for edge in (
+            t.rally_urgent_pct,
+            t.rally_action_pct,
+            t.rally_monitor_pct,
+        )
+    )
+    review_band = format_pct_band(
+        t.rally_review_pct,
+        t.rally_action_pct,
+        of=None,
+        sep="-",
+    )
     if rally >= t.rally_action_pct:
         band = (
-            f"{format_band_edge(t.rally_urgent_pct)}% urgent band"
+            f"{urgent} urgent band"
             if rally >= t.rally_urgent_pct
-            else f"{format_band_edge(t.rally_action_pct)}% action band"
+            else f"{action} action band"
         )
         return HedgeTriggerReason(
             label=label,
@@ -562,8 +588,7 @@ def rally_reason(
             status=TriggerStatus.MONITOR,
             reason=(
                 f"{reading}, in the "
-                f"{format_band_edge(t.rally_review_pct)}-"
-                f"{format_band_edge(t.rally_action_pct)}% review band, where "
+                f"{review_band} review band, where "
                 "each such leg's"
                 " crash convexity is rechecked (Roll status by tranche)"
             ),
@@ -574,8 +599,8 @@ def rally_reason(
             status=TriggerStatus.MONITOR,
             reason=(
                 f"{reading}, past the "
-                f"{format_band_edge(t.rally_monitor_pct)}% monitor band and "
-                f"below the {format_band_edge(t.rally_action_pct)}% action "
+                f"{monitor} monitor band and "
+                f"below the {action} action "
                 "band —"
                 " recompute crash convexity at current spot"
             ),
@@ -583,10 +608,7 @@ def rally_reason(
     return HedgeTriggerReason(
         label=label,
         status=TriggerStatus.OK,
-        reason=(
-            f"{reading}, below the "
-            f"{format_band_edge(t.rally_monitor_pct)}% monitor band"
-        ),
+        reason=(f"{reading}, below the {monitor} monitor band"),
     )
 
 

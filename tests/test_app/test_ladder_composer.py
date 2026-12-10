@@ -9,7 +9,10 @@ import pytest
 from dash.development.base_component import Component
 
 from deltadewa.analysis.convexity_band import ConvexityGrade, grade_convexity
-from deltadewa.analysis.hedge_efficiency import HedgeEfficiency
+from deltadewa.analysis.hedge_efficiency import (
+    EfficiencyVerdict,
+    HedgeEfficiency,
+)
 from deltadewa.analysis.ladder import (
     LadderSource,
     ProposedLadder,
@@ -384,7 +387,7 @@ class TestRender:
         notes = composer._comparability_notes(book, ladder)
 
         excluded, basis = notes
-        assert "2 leg(s)" in excluded
+        assert "2 legs" in excluded
         assert "short, call or expired" in excluded
         assert "volatility basis" in basis
 
@@ -411,7 +414,7 @@ class TestRender:
             rungs_raw="20@1.5:35, 30@1.5:40, 40@1.5:25",
         )
 
-        assert "1 leg(s) of the current book" in _text(panel)
+        assert "1 leg of the current book is not" in _text(panel)
 
     def test_share_held_is_shown_beside_the_weight_asked(self) -> None:
         """Rounding up moves a rung off its weight; the table says so."""
@@ -431,7 +434,7 @@ class TestRender:
         labels = composer._rung_labels(sized)
 
         assert len(set(labels)) == 2
-        assert "1.00 years" in labels[0]
+        assert "1.00 year" in labels[0]
         assert "2.00 years" in labels[1]
 
     def test_a_zero_offset_says_no_contracts_are_needed(self) -> None:
@@ -543,7 +546,7 @@ class TestDepthTableAgreesWithTheScorecard:
             ips_row.combined_pct_of_book,
             ips.convexity,
             at_shock_pct=ips_row.shock_pct,
-        ).display()
+        ).display(of=None)
         assert convexity_row.actual == rendered
         assert rendered in _text(panel)
 
@@ -668,3 +671,19 @@ def test_an_efficiency_with_no_ratio_says_why_it_is_missing() -> None:
     text = composer._efficiency_text(missing)  # the cell's wording
 
     assert "no carry, or a lot is not priced" in text
+
+
+def test_the_efficiency_multiple_is_shown_to_two_places() -> None:
+    """The ladder says the multiple as /monitor does, to two places."""
+    reading = HedgeEfficiency(
+        ratio=4.5,
+        crash_payoff=45_000.0,
+        annual_carry=10_000.0,
+        band_min_ratio=3.0,
+        band_max_ratio=6.0,
+        verdict=next(iter(EfficiencyVerdict)),
+    )
+
+    text = composer._efficiency_text(reading)
+
+    assert text.startswith("4.50")

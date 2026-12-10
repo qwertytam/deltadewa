@@ -363,7 +363,8 @@ def _unreconciled(history: PositionHistory) -> list[HistoryFinding]:
     return [
         HistoryFinding(
             HistoryCondition.PERIOD_NOT_RECONCILED,
-            f"{len(broken)} of {len(periods)} period(s) between marks cannot "
+            f"{len(broken)} of {format_count(len(periods), 'period')} between "
+            "marks cannot "
             f"be reconciled against statements: {'; '.join(named)}. "
             "history_cli status lists every reason",
         ),

@@ -27,11 +27,15 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_reading, breach_values
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.queue_items import ActionQueue
 from deltadewa.analysis.queue_sources import LAPSED_WORDS, next_roll_words
 from deltadewa.analysis.vocabulary import say
-from deltadewa.formatters.values import format_date, format_days
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_date,
+    format_days,
+    format_pct,
+)
 from deltadewa.portfolio.decisions import (
     BreachChoice,
     DecisionDraft,
@@ -250,7 +254,7 @@ def build_review_view(
             "what there is to decide. Nothing can be recorded until it can.",
         )
     dividend = record.dividend_yield
-    pct = f"{dividend.value * 100:.4f}".rstrip("0").rstrip(".")
+    pct = format_band_edge(dividend.value * 100)
     confirmed = (
         "never confirmed"
         if dividend.confirmed_at is None
@@ -260,7 +264,8 @@ def build_review_view(
         title=_title(queue),
         dividend_pct=pct,
         dividend_words=(
-            f"Your dividend yield is {pct}% of the index a year, {confirmed}."
+            f"Your dividend yield is {_yield_text(dividend.value)}, "
+            f"{confirmed}."
         ),
         overrides=_overrides(record, queue),
         breaches=_breaches(queue),
@@ -271,6 +276,11 @@ def build_review_view(
 def _text(raw: Mapping[str, Any], key: str) -> str:
     value = raw.get(key)
     return "" if value is None else str(value).strip()
+
+
+def _yield_text(fraction: float) -> str:
+    """Say a dividend yield as an annual percentage of the index."""
+    return format_pct(fraction * 100, of="the index a year", places=None)
 
 
 def _dividend(raw: object, view: ReviewView, current: float) -> float:
@@ -390,11 +400,11 @@ def parse_review(
     """
     dividend = _dividend(raw.get("dividend"), view, current_yield)
     lines = [
-        f"Dividend yield: confirm {view.dividend_pct}%."
+        f"Dividend yield: confirm {_yield_text(current_yield)}."
         if dividend == current_yield
         else (
-            f"Dividend yield: change {view.dividend_pct}% to "
-            f"{format_band_edge(dividend * 100)}%, and reprice the book."
+            f"Dividend yield: change {_yield_text(current_yield)} to "
+            f"{_yield_text(dividend)}, and reprice the book."
         ),
     ]
     choices: Mapping[str, Any] = raw.get("overrides") or {}

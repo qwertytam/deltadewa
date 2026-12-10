@@ -33,11 +33,13 @@ from deltadewa.analysis.pricing_resolution import (
 )
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
+    PER_YEAR,
     format_date,
     format_index,
     format_number,
     format_pct,
     format_price,
+    format_sessions,
 )
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
@@ -111,9 +113,11 @@ def origin_words(value: ResolvedValue, *, now: datetime) -> str:
         case InputOrigin.FETCHED if not behind:
             return f"Fetched, {format_date(value.session)} close"
         case InputOrigin.FETCHED | InputOrigin.LAST_GOOD:
-            unit = "session" if behind == 1 else "sessions"
             close = format_date(value.session)
-            return f"Last good, {close} close ({behind} {unit} old)"
+            return (
+                f"Last good, {close} close "
+                f"({format_sessions(behind or 0, old=True)})"
+            )
         case InputOrigin.FILL:
             return f"From your fill, {format_date(value.session)}"
         case InputOrigin.OVERRIDE:
@@ -131,9 +135,8 @@ def rate_words(value: ResolvedValue, *, now: datetime) -> str:
     behind = rate_sessions_behind(value.session, now=now)
     if not behind:
         return f"Fetched, observed {format_date(value.session)}"
-    unit = "session" if behind == 1 else "sessions"
     seen = format_date(value.session)
-    return f"Last good, observed {seen} ({behind} {unit} old)"
+    return f"Last good, observed {seen} ({format_sessions(behind, old=True)})"
 
 
 def _rate_class(rate: ResolvedValue | None, *, now: datetime) -> str:
@@ -185,7 +188,7 @@ def _spread_text(
     if quote is None or quote.spread_pct is None:
         return _DASH
     return _graded(
-        format_pct(quote.spread_pct, of=None),
+        format_pct(quote.spread_pct, of="the mid"),
         say(grade_spread(quote, policy)),
     )
 
@@ -326,7 +329,7 @@ def _book_rows(
                     if rate is None or rate.value is None
                     else (
                         f"{format_pct(rate.value * 100, of=None, places=2)} "
-                        "a year, continuous"
+                        f"{PER_YEAR}, continuous"
                     ),
                 ),
                 html.Td(
@@ -348,8 +351,8 @@ def _book_rows(
                 [
                     html.Td("Dividend yield"),
                     html.Td(
-                        format_pct(dividend.value * 100, of=None, places=2)
-                        + " a year",
+                        f"{format_pct(dividend.value * 100, of=None, places=2)}"
+                        f" {PER_YEAR}",
                     ),
                     html.Td(
                         "Your value",

@@ -41,7 +41,12 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now
-from deltadewa.formatters.values import format_number, format_pct
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_number,
+    format_pct,
+    format_vol_points,
+)
 from deltadewa.reporting.program_report import MARKET_TIMING_SCOPE
 
 from ..book import BOOK_VERSION_STORE
@@ -147,8 +152,9 @@ def _vol_regime_row(
             f"{format_number(market_env.vix, places=1)}"
         ),
         detail=(
-            f"IPS band {format_number(policy.vol_regime_low * 100)}-"
-            f"{format_number(policy.vol_regime_high * 100)} VIX points"
+            "IPS band "
+            f"{format_band_edge(policy.vol_regime_low * 100)}-"
+            f"{format_band_edge(policy.vol_regime_high * 100)} VIX points"
             f"{position}"
         ),
         bar=band_bar(
@@ -189,8 +195,9 @@ def _skew_row(
             market_env.skew_lookback_days,
         ),
         detail=(
-            f"IPS band {format_number(policy.skew_low_pctile)}-"
-            f"{format_number(policy.skew_high_pctile)} percentile"
+            "IPS band "
+            f"{format_band_edge(policy.skew_low_pctile)}-"
+            f"{format_band_edge(policy.skew_high_pctile)} percentile"
             f"{index_text}"
         ),
         bar=band_bar(
@@ -233,10 +240,7 @@ def _forward_variance_row(market_env: MarketEnvironment) -> Component:
     )
     return _env_metric_row(
         label="Forward variance",
-        headline=(
-            f"{format_number(market_env.forward_vol_front_3m, places=1)} "
-            "vol points"
-        ),
+        headline=format_vol_points(market_env.forward_vol_front_3m),
         detail=(
             "Front-to-3M implied forward vol. No historical band: the "
             "handbook gives no cheap/normal/high cut, and the program "

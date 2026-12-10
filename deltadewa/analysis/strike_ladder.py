@@ -34,7 +34,10 @@ from deltadewa.analysis.candidate import (
 )
 from deltadewa.analysis.convexity_band import grade_convexity
 from deltadewa.analysis.sizing import size_from_unit, sizing_basis
-from deltadewa.formatters.values import format_number
+from deltadewa.formatters.values import (
+    format_number,
+    format_years,
+)
 from deltadewa.portfolio.vol_quote import ChainGapError, UnmeasuredVolError
 
 if TYPE_CHECKING:
@@ -417,7 +420,7 @@ def build_candidate_grid(
                     reason=(
                         f"no OTM strike solves to |put delta| "
                         f"{format_number(delta, places=2)} at "
-                        f"{format_number(maturity, places=2)} years — target "
+                        f"{format_years(maturity)} — target "
                         f"is outside the solvable (0, 0.5) delta range "
                         f"(>= 0.5 is ATM/ITM, off the solver bracket)"
                     ),

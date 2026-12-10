@@ -29,9 +29,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.pricing_resolution import OverrideKind
-from deltadewa.formatters.values import format_index, format_number, format_pct
+from deltadewa.formatters.values import (
+    format_band_edge,
+    format_index,
+    format_pct,
+    format_vol_points,
+)
 from deltadewa.portfolio.book_record import (
     MAX_OVERRIDE_REASON,
     MAX_OVERRIDE_VOLATILITY,
@@ -184,9 +188,11 @@ def parse_entry(raw: Mapping[str, Any], state: ProgramState) -> InputEntry:
         pct = _number(raw.get("value"), "the dividend yield (in %)")
         if not 0.0 <= pct < _MAX_DIVIDEND_PCT:
             raise InputEntryError(
-                f"A dividend yield is between 0% and "
-                f"{format_band_edge(_MAX_DIVIDEND_PCT)}%; "
-                f"{format_band_edge(pct)}% is not one.",
+                "A dividend yield is between "
+                f"{format_pct(0, of=None, places=0)} and "
+                f"{format_pct(_MAX_DIVIDEND_PCT, of=None, places=None)} a "
+                "year; "
+                f"{format_pct(pct, of=None, places=None)} is not one.",
             )
         return InputEntry(EntryKind.DIVIDEND, pct / 100.0)
     if target == TARGET_SPOT:
@@ -312,7 +318,7 @@ def _review_override_spot(
                 "Your spot is "
                 f"{format_pct(gap, of=None, places=2, signed=True)} from the "
                 "feed's (the policy warns from "
-                f"{format_band_edge(threshold)}%).",
+                f"{format_pct(threshold, of=None, places=None)}).",
             )
     return Review(
         "Price the book on spot "
@@ -352,9 +358,9 @@ def _review_override_iv(
         if policy is not None and abs(gap) >= policy.override_warn_vol_points:
             warnings.append(
                 "Your IV is "
-                f"{format_number(gap, places=1, signed=True)} vol points from "
-                "the feed's (the policy warns from "
-                f"{format_band_edge(policy.override_warn_vol_points)}).",
+                f"{format_vol_points(gap, signed=True)} from the feed's "
+                "(the policy warns from "
+                f"{format_vol_points(policy.override_warn_vol_points)}).",
             )
     return Review(
         f"Price {label} on IV {_as_pct(value)} until you clear it.",

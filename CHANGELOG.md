@@ -42,6 +42,24 @@ deploying, run `python -m deltadewa.upgrade_to_5` on `config/ips.yaml`**
 
 ### Changed
 
+- **The format pass: one route to "%", "pp" and "days", and the program's
+  zone for every instant** (decision 11 of the B10 close-out; #558). Words and
+  units only: no verdict, grade or figure moves. A move between two
+  percentages reads "pp" (the digest's "What changed" had printed "%": crash
+  convexity and rally since entry, the SKEW percentile with its window), the
+  VIX move says vol points, and the delta-ratio and nearer-the-money lines say
+  pp. One function writes "%" (`format_pct`); the convexity, carry and
+  net-loss readings keep their precision and call it, and a roll or recheck
+  sentence now says what a convexity figure is of ("of book"). One band form
+  reads "10–20% of book" on the convexity and vega rows alike (the vega row had
+  read "1.5%–4.0%"). The roll window reads "inside the roll window (opens at
+  180 days)". Every instant in the header, `/health`, the book picker, the
+  digest's backup caveat and the priced-close line is in `program.timezone`,
+  where each had used New York; `describe_stamp` has no default zone. Days,
+  years, vol points, hours and plurals (legs, lots, sessions, cache entries)
+  come from the formatters; the ladder's efficiency multiple reads to two
+  places as `/monitor`'s does. `tests/test_reader_formats.py` gains rule D (no
+  unit typed beside a number), which starts at zero.
 - **One format for every date and figure a reader meets** (#594, #584). A date
   reads "6 Dec 2026" on `/monitor`, `/design`, the digest, `/health`'s text and
   the history command's output; a percentage says what it is a percentage of

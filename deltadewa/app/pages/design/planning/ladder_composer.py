@@ -42,7 +42,6 @@ from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     UNMEASURED_NOT_BREACHING,
-    format_band_edge,
     format_depth,
     unmeasured_candidate,
 )
@@ -72,12 +71,14 @@ from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.formatters.values import (
     PER_YEAR,
+    format_band_edge,
     format_count,
     format_index,
     format_money,
     format_multiple,
     format_number,
     format_pct,
+    format_years,
 )
 
 from ..book import BOOK_VERSION_STORE
@@ -394,14 +395,14 @@ def _otm_text(pct_otm: float) -> str:
 
 
 def _years_text(years: float) -> str:
-    return f"{format_number(years, places=2)} years"
+    return format_years(years)
 
 
 def _efficiency_text(efficiency: HedgeEfficiency) -> str:
     """Write the efficiency ratio and its band reading in words."""
     if efficiency.ratio is None or efficiency.verdict is None:
         return f"{NO_WORD} (no carry, or a lot is not priced)"
-    multiple = format_multiple(efficiency.ratio)
+    multiple = format_multiple(efficiency.ratio, places=2)
     return f"{multiple} ({say(efficiency.verdict).lower()})"
 
 
@@ -673,7 +674,7 @@ def _rung_labels(sized: SizedLadder) -> list[str]:
 
 def _depth_label(shock_pct: float) -> str:
     """Label a crash depth without rounding it: ``-25%``, ``-22.5%``."""
-    return f"{format_depth(shock_pct, signed=True)}%"
+    return format_depth(shock_pct, signed=True)
 
 
 def _percent_or_dash(value: float | None) -> str:
@@ -774,8 +775,10 @@ def _comparability_notes(
     outside = max(legs_outside_ladder(portfolio), ladder.excluded_leg_count)
     if outside:
         notes.append(
-            f"{outside} leg(s) of the current book are not live long puts "
-            '(short, call or expired). "Current book" includes them; '
+            f"{format_count(outside, 'leg')} of the current book "
+            f"{'is' if outside == 1 else 'are'} not live long puts "
+            '(short, call or expired). "Current book" includes '
+            f"{'it' if outside == 1 else 'them'}; "
             '"This ladder" cannot.'
         )
     # 9b: a held leg is on the chain's basis where the feed prices it, and
@@ -875,7 +878,8 @@ def _unmeasured_ladder_view(
             html.P(_rationale(basis), className="plain-language"),
             html.P(
                 f"This ladder is {NOT_MEASURED}: {len(gaps)} of its "
-                f"{len(ladder.rungs)} rung(s) cannot be priced. No contract "
+                f"{format_count(len(ladder.rungs), 'rung')} cannot be "
+                "priced. No contract "
                 "count, total, pass or fail, or crash profile is shown, "
                 "because a ladder is sized and checked as a whole. "
                 f"{UNMEASURED_NOT_BREACHING}",

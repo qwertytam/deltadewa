@@ -20,6 +20,7 @@ from deltadewa.analysis.carry import carry_phrase
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.realized_carry import BreakKind, CostStatus
 from deltadewa.formatters.values import (
+    PER_YEAR,
     format_count,
     format_date,
     format_days,
@@ -219,7 +220,7 @@ def _annualised(percent: float | None) -> str | None:
     if percent is None:
         return None
     shown = format_pct(percent, of="notional", places=2, signed=True)
-    return f"{shown} a year"
+    return f"{shown} {PER_YEAR}"
 
 
 def _repricing_clause(repricings: tuple[Repricing, ...]) -> str | None:

@@ -28,9 +28,9 @@ whole hedge's.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.convexity_band import display_matching
+from deltadewa.analysis.convexity_band import matching_places
 from deltadewa.analysis.crash_repricing import (
     CrashShock,
     crash_hedge_value,
@@ -43,7 +43,10 @@ if TYPE_CHECKING:
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
 
-__all__ = ["CrashLossGrading", "grade_crash_loss"]
+__all__ = ["CRASH_LOSS_BASIS", "CrashLossGrading", "grade_crash_loss"]
+
+#: What the net loss in the IPS crash is a percentage of.
+CRASH_LOSS_BASIS: Final = "book"
 
 
 @dataclass(frozen=True)
@@ -73,8 +76,12 @@ class CrashLossGrading:
         """Whether the loss is inside the tolerance; ``None`` if unmeasured."""
         return None if self.loss_pct is None else self._within(self.loss_pct)
 
-    def display(self) -> str:
+    def display(self, *, of: str | None) -> str:
         """Return the loss as a reader should see it, matching its grade.
+
+        Args:
+            of: What the percentage is of (:data:`CRASH_LOSS_BASIS`), or
+                ``None`` where the column header says.
 
         Returns:
             ``"12.3%"``; ``"none (net gain 4.0%)"`` when the book comes out
@@ -84,8 +91,12 @@ class CrashLossGrading:
         if self.loss_pct is None:
             return "—"
         if self.loss_pct < 0:
-            return f"none (net gain {format_pct(-self.loss_pct, of=None)})"
-        return f"{display_matching(self.loss_pct, self._within)}%"
+            return f"none (net gain {format_pct(-self.loss_pct, of=of)})"
+        return format_pct(
+            self.loss_pct,
+            of=of,
+            places=matching_places(self.loss_pct, self._within),
+        )
 
 
 def grade_crash_loss(

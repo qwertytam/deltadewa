@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Final
 from dash import Input, Output, html
 
 from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY
-from deltadewa.analysis.convexity_band import format_band_edge
 from deltadewa.analysis.queue_items import convexity_waits_on, keys_reading
 from deltadewa.analysis.roll_planner import (
     RollAction,
@@ -89,8 +88,8 @@ def _dte_text(record: RollStatusRecord) -> str:
     """
     if record.verdict is RollVerdict.EXPIRED:
         return f"expired {format_date(record.position.option.maturity_date)}"
-    window = format_band_edge(record.roll_window_days)
-    return f"{format_days(record.days_to_maturity)} / {window} days"
+    window = format_days(record.roll_window_days)
+    return f"{format_days(record.days_to_maturity)} / {window}"
 
 
 def _leg_convexity_text(record: RollStatusRecord) -> str:

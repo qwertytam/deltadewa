@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pandas as pd
 
 from deltadewa import constants as const
-from deltadewa.analysis.convexity_band import NOT_MEASURED, display_matching
+from deltadewa.analysis.convexity_band import NOT_MEASURED, matching_places
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
 from deltadewa.formatters.values import PER_YEAR, format_money, format_pct
 from deltadewa.utils import abs_sum
@@ -59,13 +59,14 @@ NO_NOTIONAL: Final = (
 )
 
 #: What every carry percentage is a share of, stated beside it.
-CARRY_BASIS: Final = "of notional a year"
+CARRY_BASIS: Final = "notional a year"
 
 
 def display_carry(
     carry_pct: float,
     budget_pct: float,
     *,
+    of: str | None,
     places: int = 2,
 ) -> str:
     """Print an annual carry so it never reads on the other side of budget.
@@ -74,17 +75,25 @@ def display_carry(
     reading a hair over it takes more decimals rather than print equal to
     the budget beside FAIL (#493).
 
+    Args:
+        carry_pct: The carry, in percent.
+        budget_pct: The IPS budget, in percent.
+        of: What it is a percentage of (:data:`CARRY_BASIS`), or ``None``
+            where the label or header says.
+        places: The fewest decimals.
+
     Returns:
         The percentage with its sign, e.g. ``"1.50%"`` or ``"1.504%"``.
 
     """
-    return (
-        display_matching(
+    return format_pct(
+        carry_pct,
+        of=of,
+        places=matching_places(
             carry_pct,
             lambda value: value <= budget_pct,
             places=places,
-        )
-        + "%"
+        ),
     )
 
 
@@ -94,7 +103,7 @@ def carry_phrase(carry_pct: float, budget_pct: float) -> str:
     The one phrase for the theta row and the realized gauge, so the two are
     told apart by their figures and never by their units (#607).
     """
-    return f"{display_carry(carry_pct, budget_pct)} {CARRY_BASIS}"
+    return display_carry(carry_pct, budget_pct, of=CARRY_BASIS)
 
 
 def carry_vs_budget(

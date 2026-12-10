@@ -94,8 +94,8 @@ def _delta_drift_panel_view(drift: DeltaDrift) -> Component:
             html.P(
                 f"Delta now {format_number(drift.delta_now, places=1)} "
                 f"shares, at SPX {shock} "
-                f"{format_number(drift.delta_shocked, places=1)} — drift "
-                f"{format_number(drift.drift, places=1)}.",
+                f"{format_number(drift.delta_shocked, places=1)} shares — "
+                f"drift {format_number(drift.drift, places=1)} shares.",
                 className="env-verdict",
             ),
             html.Table(

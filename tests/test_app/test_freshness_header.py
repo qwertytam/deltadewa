@@ -49,7 +49,7 @@ _HEALTHY = BookRecord(
 
 
 def _chrome(ledger: ProvenanceLedger, **kwargs: object) -> Component:
-    return build_chrome(ledger, **kwargs)  # type: ignore[arg-type]
+    return build_chrome(ledger, _NEW_YORK, **kwargs)  # type: ignore[arg-type]
 
 
 def _lines(chrome: Component) -> list[tuple[str, str]]:
@@ -133,7 +133,10 @@ class TestWhatMustNotHide:
 
         assert (
             "chrome-notice chrome-notice--unmeasured",
-            "2 lots not priced: every total leaves them out. See Market data.",
+            (
+                "2 lots are not priced: every total leaves them out. "
+                "See Market data."
+            ),
         ) in lines
 
     def test_every_override_has_its_own_line(self) -> None:

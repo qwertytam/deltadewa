@@ -35,11 +35,10 @@ from dash.exceptions import PreventUpdate
 
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.carry import NO_NOTIONAL, display_carry
+from deltadewa.analysis.carry import CARRY_BASIS, NO_NOTIONAL, display_carry
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     ConvexityGrade,
-    format_band_edge,
 )
 from deltadewa.analysis.crash_payoff import book_convexity_grading
 from deltadewa.analysis.crash_repricing import (
@@ -115,6 +114,8 @@ from deltadewa.app.unpriced import (
 )
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.formatters.values import (
+    PER_YEAR,
+    format_band_edge,
     format_carry_cost,
     format_count,
     format_date,
@@ -124,6 +125,7 @@ from deltadewa.formatters.values import (
     format_number,
     format_pct,
     format_strike,
+    format_vol_points,
 )
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
@@ -565,7 +567,7 @@ def _cost_panel(
                     className="big-number",
                 ),
                 html.Span(
-                    f" of notional a year vs a budget of "
+                    f" of {CARRY_BASIS} vs a budget of "
                     f"{format_pct(budget_pct, of='notional', places=2)} "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
@@ -585,6 +587,7 @@ def _cost_panel(
                             value_text=display_carry(
                                 result.carry.carry_pct_of_notional,
                                 budget_pct,
+                                of=None,
                             ),
                         ),
                     ]
@@ -592,9 +595,9 @@ def _cost_panel(
             ],
         ),
         html.P(
-            f"This "
-            f"{format_money(abs(result.carry.theta_annual), compact=True)} "
-            f"a year {'net theta gain' if result.carry.earns else 'carry cost'}"
+            "This "
+            f"{_theta_a_year(result)} "
+            f"{'net theta gain' if result.carry.earns else 'carry cost'}"
             " doesn't change with the quantity dial — "
             "only the percentage of book (and the budget verdict) does, "
             "since a smaller book turns the same dollars into a "
@@ -618,7 +621,20 @@ def _carry_figure(result: ScenarioResult, budget_pct: float) -> str:
     if carry.earns:
         earned = format_pct(carry.earned_pct_of_notional, of=None, places=2)
         return f"earns {earned}"
-    return display_carry(carry.carry_pct_of_notional, budget_pct)
+    return display_carry(
+        carry.carry_pct_of_notional,
+        budget_pct,
+        of=None,
+    )
+
+
+def _theta_a_year(result: ScenarioResult) -> str:
+    """Say the net theta, unsigned, as a dollar figure a year."""
+    return format_money(
+        abs(result.carry.theta_annual),
+        per=PER_YEAR,
+        compact=True,
+    )
 
 
 def _headline_sentence(
@@ -641,12 +657,12 @@ def _headline_sentence(
         )
     )
     spot_move = format_pct(result.spot_pct, of=None, signed=True)
-    vol_shock = format_number(result.vol_points, places=2, signed=True)
+    vol_shock = format_vol_points(result.vol_points, places=2, signed=True)
     gain, loss = (
         format_money(value, compact=True, signed=True)
         for value in (result.hedge_gain, result.underlying_loss)
     )
-    move = f"A {spot_move} SPX move with a {vol_shock} vol-point shock"
+    move = f"A {spot_move} SPX move with a vol shock of {vol_shock}"
     if result.net is None:
         return html.P(
             f"{move}: the hedge gains {gain}. {_NO_UNDERLYING_NET}",
@@ -716,7 +732,7 @@ def _decision_row(
                     high=record.convexity_target_max_pct,
                     fmt=partial(format_pct, of=None),
                     within=record.convexity_target_met,
-                    value_text=record.convexity.display(),
+                    value_text=record.convexity.display(of=None),
                 ),
             ],
             className="decision-band",

@@ -355,7 +355,7 @@ class TestAPeriodThatDoesNotReconcile:
             for f in health.findings
             if f.condition is HistoryCondition.PERIOD_NOT_RECONCILED
         ]
-        assert found.detail.startswith("1 of 2 period(s)")
+        assert found.detail.startswith("1 of 2 periods")
         assert "2 Mar 2026 to 9 Mar 2026" in found.detail
         assert "a price or fee not captured" in found.detail
         assert not found.degrades
@@ -377,7 +377,7 @@ class TestAPeriodThatDoesNotReconcile:
             for f in health.findings
             if f.condition is HistoryCondition.PERIOD_NOT_RECONCILED
         ]
-        assert found.detail.startswith("5 of 5 period(s)")
+        assert found.detail.startswith("5 of 5 periods")
         assert "and 2 more" in found.detail
         assert f"{days[3]} to {days[4]}" not in found.detail
 

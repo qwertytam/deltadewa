@@ -24,11 +24,18 @@ from deltadewa.analysis.market_environment import describe_lookback
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.runs import SkippedSnapshot
 from deltadewa.analysis.vocabulary import say
-from deltadewa.formatters.values import format_number, format_pct, format_pp
+from deltadewa.formatters.values import (
+    format_count,
+    format_number,
+    format_ordinal_percentile,
+    format_pct,
+    format_pp,
+    format_vol_points,
+)
 from deltadewa.history_store import HistoryRecords
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from enum import StrEnum
 
     from deltadewa.analysis.compliance import IpsComplianceRow
@@ -641,20 +648,33 @@ def _material_move(
     current: float | None,
     *,
     floor: float,
-    unit: str = "",
+    level: Callable[[float], str],
+    move: Callable[[float], str],
 ) -> SnapshotChange | None:
+    """Return a move that reaches *floor*, each part in its own unit.
+
+    The levels and the move are worded by the caller: a move between two
+    percentages is in percentage points (``format_pp``), not in percent.
+    """
     if prior is None or current is None:
         return None
     delta = current - prior
     if abs(delta) < floor:
         return None
-    before = format_number(prior, places=2)
-    after = format_number(current, places=2)
-    moved = format_number(delta, places=2, signed=True)
     return SnapshotChange(
         label=label,
-        detail=f"{before}{unit} → {after}{unit} ({moved}{unit})",
+        detail=f"{level(prior)} → {level(current)} ({move(delta)})",
     )
+
+
+def _pct_level(value: float) -> str:
+    """Return a percentage level at two places, its basis in the label."""
+    return format_pct(value, of=None, places=2)
+
+
+def _pp_move(delta: float) -> str:
+    """Return a move between two percentages, in percentage points."""
+    return format_pp(delta, places=2)
 
 
 def _relative_material_move(
@@ -706,6 +726,11 @@ def _skew_percentile_move(
                 " — not comparable week over week"
             ),
         )
+    window = (
+        describe_lookback(current_window)
+        if current_window is not None
+        else "window not recorded"
+    )
     return _material_move(
         "SKEW percentile",
         (
@@ -719,7 +744,10 @@ def _skew_percentile_move(
             else None
         ),
         floor=_SKEW_MATERIAL_MOVE_FRACTION * 100,
-        unit="%",
+        level=lambda value: (
+            f"{format_ordinal_percentile(value / 100)} percentile"
+        ),
+        move=lambda delta: f"{_pp_move(delta)}, {window}",
     )
 
 
@@ -783,12 +811,11 @@ def _expired_leg_crossing(
     """
     if prior.expired_leg_count == current.expired_leg_count:
         return None
-    noun = "leg" if current.expired_leg_count == 1 else "legs"
     return SnapshotChange(
         label="Expired legs",
         detail=(
-            f"{prior.expired_leg_count} → {current.expired_leg_count} "
-            f"{noun} past maturity"
+            f"{prior.expired_leg_count} → "
+            f"{format_count(current.expired_leg_count, 'leg')} past maturity"
         ),
     )
 
@@ -886,20 +913,24 @@ def diff_snapshots(
             prior.convexity_pct,
             current.convexity_pct,
             floor=_CONVEXITY_MATERIAL_MOVE_PP,
-            unit="%",
+            level=_pct_level,
+            move=_pp_move,
         ),
         _material_move(
             "VIX",
             prior.vix,
             current.vix,
             floor=_VIX_MATERIAL_MOVE_PTS,
+            level=lambda value: format_number(value, places=2),
+            move=lambda delta: format_vol_points(delta, places=2, signed=True),
         ),
         _material_move(
             "Rally since entry (worst leg)",
             prior.worst_rally_pct,
             current.worst_rally_pct,
             floor=1.0,
-            unit="%",
+            level=_pct_level,
+            move=_pp_move,
         ),
         _skew_percentile_move(prior, current),
         # A week that left a lot out of carry is not comparable with one
