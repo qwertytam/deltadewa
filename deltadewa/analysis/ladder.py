@@ -67,6 +67,7 @@ from deltadewa.analysis.crash_repricing import (
 from deltadewa.analysis.sizing import SizingBasis, size_from_unit, sizing_basis
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
+from deltadewa.formatters.values import format_count
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.vol_quote import UnmeasuredVolError
 
@@ -650,7 +651,8 @@ def ladder_depth_profile(
     live_rungs = [i for i, r in enumerate(sized.rungs) if r.contracts > 0]
     if len(shadow.positions) != len(live_rungs):
         msg = (
-            f"shadow book holds {len(shadow.positions)} legs but the ladder "
+            "shadow book holds "
+            f"{format_count(len(shadow.positions), 'leg')} but the ladder "
             f"has {len(live_rungs)} non-empty rungs"
         )
         raise ValueError(msg)

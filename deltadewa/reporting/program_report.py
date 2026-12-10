@@ -2096,13 +2096,13 @@ def expired_legs_caveat(legs: tuple[str, ...]) -> str | None:
     """
     if not legs:
         return None
-    noun = "leg" if len(legs) == 1 else "legs"
     shown = legs[:_MAX_NAMED_EXPIRED_LEGS]
     remainder = len(legs) - len(shown)
     named = ", ".join(shown)
     if remainder > 0:
         named += f", …and {remainder} more"
-    return f"Convexity excludes {len(legs)} expired {noun}: {named}."
+    excluded = format_count(len(legs), "expired leg")
+    return f"Convexity excludes {excluded}: {named}."
 
 
 def _expired_caveat_html(legs: tuple[str, ...]) -> str:

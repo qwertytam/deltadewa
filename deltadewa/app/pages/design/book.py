@@ -742,11 +742,8 @@ def _import_logic(
     lots = format_count(count, "lot")
     message = f"Imported {_source_name(source)}: {lots}."
     if expired_count:
-        leg_word = "leg" if expired_count == 1 else "legs"
-        message += (
-            f" Imported with {expired_count} already-expired {leg_word}; "
-            "see position detail."
-        )
+        expired = format_count(expired_count, "already-expired leg")
+        message += f" Imported with {expired}; see position detail."
     return version + 1, _status(message, error=False), None, True
 
 

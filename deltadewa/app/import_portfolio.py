@@ -39,6 +39,7 @@ from deltadewa.analysis.crash_repricing import (
     is_expiry_reached,
 )
 from deltadewa.analysis.portfolio_shape import classify_portfolio_shape
+from deltadewa.formatters.values import format_count
 from deltadewa.state import STATE_FILENAME, ProgramState
 
 _DEFAULT_EXPORT_DIR = Path("exports")
@@ -158,7 +159,8 @@ def _warn_if_expired_legs(state: ProgramState) -> None:
     rule = "!" * _NOTICE_RULE_WIDTH
     print(rule, file=sys.stderr)
     print(
-        f"WARNING: {len(expired)} already-expired position(s) in the "
+        "WARNING: "
+        f"{format_count(len(expired), 'already-expired position')} in the "
         "imported book:",
         file=sys.stderr,
     )
@@ -286,7 +288,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     dest = args.export_dir / STATE_FILENAME
     print(
-        f"Loaded {len(state.record.legs)} position(s) from "
+        f"Loaded {format_count(len(state.record.legs), 'position')} from "
         f"{args.portfolio_path} into {dest}",
     )
     _warn_if_non_conforming(state)

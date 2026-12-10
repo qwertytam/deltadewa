@@ -46,7 +46,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
-from deltadewa.formatters.values import format_ordinal
+from deltadewa.formatters.values import format_count, format_ordinal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -198,9 +198,9 @@ def describe_skipped(skipped: Sequence[SkippedSnapshot]) -> str:
         return ""
     names = ", ".join(item.file for item in skipped)
     count = len(skipped)
-    noun = "snapshot" if count == 1 else "snapshots"
     return (
-        f"{count} weekly {noun} could not be read ({names}), so "
+        f"{format_count(count, 'weekly snapshot')} could not be read "
+        f"({names}), so "
         f"{'that week is' if count == 1 else 'those weeks are'} counted as "
         "not recorded in every week count and the comparison with last "
         "week. Restore from the backup (RUNBOOK section 7)."

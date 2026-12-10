@@ -24,6 +24,7 @@ from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
 from deltadewa.formatters.values import (
     format_band_edge,
+    format_count,
     format_money,
     format_pct,
 )
@@ -86,8 +87,7 @@ def _skew_beta_view(beta: SkewBeta | None) -> Component:
         signed=True,
     )
     expired_text = (
-        f" {beta.excluded_expired} expired leg"
-        f"{'s' if beta.excluded_expired != 1 else ''} left out."
+        f" {format_count(beta.excluded_expired, 'expired leg')} left out."
         if beta.excluded_expired
         else ""
     )

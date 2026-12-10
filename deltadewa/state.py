@@ -152,7 +152,11 @@ from deltadewa.clock import (
     program_now,
     program_trading_date,
 )
-from deltadewa.formatters.values import format_date, format_number
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_number,
+)
 from deltadewa.history_store import HISTORY_DIRNAME, HistoryStore
 from deltadewa.ips_config import IpsConfigError, load_ips_config
 from deltadewa.marketdata.chain_history import read_recent_sessions
@@ -1645,7 +1649,8 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                         after=None,
                         detail=(
                             f"book replaced from {Path(filepath).name}: "
-                            f"{len(previous.legs)} lots before, "
+                            f"{format_count(len(previous.legs), 'lot')} "
+                            "before, "
                             f"{len(self._record.legs)} after"
                         ),
                     ),

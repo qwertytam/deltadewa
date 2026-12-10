@@ -62,6 +62,7 @@ from deltadewa.app.section_nav import (
 from deltadewa.app.shape_notice import shape_notice_text
 from deltadewa.app.unpriced import build_unpriced_layout
 from deltadewa.clock import program_now
+from deltadewa.formatters.values import format_count
 
 from . import book, grouping, review_form, trades
 from .exploration import (
@@ -291,8 +292,12 @@ def _zone_state(
         count = _pointing_at(outcome, anchors)
         if not count:
             return False, "Nothing above points here."
-        items = "item above points" if count == 1 else "items above point"
-        return True, f"{count} {items} here."
+        items = format_count(
+            count,
+            "item above points",
+            plural="items above point",
+        )
+        return True, f"{items} here."
 
     value, _notice = safe_value(
         _read,

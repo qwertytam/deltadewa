@@ -64,7 +64,11 @@ from deltadewa.analysis.market_environment import (
     DataQuality,
     data_quality_of,
 )
-from deltadewa.formatters.values import format_date, format_sessions
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_sessions,
+)
 from deltadewa.marketdata import MarketDataError, Source
 from deltadewa.marketdata.chain import MatchFlag
 from deltadewa.marketdata.chain_history import read_recent_sessions
@@ -693,13 +697,14 @@ class OldQuotes:
     @property
     def mark(self) -> str:
         """What a verdict says beside itself."""
-        count = "1 lot" if self.lots == 1 else f"{self.lots} lots"
+        count = format_count(self.lots, "lot")
         return f"{count} on {self._source} {self._age}"
 
     @property
     def sentence(self) -> str:
         """The warning in one sentence, for a header or a report."""
-        count = "1 lot is" if self.lots == 1 else f"{self.lots} lots are"
+        verb = "is" if self.lots == 1 else "are"
+        count = f"{format_count(self.lots, 'lot')} {verb}"
         return (
             f"{count} priced on {self._source} {self._age}, past the limit "
             f"of {self.limit}. See Market data."

@@ -775,7 +775,8 @@ def _comparability_notes(
     outside = max(legs_outside_ladder(portfolio), ladder.excluded_leg_count)
     if outside:
         notes.append(
-            f"{outside} leg(s) of the current book are not live long puts "
+            f"{format_count(outside, 'leg')} of the current book are not "
+            "live long puts "
             '(short, call or expired). "Current book" includes them; '
             '"This ladder" cannot.'
         )
@@ -876,7 +877,8 @@ def _unmeasured_ladder_view(
             html.P(_rationale(basis), className="plain-language"),
             html.P(
                 f"This ladder is {NOT_MEASURED}: {len(gaps)} of its "
-                f"{len(ladder.rungs)} rung(s) cannot be priced. No contract "
+                f"{format_count(len(ladder.rungs), 'rung')} cannot be "
+                "priced. No contract "
                 "count, total, pass or fail, or crash profile is shown, "
                 "because a ladder is sized and checked as a whole. "
                 f"{UNMEASURED_NOT_BREACHING}",

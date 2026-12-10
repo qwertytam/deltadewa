@@ -997,7 +997,8 @@ def review_group(
         )
     return Review(
         summary=(
-            f"Group {len(lots)} lots into structure {entry.tag!r}. No cash "
+            f"Group {format_count(len(lots), 'lot')} into structure "
+            f"{entry.tag!r}. No cash "
             "moves, and no lot's contract, quantity or entry data changes."
         ),
         lines=tuple(lot_label(lot) for lot in lots),
@@ -1038,7 +1039,8 @@ def review_ungroup(
     lots = [_lot(positions, position_id) for position_id in entry.position_ids]
     return Review(
         summary=(
-            f"Remove structure {tag!r} from {len(lots)} lots, which then "
+            f"Remove structure {tag!r} from "
+            f"{format_count(len(lots), 'lot')}, which then "
             "roll one by one. No cash moves."
         ),
         lines=tuple(lot_label(lot) for lot in lots),

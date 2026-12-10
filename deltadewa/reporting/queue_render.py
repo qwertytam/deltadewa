@@ -18,7 +18,10 @@ from deltadewa.analysis.queue_items import ActionQueue, Level, Where
 from deltadewa.analysis.roll_planner import RollAction
 from deltadewa.analysis.runs import describe_weeks
 from deltadewa.analysis.vocabulary import say
-from deltadewa.formatters.values import format_date
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -343,12 +346,11 @@ def on_breach_sentence(
     *waits_on* names the reading and the decision it waits for
     (:func:`~deltadewa.analysis.queue_items.convexity_waits_on`, #592).
     """
-    noun = "leg" if legs == 1 else "legs"
     verb = "reads" if legs == 1 else "read"
     extra = " more" if more else ""
     word = say(RollAction.ON_BREACH)
     waiting = "" if waits_on is None else f" {waits_on}"
     return (
-        f"{legs} {noun}{extra} {verb} {word}: roll only if you add crash"
-        f" convexity.{waiting}"
+        f"{format_count(legs, 'leg')}{extra} {verb} {word}: "
+        f"roll only if you add crash convexity.{waiting}"
     )
