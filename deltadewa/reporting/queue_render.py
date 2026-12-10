@@ -127,7 +127,11 @@ def _run_fact(item: ActionItem) -> str | None:
     if item.weeks is None or item.since is None:
         return None
     stood = format_date(item.since)
-    weeks = describe_weeks(item.weeks, item.unrecorded_weeks)
+    weeks = describe_weeks(
+        item.weeks,
+        item.unrecorded_weeks,
+        since_last_email=item.since_last_email,
+    )
     rows = item.readings
     if len(rows) < 2:
         return f"Standing since {stood} ({weeks})."

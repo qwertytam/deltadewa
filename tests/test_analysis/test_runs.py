@@ -530,6 +530,39 @@ class TestAMissingWeekIsBridgedAndNamed:
         assert describe_weeks(3, 0) == "3rd week"
         assert describe_weeks(5, 1) == "5th week, 1 not recorded"
 
+    def test_a_first_week_says_where_it_began(self) -> None:
+        assert describe_weeks(1, 0) == "new this week"
+        assert (
+            describe_weeks(1, 0, since_last_email=True)
+            == "new since the last weekly email"
+        )
+
+    def test_a_breach_the_latest_email_passed_is_new_since_it(self) -> None:
+        history = [_Snap(_DAY - timedelta(days=7), ((_CARRY, True),))]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert run.weeks == 1
+        assert run.since_last_email
+
+    def test_a_breach_the_latest_email_showed_is_new_this_week(self) -> None:
+        # A snapshot under a week old is this week's own reading.
+        history = [_Snap(_DAY - timedelta(days=3), ((_CARRY, False),))]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert run.weeks == 1
+        assert not run.since_last_email
+
+    def test_no_email_yet_is_new_this_week(self) -> None:
+        run = breach_runs([], [(_CARRY, False)], today=_DAY)[breach_key(_CARRY)]
+
+        assert not run.since_last_email
+
 
 class TestSayingWhatCouldNotBeRead:
     """9d.3 (#548): the words an unreadable snapshot gets, on every surface."""

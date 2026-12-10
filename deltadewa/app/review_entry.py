@@ -108,6 +108,11 @@ class BreachRow:
         held = self.held
         if held is None:
             return None
+        if held.act_by is not None:
+            return (
+                f"Act by {format_date(held.act_by)}; the decision itself is "
+                f"reviewed again by {format_date(held.review_by)}."
+            )
         said = (
             f"It holds until {format_date(held.review_by)} unless a review "
             "renews it"
@@ -163,7 +168,8 @@ class ReviewView:
         overrides: Every active override.
         breaches: Every breach asking for a decision or following one.
         next_roll: Which roll "at the next roll" means, in the queue's own
-            words, as the act-by help says it.
+            words, as the act-by help says it; empty when no roll is
+            scheduled, so the form says that instead.
 
     """
 
@@ -272,7 +278,9 @@ def build_review_view(
         ),
         overrides=_overrides(record, queue),
         breaches=_breaches(queue),
-        next_roll=next_roll_words(queue.next_roll),
+        next_roll=(
+            "" if queue.next_roll is None else next_roll_words(queue.next_roll)
+        ),
     )
 
 

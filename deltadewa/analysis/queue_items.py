@@ -161,6 +161,8 @@ class ActionItem:
         unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded,
             bridged because the snapshots on both sides held the condition
             (9d.3, #548). Said beside the count; ``0`` when none were.
+        since_last_email: A first week that began after the latest weekly
+            email, said "new since the last weekly email" (#646).
         how: What doing it looks like, one sentence; empty when the item
             offers :attr:`choices` instead.
         source: Where it comes from.
@@ -192,6 +194,7 @@ class ActionItem:
     needs_decision: bool = False
     deferred: bool = False
     unrecorded_weeks: int = 0
+    since_last_email: bool = False
     readings: tuple[BreachReading, ...] = ()
     choices: tuple[Choice, ...] = ()
     default: str = ""

@@ -163,6 +163,9 @@ class Run:
         unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded:
             weeks bridged because the snapshots on both sides held the
             condition.
+        since_last_email: ``True`` when weekly emails have gone out and the
+            latest did not show the condition: it began after it. A run
+            the latest snapshot shows (or with no email yet) is ``False``.
 
     """
 
@@ -171,6 +174,7 @@ class Run:
     since: date
     may_be_longer: bool = False
     unrecorded_weeks: int = 0
+    since_last_email: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,13 +211,24 @@ def describe_skipped(skipped: Sequence[SkippedSnapshot]) -> str:
     )
 
 
-def describe_weeks(weeks: int, unrecorded: int) -> str:
+def describe_weeks(
+    weeks: int,
+    unrecorded: int,
+    *,
+    since_last_email: bool = False,
+) -> str:
     """Say a run's length: ``"new this week"``, then ``"3rd week"``.
 
-    A run with weeks no snapshot recorded says how many:
-    ``"5th week, 1 not recorded"``.
+    A first week says where it began: ``"new since the last weekly email"``
+    when that email did not show it, else ``"new this week"``. A run with
+    weeks no snapshot recorded says how many: ``"5th week, 1 not recorded"``.
     """
-    said = "new this week" if weeks == 1 else f"{format_ordinal(weeks)} week"
+    if weeks != 1:
+        said = f"{format_ordinal(weeks)} week"
+    elif since_last_email:
+        said = "new since the last weekly email"
+    else:
+        said = "new this week"
     return f"{said}, {unrecorded} not recorded" if unrecorded else said
 
 
@@ -319,6 +334,9 @@ def breach_runs(
     ordered = _newest_first(earlier, counted_at)
     runs: dict[str, Run] = {}
     for metric in failing:
+        in_latest = bool(earlier) and (
+            dict(earlier[-1].ips_compliance_rows).get(metric, _ABSENT) is False
+        )
         weeks = 1
         since = counted_at
         may_be_longer = False
@@ -342,6 +360,7 @@ def breach_runs(
             since=since,
             may_be_longer=may_be_longer,
             unrecorded_weeks=unrecorded,
+            since_last_email=bool(earlier) and not in_latest,
         )
     return runs
 
@@ -431,6 +450,7 @@ def roll_runs(
         may_be_longer = False
         unrecorded = 0
         lots = (members or {}).get(key)
+        in_latest = bool(earlier) and _was_rolling(earlier[-1], key, lots)
         for snap in ordered:
             if not _was_rolling(snap, key, lots):
                 may_be_longer = _hides_roll(snap) or _renamed(snap, lots)
@@ -445,5 +465,6 @@ def roll_runs(
             since=since,
             may_be_longer=may_be_longer,
             unrecorded_weeks=unrecorded,
+            since_last_email=bool(earlier) and not in_latest,
         )
     return runs

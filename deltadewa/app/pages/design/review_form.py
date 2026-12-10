@@ -75,10 +75,10 @@ _YIELD_SOURCE: Final = (
 _UNREADABLE: Final = "The review could not be drawn ({reason})."
 _CHOICE_HELP: Final = (
     "Keep renews the decision already recorded, for another review period. "
-    "Leave it, not renewed, records nothing: the held decision lapses on "
-    "its date. Decide later records nothing: the breach stays open and is "
-    "asked again. Revisit if is the condition, in your words, under which "
-    "you would look at it again."
+    "Leave it, not renewed, records nothing: the held decision keeps its "
+    "place until its date, then it lapses. Decide later records nothing: "
+    "the breach stays open and is asked again. Revisit if is the condition, "
+    "in your words, under which you would look at it again."
 )
 
 
@@ -174,7 +174,7 @@ def _breach(breach: BreachRow) -> html.Div:
                     ),
                     _field(
                         "Act by (YYYY-MM-DD, for Act only; at the next "
-                        "roll, the date above)",
+                        "roll, the next roll's date, shown above)",
                         dcc.Input(
                             id={"type": _ACT_BY, "metric": metric},
                             type="text",
@@ -191,6 +191,30 @@ def _breach(breach: BreachRow) -> html.Div:
         ],
         className="review-breach",
     )
+
+
+def _next_roll_help(view: ReviewView) -> list[Component]:
+    """Say which roll "at the next roll" means, or that none is scheduled."""
+    if not view.next_roll:
+        return [
+            html.P(
+                "No roll is scheduled: where a choice is 'at the next roll', "
+                "give your own act-by date.",
+                className="plain-language",
+            ),
+        ]
+    return [
+        html.P(
+            f"The next roll{view.next_roll}. Where a choice is 'at the next "
+            "roll', "
+            + (
+                "it is due now: give an act-by date from today."
+                if "due now" in view.next_roll
+                else "act by that date."
+            ),
+            className="plain-language",
+        ),
+    ]
 
 
 def _form(view: ReviewView) -> html.Div:
@@ -224,22 +248,7 @@ def _form(view: ReviewView) -> html.Div:
             html.H4("2. Active overrides"),
             *_override_part(view),
             html.H4("3. Breaches"),
-            *(
-                [
-                    html.P(
-                        f"The next roll{view.next_roll}. Where a choice is "
-                        "'at the next roll', "
-                        + (
-                            "it is due now: give an act-by date from today."
-                            if "due now" in view.next_roll
-                            else "act by that date."
-                        ),
-                        className="plain-language",
-                    ),
-                ]
-                if view.breaches and view.next_roll
-                else []
-            ),
+            *(_next_roll_help(view) if view.breaches else []),
             *(
                 [html.P(_CHOICE_HELP, className="plain-language")]
                 if view.breaches

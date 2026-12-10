@@ -637,7 +637,11 @@ def _item_readings(
         breach_reading(
             row,
             run=(
-                describe_weeks(run.weeks, run.unrecorded_weeks)
+                describe_weeks(
+                    run.weeks,
+                    run.unrecorded_weeks,
+                    since_last_email=run.since_last_email,
+                )
                 if differ and run is not None
                 else ""
             ),
@@ -859,6 +863,9 @@ def _group_item(  # pylint: disable=too-many-arguments  # one keyword each, all 
         since=None if longest is None else longest.since,
         weeks=None if longest is None else longest.weeks,
         unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
+        since_last_email=(
+            False if longest is None else longest.since_last_email
+        ),
         how="" if needed else _sized(act, rows),
         source=ItemSource.BREACH,
         where=Where.REVIEW if needed else Where.COMPLIANCE,
@@ -921,6 +928,9 @@ def _conflict_item(
         since=None if longest is None else longest.since,
         weeks=None if longest is None else longest.weeks,
         unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
+        since_last_email=(
+            False if longest is None else longest.since_last_email
+        ),
         how="",
         source=ItemSource.BREACH,
         where=Where.REVIEW,
@@ -1008,6 +1018,7 @@ def _held_item(
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
         unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
+        since_last_email=(False if run is None else run.since_last_email),
         how=how,
         source=ItemSource.BREACH,
         where=Where.REVIEW,
@@ -1059,6 +1070,7 @@ def _no_direction_item(
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
         unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
+        since_last_email=(False if run is None else run.since_last_email),
         how="Load the missing policy in ips.yaml, then restart the app.",
         source=ItemSource.BREACH,
         where=Where.COMPLIANCE,
@@ -1479,6 +1491,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
         unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
+        since_last_email=(False if run is None else run.since_last_email),
         how=how,
         source=ItemSource.ROLL,
         where=Where.ROLL_PLAN,

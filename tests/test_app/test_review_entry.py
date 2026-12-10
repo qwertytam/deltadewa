@@ -14,7 +14,11 @@ import pytest
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.analysis.queue_items import QueueUnavailable
-from deltadewa.app.pages.design.review_form import _YIELD_SOURCE
+from deltadewa.app.pages.design.review_form import (
+    _CHOICE_HELP,
+    _YIELD_SOURCE,
+    _next_roll_help,
+)
 from deltadewa.app.review_entry import (
     KEEP,
     LATER,
@@ -24,6 +28,7 @@ from deltadewa.app.review_entry import (
     parse_review,
 )
 from deltadewa.clock import program_now
+from deltadewa.formatters.values import format_date
 from deltadewa.reporting.queue_inputs import assemble_queue
 from tests.feed_fixtures import DIVIDEND, make_provider
 from tests.review_helpers import review_state
@@ -46,6 +51,16 @@ def _isolated_cache_dir(
 @pytest.fixture
 def state(tmp_path: Path) -> ProgramState:
     return review_state(tmp_path)
+
+
+def _empty_view() -> ReviewView:
+    return ReviewView(
+        title="",
+        dividend_pct="",
+        dividend_words="",
+        overrides=(),
+        breaches=(),
+    )
 
 
 def _today() -> date:
@@ -105,9 +120,29 @@ class TestTheView:
     ) -> None:
         view = _view(state)
 
-        # Always a clause: a dated roll, due now, or none scheduled yet.
-        assert view.next_roll.startswith(" (")
-        assert view.next_roll.endswith(")")
+        # A clause for a dated roll or one due now; empty with none scheduled.
+        assert not view.next_roll or (
+            view.next_roll.startswith(" (") and view.next_roll.endswith(")")
+        )
+
+    def test_with_no_roll_scheduled_the_form_says_so(self) -> None:
+        # A non-empty "(no roll is scheduled yet)" once passed this check.
+        view = replace(_empty_view(), next_roll="")
+
+        (text,) = [
+            p.children for p in _next_roll_help(view) if hasattr(p, "children")
+        ]
+
+        assert "No roll is scheduled" in text
+        assert "your own act-by date" in text
+
+    def test_with_a_roll_scheduled_the_form_names_it(self) -> None:
+        view = replace(_empty_view(), next_roll=" (an invented leg, due now)")
+
+        (text,) = [p.children for p in _next_roll_help(view)]
+
+        assert "The next roll (an invented leg, due now)" in text
+        assert "give an act-by date from today" in text
 
     def test_no_queue_means_no_form(self, state: ProgramState) -> None:
         with pytest.raises(ReviewEntryError, match="could not be built"):
@@ -245,6 +280,51 @@ class TestTheWholeRound:
             b.held is not None and b.held.act_by is not None
             for b in _view(state).breaches
         )
+
+
+class TestWhatAHeldDecisionSays:
+    def test_an_act_decision_says_both_its_dates(
+        self,
+        state: ProgramState,
+    ) -> None:
+        view = _view(state)
+        act_by = _today() + timedelta(days=30)
+        submission, _lines = _parse(
+            view,
+            _raw(
+                view,
+                choice="ACT",
+                reason="why",
+                revisit="if",
+                act_by=act_by.isoformat(),
+            ),
+        )
+        state.record_review(submission, confirm=True)
+
+        for breach in _view(state).breaches:
+            assert breach.held is not None
+            said = breach.holds_until
+            assert said is not None
+            assert said.startswith(f"Act by {format_date(act_by)}; ")
+            assert "reviewed again by" in said
+
+    def test_an_accept_decision_says_how_long_it_holds(
+        self,
+        state: ProgramState,
+    ) -> None:
+        view = _view(state)
+        submission, _lines = _parse(
+            view,
+            _raw(view, choice="ACCEPT", reason="why", revisit="if"),
+        )
+        state.record_review(submission, confirm=True)
+
+        for breach in _view(state).breaches:
+            assert breach.holds_until is not None
+            assert breach.holds_until.startswith("It holds until")
+
+    def test_the_leave_it_help_says_when_it_lapses(self) -> None:
+        assert "keeps its place until its date, then it lapses" in _CHOICE_HELP
 
 
 class TestWhatTheFormSaysOfTheRecord:

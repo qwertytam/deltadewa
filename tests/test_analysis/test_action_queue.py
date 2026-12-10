@@ -1066,7 +1066,10 @@ class TestTheHeadline:
         assert item.weeks == 10
         assert "10th week" in " ".join(item_facts(item, None))
         # Each row says its own run where they differ, oldest first.
-        assert [r.run for r in item.readings] == ["10th week", "new this week"]
+        assert [r.run for r in item.readings] == [
+            "10th week",
+            "new since the last weekly email",
+        ]
 
     def test_rows_that_differ_name_the_oldest_in_the_item(self) -> None:
         """B10: 'new this week' beside 'standing since' read as a clash."""
