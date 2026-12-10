@@ -1569,7 +1569,7 @@ header's and digest's quality word, the efficiency verdict, PASS / FAIL /
 INCOMPLETE in the digest, the regime, term-shape and hedge-cost words).
 `tests/test_typed_words.py` fails a new one, and its table of exceptions says
 why each stays. `ACT_OVERDUE` is rendered where an act-by date has passed (the
-queue item's note and the review form's line); `UNGRADED` prints "not graded";
+queue item's note and the review form's line); `UNGRADED` prints "no limit set" (a reader surface may not say "graded");
 `LOST` split from the new `NO MARK` (trades recorded, no weekly mark at all);
 `ACTING` and `AMENDING` read "act, as you decided" and "amend, as you
 decided"; `/health`'s chain and rate say the feed alarm's word where nothing is

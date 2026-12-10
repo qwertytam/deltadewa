@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal
 from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
 from deltadewa.analysis.market_environment import RegimeLabel
 from deltadewa.analysis.priced_book import lots_not_priced
+from deltadewa.analysis.vocabulary import say
 from deltadewa.constants import OptionType
 
 if TYPE_CHECKING:
@@ -261,7 +262,7 @@ def build_monetization_plan(
     vol_spike_context: str | None = None
     if market_env is not None and market_env.regime_label == RegimeLabel.HIGH:
         vol_spike_context = (
-            "Vol spike detected (VIX regime: HIGH)"
+            f"Vol spike detected (VIX regime: {say(RegimeLabel.HIGH)})"
             " — consider harvesting gains promptly."
         )
 

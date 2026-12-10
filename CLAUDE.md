@@ -650,7 +650,8 @@ is tagged only after 9c.6; design in `docs/quarterly-operator.md`, whose
 design in `docs/quarterly-operator.md`, "As built (9c.5)"). The rules:
 - **A status word comes from `analysis/vocabulary.py`.** Print it with
   `say(member)`, never `.value`; give a new member a word, a level (or none,
-  for a detail) and a gloss. A new `StrEnum` is classified there or listed in
+  for a detail) and a gloss. A typed copy of one fails
+  `tests/test_typed_words.py`, whose table of exceptions says why each stays. A new `StrEnum` is classified there or listed in
   `NOT_STATUS`. "—" is nothing to show; "not measured" is could not.
 - **A panel's first line is its question, then the answer**
   (`app/panel_head.py`), read from what the panel goes on to detail, never
