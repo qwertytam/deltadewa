@@ -8,14 +8,17 @@
 
 - **Reduce the hedge: it costs more than the budget allows**
   - Annual carry cost a reading against a band, needs less hedge
+  - Due now.
   - Standing since 5 Aug 2026 (new this week).
   - How: Trim at the next roll (long PUT 4,150 31 Dec 2026, due now) rather than sell now.
 - **Roll long PUT 4,150 31 Dec 2026 now**
   - Time trigger: 28d to maturity — inside the 180d roll window. Rally trigger also at ROLL.
+  - Due now.
   - Standing since 5 Aug 2026 (new this week).
   - How: Open the Roll plan for the target strike and the cost of rolling, then place the roll on /design.
 - **Settle 1 lot that expired 6 Jul 2026**
   - Still in the book past expiry: long PUT 150 6 Jul 2026.
+  - Due now.
   - Since 6 Jul 2026.
   - How: Record each settlement on /design's Settle form; the expired lot is priced at its intrinsic value until then.
 

@@ -40,8 +40,7 @@ on.
 ### 3. Read "Does anything need doing?" (4 min)
 
 On `/monitor#action-queue`. The first line counts what is below it. Note each
-**Do this** item, and its date where one is shown. A **Do this** item with no
-date, such as a decision or the review itself, is for today. Each says why,
+**Do this** item, and its date: **Due by** a date, or **Due now**. Each says why,
 and what doing it looks like. A breach is a small table: the reading now, the
 limit, and whether it needs more hedge or less. **Standing since** a date,
 **(3rd week)**, means it has now been there three weeks running; **new this

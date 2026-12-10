@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CHOICES_HEADING",
+    "DUE_NOW",
     "QUIET_HEADING",
     "QUIET_SENTENCE",
     "READING_COLUMNS",
@@ -55,6 +56,7 @@ _NOTHING_SENTENCE = (
 #: Over the quiet lines, and in place of the sentence above when the only
 #: items are quiet ones: a breach is then standing, so "every band is met"
 #: would be untrue.
+DUE_NOW = "Due now."
 QUIET_HEADING = "Accepted: nothing to do before the review"
 QUIET_SENTENCE = (
     f"{say(Level.NOTHING)}. What you have accepted is listed below; each is "
@@ -148,6 +150,8 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     facts = []
     if item.by is not None:
         facts.append(f"Due by {format_date(item.by)}.")
+    elif item.level is Level.DO:
+        facts.append(DUE_NOW)
     run = _run_fact(item)
     if run is not None:
         facts.append(run)

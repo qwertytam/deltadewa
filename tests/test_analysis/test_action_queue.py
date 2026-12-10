@@ -29,6 +29,7 @@ from deltadewa.analysis.history_health import (
 from deltadewa.analysis.market_environment import DataQuality
 from deltadewa.analysis.pricing_resolution import OldQuotes
 from deltadewa.analysis.provenance import DividendReview, OverrideNote
+from deltadewa.analysis.quarterly_review import ReviewStatus
 from deltadewa.analysis.queue_items import (
     ActionItem,
     ActionQueue,
@@ -42,6 +43,7 @@ from deltadewa.analysis.queue_sources import (
     CONFLICT_KEY,
     FEED_DOWN_KEY,
     describe_leg,
+    review_items,
     roll_members_by_item,
     snapshot_roll_keys,
 )
@@ -1164,6 +1166,48 @@ class TestTheHeadline:
         by_key = _by_key(queue)
         assert by_key[roll_key(None, near.position.position_id)].weeks == 2
         assert by_key[roll_key(None, far.position.position_id)].weeks == 1
+
+
+class TestEveryDoThisItemSaysWhen:
+    """An undated Do-this item reads "Due now."; a dated one its date (#644)."""
+
+    def test_an_undated_do_this_item_says_due_now(self) -> None:
+        facts = item_facts(_item("decision", Level.DO), None)
+
+        assert facts[0] == "Due now."
+
+    def test_a_dated_item_says_its_date_and_not_due_now(self) -> None:
+        by = AS_OF + timedelta(days=9)
+        facts = item_facts(_item("roll", Level.DO, by=by), None)
+
+        assert facts[0] == f"Due by {format_date(by)}."
+        assert "Due now." not in facts
+
+    def test_a_lower_level_with_no_date_says_nothing_of_when(self) -> None:
+        facts = item_facts(_item("look", Level.LOOK), None)
+
+        assert "Due now." not in facts
+
+    def test_the_feed_item_says_due_now(self) -> None:
+        queue = _q(ledger_=ledger(alarm=feed_down(5)))
+
+        item = _by_key(queue)[FEED_DOWN_KEY]
+        assert item.level is Level.DO
+        assert item.by is None
+        assert item_facts(item, None)[0] == "Due now."
+
+    def test_an_unrecorded_review_says_due_now(self) -> None:
+        status = ReviewStatus(
+            last=None,
+            due=None,
+            overdue_after=None,
+            level=Level.DO,
+        )
+
+        (item,) = review_items(status, None)
+
+        assert item.by is None
+        assert item_facts(item, None)[0] == "Due now."
 
 
 class TestAQueueThatCouldNotBeBuilt:
