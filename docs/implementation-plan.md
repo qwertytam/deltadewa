@@ -2989,7 +2989,9 @@ date (1), the harness's published yield, operator decisions and clock pin
 checklist's cost wording (4), the vega row (3), and one word per reading for
 Fetched / CACHED / STALE and for **accepted** (4). Each is filed (#644 the decision's date, #645 the harness, #646 the
 checklist and the form, #647 one word per reading, #648 two answers for one
-thing, #649 the pages' glossary); none is made here.
+thing, #649 the pages' glossary, #650-#655 what the earlier PRs left); built in
+close-out PR 5 (`fix/b10-5-reread`), which closes #644-#655 and #616. The
+re-read itself waits for its own prompt.
 
 ### Partner test
 
@@ -3459,7 +3461,7 @@ supplies the dividend-yield figure, and the partner test is retired from B10.
 
 ## Batch 9e — B10 Close out Decisions
 
-**Status: decided; PRs 1-4 merged; the re-read (2026-12-10) did not meet B10.** It covers everything left before 9e.8,
+**Status: decided; PRs 1-4 merged; the re-read (2026-12-10) did not meet B10; PR 5 builds its fixes (#644-#655, #616).** It covers everything left before 9e.8,
 done now:
 
 - the B10 fixes;
