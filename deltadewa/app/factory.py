@@ -116,7 +116,7 @@ def _history_check(
         )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("History assessment failed for /health")
-        return None, f"{type(exc).__name__}: {exc}"
+        return None, type(exc).__name__
     return (None if health is None else _history_payload(health)), None
 
 
@@ -231,7 +231,7 @@ def _pricing_payload(
         }
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("/health: describing the pricing failed")
-        return {"error": f"{type(exc).__name__}: {exc}"}
+        return {"error": type(exc).__name__}
 
 
 def _iso(value: date | None) -> str | None:
@@ -573,7 +573,7 @@ def create_app(
             # answer. Reusing it here would make a genuine feed outage
             # indistinguishable from a code fault. null plus a named
             # error keeps the two apart.
-            provenance_error = f"{type(exc).__name__}: {exc}"
+            provenance_error = type(exc).__name__
         else:
             market_data_payload = _market_data_payload(environment)
             market_data_payload["feed"] = _feed_payload(
@@ -623,7 +623,7 @@ def create_app(
             wiring_status, boot_wiring = summarize(checks)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             _logger.exception("Boot-wiring checks failed for /health")
-            boot_wiring_error = f"{type(exc).__name__}: {exc}"
+            boot_wiring_error = type(exc).__name__
         # "status" reflects boot-wiring health and data freshness, not
         # just liveness — but HTTP always stays 200 (see summarize()'s
         # docstring): a policy nit like a defaulted IPS section must never

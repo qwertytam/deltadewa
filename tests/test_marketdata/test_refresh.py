@@ -136,9 +136,9 @@ def _dispatching_session(
         for needle in fail_url_substrings:
             if needle in url:
                 raise requests.ConnectionError(f"offline: {needle}")
-        if _CHAIN_HOST in url:
+        if urlparse(url).hostname == _CHAIN_HOST:
             return _chain_response(kwargs)
-        if "fred.stlouisfed.org" in urlparse(url).netloc:
+        if urlparse(url).hostname == "fred.stlouisfed.org":
             return _mock_response(
                 _DGS1_CSV if "id=DGS1" in url else _VIXCLS_CSV,
             )

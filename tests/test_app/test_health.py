@@ -11,6 +11,7 @@ import pytest
 from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.app.factory import create_app
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.ips_config import load_ips_config
 from deltadewa.marketdata import StaticProvider, write_cache_manifest
 from deltadewa.state import ProgramState
 from tests.clock_helpers import days_from_today
@@ -143,7 +144,11 @@ class TestHealth:
         self,
         tmp_path: Path,
     ) -> None:
-        app = create_app(state=_state(tmp_path), market_data=_provider())
+        app = create_app(
+            state=_state(tmp_path),
+            market_data=_provider(),
+            ips_config=load_ips_config(_EXAMPLE_IPS),
+        )
 
         payload = app.server.test_client().get("/health").get_json()
 
@@ -155,7 +160,11 @@ class TestHealth:
         tmp_path: Path,
     ) -> None:
         """#368: per-series breakdown, even in the degenerate STATIC case."""
-        app = create_app(state=_state(tmp_path), market_data=_provider())
+        app = create_app(
+            state=_state(tmp_path),
+            market_data=_provider(),
+            ips_config=load_ips_config(_EXAMPLE_IPS),
+        )
 
         payload = app.server.test_client().get("/health").get_json()
 
@@ -669,4 +678,4 @@ class TestHistory:
 
         assert payload["status"] == "degraded"
         assert payload["history"] is None
-        assert payload["history_error"] == "RuntimeError: boom"
+        assert payload["history_error"] == "RuntimeError"

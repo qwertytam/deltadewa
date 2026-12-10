@@ -1959,7 +1959,8 @@ post-boot assertions on the objects the app actually built (see
 feed alarm (§4.1), **and** the position history. It is still only ever
 `"ok"` or `"degraded"`. Which one is at fault is in the sibling fields, all
 `null` when there is nothing to say: `provenance_error`, `boot_wiring_error`
-and `history_error` name a *fault while assessing* (#381/#395),
+and `history_error` name a *fault while assessing* (#381/#395) by its
+type only, e.g. `OSError`: the message and traceback are in the log (#655),
 `resolution_error` and `surface_error` a fault while pricing,
 `freshness_reason` the feed alarm, and `history` the history's findings.
 

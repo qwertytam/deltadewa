@@ -140,7 +140,7 @@ class TestHealthGuard:
         assert response.status_code == 200
         payload = response.get_json()
         assert payload["status"] == "degraded"
-        assert payload["provenance_error"] == f"OSError: {_BOOM}"
+        assert payload["provenance_error"] == "OSError"
 
     def test_provenance_blocks_are_null_not_a_fabricated_quality(
         self,
@@ -210,7 +210,7 @@ class TestBootWiringGuard:
         assert response.status_code == 200
         payload = response.get_json()
         assert payload["status"] == "degraded"
-        assert payload["boot_wiring_error"] == f"OSError: {_BOOM}"
+        assert payload["boot_wiring_error"] == "OSError"
 
     def test_boot_wiring_is_null_not_a_fabricated_table(
         self,
