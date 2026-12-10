@@ -90,6 +90,7 @@ if TYPE_CHECKING:
     from deltadewa.portfolio.book_record import BookRecord, Override
 
 __all__ = [
+    "FEED_DOWN_WORD",
     "FEED_ORIGINS",
     "BookInputs",
     "FeedAlarm",
@@ -119,8 +120,14 @@ _FLAG_REASONS: Final[dict[MatchFlag, str]] = {
     MatchFlag.WIDE: "spread too wide to price from",
     MatchFlag.CROSSED: "bid above ask",
     MatchFlag.NO_SOLVE: "no volatility reproduces the mid",
-    MatchFlag.STALE_QUOTE: "quote older than the feed-down limit",
+    MatchFlag.STALE_QUOTE: "quote past the limit",
 }
+
+#: The one freshness alarm's word. A banner and a headline prefix, not a
+#: status of any table row, so the registry
+#: (:mod:`deltadewa.analysis.vocabulary`) has no member for it, and it is
+#: defined here because the registry imports this module.
+FEED_DOWN_WORD: Final = "PRICING FEED DOWN"
 
 #: The volatility an expired option is built with. Its price is intrinsic
 #: value, which does not depend on it (``OptionValuation``), so no figure
@@ -187,7 +194,8 @@ def describe_flags(
         and limit is not None
     ):
         reasons[MatchFlag.STALE_QUOTE] = (
-            f"quote {format_sessions(sessions_old, old=True, limit=limit)}"
+            f"quote {format_sessions(sessions_old, old=True)}, "
+            f"past the limit of {limit}"
         )
     return ", ".join(reasons.values())
 
@@ -542,10 +550,10 @@ class FeedAlarm:
     def headline(self) -> str:
         """``PRICING FEED DOWN (n sessions)``, or what there is none of."""
         if not self.priced:
-            return "PRICING FEED DOWN (not priced)"
+            return f"{FEED_DOWN_WORD} (not priced)"
         if self.sessions is None:
-            return "PRICING FEED DOWN (no chain)"
-        return f"PRICING FEED DOWN ({format_sessions(self.sessions)})"
+            return f"{FEED_DOWN_WORD} (no chain)"
+        return f"{FEED_DOWN_WORD} ({format_sessions(self.sessions, old=True)})"
 
     @property
     def stale_mark(self) -> str | None:
@@ -562,7 +570,7 @@ class FeedAlarm:
         """The alarm in one sentence, for a header or a report."""
         if not self.priced:
             return (
-                "PRICING FEED DOWN: nothing is priced. There is no spot or "
+                f"{FEED_DOWN_WORD}: nothing is priced. There is no spot or "
                 "no rate from the feed or its history; run the refresh "
                 "(docs/RUNBOOK.md §9)."
             )
@@ -588,7 +596,7 @@ class FeedAlarm:
                 "and quotes are "
                 f"from the {format_date(self.session)} close"
             )
-        return f"PRICING FEED DOWN: {cause}. Verdicts on it say how old it is."
+        return f"{FEED_DOWN_WORD}: {cause}. Verdicts on it say how old it is."
 
 
 def feed_alarm(

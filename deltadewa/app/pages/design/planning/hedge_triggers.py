@@ -29,7 +29,7 @@ from deltadewa.analysis.hedge_triggers import (
 from deltadewa.analysis.queue_items import keys_reading
 from deltadewa.analysis.roll_status import RollVerdict, evaluate_roll_status
 from deltadewa.analysis.runs import roll_key
-from deltadewa.analysis.vocabulary import say
+from deltadewa.analysis.vocabulary import PARTLY_UNMEASURED, say
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
@@ -177,7 +177,7 @@ def _triggers_answer(triggers: HedgeTriggerSet) -> str:
         )
         return f"{past} {what}; the queue says what is asked."
     if any(t.status is TriggerStatus.UNAVAILABLE for t in readings):
-        return "Not fully checked: a trigger could not be read."
+        return f"{PARTLY_UNMEASURED.capitalize()}: a trigger could not be read."
     return "No delta, gamma or rally reading is past an outer line."
 
 

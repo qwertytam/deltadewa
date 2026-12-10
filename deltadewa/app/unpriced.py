@@ -89,7 +89,7 @@ def with_unpriced_note(
     if not portfolio.unpriced_legs:
         return view()
     note = html.P(
-        f"{lead} {name_with_days(portfolio)}: not priced. "
+        f"{lead} {name_with_days(portfolio)}: {NOT_MEASURED}. "
         "Market data says why.",
         className="env-verdict env-verdict--warn unpriced-note",
     )

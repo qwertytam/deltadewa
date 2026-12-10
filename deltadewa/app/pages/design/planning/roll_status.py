@@ -31,7 +31,7 @@ from deltadewa.analysis.roll_status import (
     evaluate_roll_status,
 )
 from deltadewa.analysis.runs import roll_key
-from deltadewa.analysis.vocabulary import NO_WORD
+from deltadewa.analysis.vocabulary import NO_WORD, PARTLY_UNMEASURED
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.leg_badge import leg_badge
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -230,7 +230,9 @@ def _roll_answer(
         (record.convexity for record in records),
         unpriced=0,
     )
-    return f"{answer} Not checked: {unchecked}." if unchecked else answer
+    if not unchecked:
+        return answer
+    return f"{answer} {PARTLY_UNMEASURED.capitalize()}: {unchecked}."
 
 
 def _roll_panel_view(

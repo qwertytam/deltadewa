@@ -43,7 +43,7 @@ from deltadewa.analysis.market_environment import (
     RegimeLabel,
     TermShape,
 )
-from deltadewa.analysis.pricing_resolution import InputOrigin
+from deltadewa.analysis.pricing_resolution import FEED_DOWN_WORD, InputOrigin
 from deltadewa.analysis.queue_items import Level
 from deltadewa.analysis.roll_planner import ROLL_IF_ADDING, RollAction
 from deltadewa.analysis.roll_status import RollVerdict
@@ -80,11 +80,6 @@ NO_LIMIT: Final = "no limit set"
 
 #: What a roll verdict carries when one of its triggers could not be read.
 PARTLY_UNMEASURED: Final = "not fully checked"
-
-#: The one freshness alarm's word. A banner and a headline prefix, not a
-#: status of any table row, so the registry has no member for it; every
-#: surface that says it says this constant.
-FEED_DOWN_WORD: Final = "PRICING FEED DOWN"
 
 
 @dataclass(frozen=True)

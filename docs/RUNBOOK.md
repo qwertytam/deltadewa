@@ -2097,7 +2097,9 @@ also say; none is a new status.
   made-up reference data, not a market reading; `UNAVAILABLE`, the provider
   returned nothing (market readings only). For `feed.chain` and `feed.rate`
   the word for nothing cached is `PRICING FEED DOWN`, the feed alarm's own
-  word, since a book with no chain or rate cannot be priced; `ERROR` means
+  word, since a book with no chain or rate cannot be priced (the cache is read
+  on every request, while `status` follows the alarm graded on the prices the
+  app started with, so the two can differ until the next restart); `ERROR` means
   reading the cache raised, and the log has the traceback. Only the feed
   alarm moves `status`, never a market reading's quality.
 - **A history `condition`**: said above, one clause each.

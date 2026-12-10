@@ -13,7 +13,6 @@ import pytest
 
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
-    describe_sessions_behind,
     is_rate_day,
     latest_released_rate_date,
     rate_sessions_behind,
@@ -233,14 +232,4 @@ class TestTheTwoCalendarsDiffer:
             2027,
             3,
             25,
-        )
-
-
-class TestWords:
-    def test_the_unit_is_always_named(self) -> None:
-        assert describe_sessions_behind(0) == "0 sessions behind"
-        assert describe_sessions_behind(1) == "1 session behind"
-        assert (
-            describe_sessions_behind(4, limit=3)
-            == "4 sessions behind (limit 3)"
         )

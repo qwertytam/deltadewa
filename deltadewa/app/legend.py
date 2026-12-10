@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dash import html
 
+from deltadewa.analysis.pricing_resolution import FEED_DOWN_WORD
 from deltadewa.analysis.vocabulary import LEGEND, word_key
 
 __all__ = ["legend_block", "word_key_block"]
@@ -68,14 +69,8 @@ def word_key_block() -> html.Details:
                 className="plain-language",
             ),
             html.P(
-                "(3rd week) beside an item: the third weekly digest running "
-                "with it. Where the count may be short, the item says so.",
-                className="plain-language",
-            ),
-            html.P(
-                "PRICING FEED DOWN: the closing prices or the rate are older "
-                "than ips.yaml allows, or one is missing. The line that says "
-                "it says which, and what the book is priced on.",
+                f"{FEED_DOWN_WORD}: the line that says it says which of the "
+                "prices is old or missing, and what the book is priced on.",
                 className="plain-language",
             ),
         ],

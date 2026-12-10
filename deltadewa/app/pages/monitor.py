@@ -879,7 +879,7 @@ def _unpriced_position_row(leg: LegRecord) -> html.Tr:
             html.Td(format_date(leg.maturity_date)),
             html.Td("—"),
             html.Td(format_number(leg.quantity)),
-            html.Td("not priced"),
+            html.Td(NOT_MEASURED),
         ],
     )
 

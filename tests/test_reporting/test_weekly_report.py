@@ -129,7 +129,7 @@ _FIRST_AS_OF = _day(-35)
 
 #: The feed alarm a stale report carries: four sessions past the limit.
 _FEED_DOWN = FeedAlarm(priced=True, sessions=4, session=_day(-6))
-_FEED_DOWN_PREFIX = "PRICING FEED DOWN (4 sessions) — "
+_FEED_DOWN_PREFIX = "PRICING FEED DOWN (4 sessions old) — "
 
 
 def _make_decision(verdict: str = "MAINTAIN") -> DecisionSection:

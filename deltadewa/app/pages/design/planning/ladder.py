@@ -452,7 +452,7 @@ def _ladder_panel_view(
             _unsolvable_rung_line(rung) for rung in result.unsolvable
         )
     if result.unmeasured:
-        children.append(html.H4("Unmeasured"))
+        children.append(html.H4(NOT_MEASURED.capitalize()))
         children.extend(
             _unmeasured_cell_line(cell) for cell in result.unmeasured
         )

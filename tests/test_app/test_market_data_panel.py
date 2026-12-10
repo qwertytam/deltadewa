@@ -184,7 +184,7 @@ class TestTheLotColumns:
 
         assert row["From"].startswith("Last good, ")
         assert "sessions old)" in row["From"]
-        assert row["Flags"] == "quote 8 sessions old (limit 3)"
+        assert row["Flags"] == "quote 8 sessions old, past the limit of 3"
 
 
 class TestAProcessNotRestarted:
