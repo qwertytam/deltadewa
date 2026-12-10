@@ -3129,7 +3129,12 @@ word, or a stated difference, for Fetched / CACHED (2); the accepted-until
 date, checklist and form agreeing (2); convexity's start date (1); the
 override's line in the brief, in the harness (1); a roll's cash totalled and
 named (1); the market readings' stamp (1); glosses for the words above. Each
-needs filing before the next re-read; none is filed yet.
+is filed, #661-#678 (the delta-ratio target #661, the Act choice #662, the
+feed-down limit #663, Fetched/CACHED #664, the accepted-until date #665,
+convexity's start #666, the harness's override brief #667, the roll's cash
+#668, the readings' stamp #669, the glosses #670, and the remaining
+contradictions #671-#678). The operator has decided to release v5 with B10
+unmet; these stay open against #558.
 
 ### Partner test
 
