@@ -268,9 +268,10 @@ docker compose logs -f app
 # Restart (no rebuild)
 docker compose restart app
 
-# Health check — read past "status": "ok"; check boot_wiring.ips_loaded.ok
-# too (§12, #309). /health returns 200 even when degraded, by design, so
-# a bare 200 here doesn't confirm the policy actually loaded.
+# Health check — read past "status": "ok"; check boot_wiring.ips_loaded.ok,
+# pricing.priced and history.findings too (§12, #309). /health returns 200
+# even when degraded, by design, so a bare 200 here doesn't confirm the
+# policy actually loaded.
 curl http://<tailscale-ip>:8050/health
 ```
 
@@ -1208,7 +1209,9 @@ routine. See §14 for how often.
 ### 7.2. If the restored policy won't load
 
 This is the actual recovery scenario for anything but the newest backup
-— not a fallback path, the expected one. `--check`'s error names exactly
+— not a fallback path, the expected one. A policy backed up under 4.x and
+restored onto 5.0.0 fails on the eleven keys 5.0.0 requires: convert it once
+with "Upgrading 4.x to 5.0.0" (§9). Otherwise `--check`'s error names exactly
 one problem per run; work through it rather than guessing:
 
 1. **Prefer time-travel over hand-repair.** Check out the commit
@@ -1535,7 +1538,10 @@ docker compose run --rm app python -m deltadewa.ips_config \
 
 # 6. Check the position history with the image just built, before cutover
 #    (§4 explains the exit codes; 5.0.0 refuses a history record 4.0.0 read
-#    as a number, #596). Go on only on 0 or 10. On 20, do NOT run `up -d`.
+#    as a number, #596). Go on only on 0 or 10. On 20, do NOT run `up -d`:
+#    the 4.0.0 containers keep serving, so the app looks healthy. Read the
+#    findings (§12), restore the file (§7) or go back (below), and keep the
+#    crontabs paused until you have.
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli check
 echo $?
 
@@ -1547,7 +1553,10 @@ docker compose up -d
   exits `0` when it prints no `PROBLEM:` line and `1` when it does. A
   `PROBLEM:` line says why a file cannot be converted (a section missing,
   or written in a form it cannot place a key in), and step 4 then writes
-  nothing.
+  nothing. **The dry run does not load the result.** A file with a retired
+  key other than the two theta ones passes it and fails only at step 4's
+  check; the backup is already made, so restore it (going back, below), fix
+  the key named and start again.
 - A file that is already converted prints "Nothing to convert". Running it
   twice changes nothing and keeps the first backup.
 - Step 4 exits `0`. If it exits `1` with "Converted, but the file does not
@@ -1560,7 +1569,9 @@ docker compose up -d
   ```
 
   then go back, below. If it exits `1` with "cannot write", `config/` is not
-  writable by the container's user (§1): nothing was changed.
+  writable by the container's user: `config/` belongs to `deploy` (it is in
+  the checkout), so the container's UID must match `deploy`'s (`APP_UID`,
+  §1). Nothing was changed.
 
 **Verify:**
 
@@ -1578,7 +1589,15 @@ docker compose up -d
 3. **Restore both crontabs.**
 
 **Expect in the first digest:** "What changed" may show one crossing you have
-not seen, on the worst leg's plan action. A leg graded only by the book's
+not seen, on the worst leg's plan action (the stored worst-leg word is now one
+per reason, so a snapshot that held "N/A" crosses once). **Roll dates can move
+by up to about four days**: the window is counted in calendar months before
+each leg's own expiry, not 30 days a month, so a leg can read ROLL BY or ROLL
+NOW a day or two earlier or later than on 4.x. **`/health` names a fault by its
+exception type only**, adds `origin` to `feed.chain` and `feed.rate`, and reads
+`NOTHING CACHED` for an empty series: a watcher that parses the fault message
+needs updating. The refresh job now exits (4) before fetching when `ips.yaml`
+does not load. A leg graded only by the book's
 convexity shortfall no longer reads ROLL, because a leg's verdict is its own
 triggers' (the shortfall is still a breach, and the queue still asks about
 it). `/design` Roll status counts fewer legs asking, for the same reason.
