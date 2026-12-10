@@ -337,8 +337,13 @@ class TestCountsAndCost:
         line = target_line(target)
 
         assert f"the {format_date(_CHOSEN)} expiry" in line
-        assert "as held, 10 contracts" in line
-        assert "to cover the crash offset" in line
+        assert "Roll as held: 10 contracts" in line
+        assert (
+            "If you also resize to the covering count (the decision above): "
+            "7 contracts"
+        ) in line
+        # The roll is the as-held figure; the resize comes after it.
+        assert line.index("Roll as held") < line.index("resize")
         assert f"from the {format_date(book.chain_session)} close" in line
         assert "Before fees" in line
         assert "budget" in target_detail(target)

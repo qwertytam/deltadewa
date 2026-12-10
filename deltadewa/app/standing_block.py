@@ -31,6 +31,7 @@ def five_numbers(
     numbers: Sequence[HeadlineNumber],
     *,
     stale_mark: str | None = None,
+    valuation_line: str | None = None,
 ) -> html.Div:
     """Return the five figures, each with what it is and what qualifies it.
 
@@ -38,7 +39,8 @@ def five_numbers(
     its re-pricings) has those sentences under the grid, headed by its label.
 
     With *stale_mark*, the line the strip and the queue carry stands over the
-    figures too: they are read on the same old prices.
+    figures too: they are read on the same old prices. *valuation_line* says
+    which close prices them and which day they count from.
     """
     grid = html.Div(
         [
@@ -71,7 +73,17 @@ def five_numbers(
         for number in numbers
         if number.detail
     ]
-    body = html.Div([grid, *details])
+    body = html.Div(
+        [
+            grid,
+            *(
+                []
+                if valuation_line is None
+                else [html.P(valuation_line, className="plain-language")]
+            ),
+            *details,
+        ],
+    )
     if stale_mark is None:
         return body
     return html.Div(

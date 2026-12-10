@@ -48,7 +48,7 @@ from deltadewa.marketdata.releases import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import datetime
+    from datetime import date, datetime
 
     from dash.development.base_component import Component
 
@@ -230,6 +230,7 @@ def _lot_row(
     override: OverrideNote | None,
     *,
     now: datetime,
+    feed_down_session: date | None = None,
 ) -> html.Tr:
     value = resolution.legs.get(leg.position_id)
     reading = resolution.readings.get(leg.position_id)
@@ -241,6 +242,7 @@ def _lot_row(
             reading.flags,
             sessions_old=chain_sessions_behind(reading.session_date, now=now),
             limit=resolution.feed_down_after_sessions,
+            whole_feed_down=reading.session_date == feed_down_session,
         )
     )
     if value is not None and value.origin is InputOrigin.UNMEASURED:
@@ -462,6 +464,11 @@ def build_market_data(
                         ips_config.liquidity,
                         overrides.get(_lot_key(leg.position_id)),
                         now=now,
+                        feed_down_session=(
+                            None
+                            if ledger.alarm is None
+                            else ledger.alarm.session
+                        ),
                     )
                     for leg in record.legs
                 ],

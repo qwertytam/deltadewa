@@ -16,9 +16,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import feed_alarm, old_quotes
+from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.app.compliance import verdict_stale_mark
 from deltadewa.app.factory import create_app
+from deltadewa.app.market_data import build_market_data
 from deltadewa.app.pages import monitor
 from deltadewa.app.pages.design import page as design_page
 from deltadewa.clock import program_now, program_trading_date
@@ -37,6 +40,7 @@ from tests.feed_fixtures import (
     feed_ips,
     leg_expiry,
     load_state,
+    make_provider,
     write_book,
 )
 from tests.layout_helpers import collect_text
@@ -153,6 +157,38 @@ class TestEverySurfaceSaysIt:
             assert _SENTENCE in body
         # The feed is fine, so the subject does not say otherwise.
         assert "PRICING FEED DOWN" not in rendered.digest.headline
+
+
+class TestOneLotOlderThanTheRestIsItsOwnFlag:
+    def test_the_panel_flags_the_one_lot_and_not_the_whole_feed(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state, _ = _stuck(tmp_path)
+        ips = state.ips_config
+        assert ips is not None
+        now = program_now(ips.program.timezone)
+        ledger = build_provenance_ledger(
+            assess_market_environment(make_provider(), ips.market_environment),
+            state.record,
+            ips.review,
+            resolution=state.resolution,
+            as_of=program_trading_date(ips.program.timezone).date(),
+            now=now,
+        )
+
+        text = collect_text(
+            build_market_data(
+                state.record,
+                state.resolution,
+                ledger,
+                ips,
+                now=now,
+            ),
+        )
+
+        assert "past the limit of 3" in text
+        assert "the whole feed is" not in text
 
 
 class TestNothingOld:

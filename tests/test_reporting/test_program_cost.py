@@ -35,11 +35,16 @@ D2 = date(2026, 11, 21)
 SAID0, SAID1 = format_date(D0), format_date(D1)
 
 
-def _lines(history: PositionHistory, budget_pct: float | None = 1.0):
+def _lines(
+    history: PositionHistory,
+    budget_pct: float | None = 1.0,
+    changes_after_mark: int = 0,
+):
     return cost_lines(
         cost_since_inception(history),
         budget_pct=budget_pct,
         limit_sessions=3,
+        changes_after_mark=changes_after_mark,
     )
 
 
@@ -183,6 +188,28 @@ class TestTheNote:
             "value lost between weekly marks, with any trades recorded, "
             "before monetization (protection sold for cash)"
         )
+
+    @pytest.mark.parametrize(
+        ("count", "said"),
+        [
+            (1, "1 change to the book recorded after it is not in this figure"),
+            (3, "3 changes to the book recorded after it are not in"),
+        ],
+    )
+    def test_changes_after_the_last_mark_are_said(
+        self,
+        count: int,
+        said: str,
+    ) -> None:
+        history = PositionHistory(
+            marks=(
+                mark(D0, (leg("a", 10, 10.0),), is_opening=True),
+                mark(D1, (leg("a", 10, 8.0),)),
+            ),
+        )
+
+        assert said in _lines(history, changes_after_mark=count).note
+        assert "not in this figure" not in _lines(history).note
 
     def test_monetization_is_said_net_beside_it(self) -> None:
         history = PositionHistory(

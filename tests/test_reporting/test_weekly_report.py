@@ -53,6 +53,8 @@ from deltadewa.reporting.program_report import (
     MonetizationSection,
     ProgramReport,
     ProtectionSection,
+    RealizedCarrySection,
+    RealizedStatus,
     ReportHeader,
     ReturnFramingSection,
     VegaSection,
@@ -852,6 +854,34 @@ class TestBuildWeeklyDigest:
             digest.snapshot.cumulative_carry_cost,
         )
         assert digest.diff.is_first_run is True
+
+    @pytest.mark.parametrize(
+        ("days_of_history", "expected"),
+        [(2, 2), (7, 7), (30, 7), (0, 0)],
+    )
+    def test_first_run_does_not_count_days_before_the_history(
+        self,
+        days_of_history: int,
+        expected: int,
+    ) -> None:
+        # Nothing was held before the first mark, so no theta was spent.
+        realized = RealizedCarrySection(
+            status=RealizedStatus.ONE_MARK,
+            history_start=_AS_OF - timedelta(days=days_of_history),
+        )
+
+        digest = build_weekly_digest(
+            queue=NO_QUEUE,
+            report=_make_report(),
+            roll_records=(),
+            as_of=_AS_OF,
+            realized=realized,
+        )
+
+        assert digest.elapsed_days == expected
+        assert digest.snapshot.carry_since == _AS_OF - timedelta(
+            days=expected,
+        )
 
     def test_subsequent_run_integrates_over_actual_elapsed_days(self) -> None:
         report = _make_report()

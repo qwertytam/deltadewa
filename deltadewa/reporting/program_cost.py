@@ -177,6 +177,9 @@ def mark_ages(
         spans: The periods shown.
         limit_sessions: ``pricing_feed.feed_down_after_sessions``, or
             ``None`` with no policy loaded.
+        changes_after_mark: How many changes to the book were recorded after
+            the latest weekly mark (``BookChangeLog.since_last_mark``); the
+            figure does not include them, and says so.
 
     Returns:
         One sentence for each mark priced on an older close, or on one whose
@@ -270,10 +273,19 @@ def _unmeasured_ends(cost: ProgramCost) -> str:
     return f"a lot was unpriced at the {' and '.join(dates)} {marks}"
 
 
+def _later_changes(count: int) -> str:
+    """Say changes recorded after the span's last mark are not in it (#648)."""
+    return (
+        f"{format_count(count, 'change')} to the book recorded after it "
+        f"{'is' if count == 1 else 'are'} not in this figure"
+    )
+
+
 def _note(
     cost: ProgramCost,
     carry: RealizedCarry,
     limit_sessions: int | None,
+    changes_after_mark: int,
 ) -> str:
     parts = [_since(carry, cost.basis_since)]
     old = _old_marks_clause(carry, limit_sessions)
@@ -287,6 +299,8 @@ def _note(
     inside = _inside(cost.unpriced_inside)
     if inside:
         parts.append(inside)
+    if changes_after_mark:
+        parts.append(_later_changes(changes_after_mark))
     if not carry.reconcilable:
         count = len(carry.breaks)
         parts.append(
@@ -341,6 +355,7 @@ def cost_lines(
     *,
     budget_pct: float | None,
     limit_sessions: int | None,
+    changes_after_mark: int,
 ) -> CostLines:
     """Word the cost since inception for every surface that shows it.
 
@@ -350,6 +365,9 @@ def cost_lines(
             loaded (the gauge sentence is then left out).
         limit_sessions: ``pricing_feed.feed_down_after_sessions``, or
             ``None`` with no policy loaded.
+        changes_after_mark: How many changes to the book were recorded after
+            the latest weekly mark (``BookChangeLog.since_last_mark``); the
+            figure does not include them, and says so.
 
     Returns:
         The figure and its sentences. Nothing here reads a price today.
@@ -401,7 +419,7 @@ def cost_lines(
         net_figure=format_money(carry.net),
         annualised=_annualised(carry.gross_annual_pct),
         net_annualised=_annualised(carry.net_annual_pct),
-        note=_note(cost, carry, limit_sessions),
+        note=_note(cost, carry, limit_sessions, changes_after_mark),
         budget=(
             None
             if budget_pct is None

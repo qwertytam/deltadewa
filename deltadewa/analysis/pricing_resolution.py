@@ -177,26 +177,32 @@ def describe_flags(
     *,
     sessions_old: int | None = None,
     limit: int | None = None,
+    whole_feed_down: bool = False,
 ) -> str:
     """Return a reading's flags in words (never raw codes), or ``""``.
 
     A stale quote says its age against the limit when both are given, so a
-    reader sees the number and not only that it is past one (B10).
+    reader sees the number and not only that it is past one (B10). With
+    *whole_feed_down* (the quote is from the priced close and the feed alarm
+    is raised) it says the whole feed is that old instead: every lot is on
+    that close, so "past the limit" would read as one lot's fault (#648).
     """
     reasons = {
         flag: _FLAG_REASONS[flag]
         for flag in sorted(flags, key=lambda flag: flag.value)
         if flag in _FLAG_REASONS
     }
-    if (
-        MatchFlag.STALE_QUOTE in reasons
-        and sessions_old is not None
-        and limit is not None
-    ):
-        reasons[MatchFlag.STALE_QUOTE] = (
-            f"quote {format_sessions(sessions_old, old=True)}, "
-            f"past the limit of {limit}"
-        )
+    if MatchFlag.STALE_QUOTE in reasons and sessions_old is not None:
+        if whole_feed_down:
+            reasons[MatchFlag.STALE_QUOTE] = (
+                f"the whole feed is {format_sessions(sessions_old, old=True)} "
+                f"({FEED_DOWN_WORD})"
+            )
+        elif limit is not None:
+            reasons[MatchFlag.STALE_QUOTE] = (
+                f"quote {format_sessions(sessions_old, old=True)}, "
+                f"past the limit of {limit}"
+            )
     return ", ".join(reasons.values())
 
 

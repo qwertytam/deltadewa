@@ -131,7 +131,10 @@ from deltadewa.formatters.values import (
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
 )
-from deltadewa.reporting.headline_numbers import build_headline_numbers
+from deltadewa.reporting.headline_numbers import (
+    build_headline_numbers,
+    valuation_day_line,
+)
 from deltadewa.reporting.program_report import build_ips_compliance
 from deltadewa.visualization.crash_charts_plotly import plot_scenario_curve
 
@@ -1417,6 +1420,12 @@ def _standing_section(
                     lambda: five_numbers(
                         list(numbers().values()),
                         stale_mark=_stale_mark(app, ips_config),
+                        valuation_line=valuation_day_line(
+                            app.program_state.resolution.priced_session,
+                            program_trading_date(
+                                ips_config.program.timezone,
+                            ).date(),
+                        ),
                     ),
                 ),
             ],

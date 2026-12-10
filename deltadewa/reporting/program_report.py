@@ -15,6 +15,7 @@ from enum import StrEnum
 from html import escape
 from typing import TYPE_CHECKING, Any, Final
 
+from deltadewa.analysis.book_changes import build_book_change_log
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.carry import (
     CARRY_BASIS,
@@ -458,6 +459,9 @@ def build_realized_carry_section(
             cost,
             budget_pct=budget_pct,
             limit_sessions=feed_down_after_sessions,
+            changes_after_mark=(
+                build_book_change_log(history, limit=0).since_last_mark or 0
+            ),
         ),
         inception_return=(
             hedged_return(

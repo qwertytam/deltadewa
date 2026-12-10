@@ -159,7 +159,10 @@ from deltadewa.reporting.email_smtp import (
     SmtpConfig,
     send_email,
 )
-from deltadewa.reporting.headline_numbers import build_headline_numbers
+from deltadewa.reporting.headline_numbers import (
+    build_headline_numbers,
+    valuation_day_line,
+)
 from deltadewa.reporting.history_check import (
     assess_program_history,
     recorded_counts,
@@ -212,7 +215,7 @@ _DEFAULT_IPS_PATH = Path("config/ips.yaml")
 # ProgramState.load: this job never saves the book, and that label is for
 # the process that does.
 _WRITER_LABEL: Final[str] = "weekly_report"
-_DEFAULT_ELAPSED_DAYS: Final[int] = 7  # nominal week, used only on first run
+_DEFAULT_ELAPSED_DAYS: Final[int] = 7  # nominal week, first run, at most
 
 _ROLL_SEVERITY: Final[dict[str, int]] = {
     "HOLD": 0,
@@ -627,7 +630,14 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
     # weeks that priced every lot: after one that did not, it starts again.
     carried = prior_snapshot is not None and not prior_snapshot.unpriced_lots
     if prior_snapshot is None:
+        # A first run counts a nominal week, but not days before the history
+        # began: nothing was held then, so no theta was spent (#648).
         elapsed_days = _DEFAULT_ELAPSED_DAYS
+        if realized is not None and realized.history_start is not None:
+            elapsed_days = min(
+                elapsed_days,
+                max((as_of - realized.history_start).days, 0),
+            )
     else:
         elapsed_days = max((as_of - prior_snapshot.as_of).days, 0)
     if prior_snapshot is not None and carried:
@@ -957,6 +967,14 @@ def _aged_line(digest: WeeklyDigest) -> str | None:
     return None if mark is None else f"These figures are read {mark}."
 
 
+def _valuation_line(digest: WeeklyDigest) -> str | None:
+    """Say the close the five numbers are priced on and the day counted from."""
+    return valuation_day_line(
+        digest.report.market_context.priced_session,
+        digest.snapshot.as_of,
+    )
+
+
 def _history_counts(
     state: ProgramState,
     history: Sequence[WeeklySnapshot],
@@ -1056,6 +1074,9 @@ def _standing_markdown(digest: WeeklyDigest) -> list[str]:
             for n in digest.numbers
         ]
         lines.append("")
+        valued = _valuation_line(digest)
+        if valued is not None:
+            lines += [valued, ""]
     return lines
 
 
@@ -1067,6 +1088,9 @@ def _standing_html(digest: WeeklyDigest) -> str:
         for n in digest.numbers
     )
     table = f"\n<table>{rows}</table>" if rows else ""
+    valued = _valuation_line(digest)
+    if valued is not None and rows:
+        table += f"\n<p>{escape(valued)}</p>"
     aged = _aged_line(digest)
     if aged is not None and rows:
         table = f"\n<p><strong>{escape(aged)}</strong></p>{table}"

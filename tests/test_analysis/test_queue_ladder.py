@@ -42,6 +42,7 @@ from tests.queue_helpers import (
     compliance,
     ledger,
     queue_of,
+    row,
 )
 
 from ..test_analysis.test_roll_by import _ips
@@ -203,6 +204,28 @@ class TestAnAcceptedBreach:
         assert "FAIL" in sentence
         assert "PASS" not in sentence
         assert "(accepted 1 Jul 2026)" in sentence
+
+    def test_a_fail_names_the_rows_that_pass(self) -> None:
+        sentence, _kind = compliance_sentence(
+            compliance(
+                _breach(),
+                row(CARRY, True),
+                row(CONVEXITY, True),
+            ),
+            stale_mark=None,
+        )
+
+        passing = f"{CARRY[:1].lower()}{CARRY[1:]} and {CONVEXITY[:1].lower()}"
+        assert f"; {passing}" in sentence
+        assert sentence.endswith(" within policy.")
+
+    def test_a_fail_with_no_passing_row_names_none(self) -> None:
+        sentence, _kind = compliance_sentence(
+            compliance(_breach()),
+            stale_mark=None,
+        )
+
+        assert "within policy" not in sentence
 
     def test_an_unreadable_record_accepts_nothing(self) -> None:
         queue = _queue(

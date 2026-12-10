@@ -191,8 +191,10 @@ class TestTheLotColumns:
             days_from_today(-14).date(),
             now=program_now(),
         )
+        # Every lot is on that close and the feed alarm is raised: the
+        # reader is told the whole feed is old, not that one lot is.
         assert row["Flags"] == (
-            f"quote {behind} sessions old, past the limit of 3"
+            f"the whole feed is {behind} sessions old (PRICING FEED DOWN)"
         )
 
 

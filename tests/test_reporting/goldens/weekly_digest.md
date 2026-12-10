@@ -24,12 +24,14 @@
 
 ## Where the program stands
 
-IPS compliance: FAIL — Annual carry cost 1.15% against ≤ 1.00% of notional.
+IPS compliance: FAIL — Annual carry cost 1.15% against ≤ 1.00% of notional; crash convexity (-25% shock) and vega sufficiency within policy.
 
 | Reading | Value | |
 |---|---|---|
 | Hedge gain | +$1,000 | a |
 | Next roll date | due now |  |
+
+Priced on the 4 Aug 2026 close; counted from 5 Aug 2026.
 
 ## What changed
 
