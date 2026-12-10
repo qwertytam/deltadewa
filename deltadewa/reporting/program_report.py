@@ -1265,9 +1265,13 @@ def build_ips_compliance(
         )
     elif cost.within_budget is True:
         carry_action = None
-        earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
+        earned = format_pct(
+            cost.earned_pct_of_notional,
+            of=CARRY_BASIS,
+            places=2,
+        )
         carry_actual = (
-            f"earns {earned} {PER_YEAR}, spends nothing"
+            f"earns {earned}, spends nothing"
             if cost.earned_pct_of_notional > 0
             else display_carry(
                 cost.carry_pct_of_notional,
@@ -1575,11 +1579,6 @@ _REALIZED_VS_THETA_NOTE: Final = (
 )
 
 
-def _signed_rate(value: float) -> str:
-    """Say a signed two-place percentage with its basis left to the row."""
-    return format_pct(value, of=None, places=2, signed=True)
-
-
 def _figure_cell(figure: str, annualised: str | None) -> str:
     return figure if annualised is None else f"{figure} ({annualised})"
 
@@ -1793,8 +1792,14 @@ def _measured_rows(
                 + (
                     ""
                     if section.latest.gross_annual_pct is None
-                    else f" ({_signed_rate(section.latest.gross_annual_pct)} "
-                    "of notional a year)"
+                    else " ("
+                    + format_pct(
+                        section.latest.gross_annual_pct,
+                        of=CARRY_BASIS,
+                        places=2,
+                        signed=True,
+                    )
+                    + ")"
                 ),
             ),
         )

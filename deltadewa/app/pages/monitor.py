@@ -642,6 +642,16 @@ def _theta_a_year(result: ScenarioResult) -> str:
     )
 
 
+def _gains_or_loses(value: float) -> str:
+    """Say a signed dollar change in words: ``gains $5.0K``, ``loses $5.0K``.
+
+    The sign is the verb, so a loss never reads as a negative gain or a
+    double negative (``loss of -$5.0K``).
+    """
+    verb = "loses" if value < 0 else "gains"
+    return f"{verb} {format_money(abs(value), compact=True)}"
+
+
 def _headline_sentence(
     result: ScenarioResult,
     *,
@@ -663,20 +673,18 @@ def _headline_sentence(
     )
     spot_move = format_pct(result.spot_pct, of=None, signed=True)
     vol_shock = format_vol_points(result.vol_points, places=2, signed=True)
-    gain, loss = (
-        format_money(value, compact=True, signed=True)
-        for value in (result.hedge_gain, result.underlying_loss)
-    )
+    hedge = _gains_or_loses(result.hedge_gain)
     move = f"A {spot_move} SPX move with a vol shock of {vol_shock}"
     if result.net is None:
         return html.P(
-            f"{move}: the hedge gains {gain}. {_NO_UNDERLYING_NET}",
+            f"{move}: the hedge {hedge}. {_NO_UNDERLYING_NET}",
             className="plain-language plain-language--headline",
         )
     net = format_money(result.net, compact=True, signed=True)
+    underlying = _gains_or_loses(result.underlying_loss)
     return html.P(
-        f"{move} nets {net}: the hedge gains {gain} against an underlying "
-        f"loss of {loss} on {format_count(result.quantity, 'share')}."
+        f"{move} nets {net}: the hedge {hedge} against an underlying that "
+        f"{underlying} on {format_count(result.quantity, 'share')}."
         f"{beta_note}",
         className="plain-language plain-language--headline",
     )

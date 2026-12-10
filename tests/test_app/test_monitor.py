@@ -519,6 +519,21 @@ class TestMonitorRenders:
         _assert_renders_cleanly(page, f"{monitor_app.url}/monitor")
 
 
+class TestASignedChangeReadsAsAVerb:
+    """A loss is "loses $X", never "a loss of -$X" (#652)."""
+
+    @pytest.mark.parametrize(
+        ("value", "words"),
+        [
+            (-12_000.0, "loses $12.0K"),
+            (12_000.0, "gains $12.0K"),
+            (0.0, "gains $0.00"),
+        ],
+    )
+    def test_the_sign_is_the_verb(self, value: float, words: str) -> None:
+        assert monitor._gains_or_loses(value) == words
+
+
 class TestSliderTooltips:
     """Slider values must stay visible while dragging, not just on hover.
 

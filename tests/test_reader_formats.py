@@ -65,10 +65,12 @@ _DATE_NAME: Final = re.compile(
 _DATE_SPEC: Final = re.compile(r"%[YmdHMbBaAjy]")
 _NUMBER_SPEC: Final = re.compile(r"[0-9.,]*[fFeEgGd%,]$")
 #: A unit written by hand straight after a formatted value: ``{x}%``,
-#: ``{x} pp``, ``{n} days``, ``{n}d``, ``{x} vol points``, ``{x} years``.
+#: ``{x} pp``, ``{n} days``, ``{n}d``, ``{x} vol points``, ``{x} years``,
+#: ``{n}y``, ``{n}-session``, ``{x} per share``, ``{x} of notional``.
 _UNIT_AFTER: Final = re.compile(
     r"^(%|\s?pp\b|\s?days?\b|-days?\b|d\b|\s?vol[ -]points?\b"
-    r"|\s?hours?\b|\s?years?\b)",
+    r"|\s?hours?\b|\s?years?\b|y\b|-sessions?\b"
+    r"|\s?per share\b|\s?of notional\b)",
 )
 
 _Key = tuple[str, str]

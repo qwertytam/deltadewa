@@ -279,6 +279,11 @@ def format_price(value: float, *, signed: bool = False) -> str:
     return format_money(value, places=2, signed=signed)
 
 
+def format_price_per_share(value: float) -> str:
+    """Return an option price for one share: ``$12.34 per share``."""
+    return f"{format_price(value)} per share"
+
+
 def format_index(value: float, *, places: int = 0) -> str:
     """Return an SPX level or strike: ``4,000``.
 

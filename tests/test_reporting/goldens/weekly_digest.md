@@ -104,7 +104,7 @@ _Priced on the 4 Aug 2026 close._
 |--------|-------|
 | VIX | 22.0 |
 | VIX regime | NORMAL |
-| SKEW percentile | 45th percentile (trailing 1y) |
+| SKEW percentile | 45th percentile (trailing 1 year) |
 | Price of protection now | FAIR |
 | Prices | Prices from the 2026-08-04 close. |
 | Market readings (VIX, term structure, SKEW) | CACHED |

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Final
 from deltadewa.formatters.values import (
     format_ordinal_percentile,
     format_sessions,
+    format_years,
 )
 from deltadewa.ips_config import IpsMarketEnvironment
 from deltadewa.marketdata._errors import MarketDataError
@@ -215,7 +216,9 @@ _SESSIONS_PER_YEAR: Final[int] = 252
 
 
 def describe_lookback(sessions: int) -> str:
-    """Name a percentile rank window for a reader, e.g. ``"trailing 5y"``.
+    """Name a percentile rank window for a reader.
+
+    E.g. ``"trailing 5 years"``.
 
     The handbook lets a program rank skew over any window "provided it
     states the window every time it quotes a percentile"
@@ -229,13 +232,13 @@ def describe_lookback(sessions: int) -> str:
         sessions: The window in trading sessions.
 
     Returns:
-        ``"trailing Ny"`` for a whole number of 252-session years,
+        ``"trailing N years"`` for a whole number of 252-session years,
         otherwise ``"trailing N sessions"``.
 
     """
     years, remainder = divmod(sessions, _SESSIONS_PER_YEAR)
     if remainder == 0 and years > 0:
-        return f"trailing {years}y"
+        return f"trailing {format_years(years, places=0)}"
     return f"trailing {format_sessions(sessions)}"
 
 
@@ -245,7 +248,7 @@ def describe_skew_percentile(
 ) -> str:
     """Render a skew percentile with the window it was ranked over.
 
-    E.g. ``"88th percentile (trailing 5y)"``. The one formatter every
+    E.g. ``"88th percentile (trailing 5 years)"``. The one formatter every
     surface quoting a skew percentile uses — the ``/design`` skew row,
     the entry-timing step, and the program report —
     so the handbook's "state the window every time" condition (#317) is

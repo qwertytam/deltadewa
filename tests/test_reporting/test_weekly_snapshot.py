@@ -603,7 +603,7 @@ class TestSkewWindow:
 
         skew = [m for m in diff.material_moves if m.label == "SKEW percentile"]
         assert len(skew) == 1
-        assert "trailing 1y → trailing 5y" in skew[0].detail
+        assert "trailing 1 year → trailing 5 years" in skew[0].detail
         assert "not comparable" in skew[0].detail
         assert "→ 20.00%" not in skew[0].detail
 
@@ -620,7 +620,7 @@ class TestSkewWindow:
         assert len(skew) == 1
         assert "30th percentile → 80th percentile" in skew[0].detail
         assert "+50.00 pp" in skew[0].detail
-        assert "trailing 1y" in skew[0].detail
+        assert "trailing 1 year" in skew[0].detail
 
 
 class TestDiffSnapshotsMaterialMoves:

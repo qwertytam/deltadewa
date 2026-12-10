@@ -67,7 +67,7 @@ trailing window of `market_environment.skew_lookback_days` sessions —
 Before 8c it was an unsourced 252 that no caller overrode. The handbook
 lets a program choose another window "provided it states the window every
 time it quotes a percentile", so every surface does: `/design` reads
-"88th percentile (trailing 5y)", and so do both program-report renderers.
+"88th percentile (trailing 5 years)", and so do both program-report renderers.
 
 - **Coverage.** Cboe publishes SKEW from 1990-01-02 and the provider
   caches the whole file, so any window up to decades costs no extra
