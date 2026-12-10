@@ -649,7 +649,11 @@ def words_in(
             plain = word.islower() and word.isalpha()
             if plain and all(level is None for level in levels):
                 continue
-            pattern = re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])")
+            first = word[0]
+            lead = f"[{first.upper()}{first}]" if first.islower() else first
+            pattern = re.compile(
+                rf"(?<![\w-]){lead}{re.escape(word[1:])}(?![\w-])",
+            )
         if pattern.search(remaining):
             found.append(row)
             remaining = pattern.sub(" ", remaining)

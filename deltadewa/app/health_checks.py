@@ -107,7 +107,8 @@ For the position history (9d.3, #445) the rule is
 ``analysis.history_health``'s, the one the action queue reads:
 ``status`` degrades iff a history finding degrades, that is, a history
 file cannot be read (UNREADABLE), holds fewer records than the last weekly
-snapshot counted (LOST), records one thing twice (DUPLICATE), disagrees
+snapshot counted (LOST), has trades and no mark file (NO MARK), records one
+thing twice (DUPLICATE), disagrees
 with the saved book (UNEXPLAINED), or the newest mark is older than
 ``history.mark_late_after_days`` (MARK LATE). A gap between two marks is
 said and stays quiet: it is history, and the next week cannot mend it. A
