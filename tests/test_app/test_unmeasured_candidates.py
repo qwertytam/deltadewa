@@ -140,7 +140,7 @@ class TestTheThreeCandidateSurfacesAgree:
         sentence = unmeasured_candidate(_reason(book, _PAST))
 
         assert f"last listed expiry, {_last_listed()}," in sentence
-        assert "Unmeasured, not breaching." in sentence
+        assert "Not measured, not breaching." in sentence
         assert sentence in _grid_text(book, f"{_PAST}")
         assert sentence in _composer_text(book, f"20@{_PAST}:100")
 

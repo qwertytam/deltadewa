@@ -546,7 +546,7 @@ class TestAZeroBookIsUnmeasuredEverywhere:
         assert row.passes is None
         assert row.actual == "—"
         assert row.action is not None
-        assert "Unmeasured, not breaching" in row.action
+        assert "Not measured, not breaching" in row.action
         assert row.metric in compliance.unmeasured_metrics
         assert row.metric not in compliance.failing_metrics
         assert compliance.all_pass is False
@@ -675,7 +675,7 @@ class TestAnEmptyBookIsUnmeasuredOnVegaToo:
         assert vega.passes is None
         assert vega.actual == "\u2014"
         assert vega.action is not None
-        assert "Unmeasured, not breaching" in vega.action
+        assert "Not measured, not breaching" in vega.action
         assert compliance.failing_metrics == ()
         assert set(compliance.unmeasured_metrics) == {
             vega.metric,
