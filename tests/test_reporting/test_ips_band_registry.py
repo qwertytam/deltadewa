@@ -369,7 +369,7 @@ class TestVegaBreachAlone:
     The reported case, inverted into a test: carry and convexity both in
     band, vega below the floor. Before this batch that book read
     ``all_pass=True`` while the efficiency sentence on the same panel said
-    "Cheap, but too small."
+    "Low, but too small."
     """
 
     @staticmethod

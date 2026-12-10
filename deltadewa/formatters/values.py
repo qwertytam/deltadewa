@@ -279,6 +279,11 @@ def format_price(value: float, *, signed: bool = False) -> str:
     return format_money(value, places=2, signed=signed)
 
 
+def format_price_per_share(value: float) -> str:
+    """Return an option price for one share: ``$12.34 per share``."""
+    return f"{format_price(value)} per share"
+
+
 def format_index(value: float, *, places: int = 0) -> str:
     """Return an SPX level or strike: ``4,000``.
 
@@ -322,6 +327,17 @@ def format_days(days: float) -> str:
     if float(days).is_integer():
         return format_count(days, "day")
     return f"{format_band_edge(days)} days"
+
+
+def format_months(months: float) -> str:
+    """Return a span in calendar months: ``6 months``, ``1 month``.
+
+    A whole number reads as a count; a policy edge that is not whole keeps
+    every decimal it has, and is plural.
+    """
+    if float(months).is_integer():
+        return format_count(months, "month")
+    return f"{format_band_edge(months)} months"
 
 
 def format_day_range(low: int, high: int | None) -> str:

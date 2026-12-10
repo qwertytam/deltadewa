@@ -228,7 +228,7 @@ class TestOneBookFourSurfaces:
         typed = [
             row[0]
             for row in seen.monitor_market_data
-            if len(row) > 2 and row[2] == "Your value"
+            if len(row) > 2 and row[2].startswith("Your value")
         ]
         assert typed == ["Dividend yield"]
 

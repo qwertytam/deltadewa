@@ -20,9 +20,6 @@ from deltadewa.analysis.market_environment import (
     forward_vol,
     term_structure_shape,
 )
-from deltadewa.ips_config import (
-    NO_POLICY_MARKET_ENVIRONMENT,
-)
 from deltadewa.marketdata import Observation, Source, StaticProvider
 from deltadewa.marketdata._errors import MarketDataError
 from tests.ips_sections import MARKET_ENVIRONMENT
@@ -239,7 +236,7 @@ class TestAssessMarketEnvironment:
             skew_percentile=0.20,
         )
 
-        env = assess_market_environment(provider)
+        env = assess_market_environment(provider, MARKET_ENVIRONMENT)
 
         assert env.hedge_cost_verdict == HedgeCostVerdict.CHEAP
         assert env.data_quality == DataQuality.LIVE
@@ -254,7 +251,7 @@ class TestAssessMarketEnvironment:
             skew_percentile=0.85,
         )
 
-        env = assess_market_environment(provider)
+        env = assess_market_environment(provider, MARKET_ENVIRONMENT)
 
         assert env.hedge_cost_verdict == HedgeCostVerdict.EXPENSIVE
         assert env.data_quality == DataQuality.LIVE
@@ -267,13 +264,13 @@ class TestAssessMarketEnvironment:
             skew_percentile=0.85,
         )
 
-        env = assess_market_environment(provider)
+        env = assess_market_environment(provider, MARKET_ENVIRONMENT)
 
         assert env.hedge_cost_verdict == HedgeCostVerdict.FAIR
 
     def test_provider_failure_yields_unavailable(self) -> None:
         """Any MarketDataError degrades to all-None + UNAVAILABLE."""
-        env = assess_market_environment(_FailingProvider())
+        env = assess_market_environment(_FailingProvider(), MARKET_ENVIRONMENT)
 
         assert env.data_quality == DataQuality.UNAVAILABLE
         assert env.vix is None
@@ -298,7 +295,7 @@ class TestAssessMarketEnvironment:
             skew_percentile=0.40,
         )
 
-        default_env = assess_market_environment(provider)
+        default_env = assess_market_environment(provider, MARKET_ENVIRONMENT)
         narrowed_env = assess_market_environment(
             provider,
             replace(
@@ -317,7 +314,7 @@ class TestAssessMarketEnvironment:
             skew_percentile=0.20,
         )
 
-        default_env = assess_market_environment(provider)
+        default_env = assess_market_environment(provider, MARKET_ENVIRONMENT)
         narrowed_env = assess_market_environment(
             provider,
             replace(
@@ -342,7 +339,10 @@ class TestAssessMarketEnvironment:
         provider = _StubProvider(vix=15.0, term=term)
 
         # Default tolerance 0.5 > 0.3 slope -> FLAT.
-        assert assess_market_environment(provider).term_shape == TermShape.FLAT
+        assert (
+            assess_market_environment(provider, MARKET_ENVIRONMENT).term_shape
+            == TermShape.FLAT
+        )
         # Tolerance 0.1 < 0.3 slope -> now reads as CONTANGO.
         tight = replace(MARKET_ENVIRONMENT, term_contango_tolerance=0.1)
         assert (
@@ -362,24 +362,26 @@ class TestAssessMarketEnvironment:
         assert provider.received_lookback_days == 504
         assert env.skew_lookback_days == 504
 
-    def test_no_policy_ranks_over_the_no_policy_window(self) -> None:
-        """With no ips.yaml loaded, the no-policy window is used (#527)."""
+    def test_no_policy_measures_nothing_and_asks_the_feed_nothing(
+        self,
+    ) -> None:
+        """With no ips.yaml loaded there is no window, band or verdict."""
         provider = _StubProvider()
 
-        env = assess_market_environment(provider)
+        env = assess_market_environment(provider, None)
 
-        assert (
-            provider.received_lookback_days
-            == NO_POLICY_MARKET_ENVIRONMENT.skew_lookback_days
-        )
-        assert (
-            env.skew_lookback_days
-            == NO_POLICY_MARKET_ENVIRONMENT.skew_lookback_days
-        )
+        assert provider.received_lookback_days is None
+        assert env.skew_lookback_days is None
+        assert env.vix is None
+        assert env.skew_percentile is None
+        assert env.regime_label is None
+        assert env.term_shape is None
+        assert env.hedge_cost_verdict is None
+        assert env.data_quality is DataQuality.UNAVAILABLE
 
     def test_unavailable_snapshot_carries_no_window(self) -> None:
         """A failed provider reports no window rather than a fabricated one."""
-        env = assess_market_environment(_FailingProvider())
+        env = assess_market_environment(_FailingProvider(), MARKET_ENVIRONMENT)
 
         assert env.skew_lookback_days is None
 
@@ -390,9 +392,9 @@ class TestDescribeLookback:
     @pytest.mark.parametrize(
         ("sessions", "expected"),
         [
-            (252, "trailing 1y"),
-            (504, "trailing 2y"),
-            (1260, "trailing 5y"),
+            (252, "trailing 1 year"),
+            (504, "trailing 2 years"),
+            (1260, "trailing 5 years"),
             (100, "trailing 100 sessions"),
             (1254, "trailing 1,254 sessions"),
         ],
@@ -413,29 +415,31 @@ class TestDataQualityStatic:
         """assess_market_environment returns STATIC for StaticProvider."""
         from deltadewa.marketdata import StaticProvider
 
-        env = assess_market_environment(StaticProvider())
+        env = assess_market_environment(StaticProvider(), MARKET_ENVIRONMENT)
         assert env.data_quality == DataQuality.STATIC
 
     def test_live_stub_yields_live(self) -> None:
         """All-LIVE observations return DataQuality.LIVE."""
-        env = assess_market_environment(_StubProvider())
+        env = assess_market_environment(_StubProvider(), MARKET_ENVIRONMENT)
         assert env.data_quality == DataQuality.LIVE
 
     def test_static_observations_yield_static(self) -> None:
         """Synthetic observations return DataQuality.STATIC."""
-        env = assess_market_environment(_StubProvider(source=Source.STATIC))
+        env = assess_market_environment(
+            _StubProvider(source=Source.STATIC), MARKET_ENVIRONMENT
+        )
         assert env.data_quality == DataQuality.STATIC
 
     def test_erroring_stub_yields_unavailable(self) -> None:
         """A provider that raises MarketDataError returns UNAVAILABLE."""
-        env = assess_market_environment(_FailingProvider())
+        env = assess_market_environment(_FailingProvider(), MARKET_ENVIRONMENT)
         assert env.data_quality == DataQuality.UNAVAILABLE
 
     def test_static_case_populates_fields(self) -> None:
         """DataQuality.STATIC does not suppress environment fields."""
         from deltadewa.marketdata import StaticProvider
 
-        env = assess_market_environment(StaticProvider())
+        env = assess_market_environment(StaticProvider(), MARKET_ENVIRONMENT)
         assert env.vix is not None
         assert env.regime_label is not None
 
@@ -461,7 +465,9 @@ class TestDataQualityAggregation:
 
     def test_one_stale_reading_makes_the_snapshot_stale(self) -> None:
         """Three LIVE readings do not launder one STALE one."""
-        env = assess_market_environment(_MixedSourceProvider())
+        env = assess_market_environment(
+            _MixedSourceProvider(), MARKET_ENVIRONMENT
+        )
 
         assert env.data_quality == DataQuality.STALE
 
@@ -469,6 +475,7 @@ class TestDataQualityAggregation:
         """A cache hit among live readings reports CACHED."""
         env = assess_market_environment(
             _MixedSourceProvider(vix_source=Source.CACHED),
+            MARKET_ENVIRONMENT,
         )
 
         assert env.data_quality == DataQuality.CACHED
@@ -477,6 +484,7 @@ class TestDataQualityAggregation:
         """A single invented number contaminates the whole reading."""
         env = assess_market_environment(
             _MixedSourceProvider(vix_source=Source.STATIC),
+            MARKET_ENVIRONMENT,
         )
 
         assert env.data_quality == DataQuality.STATIC
@@ -487,19 +495,22 @@ class TestDataQualityAggregation:
 
         env = assess_market_environment(
             _MixedSourceProvider(vix_source=Source.LIVE, vix_as_of=older),
+            MARKET_ENVIRONMENT,
         )
 
         assert env.as_of == older
 
     def test_static_snapshot_has_no_as_of(self) -> None:
         """Synthetic values have no observation date to report."""
-        env = assess_market_environment(_StubProvider(source=Source.STATIC))
+        env = assess_market_environment(
+            _StubProvider(source=Source.STATIC), MARKET_ENVIRONMENT
+        )
 
         assert env.as_of is None
 
     def test_unavailable_snapshot_has_no_as_of(self) -> None:
         """A failed provider reports no timestamp either."""
-        env = assess_market_environment(_FailingProvider())
+        env = assess_market_environment(_FailingProvider(), MARKET_ENVIRONMENT)
 
         assert env.data_quality == DataQuality.UNAVAILABLE
         assert env.as_of is None
@@ -516,6 +527,7 @@ class TestDataQualityAggregation:
         older = datetime(2026, 7, 1, tzinfo=UTC)
         env = assess_market_environment(
             _MixedSourceProvider(vix_source=Source.CACHED, vix_as_of=older),
+            MARKET_ENVIRONMENT,
         )
 
         assert env.data_quality == DataQuality.CACHED
@@ -526,7 +538,7 @@ class TestSeriesProvenance:
     """#368: per-series provenance, kept rather than discarded on combine."""
 
     def test_series_carries_all_four_readings(self) -> None:
-        env = assess_market_environment(_StubProvider())
+        env = assess_market_environment(_StubProvider(), MARKET_ENVIRONMENT)
 
         names = {s.name for s in env.series}
         assert names == {
@@ -541,6 +553,7 @@ class TestSeriesProvenance:
         older = datetime(2026, 7, 1, tzinfo=UTC)
         env = assess_market_environment(
             _MixedSourceProvider(vix_source=Source.CACHED, vix_as_of=older),
+            MARKET_ENVIRONMENT,
         )
 
         assert env.oldest_series == "vix"
@@ -552,7 +565,7 @@ class TestSeriesProvenance:
         assert env.fetched_at == _FETCHED
 
     def test_all_live_has_fetched_at_matching_as_of_series(self) -> None:
-        env = assess_market_environment(_StubProvider())
+        env = assess_market_environment(_StubProvider(), MARKET_ENVIRONMENT)
 
         assert env.fetched_at == _FETCHED
         assert env.oldest_series is not None
@@ -561,13 +574,14 @@ class TestSeriesProvenance:
         """A single made-up number has no honest 'oldest' to name."""
         env = assess_market_environment(
             _MixedSourceProvider(vix_source=Source.STATIC),
+            MARKET_ENVIRONMENT,
         )
 
         assert env.oldest_series is None
         assert env.fetched_at is None
 
     def test_unavailable_snapshot_has_no_series_at_all(self) -> None:
-        env = assess_market_environment(_FailingProvider())
+        env = assess_market_environment(_FailingProvider(), MARKET_ENVIRONMENT)
 
         assert env.series == ()
         assert env.fetched_at is None

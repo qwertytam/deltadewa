@@ -53,6 +53,8 @@ from deltadewa.reporting.program_report import (
     MonetizationSection,
     ProgramReport,
     ProtectionSection,
+    RealizedCarrySection,
+    RealizedStatus,
     ReportHeader,
     ReturnFramingSection,
     VegaSection,
@@ -64,6 +66,7 @@ from deltadewa.reporting.weekly_report import (
     _from_header,
     _linkify_urls,
     _monitor_url,
+    _no_verdict_word,
     _read_backup_heartbeat_warning,
     _worst_roll_record,
     build_weekly_digest,
@@ -384,6 +387,23 @@ class TestWorstRollRecordExcludesExpired:
 
         assert _worst_roll_record(records) is None
 
+    @pytest.mark.parametrize(
+        ("records", "unpriced", "word"),
+        [
+            ([], 0, "no positions"),
+            ([_roll_record(RollVerdict.EXPIRED)] * 2, 0, "all legs expired"),
+            ([], 3, "nothing priced"),
+        ],
+    )
+    def test_each_reason_for_no_verdict_has_its_own_word(
+        self,
+        records: list,
+        unpriced: int,
+        word: str,
+    ) -> None:
+        """One stored word per reason, never one word for three states."""
+        assert _no_verdict_word(records, unpriced) == word
+
     def test_expired_legs_are_counted_separately(self) -> None:
         records = [
             _roll_record(RollVerdict.EXPIRED),
@@ -477,7 +497,7 @@ class TestTheDigestCarriesTheRollPlansAction:
 
         days = shapes._buffer_days()
         records = self._real_records(monkeypatch, shapes._put(days=days))
-        opens = days_from_today(days).date() - timedelta(days=180)
+        opens = shapes._opens(days)
 
         digest = build_weekly_digest(
             queue=NO_QUEUE,
@@ -491,8 +511,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         assert row.word == f"ROLL BY {format_date(opens)}"
         assert row.action == f"ROLL BY {format_date(opens)}"
         assert (
-            "approaching the roll window (opens at 180 days; "
-            "review starts at 270 days)"
+            f"approaching the roll window ({shapes._window_sentence(days)})"
         ) in row.reason
         markdown = render_weekly_digest_markdown(digest)
         html = render_weekly_digest_html(digest)
@@ -804,7 +823,7 @@ class TestDigestNamesTheLegAndReason:
         assert "Worst leg's plan action" not in labels
 
     def test_a_leg_expiring_is_reported_as_its_own_crossing(self) -> None:
-        """Otherwise ROLL -> N/A reads as the problem solving itself."""
+        """Otherwise ROLL -> all legs expired reads as the problem solving."""
         report = _make_report()
         prior_digest = build_weekly_digest(
             queue=NO_QUEUE,
@@ -852,6 +871,34 @@ class TestBuildWeeklyDigest:
             digest.snapshot.cumulative_carry_cost,
         )
         assert digest.diff.is_first_run is True
+
+    @pytest.mark.parametrize(
+        ("days_of_history", "expected"),
+        [(2, 2), (7, 7), (30, 7), (0, 0)],
+    )
+    def test_first_run_does_not_count_days_before_the_history(
+        self,
+        days_of_history: int,
+        expected: int,
+    ) -> None:
+        # Nothing was held before the first mark, so no theta was spent.
+        realized = RealizedCarrySection(
+            status=RealizedStatus.ONE_MARK,
+            history_start=_AS_OF - timedelta(days=days_of_history),
+        )
+
+        digest = build_weekly_digest(
+            queue=NO_QUEUE,
+            report=_make_report(),
+            roll_records=(),
+            as_of=_AS_OF,
+            realized=realized,
+        )
+
+        assert digest.elapsed_days == expected
+        assert digest.snapshot.carry_since == _AS_OF - timedelta(
+            days=expected,
+        )
 
     def test_subsequent_run_integrates_over_actual_elapsed_days(self) -> None:
         report = _make_report()
@@ -1050,12 +1097,12 @@ class TestFooterFacts:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Exactly the terms tied to sections that render on every
-        digest (Cost, Protection, IPS Compliance) — see _GLOSSARY.
+        """The terms tied to sections that render on every digest (Cost,
+        Protection, IPS Compliance), glossed when the digest prints them.
         """
         monkeypatch.delenv("BIND_ADDR", raising=False)
 
-        facts = _footer_facts()
+        facts = _footer_facts(printed="theta, convexity and the IPS")
 
         assert any(f.startswith("Theta:") for f in facts)
         assert any(f.startswith("Convexity:") for f in facts)

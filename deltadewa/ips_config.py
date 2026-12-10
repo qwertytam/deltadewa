@@ -432,27 +432,6 @@ class IpsHistory:
     mark_late_after_days: int
 
 
-#: What the program grades fetched market data on when **no** ips.yaml loads:
-#: a broken deploy still shows its banner, and the refresh job still fetches
-#: the market readings. Never used to fill a key in a loaded file: the
-#: sections are required (#527).
-NO_POLICY_MARKET_ENVIRONMENT: Final = IpsMarketEnvironment(
-    vol_regime_low=0.15,
-    vol_regime_high=0.35,
-    skew_low_pctile=30.0,
-    skew_high_pctile=70.0,
-    term_contango_tolerance=0.5,
-    data_ttl_minutes=15.0,
-    vix_very_high=40.0,
-    vix_caution=25.0,
-    vix_low=15.0,
-    index_spot_divergence_warn_pct=2.0,
-    skew_lookback_days=1260,
-    vix_label_low_pct=25.0,
-    vix_label_high_pct=75.0,
-)
-
-
 @dataclass(frozen=True)
 class IpsLiquidity:
     """Policy for grading each held leg's chain quote (8c, N10; 9c.3).

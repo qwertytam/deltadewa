@@ -42,6 +42,47 @@ deploying, run `python -m deltadewa.upgrade_to_5` on `config/ips.yaml`**
 
 ### Changed
 
+- **The re-read's fixes: every "Do this" says when, and the pages say what they
+  mean** (#644-#655, #616; B10). Words, dates and one policy edge.
+  - **"Due now."** An action-queue item that needs you and has no date says so
+    (the decision, an unrecorded review, the restore-the-feed item). A run that
+    began after the last weekly email reads "new since the last weekly email".
+  - **One next roll.** The headline, the digest, the queue, the review form and
+    the Roll plan name the same date and the same legs, and say so when two
+    legs open their windows on one day. A leg is dated only by a window.
+  - **The roll window is counted in calendar months** before each leg's own
+    expiry, not 30 days a month. **A roll date moves by up to about four
+    days**, so a leg can read ROLL BY a day or two earlier or later than on
+    4.x. The aging panel states the windows in months.
+  - **The exact edge is settled** (#616): "under N" days is strict for expiry,
+    and a delta or gamma reading on its outer line counts as past it, in the
+    reasons and in the action list.
+  - **The digest and the pages agree**: the standing sentence names the rows
+    that pass beside a FAIL; the first week's theta starts where the history
+    does (the model theta figure moves for a history younger than a week);
+    both say "Priced on the <session> close; counted from <day>"; a roll's cost
+    is "as held", with the covering count named as a resize; the realized cost
+    says how many changes to the book came after its mark; and a feed that is down says
+    "the whole feed is N sessions old" in place of a per-lot "past the limit".
+  - **A glossary on the pages**: `/monitor` and `/design`'s word key lists
+    theta, vega, gamma, convexity, IV, chain, OTM, DTE and the rest beside the
+    status words; the digest's footer reads the same table.
+  - **Words**: `/health` says `NOTHING CACHED` for an empty feed series and
+    carries each series' `origin`; a what-if reads "would pass" or "would
+    fail"; "Price of protection now" names the market's price, apart from the
+    carry budget; the digest stores a worst-roll word per reason instead of
+    "N/A" (**a saved snapshot holding "N/A" costs the first digest after
+    deploy one extra crossing line**); "trailing 5 years" replaces "trailing
+    5y"; a loss reads "loses $X".
+  - **`/health` names a fault by its exception type only** (`OSError`), not its
+    message; the log keeps the message and the traceback. **Breaking for a
+    watcher that parses the message.**
+  - **No stand-in policy**: with no `ips.yaml` the refresh job exits (4) before
+    fetching anything, and the pages grade no market reading.
+  - **The cold-read harness** pins one instant, dates the published yield and
+    writes the operator's brief; the browser tests wait on the page, not the
+    clock (#645, #654).
+
 - **The vocabulary registry: a status word is printed once, through `say()`**
   (decision 12 of the B10 close-out; #558). No verdict, grade or level moves;
   the words do, and one `/health` value (below) with them. The queue's breach

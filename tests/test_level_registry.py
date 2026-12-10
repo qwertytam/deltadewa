@@ -24,12 +24,16 @@ from deltadewa.analysis.vocabulary import (
     NO_LIMIT,
     NO_WORD,
     NOT_STATUS,
+    TERMS,
     VOCABULARY,
     legend_lines,
     level_of,
     say,
+    terms_in,
     word_key,
 )
+from deltadewa.app.legend import word_key_block
+from deltadewa.reporting.weekly_report import _footer_facts
 from tests.feed_fixtures import FedProvider, make_provider, write_book
 from tests.test_queue_surfaces_agree import _Seen, _walk
 
@@ -102,6 +106,7 @@ _TERMS = frozenset(
         "DOWN",
         "FEED",
         "PRICING",
+        "NOTHING",
         "THIS",
         "MONETIZATION",
         "ROUTINE",
@@ -190,6 +195,36 @@ class TestTheWordKey:
                 if getattr(n, "className", None) == "word-key"
             ]
             assert not getattr(key, "open", False)
+
+
+class TestTheTerms:
+    """Jargon is glossed once; the page key and the digest share it (#649)."""
+
+    def test_every_term_has_a_gloss_a_reader_can_read(self) -> None:
+        assert len({term.word for term in TERMS}) == len(TERMS)
+        for term in TERMS:
+            assert term.gloss.strip(), term.word
+
+    def test_the_page_key_lists_every_term(self) -> None:
+        text = _strings(word_key_block())
+
+        for term in TERMS:
+            assert term.word in text, term.word
+            assert term.gloss in text, term.word
+
+    def test_the_digest_says_the_same_gloss_for_a_shared_term(self) -> None:
+        printed = " ".join(term.word for term in TERMS)
+
+        footer = "\n".join(_footer_facts(printed=printed))
+
+        for term in terms_in(printed):
+            assert term.gloss in footer, term.word
+
+    def test_the_digest_explains_only_what_it_printed(self) -> None:
+        footer = "\n".join(_footer_facts(printed="Convexity only."))
+
+        assert "Convexity:" in footer
+        assert "Vega:" not in footer
 
 
 @pytest.mark.parametrize("feed", ["up", "down"])

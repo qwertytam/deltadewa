@@ -21,6 +21,7 @@ from deltadewa.app.market_data import build_market_data
 from deltadewa.app.pages.design.planning import market_data as panel
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.ips_config import IpsLiquidity
+from deltadewa.marketdata.releases import chain_sessions_behind
 from tests.chain_builders import SPOT, smile
 from tests.clock_helpers import days_from_today
 from tests.feed_fixtures import (
@@ -51,7 +52,7 @@ _UNLISTED = 3750.0
 _COLUMNS = (
     "Leg",
     "IV",
-    "From",
+    "Where it came from",
     "Bid / ask (mid), a share",
     "Spread, of mid",
     "Open interest",
@@ -147,7 +148,7 @@ class TestTheLotColumns:
         row = _lot(_view(_state(tmp_path)), STRIKES[0])
 
         assert row["IV"] == f"{smile(STRIKES[0]):.2%}"
-        assert row["From"].startswith("Fetched, ")
+        assert row["Where it came from"].startswith("Fetched, ")
         assert "/" in row["Bid / ask (mid), a share"]
         assert row["Open interest"].startswith("1,000")
         assert "you hold 1.0%" in row["Open interest"]
@@ -160,7 +161,7 @@ class TestTheLotColumns:
         row = _lot(_view(state), _UNLISTED)
 
         assert row["IV"] == "—"
-        assert row["From"] == "Not measured"
+        assert row["Where it came from"] == "Not measured"
         assert "not listed on the chain" in row["Flags"]
         assert "no opening fill is recorded" in row["Flags"]
         assert "ABSENT" not in row["Flags"]
@@ -182,9 +183,19 @@ class TestTheLotColumns:
 
         row = _lot(_view(_state(tmp_path, old)), STRIKES[0])
 
-        assert row["From"].startswith("Last good, ")
-        assert "sessions old)" in row["From"]
-        assert row["Flags"] == "quote 8 sessions old, past the limit of 3"
+        assert row["Where it came from"].startswith("Last good, ")
+        assert "sessions old)" in row["Where it came from"]
+        # The count of sessions in fourteen calendar days depends on the day
+        # of the week and the holidays in it, so it is counted, not typed.
+        behind = chain_sessions_behind(
+            days_from_today(-14).date(),
+            now=program_now(),
+        )
+        # Every lot is on that close and the feed alarm is raised: the
+        # reader is told the whole feed is old, not that one lot is.
+        assert row["Flags"] == (
+            f"the whole feed is {behind} sessions old (PRICING FEED DOWN)"
+        )
 
 
 class TestAProcessNotRestarted:
@@ -292,7 +303,7 @@ class TestAnActiveOverride:
         )
         lot = _lot(view, STRIKES[1])
         assert lot["IV"] == "40.00%"
-        assert lot["From"] == (
+        assert lot["Where it came from"] == (
             f"Override, set 0 days ago; the feed says {smile(STRIKES[1]):.2%}; "
             "reason given: the close is wrong"
         )

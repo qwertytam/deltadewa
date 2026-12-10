@@ -23,6 +23,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from deltadewa.analysis.book_changes import build_book_change_log
 from deltadewa.analysis.convexity_band import NOT_MEASURED, format_depth
 from deltadewa.analysis.monitor_scenario import (
     build_scenario,
@@ -54,12 +55,27 @@ if TYPE_CHECKING:
     from deltadewa.ips_config import IpsConfig
     from deltadewa.state import ProgramState
 
-__all__ = ["HeadlineNumber", "build_headline_numbers"]
+__all__ = ["HeadlineNumber", "build_headline_numbers", "valuation_day_line"]
 
 _logger = logging.getLogger(__name__)
 
 #: Sentences printed under a figure on ``/monitor``.
 Detail = tuple[str, ...]
+
+
+def valuation_day_line(priced_session: date | None, as_of: date) -> str | None:
+    """Say which close prices the figures and which day they count from.
+
+    The page and the digest both print it under the five numbers, so a
+    reader who sees two surfaces differ can tell a different close from a
+    different day (#648). ``None`` when nothing is priced.
+    """
+    if priced_session is None:
+        return None
+    return (
+        f"Priced on the {format_date(priced_session)} close; counted from "
+        f"{format_date(as_of)}."
+    )
 
 
 @dataclass(frozen=True)
@@ -183,10 +199,14 @@ def _realized_cost(
     store = state.history
     if store is None:
         return _unmeasured("there is no position history here")
+    history = store.load()
     lines = cost_lines(
-        cost_since_inception(store.load()),
+        cost_since_inception(history),
         budget_pct=ips_config.budget.annual_carry_pct,
         limit_sessions=ips_config.pricing_feed.feed_down_after_sessions,
+        changes_after_mark=(
+            build_book_change_log(history, limit=0).since_last_mark or 0
+        ),
     )
     return lines.figure, lines.note, lines.detail
 

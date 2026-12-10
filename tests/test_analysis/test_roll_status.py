@@ -19,8 +19,9 @@ from deltadewa.analysis.roll_status import (
     verdict_reason,
 )
 from deltadewa.analysis.vocabulary import NO_WORD, leg_word
+from deltadewa.clock import days_in_months_before
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.formatters.values import format_date
+from deltadewa.formatters.values import format_date, format_days
 from deltadewa.ips_config import (
     IpsBudget,
     IpsConfig,
@@ -571,20 +572,26 @@ class TestTheTimeTriggerStatesItsRule:
         assert ", 180d roll window" not in trigger.reason
 
     def test_both_edges_come_from_the_ips_not_the_string(self) -> None:
-        """4 months x 1.25 is 120d / 150d: neither number is in the source."""
+        """4 months x 1.25: neither number is in the source."""
         ips = _make_ips_config(
             roll_at_months_remaining=4.0,
             roll_review_buffer=1.25,
         )
         position = _make_position(days_to_maturity=135)
         portfolio = _hedged_portfolio(position)
+        # Four calendar months before this expiry, whatever the calendar says.
+        window = days_in_months_before(
+            position.option.maturity_date.date(),
+            4.0,
+        )
 
         (record,) = roll_status.evaluate_roll_status(portfolio, ips)
 
         assert record.time_trigger.verdict is RollVerdict.REVIEW
-        assert "(opens at 120 days; review starts at 150 days)" in (
-            record.time_trigger.reason
-        )
+        assert (
+            f"(opens at {format_days(window)}; "
+            f"review starts at {format_days(window * 1.25)})"
+        ) in record.time_trigger.reason
         assert "180d" not in record.time_trigger.reason
         assert "270d" not in record.time_trigger.reason
 

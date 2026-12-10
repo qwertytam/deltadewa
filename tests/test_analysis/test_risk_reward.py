@@ -444,6 +444,9 @@ class TestFormatRiskRewardSummaryCharacterization:
             volatility=0.3,
             underlying_quantity=-50.0,
             default_exercise_style=ExerciseStyle.AMERICAN,
+            # An empty book simulates one calendar month; the next month
+            # after 10 April is a 30-day one, so the pinned figure holds.
+            valuation_date=datetime(2026, 4, 10, tzinfo=UTC),
         )
         analyzer = PortfolioAnalyzer(portfolio)
 

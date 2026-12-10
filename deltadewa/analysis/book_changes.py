@@ -31,7 +31,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from deltadewa.formatters.values import format_count, format_money, format_price
+from deltadewa.formatters.values import (
+    format_count,
+    format_money,
+    format_price_per_share,
+)
 from deltadewa.portfolio.history import (
     BookEdit,
     CloseReason,
@@ -120,7 +124,7 @@ def _fill_detail(fill: Fill) -> str:
     size = abs(fill.quantity)
     contracts = f"{format_count(size, 'contract')} of {fill.terms.describe()}"
     price = (
-        f"{format_price(fill.price_per_share)} per share"
+        format_price_per_share(fill.price_per_share)
         if fill.price_per_share is not None
         else "price not captured"
     )

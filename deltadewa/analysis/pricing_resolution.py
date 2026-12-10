@@ -92,6 +92,7 @@ if TYPE_CHECKING:
 __all__ = [
     "FEED_DOWN_WORD",
     "FEED_ORIGINS",
+    "NOTHING_CACHED_WORD",
     "BookInputs",
     "FeedAlarm",
     "FeedInputs",
@@ -128,6 +129,13 @@ _FLAG_REASONS: Final[dict[MatchFlag, str]] = {
 #: (:mod:`deltadewa.analysis.vocabulary`) has no member for it, and it is
 #: defined here because the registry imports this module.
 FEED_DOWN_WORD: Final = "PRICING FEED DOWN"
+
+#: ``/health``'s word for a feed series the cache holds nothing of. It reads
+#: the cache on every request, whereas the alarm above is graded on the
+#: prices the app started with, so the two can differ: a cache emptied since
+#: start says this word beside a ``status`` the alarm still reads ``ok``. It
+#: is not the alarm, so it is not the alarm's word.
+NOTHING_CACHED_WORD: Final = "NOTHING CACHED"
 
 #: The volatility an expired option is built with. Its price is intrinsic
 #: value, which does not depend on it (``OptionValuation``), so no figure
@@ -177,26 +185,34 @@ def describe_flags(
     *,
     sessions_old: int | None = None,
     limit: int | None = None,
+    whole_feed_sessions: int | None = None,
 ) -> str:
     """Return a reading's flags in words (never raw codes), or ``""``.
 
     A stale quote says its age against the limit when both are given, so a
-    reader sees the number and not only that it is past one (B10).
+    reader sees the number and not only that it is past one (B10). With
+    *whole_feed_sessions* (the quote is from the priced close and the feed
+    alarm is raised: the alarm's own count, which the rate can set) it says
+    the whole feed is that old instead: every lot is on that close, so "past
+    the limit" would read as one lot's fault (#648).
     """
     reasons = {
         flag: _FLAG_REASONS[flag]
         for flag in sorted(flags, key=lambda flag: flag.value)
         if flag in _FLAG_REASONS
     }
-    if (
-        MatchFlag.STALE_QUOTE in reasons
-        and sessions_old is not None
-        and limit is not None
-    ):
-        reasons[MatchFlag.STALE_QUOTE] = (
-            f"quote {format_sessions(sessions_old, old=True)}, "
-            f"past the limit of {limit}"
-        )
+    if MatchFlag.STALE_QUOTE in reasons:
+        if whole_feed_sessions is not None:
+            reasons[MatchFlag.STALE_QUOTE] = (
+                "the whole feed is "
+                f"{format_sessions(whole_feed_sessions, old=True)} "
+                f"({FEED_DOWN_WORD})"
+            )
+        elif sessions_old is not None and limit is not None:
+            reasons[MatchFlag.STALE_QUOTE] = (
+                f"quote {format_sessions(sessions_old, old=True)}, "
+                f"past the limit of {limit}"
+            )
     return ", ".join(reasons.values())
 
 

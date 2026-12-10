@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from dash import html
 
+from deltadewa.analysis.vocabulary import TERMS
 from deltadewa.app.legend import word_key_block
 from deltadewa.formatters.values import format_day_range, format_days
-from deltadewa.reporting.weekly_report import _GLOSSARY
 
 _SENTENCE = "a day is a calendar day"
 
@@ -37,7 +37,7 @@ def test_the_page_word_key_says_a_day_is_a_calendar_day() -> None:
 
 def test_the_digest_glossary_says_a_day_is_a_calendar_day() -> None:
     """The digest's footer glossary carries the same sentence."""
-    definitions = " ".join(definition for _, definition in _GLOSSARY).lower()
+    definitions = " ".join(term.gloss for term in TERMS).lower()
     assert _SENTENCE in definitions
 
 

@@ -15,7 +15,6 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal
 
-from deltadewa import constants as const
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.convexity_band import (
     CONVEXITY_BASIS,
@@ -33,7 +32,7 @@ from deltadewa.analysis.crash_repricing import (
     hedge_value,
     is_expired,
 )
-from deltadewa.clock import days_between
+from deltadewa.clock import days_between, days_in_months_before
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
     format_date,
@@ -367,8 +366,9 @@ def time_trigger_phrase(
     - HOLD: ``not near the roll window (opens at 180 days; review starts at
       270 days)``
 
-    Both numbers are read from the IPS (``roll_at_months_remaining`` x the
-    calendar month, and x ``roll_review_buffer``), never written here. They
+    Both numbers are read from the IPS (``roll_at_months_remaining`` calendar
+    months before the leg's expiry, and x ``roll_review_buffer``), never
+    written here. They
     print unrounded, so a non-integral edge shows as it is (``283.5 days``)
     rather than rounding to a day the trigger does not fire on.
 
@@ -405,10 +405,14 @@ def _edge(days: float) -> float:
     return round(days, 6)
 
 
-def time_window_days(triggers: IpsTriggers) -> float:
-    """Return the roll window in days: the time trigger's ROLL edge."""
+def time_window_days(triggers: IpsTriggers, expiry: date) -> float:
+    """Return the roll window in days: the time trigger's ROLL edge.
+
+    The policy counts it in calendar months before the leg's own *expiry*,
+    so its length in days depends on the expiry by a few days.
+    """
     return _edge(
-        triggers.roll_at_months_remaining * const.CALENDAR_DAYS_PER_MONTH,
+        days_in_months_before(expiry, triggers.roll_at_months_remaining),
     )
 
 
@@ -416,10 +420,10 @@ def _review_days(roll_window_days: float, review_buffer: float) -> float:
     return _edge(roll_window_days * review_buffer)
 
 
-def review_edge_days(triggers: IpsTriggers) -> float:
+def review_edge_days(triggers: IpsTriggers, expiry: date) -> float:
     """Return the days to maturity at which the time trigger reads REVIEW."""
     return _review_days(
-        time_window_days(triggers),
+        time_window_days(triggers, expiry),
         triggers.roll_review_buffer,
     )
 
@@ -945,7 +949,6 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
 
     triggers = ips_config.triggers
     convexity = ips_config.convexity
-    window_days = time_window_days(triggers)
 
     analyzer = PortfolioAnalyzer(portfolio)
     # Source the whole crash basis from the IPS so the roll trigger's convexity
@@ -975,6 +978,10 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
 
     for position in portfolio.positions:
         days_to_maturity = days_between(as_of, position.option.maturity_date)
+        window_days = time_window_days(
+            triggers,
+            position.option.maturity_date.date(),
+        )
         moneyness = compute_moneyness_drift(position, current_spot)
 
         # An expired leg short-circuits before any trigger runs (#373). Its

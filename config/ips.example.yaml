@@ -92,8 +92,9 @@ convexity:
   # Unrelated to triggers.roll_at_months_remaining below despite both being a
   # "days before expiry matters" number (#338) — this is the convexity/gamma
   # runway threshold, that is the roll trigger. EXAMPLE VALUEs here are
-  # deliberately decoupled (150, not 180) from roll_at_months_remaining * 30
-  # so the two do not read as one setting by numeric coincidence.
+  # deliberately decoupled (150, not about 180) from the roll window of
+  # roll_at_months_remaining so the two do not read as one setting by
+  # numeric coincidence.
   cliff_threshold_days: 150   # EXAMPLE VALUE
   cliff_review_days: 90
   cliff_urgent_days: 30

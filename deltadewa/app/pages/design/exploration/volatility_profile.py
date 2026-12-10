@@ -94,7 +94,7 @@ def _volatility_profile_panel_view(
     held constant while it moves.
     """
     header = html.Tr(
-        [html.Th("Leg"), html.Th("IV, a year"), html.Th("vs. average")],
+        [html.Th("Leg"), html.Th("IV (annualized)"), html.Th("vs. average")],
     )
     rows = [_volatility_profile_row(detail) for detail in profile.positions]
     return html.Div(

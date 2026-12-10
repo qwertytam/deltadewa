@@ -26,7 +26,6 @@ import pytest
 
 from deltadewa.analysis.roll_planner import leg_action_label
 from deltadewa.analysis.roll_status import evaluate_roll_status
-from deltadewa.constants import CALENDAR_DAYS_PER_MONTH
 from deltadewa.ips_config import load_ips_config
 from tests.state_helpers import FlatFeedState
 
@@ -77,10 +76,9 @@ class TestPagesRenderWithoutError:
 def _expected_labels() -> dict[int, str | None]:
     """Each seeded strike's expected action label, from the example IPS."""
     triggers = load_ips_config(EXAMPLE_IPS).triggers
-    window = int(triggers.roll_at_months_remaining * CALENDAR_DAYS_PER_MONTH)
+    months = triggers.roll_at_months_remaining
     return {
-        int(leg.strike): expected_label(leg, roll_window_days=window)
-        for leg in LEGS
+        int(leg.strike): expected_label(leg, roll_months=months) for leg in LEGS
     }
 
 

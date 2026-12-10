@@ -100,7 +100,6 @@ from deltadewa.analysis import (
     evaluate_roll_status,
     verdict_reason,
 )
-from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.drawdown import grade_crash_loss
 from deltadewa.analysis.hedge_triggers import (
@@ -135,6 +134,7 @@ from deltadewa.analysis.vocabulary import (
     leg_word,
     legend_lines,
     say,
+    terms_in,
     words_in,
 )
 from deltadewa.clock import (
@@ -159,7 +159,10 @@ from deltadewa.reporting.email_smtp import (
     SmtpConfig,
     send_email,
 )
-from deltadewa.reporting.headline_numbers import build_headline_numbers
+from deltadewa.reporting.headline_numbers import (
+    build_headline_numbers,
+    valuation_day_line,
+)
 from deltadewa.reporting.history_check import (
     assess_program_history,
     recorded_counts,
@@ -199,6 +202,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.analysis.roll_target import RollTarget
+    from deltadewa.analysis.vocabulary import Term
     from deltadewa.history_store import HistoryRecords
     from deltadewa.ips_config import IpsConfig, IpsTriggers
     from deltadewa.reporting.headline_numbers import HeadlineNumber
@@ -212,7 +216,7 @@ _DEFAULT_IPS_PATH = Path("config/ips.yaml")
 # ProgramState.load: this job never saves the book, and that label is for
 # the process that does.
 _WRITER_LABEL: Final[str] = "weekly_report"
-_DEFAULT_ELAPSED_DAYS: Final[int] = 7  # nominal week, used only on first run
+_DEFAULT_ELAPSED_DAYS: Final[int] = 7  # nominal week, first run, at most
 
 _ROLL_SEVERITY: Final[dict[str, int]] = {
     "HOLD": 0,
@@ -220,7 +224,12 @@ _ROLL_SEVERITY: Final[dict[str, int]] = {
     "REVIEW": 2,
     "ROLL": 3,
 }
-_NO_POSITIONS_ROLL_VERDICT: Final[str] = "N/A"
+#: What the snapshot stores as the worst roll verdict when no leg has one,
+#: one word per reason so a book with nothing held never reads as one whose
+#: every leg is past maturity or one that nothing prices.
+_NO_POSITIONS_ROLL_VERDICT: Final[str] = "no positions"
+_ALL_EXPIRED_ROLL_VERDICT: Final[str] = "all legs expired"
+_NOTHING_PRICED_ROLL_VERDICT: Final[str] = "nothing priced"
 
 #: The per-leg table's Action cell for a leg the plan makes no
 #: recommendation for, or that has no active trigger (#461).
@@ -248,43 +257,16 @@ _MONITOR_PORT: Final[int] = 8050
 _CONTINUITY_ANNEX_URL: Final[str] = (
     "https://qwertytam.github.io/deltadewa-handbook/part-7/continuity-planning/"
 )
-# Two or three terms, tied to the sections that render on every digest —
-# Cost (theta), Protection (convexity), IPS Compliance (IPS itself) — so
-# a definition is never printed for a term this week's reader can't
-# actually find above it. See docs/continuity-annex.md for what the
-# whole program (not just these three words) can be trusted for.
-_GLOSSARY: Final[tuple[tuple[str, str], ...]] = (
-    (
-        "Theta",
-        (
-            "the ongoing daily cost of holding this hedge in a normal "
-            "market — like an insurance premium (§1 Cost, above)."
-        ),
-    ),
-    (
-        "Convexity",
-        (
-            "how much value the hedge itself gains if a crash happens "
-            "— the reason it's held (§2 Protection, above)."
-        ),
-    ),
-    (
-        "Days and sessions",
-        (
-            "a day is a calendar day; a session is a trading day, the "
-            "unit a price's age is counted in."
-        ),
-    ),
-    (
-        "IPS",
-        (
-            "Investment Policy Statement — this program's own written "
-            "rules behind every "
-            f"{say(ComplianceStanding.PASS)}/{say(ComplianceStanding.FAIL)} "
-            "above (§6 IPS Compliance)."
-        ),
-    ),
-)
+# The jargon is glossed once, in deltadewa.analysis.vocabulary.TERMS, which
+# the pages' word key prints too. The digest explains a term when it printed
+# it, and points the first few at the section that carries the figure, which
+# a full digest always renders (see docs/continuity-annex.md for what the
+# whole program can be trusted for).
+_SECTION_POINTERS: Final[dict[str, str]] = {
+    "Theta": "§1 Cost, above",
+    "Convexity": "§2 Protection, above",
+    "IPS": "§6 IPS Compliance",
+}
 
 
 @dataclass(frozen=True)
@@ -464,6 +446,20 @@ def _worst_roll_record(
     return max(gradable, key=rank)
 
 
+def _no_verdict_word(
+    records: Sequence[RollStatusRecord],
+    unpriced_lots: int,
+) -> str:
+    """Say why no leg has a roll verdict this week, in one stored word."""
+    if records:
+        # Every verdict but EXPIRED is gradable, so a book with legs and no
+        # worst one has only expired legs.
+        return _ALL_EXPIRED_ROLL_VERDICT
+    if unpriced_lots:
+        return _NOTHING_PRICED_ROLL_VERDICT
+    return _NO_POSITIONS_ROLL_VERDICT
+
+
 def _expired_leg_count(records: Sequence[RollStatusRecord]) -> int:
     """Count legs already past maturity (#373)."""
     return sum(1 for record in records if record.verdict is RollVerdict.EXPIRED)
@@ -621,13 +617,20 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
     worst_roll = (
         worst_roll_record.verdict.value
         if worst_roll_record is not None
-        else _NO_POSITIONS_ROLL_VERDICT
+        else _no_verdict_word(roll_records, report.cost.unpriced_lots)
     )
     # The running total is integrated week by week, so it can only cover
     # weeks that priced every lot: after one that did not, it starts again.
     carried = prior_snapshot is not None and not prior_snapshot.unpriced_lots
     if prior_snapshot is None:
+        # A first run counts a nominal week, but not days before the history
+        # began: nothing was held then, so no theta was spent (#648).
         elapsed_days = _DEFAULT_ELAPSED_DAYS
+        if realized is not None and realized.history_start is not None:
+            elapsed_days = min(
+                elapsed_days,
+                max((as_of - realized.history_start).days, 0),
+            )
     else:
         elapsed_days = max((as_of - prior_snapshot.as_of).days, 0)
     if prior_snapshot is not None and carried:
@@ -731,6 +734,13 @@ def _monitor_url() -> str | None:
     return f"http://{bind_addr}:{_MONITOR_PORT}/monitor"
 
 
+def _term_fact(term: Term) -> str:
+    """Say a glossary line: the term, its gloss and, where it has one, where."""
+    pointer = _SECTION_POINTERS.get(term.word)
+    where = "" if pointer is None else f" ({pointer})"
+    return f"{term.word}: {term.gloss}{where}."
+
+
 def _footer_facts(
     *,
     glossary: bool = True,
@@ -742,11 +752,11 @@ def _footer_facts(
     Everything here is either always true (the version, the dashboard) or,
     with *glossary*, explains a term by pointing at a section (Cost,
     Protection, IPS Compliance) that a full digest renders — see
-    :data:`_GLOSSARY`. A message with no sections (the unpriced notice,
-    the build-failure alert) passes ``glossary=False``, so it never points
-    a reader at something that is not there. A tuple, not a hardcoded
-    string, so a further fact can be added without restructuring this
-    function or its callers.
+    :data:`~deltadewa.analysis.vocabulary.TERMS`. A message with no sections
+    (the unpriced notice, the build-failure alert) passes ``glossary=False``,
+    so it never points a reader at something that is not there. A tuple,
+    not a hardcoded string, so a further fact can be added without
+    restructuring this function or its callers.
 
     With *legend*, the three levels the queue ranks by are explained, in the
     words the pages use (9c.5); a message with no queue passes ``False``.
@@ -777,7 +787,7 @@ def _footer_facts(
     if legend:
         facts.extend(legend_lines())
     if glossary:
-        facts.extend(f"{term}: {definition}" for term, definition in _GLOSSARY)
+        facts.extend(_term_fact(term) for term in terms_in(printed))
         facts.extend(
             f"{word}: {meaning}" for word, _levels, meaning in words_in(printed)
         )
@@ -957,6 +967,14 @@ def _aged_line(digest: WeeklyDigest) -> str | None:
     return None if mark is None else f"These figures are read {mark}."
 
 
+def _valuation_line(digest: WeeklyDigest) -> str | None:
+    """Say the close the five numbers are priced on and the day counted from."""
+    return valuation_day_line(
+        digest.report.market_context.priced_session,
+        digest.snapshot.as_of,
+    )
+
+
 def _history_counts(
     state: ProgramState,
     history: Sequence[WeeklySnapshot],
@@ -1056,6 +1074,9 @@ def _standing_markdown(digest: WeeklyDigest) -> list[str]:
             for n in digest.numbers
         ]
         lines.append("")
+        valued = _valuation_line(digest)
+        if valued is not None:
+            lines += [valued, ""]
     return lines
 
 
@@ -1067,6 +1088,9 @@ def _standing_html(digest: WeeklyDigest) -> str:
         for n in digest.numbers
     )
     table = f"\n<table>{rows}</table>" if rows else ""
+    valued = _valuation_line(digest)
+    if valued is not None and rows:
+        table += f"\n<p>{escape(valued)}</p>"
     aged = _aged_line(digest)
     if aged is not None and rows:
         table = f"\n<p><strong>{escape(aged)}</strong></p>{table}"

@@ -50,7 +50,7 @@ from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages import design
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.formatters.values import format_pct
+from deltadewa.formatters.values import format_date, format_pct
 from deltadewa.history_cli import take_mark
 from deltadewa.marketdata import (
     Source,
@@ -82,7 +82,16 @@ if TYPE_CHECKING:
     from deltadewa.app.factory import ProgramDashApp
     from deltadewa.state import ProgramState
 
-__all__ = ["STATES", "Built", "build", "dump", "main", "program_day", "serve"]
+__all__ = [
+    "STATES",
+    "Built",
+    "build",
+    "dump",
+    "main",
+    "program_day",
+    "published_yield_text",
+    "serve",
+]
 
 STATES: Final = ("healthy", "down", "override", "rolled")
 
@@ -114,12 +123,22 @@ _SPOT_PATH: Final = (0.965, 0.972, 0.990, 0.981, 1.004, 1.012, 0.994, 1.0)
 
 @contextmanager
 def program_day(day: date) -> Iterator[None]:
-    """Make *day*, at midday in whatever zone is asked, the program's "now"."""
+    """Make midday on *day*, in the program's zone, the program's "now".
+
+    One instant, whatever zone is asked: a caller that wants the time in
+    another zone gets the same moment converted, so two stamps taken from the
+    pin never differ by a zone's offset.
+    """
+    instant = datetime.combine(
+        day,
+        time(12),
+        tzinfo=clock.DEFAULT_PROGRAM_TIMEZONE,
+    )
 
     class _Pinned(datetime):
         @classmethod
         def now(cls, tz: Any = None) -> Any:
-            return datetime.combine(day, time(12), tzinfo=tz or UTC)
+            return instant.astimezone(tz or UTC)
 
     with mock.patch.object(clock, "dt", _Pinned):
         yield
@@ -410,24 +429,47 @@ def _next_roll_day(state: ProgramState) -> date:
     return found.by
 
 
+#: What the invented operator types for every breach.
+_REASON: Final = "an invented reason"
+_REVISIT: Final = "something invented"
+
+
 def _review(page: Page, out: Path, act_by: date) -> None:
     """Fill the Quarterly review with made-up choices, then confirm it.
 
     *act_by* is the next roll's date, which is what a person would type for
-    "at the next roll".
+    "at the next roll". What is typed is also written to
+    ``operator-brief.txt`` in *out*, from the same values, so the reader is
+    told what the operator decided and the two cannot differ: the decisions
+    are the operator's own words, which no page holds.
     """
     form = page.locator(_REVIEW_FORM)
     for clear in form.locator("input[type=radio][value=clear]").all():
         clear.check()
     breaches = form.locator(".review-breach").all()
+    brief = [
+        (
+            "What the operator decided at the quarterly review, breach by "
+            "breach. These are the operator's own words, which no page shows."
+        ),
+        "",
+    ]
     for number, breach in enumerate(breaches):
         choice = "Act" if number == 0 and len(breaches) > 1 else "Accept"
+        title = breach.inner_text().strip().splitlines()[0]
         breach.get_by_text(choice, exact=True).click()
         boxes = breach.locator("input[type=text]")
-        boxes.nth(0).fill("an invented reason")
-        boxes.nth(1).fill("something invented")
+        boxes.nth(0).fill(_REASON)
+        boxes.nth(1).fill(_REVISIT)
+        line = f"{title}: {choice}. Reason: {_REASON}. Revisit if: {_REVISIT}."
         if choice == "Act":
             boxes.nth(2).fill(act_by.isoformat())
+            line += f" Act by: {format_date(act_by)}."
+        brief.append(line)
+    (out / "operator-brief.txt").write_text(
+        "\n".join(brief) + "\n",
+        encoding="utf-8",
+    )
     page.click("#review-check")
     page.wait_for_selector(
         "#review-confirm-row:not([hidden])",
@@ -454,6 +496,20 @@ def dump(page: Page, url: str, out: Path, act_by: date) -> None:
     _load(page, f"{url}/design")
     _open_all(page)
     _review(page, out, act_by)
+
+
+def published_yield_text() -> str:
+    """What a partner would look up: the index's published yield.
+
+    Equal to the one the book types, dated to the day of reading, and naming
+    the page it came from, so a reader can call it current.
+    """
+    published = format_pct(DIVIDEND * 100, of="index", places=2)
+    return (
+        "Published dividend yield, S&P 500 (S&P Dow Jones Indices, index "
+        f"page and factsheet), as of {format_date(READ_ON)}: {published} a "
+        "year\n"
+    )
 
 
 def _page_errors(page: Page) -> list[str]:
@@ -492,9 +548,8 @@ def main(argv: list[str] | None = None) -> int:
                     errors = _page_errors(page)
                     # What a partner would look up: the index's published
                     # yield, equal to the one the book types.
-                    published = format_pct(DIVIDEND * 100, of="index", places=2)
                     (pages / "published-yield.txt").write_text(
-                        f"Published dividend yield: {published} a year\n",
+                        published_yield_text(),
                         encoding="utf-8",
                     )
                     with program_day(READ_ON), serve(built.app) as url:

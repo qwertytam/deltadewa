@@ -28,6 +28,7 @@ from deltadewa.formatters.values import (
     format_pct_band,
     format_pp,
     format_price,
+    format_price_per_share,
     format_sessions,
     format_strike,
     format_vol_points,
@@ -342,6 +343,9 @@ class TestBandForms:
         assert format_pct_band(10, 20, of=None) == "10\u201320%"
         assert format_pct_band(10.5, 20, of="book") == "10.5\u201320% of book"
         assert format_pct_band(10, 20, of=None, sep="-") == "10-20%"
+
+    def test_a_price_for_one_share_says_so(self) -> None:
+        assert format_price_per_share(12.5) == "$12.50 per share"
 
     def test_a_whole_day_count_is_a_count(self) -> None:
         """One day is singular; a policy edge that is not whole is plural."""

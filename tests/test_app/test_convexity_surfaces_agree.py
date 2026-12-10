@@ -919,7 +919,8 @@ class TestTheCandidateGridNamesWhatFails:
         broke = replace(cell, within_budget=False)
 
         assert (
-            grid._budget_band_verdict(broke) == "carry budget FAIL, below band"
+            grid._budget_band_verdict(broke)
+            == "this rung alone would fail the carry budget, below band"
         )
 
     def test_the_figure_printed_is_the_referees_display(self) -> None:

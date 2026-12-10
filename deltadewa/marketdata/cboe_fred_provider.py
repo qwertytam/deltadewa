@@ -767,9 +767,12 @@ def read_only_provider_for(ips_config: IpsConfig | None) -> CboeFredProvider:
     The app, the weekly digest and the history CLI all read what the nightly
     refresh cached and must never fetch: same cache directory
     (``DELTADEWA_CACHE_DIR``), same freshness window (the IPS's
-    ``data_ttl_minutes``, or the default without one). One construction, so
-    the three cannot disagree about either.
+    ``data_ttl_minutes``). One construction, so the three cannot disagree
+    about either. With no ips.yaml loaded nothing is graded, so the window
+    is the provider's own constructor default and no policy value stands in.
     """
+    if ips_config is None:
+        return CboeFredProvider(cache_dir=default_cache_dir(), read_only=True)
     return CboeFredProvider(
         cache_dir=default_cache_dir(),
         ttl=resolve_data_ttl(ips_config),

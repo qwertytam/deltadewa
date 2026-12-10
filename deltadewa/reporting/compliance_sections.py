@@ -90,7 +90,11 @@ def compliance_sections_at_ips_anchor(
     )
 
 
-def _metric_list(compliance: IpsComplianceSection) -> str:
+def _metric_list(
+    compliance: IpsComplianceSection,
+    *,
+    passing_only: bool = False,
+) -> str:
     """Name every metric the compliance section actually graded (#409).
 
     Lower-cased and comma-joined with a trailing "and", e.g. ``"carry
@@ -101,9 +105,14 @@ def _metric_list(compliance: IpsComplianceSection) -> str:
 
     Metric names are lower-cased only at their first character, so "IPS" and
     similar stay as written: the row labels are title-cased for a table
-    header and this sentence is prose.
+    header and this sentence is prose. With *passing_only*, only the rows in
+    policy are named (the FAIL line says which others are fine, #648).
     """
-    names = [row.metric[:1].lower() + row.metric[1:] for row in compliance.rows]
+    names = [
+        row.metric[:1].lower() + row.metric[1:]
+        for row in compliance.rows
+        if not passing_only or row.passes is True
+    ]
     if len(names) == 1:
         return names[0]
     return f"{', '.join(names[:-1])} and {names[-1]}"
@@ -170,7 +179,10 @@ def compliance_sentence(
         for row in compliance.rows
         if row.passes is False
     ]
-    text = f"{lead}: {say(standing)} — " + "; ".join(clauses) + "."
+    text = f"{lead}: {say(standing)} — " + "; ".join(clauses)
+    if any(row.passes is True for row in compliance.rows):
+        text += f"; {_metric_list(compliance, passing_only=True)} within policy"
+    text += "."
     if compliance.unmeasured_metrics:
         text += (
             f" {NOT_MEASURED.capitalize()}: "

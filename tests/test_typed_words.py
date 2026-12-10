@@ -33,7 +33,11 @@ from deltadewa.analysis.market_environment import (
     RegimeLabel,
     TermShape,
 )
-from deltadewa.analysis.pricing_resolution import FEED_DOWN_WORD, InputOrigin
+from deltadewa.analysis.pricing_resolution import (
+    FEED_DOWN_WORD,
+    NOTHING_CACHED_WORD,
+    InputOrigin,
+)
 from deltadewa.analysis.queue_items import Level
 from deltadewa.analysis.vocabulary import (
     NO_LIMIT,
@@ -74,7 +78,7 @@ _NOT_GUARDED = frozenset(
 
 def _guarded_words() -> frozenset[str]:
     """Return the registry words that are multi-word or in capitals."""
-    found = {FEED_DOWN_WORD, PARTLY_UNMEASURED, NO_LIMIT}
+    found = {FEED_DOWN_WORD, NOTHING_CACHED_WORD, PARTLY_UNMEASURED, NO_LIMIT}
     for enum in _GUARDED:
         for word in VOCABULARY[enum].values():
             text = word.text
@@ -184,6 +188,16 @@ _EXCEPTIONS: dict[tuple[str, str], str] = {
         "PRICING FEED DOWN",
     ): "where the alarm's word is defined (FEED_DOWN_WORD); the registry "
     "imports this module and re-exports it",
+    (
+        "deltadewa/analysis/pricing_resolution.py",
+        "NOTHING CACHED",
+    ): "where /health's empty-cache word is defined (NOTHING_CACHED_WORD); "
+    "the registry imports this module and re-exports it",
+    (
+        "deltadewa/analysis/pricing_resolution.py",
+        "CACHED",
+    ): "the last word of NOTHING_CACHED_WORD, which is a different word "
+    "from the quality CACHED and is where it is defined",
     (
         "deltadewa/analysis/convexity_band.py",
         "not measured",

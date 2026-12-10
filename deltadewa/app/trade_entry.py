@@ -58,7 +58,7 @@ from deltadewa.formatters.values import (
     format_count,
     format_date,
     format_money,
-    format_price,
+    format_price_per_share,
 )
 from deltadewa.portfolio.history import (
     CloseReason,
@@ -740,8 +740,8 @@ def _fill_line(  # pylint: disable=too-many-arguments
     )
     return (
         f"{verb} {format_count(count, 'contract')} of {terms.describe()} at "
-        f"{format_price(price)} per "
-        f"share, fees {format_money(fees, places=2)}: cash "
+        f"{format_price_per_share(price)}, fees "
+        f"{format_money(fees, places=2)}: cash "
         f"{format_money(cash, signed=True, places=2)}"
     )
 

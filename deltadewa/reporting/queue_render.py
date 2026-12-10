@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CHOICES_HEADING",
+    "DUE_NOW",
     "QUIET_HEADING",
     "QUIET_SENTENCE",
     "READING_COLUMNS",
@@ -52,10 +53,12 @@ _NOTHING_SENTENCE = (
     f"{say(Level.NOTHING)}: every IPS band the program checks is met, and "
     "nothing else is due."
 )
+#: What an item at Do this with no date says it is due.
+DUE_NOW = "Due now."
 #: Over the quiet lines, and in place of the sentence above when the only
 #: items are quiet ones: a breach is then standing, so "every band is met"
 #: would be untrue.
-QUIET_HEADING = "Accepted: nothing to do before the review"
+QUIET_HEADING = f"{say(Level.NOTHING)}: accepted until the review"
 QUIET_SENTENCE = (
     f"{say(Level.NOTHING)}. What you have accepted is listed below; each is "
     f"still {say(BreachState.BREACH)}."
@@ -125,7 +128,11 @@ def _run_fact(item: ActionItem) -> str | None:
     if item.weeks is None or item.since is None:
         return None
     stood = format_date(item.since)
-    weeks = describe_weeks(item.weeks, item.unrecorded_weeks)
+    weeks = describe_weeks(
+        item.weeks,
+        item.unrecorded_weeks,
+        since_last_email=item.since_last_email,
+    )
     rows = item.readings
     if len(rows) < 2:
         return f"Standing since {stood} ({weeks})."
@@ -148,6 +155,8 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     facts = []
     if item.by is not None:
         facts.append(f"Due by {format_date(item.by)}.")
+    elif item.level is Level.DO:
+        facts.append(DUE_NOW)
     run = _run_fact(item)
     if run is not None:
         facts.append(run)

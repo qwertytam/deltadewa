@@ -16,6 +16,7 @@ window, DELAY, and the verdict scale the digest reduces).
 from __future__ import annotations
 
 import dataclasses
+import math
 from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
@@ -41,9 +42,13 @@ from deltadewa.analysis.roll_status import (
     trigger_reading,
     verdict_reason,
 )
-from deltadewa.clock import days_between
+from deltadewa.clock import (
+    days_between,
+    days_in_months_before,
+    months_before,
+)
 from deltadewa.constants import ExerciseStyle, OptionType
-from deltadewa.formatters.values import format_date
+from deltadewa.formatters.values import format_date, format_days
 from deltadewa.ips_config import (
     IpsBudget,
     IpsConfig,
@@ -62,7 +67,7 @@ from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
 from tests.ips_sections import policy_sections
 
-_WINDOW_DAYS = 180
+_MONTHS = 6.0
 _BUFFER = 1.5
 _ENTRY = 6_300.0
 # +11.1% from entry: Rule 2's REVIEW band (10-15%).
@@ -140,15 +145,44 @@ def _put(
     )
 
 
+def _opens(days: int, months: float = _MONTHS) -> date:
+    """The day the window opens for a leg that expires *days* from today.
+
+    Counted in calendar months before that expiry, so it is not a fixed
+    number of days before it.
+    """
+    return months_before(days_from_today(days).date(), months)
+
+
+def _window(days: int, months: float = _MONTHS) -> float:
+    """The window, in days, of a leg that expires *days* from today."""
+    return days_in_months_before(days_from_today(days).date(), months)
+
+
+def _first_day_past_the_window(months: float = _MONTHS) -> int:
+    """The least runway, in days, at which the window has already closed."""
+    return next(days for days in range(60, 400) if days > _window(days, months))
+
+
+def _window_sentence(days: int) -> str:
+    """The time trigger's own wording for a buffer-zone leg of *days*."""
+    window = _window(days)
+    return (
+        f"opens at {format_days(window)}; "
+        f"review starts at {format_days(window * _BUFFER)}"
+    )
+
+
 def _buffer_days(*, closed: bool = False) -> int:
     """Return days to maturity for a review-buffer leg, from 233 up.
 
-    The window opens ``_WINDOW_DAYS`` before maturity. Whether that day is a
-    trading day depends on today's date, and the label differs (#522), so a
-    test says which case it wants and never inherits it from the calendar.
+    The window opens ``_MONTHS`` calendar months before maturity. Whether
+    that day is a trading day depends on today's date, and the label differs
+    (#522), so a test says which case it wants and never inherits it from
+    the calendar.
     """
     for days in range(233, 254):
-        opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
+        opens = _opens(days)
         if is_trading_day(opens) is not closed:
             return days
     msg = "no such day within three weeks"
@@ -209,7 +243,7 @@ class TestABufferZoneReviewIsADatedAction:
         days = _buffer_days()
         (record,) = _plan(monkeypatch, _put(days=days))
 
-        opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
+        opens = _opens(days)
         assert record.action is RollAction.ROLL_BY
         assert record.window_opens == opens
         assert record.action_label == f"ROLL BY {format_date(opens)}"
@@ -223,8 +257,7 @@ class TestABufferZoneReviewIsADatedAction:
 
         assert record.rationale.startswith("Time trigger:")
         assert (
-            "approaching the roll window (opens at 180 days; "
-            "review starts at 270 days)"
+            f"approaching the roll window ({_window_sentence(233)})"
         ) in record.rationale
         assert record.window_opens is not None
         assert format_date(record.window_opens) in record.rationale
@@ -245,7 +278,7 @@ class TestABufferZoneReviewIsADatedAction:
     ) -> None:
         record = _buffer_leg(monkeypatch)
 
-        assert "The rally trigger is also at REVIEW" in record.rationale
+        assert "The rally trigger also asks for a review" in record.rationale
         assert "not a reason to roll sooner" in record.rationale
         assert "Rally trigger:" not in record.rationale
 
@@ -262,12 +295,13 @@ class TestABufferZoneReviewIsADatedAction:
         on_the_day = days_between(day(opens), maturity)
         the_day_before = days_between(day(opens - timedelta(days=1)), maturity)
         assert on_the_day == status.roll_window_days
+        window = _window(233)
         assert (
-            _time_trigger_verdict(on_the_day, _WINDOW_DAYS, _BUFFER).verdict
+            _time_trigger_verdict(on_the_day, window, _BUFFER).verdict
             is RollVerdict.ROLL
         )
         assert (
-            _time_trigger_verdict(the_day_before, _WINDOW_DAYS, _BUFFER).verdict
+            _time_trigger_verdict(the_day_before, window, _BUFFER).verdict
             is RollVerdict.REVIEW
         )
 
@@ -275,11 +309,11 @@ class TestABufferZoneReviewIsADatedAction:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """6.05 months is a 181.5d window: ROLL at 181 days, REVIEW at 182.
+        """6.05 months is a window of 6 months and part of the next.
 
-        The record keeps the window as whole days while the trigger compares
-        the float. Day counts are integers, so ``days <= 181.5`` is
-        ``days <= 181`` and the two agree; this pins the date to that edge.
+        The record keeps the window as the float the trigger compares. Day
+        counts are integers, so ``days <= window`` is ``days <= floor(window)``
+        and the two agree; this pins the date to that edge.
         """
         ips = _ips()
         ips = dataclasses.replace(
@@ -290,21 +324,23 @@ class TestABufferZoneReviewIsADatedAction:
             ),
         )
         _convexity(monkeypatch, _IN_BAND)
-        (at_edge,) = evaluate_roll_status(_book(_put(days=181)), ips)
-        (past_edge,) = evaluate_roll_status(_book(_put(days=182)), ips)
-        maturity = days_from_today(182)
+        past = _first_day_past_the_window(6.05)
+        (at_edge,) = evaluate_roll_status(_book(_put(days=past - 1)), ips)
+        (past_edge,) = evaluate_roll_status(_book(_put(days=past)), ips)
+        maturity = days_from_today(past)
 
+        window = _window(past, 6.05)
+        assert not window.is_integer()
         assert at_edge.time_trigger.verdict is RollVerdict.ROLL
         assert past_edge.time_trigger.verdict is RollVerdict.REVIEW
-        assert "opens at 181.5 days" in past_edge.time_trigger.reason
-        opens = roll_window_opens(past_edge)
-        assert opens == maturity.date() - timedelta(days=181)
-        assert (
-            days_between(
-                datetime.combine(opens, time.min, tzinfo=UTC), maturity
-            )
-            == 181
+        assert f"opens at {format_days(window)}" in (
+            past_edge.time_trigger.reason
         )
+        opens = roll_window_opens(past_edge)
+        assert opens == _opens(past, 6.05)
+        assert days_between(
+            datetime.combine(opens, time.min, tzinfo=UTC), maturity
+        ) == math.floor(window)
 
     def test_the_verdict_is_still_review(
         self,
@@ -344,13 +380,19 @@ class TestWhatDoesNotMove:
         assert record.action is RollAction.ROLL_NOW
         assert record.driver == "time"
         assert record.window_opens is None
-        assert "inside the roll window (opens at 180 days)" in record.rationale
+        assert (
+            f"inside the roll window (opens at {format_days(_window(150))})"
+            in record.rationale
+        )
 
     def test_the_day_before_the_window_is_still_a_date(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        (day_before,) = _plan(monkeypatch, _put(days=_WINDOW_DAYS + 1))
+        (day_before,) = _plan(
+            monkeypatch,
+            _put(days=_first_day_past_the_window()),
+        )
 
         assert day_before.action is RollAction.ROLL_BY
 
@@ -484,12 +526,13 @@ class TestAWindowOpeningOnAClosedDay:
         days = _buffer_days(closed=closed)
         (status,) = _plan_status(monkeypatch, _put(days=days, **leg))
         opens = roll_window_opens(status)
+        window = _window(days)
         inside = dataclasses.replace(
             status,
-            days_to_maturity=_WINDOW_DAYS - after,
+            days_to_maturity=math.floor(window) - after,
             time_trigger=_time_trigger_verdict(
-                _WINDOW_DAYS - after,
-                _WINDOW_DAYS,
+                math.floor(window) - after,
+                window,
                 _BUFFER,
             ),
         )
@@ -522,7 +565,7 @@ class TestAWindowOpeningOnAClosedDay:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         days = _buffer_days(closed=True)
-        opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
+        opens = _opens(days)
         wait = (first_trading_day(opens) - opens).days
 
         _, decided = self._on_day(monkeypatch, closed=True, after=wait)
@@ -639,7 +682,10 @@ class TestAnUnmeasuredBandGivesARallyReviewNoAction:
 
         assert record.action is RollAction.ROLL_NOW
         assert record.driver == "time"
-        assert "inside the roll window (opens at 180 days)" in record.rationale
+        assert (
+            f"inside the roll window (opens at {format_days(_window(150))})"
+            in record.rationale
+        )
         assert "adds no roll action" in record.rationale
 
     def test_a_buffer_zone_roll_by_still_names_its_date(
@@ -790,7 +836,7 @@ class TestTheActionScale:
     ) -> None:
         days = _buffer_days(closed=True)
         (record,) = _plan(monkeypatch, _put(days=days))
-        opens = days_from_today(days).date() - timedelta(days=_WINDOW_DAYS)
+        opens = _opens(days)
 
         # The stored date is still the trigger's own edge (#470).
         assert record.window_opens == opens

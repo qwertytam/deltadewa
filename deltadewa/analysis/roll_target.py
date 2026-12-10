@@ -210,11 +210,11 @@ def roll_out_expiry(
     earliest = _out(selection.maintain_min_years)
     latest = _out(selection.maintain_max_years)
     wanted = _out(selection.entry_tenor_years)
-    flagged = review_edge_days(triggers)
     candidates = [
         expiry
         for expiry in listed
-        if earliest <= expiry <= latest and (expiry - as_of).days > flagged
+        if earliest <= expiry <= latest
+        and (expiry - as_of).days > review_edge_days(triggers, expiry)
     ]
     return min(
         candidates,
@@ -422,18 +422,20 @@ def _figures(target: RollTarget) -> str:
     if target.net_cost is None:
         at = f" at {_strikes(target)}" if target.legs else ""
         return f"To {to}{at}: cost {NOT_MEASURED}, {target.gap}."
+    resize = "If you also resize to the covering count (the decision above)"
     if target.sized_contracts is None or target.net_cost_sized is None:
         sized = (
-            f"the count that covers the crash offset is {NOT_MEASURED}, "
-            f"{target.sized_gap}"
+            f"{resize}: the count that covers the crash offset is "
+            f"{NOT_MEASURED}, {target.sized_gap}"
         )
     elif target.sized_contracts == 0:
         sized = (
-            "none needed to cover the crash offset: the other lots already do"
+            "No resize is needed to cover the crash offset: the other lots "
+            "already do"
         )
     else:
         sized = (
-            f"to cover the crash offset with the other lots as held, "
+            f"{resize}: "
             f"{format_count(target.sized_contracts, 'contract')}, about "
             f"{format_money(target.net_cost_sized, signed=True)}"
         )
@@ -448,9 +450,9 @@ def _figures(target: RollTarget) -> str:
         else f"the {format_date(target.chain_session)} close"
     )
     return (
-        f"To {to} at {_strikes(target)}: as held, "
+        f"To {to} at {_strikes(target)}: Roll as held: "
         f"{format_count(target.held_contracts, 'contract')}, about "
-        f"{format_money(target.net_cost, signed=True)}; {sized}. Before fees, "
+        f"{format_money(target.net_cost, signed=True)}. {sized}. Before fees, "
         f"+ is paid; priced from {session}{source}."
     )
 

@@ -519,6 +519,21 @@ class TestMonitorRenders:
         _assert_renders_cleanly(page, f"{monitor_app.url}/monitor")
 
 
+class TestASignedChangeReadsAsAVerb:
+    """A loss is "loses $X", never "a loss of -$X" (#652)."""
+
+    @pytest.mark.parametrize(
+        ("value", "words"),
+        [
+            (-12_000.0, "loses $12.0K"),
+            (12_000.0, "gains $12.0K"),
+            (0.0, "gains $0.00"),
+        ],
+    )
+    def test_the_sign_is_the_verb(self, value: float, words: str) -> None:
+        assert monitor._gains_or_loses(value) == words
+
+
 class TestSliderTooltips:
     """Slider values must stay visible while dragging, not just on hover.
 
@@ -1663,9 +1678,9 @@ class TestHedgeEfficiencySentence:
             convexity_target_min_pct=10.0,
         )
 
-        assert "cheap because the book is small" in text
+        assert "price is low because the book is small" in text
         assert "crash convexity is below its target band" in text
-        assert "Cheap, but too small" in text
+        assert "Low, but too small" in text
 
     def test_cheap_but_too_small_when_vega_is_short(
         self,
@@ -1689,7 +1704,7 @@ class TestHedgeEfficiencySentence:
             vega_sufficiency_min_pct=1.5,
         )
 
-        assert "cheap because the book is small" in text
+        assert "price is low because the book is small" in text
         assert "vega sufficiency is below its floor" in text
 
     def test_no_caveat_when_attractive_and_everything_in_band(
@@ -1710,7 +1725,7 @@ class TestHedgeEfficiencySentence:
 
         text = self._sentence(attractive)
 
-        assert "cheap because the book is small" not in text
+        assert "price is low because the book is small" not in text
 
     def test_no_caveat_when_short_but_not_attractive(
         self,
@@ -1735,7 +1750,7 @@ class TestHedgeEfficiencySentence:
             convexity_target_min_pct=10.0,
         )
 
-        assert "cheap because the book is small" not in text
+        assert "price is low because the book is small" not in text
 
     def test_sentence_is_in_the_cost_panel_and_moves_with_the_spot_dial(
         self,

@@ -93,8 +93,9 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             ``ProgramReport``, computed separately by the caller.
         worst_roll_verdict: The worst ``RollVerdict`` across every
             position's ``RollStatusRecord`` (HOLD < MONITOR < REVIEW <
-            ROLL), or ``"N/A"`` when the book holds no *gradable* leg —
-            no positions at all, or every one already expired (#373).
+            ROLL), or, when no leg has one, the reason in words: ``"no
+            positions"``, ``"all legs expired"`` (#373), or
+            ``"nothing priced"``.
             The **only** roll field that is diffed week over week.
         worst_roll_leg: Which leg earned ``worst_roll_verdict``, e.g.
             ``"PUT 4150"`` — ``None`` when there is none (#374).
@@ -130,8 +131,8 @@ class WeeklySnapshot:  # pylint: disable=too-many-instance-attributes  # one fie
             (#373). Diffed as a **crossing**, not a material move: an
             expired leg is excluded from ``worst_roll_verdict``, so
             without this a book whose only live leg expires would report
-            ``ROLL -> N/A`` and read as though the problem resolved
-            itself. The two lines together tell the truth.
+            ``ROLL`` to ``all legs expired`` and read as though the problem
+            resolved itself. The two lines together tell the truth.
         ips_compliance_all_pass: ``IpsComplianceSection.all_pass``.
         ips_compliance_rows: ``(metric, passes)`` per compliance row, where
             ``passes`` is ``None`` for an unmeasured reading (#433), in

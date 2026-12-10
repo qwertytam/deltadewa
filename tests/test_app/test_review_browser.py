@@ -19,7 +19,7 @@ from deltadewa.app.factory import create_app
 from tests.feed_fixtures import make_provider
 from tests.review_helpers import review_state
 
-from .conftest import open_sections
+from .conftest import open_sections, wait_until_usable
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -90,6 +90,7 @@ class TestTheReview:
     ) -> None:
         url, state = served
         page.goto(f"{url}/design", timeout=_LOAD_MS)
+        wait_until_usable(page)
         page.wait_for_selector(_FORM)
         assert page.locator(_FORM).get_attribute("open") is None
 
@@ -126,6 +127,7 @@ class TestTheReview:
     ) -> None:
         url, state = served
         page.goto(f"{url}/design", timeout=_LOAD_MS)
+        wait_until_usable(page)
         page.locator(f"{_FORM} > summary").click()
 
         page.click("#review-check")
@@ -144,6 +146,7 @@ class TestTheReview:
     ) -> None:
         url, _state = served
         page.goto(f"{url}/design", timeout=_LOAD_MS)
+        wait_until_usable(page)
         page.locator(f"{_FORM} > summary").click()
 
         text = page.inner_text(_FORM)
@@ -166,6 +169,7 @@ class TestTheReview:
             reason="the close is wrong",
         )
         page.goto(f"{url}/design", timeout=_LOAD_MS)
+        wait_until_usable(page)
         page.locator(f"{_FORM} > summary").click()
         page.wait_for_selector(f"{_FORM}[open]")
         for clear in page.locator(

@@ -136,9 +136,9 @@ def _dispatching_session(
         for needle in fail_url_substrings:
             if needle in url:
                 raise requests.ConnectionError(f"offline: {needle}")
-        if _CHAIN_HOST in url:
+        if urlparse(url).hostname == _CHAIN_HOST:
             return _chain_response(kwargs)
-        if "fred.stlouisfed.org" in urlparse(url).netloc:
+        if urlparse(url).hostname == "fred.stlouisfed.org":
             return _mock_response(
                 _DGS1_CSV if "id=DGS1" in url else _VIXCLS_CSV,
             )
@@ -672,7 +672,7 @@ class TestMain:
                     "--cache-dir",
                     str(tmp_path),
                     "--ips-path",
-                    str(tmp_path / "does-not-exist-ips.yaml"),
+                    str(_EXAMPLE_IPS),
                 ],
             )
 
@@ -733,12 +733,12 @@ class TestMain:
         after.pop(CACHE_MANIFEST_FILENAME, None)
         assert after == before
 
-    def test_missing_ips_path_falls_back_to_default_ttl(
+    def test_missing_ips_path_ends_the_run_before_any_fetch(
         self,
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """A missing --ips-path warns and still runs, never raises."""
+        """A missing --ips-path says so, fetches nothing, never raises."""
         provider = CboeFredProvider(
             cache_dir=tmp_path,
             force_fetch=True,
@@ -763,7 +763,8 @@ class TestMain:
 
         assert exit_code == 4
         assert "did not load" in caplog.text
-        assert "NO pricing feed" in caplog.text
+        assert "nothing is fetched" in caplog.text
+        assert not list(tmp_path.glob("*.json"))
 
 
 class TestMainHeartbeat:
@@ -831,10 +832,7 @@ class TestNoPricingFeedFailsTheRun:
         assert code == 4
         ping.assert_not_called()
         assert "broken-ips.yaml did not load" in caplog.text
-        manifest = json.loads(
-            (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).read_text(),
-        )
-        assert "vix" in manifest["series"]
+        assert not (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).exists()
 
     def test_a_blank_number_in_the_policy(
         self,
@@ -874,19 +872,6 @@ class TestNoPricingFeedFailsTheRun:
         assert code == 4
         ping.assert_not_called()
         assert (tmp_path / "cache" / CACHE_MANIFEST_FILENAME).exists()
-
-    def test_nothing_at_all_is_still_the_total_failure(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        code, _ = _run_main(
-            tmp_path,
-            "--ips-path",
-            str(tmp_path / "missing.yaml"),
-            fail=frozenset({"http"}),
-        )
-
-        assert code == 2
 
 
 #: Contracts the synthetic chain does, and does not, list.
@@ -1508,7 +1493,7 @@ class TestSymbolFromPolicy:
 
         assert refresh.call_args.args[1] == "NDX"
 
-    def test_without_a_policy_file_the_default_is_spx(
+    def test_without_a_policy_file_nothing_is_fetched(
         self,
         tmp_path: Path,
     ) -> None:
@@ -1526,4 +1511,4 @@ class TestSymbolFromPolicy:
                 ],
             )
 
-        assert refresh.call_args.args[1] == "SPX"
+        refresh.assert_not_called()

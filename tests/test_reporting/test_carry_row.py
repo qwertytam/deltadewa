@@ -74,7 +74,7 @@ class TestANetGainSpendsNothing:
         assert row.action is None
         assert row.remedy is None
         assert row.direction is None
-        assert row.actual == "earns 3.00% a year, spends nothing"
+        assert row.actual == "earns 3.00% of notional a year, spends nothing"
 
     def test_the_same_size_of_cost_still_fails_and_reduces(self) -> None:
         row, _ = _row(-30_000.0)

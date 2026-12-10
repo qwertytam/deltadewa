@@ -343,7 +343,8 @@ class TestRunChecksAndSummarize:
 
 def test_the_manifest_age_is_read_from_the_program_clock() -> None:
     """B10: /health and the pages share one clock, so a pin moves both."""
-    written = "2027-03-10T06:00:00+00:00"
+    # The pin is noon in the program's zone: 17:00 UTC on this winter day.
+    written = "2027-03-10T11:00:00+00:00"
 
     with cold_read.program_day(date(2027, 3, 10)):
         suffix = _age_suffix(written)

@@ -14,7 +14,10 @@ import pytest
 from deltadewa.analysis.history_health import HistoryHealth
 from deltadewa.clock import program_trading_date
 from deltadewa.reporting import headline_numbers as module
-from deltadewa.reporting.headline_numbers import build_headline_numbers
+from deltadewa.reporting.headline_numbers import (
+    build_headline_numbers,
+    valuation_day_line,
+)
 from deltadewa.reporting.program_report import (
     RealizedCarrySection,
     ReturnFramingSection,
@@ -71,6 +74,16 @@ def _state(
 ) -> ProgramState:
     write_book(tmp_path, book_record(strikes))
     return load_state(tmp_path, feed_ips(tmp_path), make_provider())
+
+
+class TestTheValuationDay:
+    def test_it_names_the_close_and_the_day_counted_from(self) -> None:
+        assert valuation_day_line(date(2026, 8, 4), date(2026, 8, 5)) == (
+            "Priced on the 4 Aug 2026 close; counted from 5 Aug 2026."
+        )
+
+    def test_nothing_priced_says_nothing(self) -> None:
+        assert valuation_day_line(None, date(2026, 8, 5)) is None
 
 
 class TestAPricedBook:

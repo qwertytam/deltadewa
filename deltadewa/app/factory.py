@@ -20,13 +20,15 @@ from flask import jsonify
 from deltadewa.analysis.cache import ScenarioGridCache
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import (
+    InputOrigin,
+    aged_origin,
     newer_cached_session,
     oldest_quote_sessions,
     origin_at,
 )
 from deltadewa.analysis.provenance import build_provenance_ledger
 from deltadewa.analysis.spot_reading import check_spot
-from deltadewa.analysis.vocabulary import FEED_DOWN_WORD, say
+from deltadewa.analysis.vocabulary import NOTHING_CACHED_WORD, say
 from deltadewa.app import hash_scroll
 from deltadewa.app.chrome import (
     NAV_ID,
@@ -114,7 +116,7 @@ def _history_check(
         )
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("History assessment failed for /health")
-        return None, f"{type(exc).__name__}: {exc}"
+        return None, type(exc).__name__
     return (None if health is None else _history_payload(health)), None
 
 
@@ -229,7 +231,7 @@ def _pricing_payload(
         }
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("/health: describing the pricing failed")
-        return {"error": f"{type(exc).__name__}: {exc}"}
+        return {"error": type(exc).__name__}
 
 
 def _iso(value: date | None) -> str | None:
@@ -281,7 +283,9 @@ def _feed_payload(
     """Build ``/health``'s ``market_data.feed``: the pricing-feed series.
 
     The option chain and the policy's FRED rate series, each with the same
-    quality / as_of / fetched_at triple ``series`` carries, plus
+    quality / as_of / fetched_at triple ``series`` carries, ``origin`` (the
+    pages' word for where the price came from: fetched, or last good once a
+    newer session has been released) and
     ``sessions_behind``: how far the cached value is behind the newest one
     its source could have released at *graded_at*, the time of this request
     (``None`` with nothing cached). Unlike ``pricing``, which describes the
@@ -293,8 +297,9 @@ def _feed_payload(
     ``assess_market_environment`` (the four VIX-family readings), and it
     never sets ``status``: only the one feed alarm does.
 
-    Never raises. A series nothing has cached says the feed alarm's own word
-    (``PRICING FEED DOWN``) with null times (an ordinary state, not logged;
+    Never raises. A series nothing has cached says ``NOTHING CACHED`` (not the
+    feed alarm's word, which is graded on the prices the app started with)
+    with null times (an ordinary state, not logged;
     a book with no chain or rate cannot be priced); anything else that goes
     wrong reading it is ``ERROR``, logged with its traceback, so a code fault
     never reads as an empty cache.
@@ -314,7 +319,8 @@ def _feed_payload(
             observation = read()
         except MarketDataError:
             payload[name] = {
-                "quality": FEED_DOWN_WORD,
+                "quality": NOTHING_CACHED_WORD,
+                "origin": None,
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
@@ -327,14 +333,17 @@ def _feed_payload(
             )
             payload[name] = {
                 "quality": "ERROR",
+                "origin": None,
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
                 "sessions_behind": None,
             }
             continue
+        behind = _sessions_behind(name, observation, graded_at)
         payload[name] = {
             "quality": observation.source.value,
+            "origin": say(aged_origin(InputOrigin.FETCHED, behind)),
             "session_date": (
                 observation.value.session_date.isoformat()
                 if name == "chain"
@@ -350,7 +359,7 @@ def _feed_payload(
                 if observation.fetched_at is not None
                 else None
             ),
-            "sessions_behind": _sessions_behind(name, observation, graded_at),
+            "sessions_behind": behind,
         }
     return payload
 
@@ -564,7 +573,7 @@ def create_app(
             # answer. Reusing it here would make a genuine feed outage
             # indistinguishable from a code fault. null plus a named
             # error keeps the two apart.
-            provenance_error = f"{type(exc).__name__}: {exc}"
+            provenance_error = type(exc).__name__
         else:
             market_data_payload = _market_data_payload(environment)
             market_data_payload["feed"] = _feed_payload(
@@ -614,7 +623,7 @@ def create_app(
             wiring_status, boot_wiring = summarize(checks)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             _logger.exception("Boot-wiring checks failed for /health")
-            boot_wiring_error = f"{type(exc).__name__}: {exc}"
+            boot_wiring_error = type(exc).__name__
         # "status" reflects boot-wiring health and data freshness, not
         # just liveness — but HTTP always stays 200 (see summarize()'s
         # docstring): a policy nit like a defaulted IPS section must never

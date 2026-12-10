@@ -11,7 +11,6 @@ named.
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -38,7 +37,6 @@ from deltadewa.reporting.weekly_report import (
     build_weekly_digest,
     render_weekly_digest_markdown,
 )
-from tests.clock_helpers import days_from_today
 from tests.queue_helpers import NO_QUEUE
 
 from ..test_analysis.test_roll_by import (
@@ -46,7 +44,9 @@ from ..test_analysis.test_roll_by import (
     _buffer_days,
     _convexity,
     _ips,
+    _opens,
     _put,
+    _window_sentence,
 )
 from ..test_reporting.test_weekly_report import (
     _AS_OF,
@@ -54,9 +54,7 @@ from ..test_reporting.test_weekly_report import (
     _prior_snapshot,
 )
 
-_RULE = (
-    "approaching the roll window (opens at 180 days; review starts at 270 days)"
-)
+_RULE = f"approaching the roll window ({_window_sentence(233)})"
 
 
 def _all_text(component: Any) -> str:
@@ -98,7 +96,7 @@ class TestFiveSurfacesOneStatement:
         days = _buffer_days(closed=closed)
         status, plan = _leg(monkeypatch, days)
         (planned,) = plan
-        opens = days_from_today(days).date() - timedelta(days=180)
+        opens = _opens(days)
         label = (
             f"ROLL BY {format_date(previous_trading_day(opens))}; the "
             f"window opens {format_date(opens)}, a closed day"

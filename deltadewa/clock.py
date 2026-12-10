@@ -32,8 +32,10 @@ the market being hedged, not a display preference.
 
 from __future__ import annotations
 
+import calendar
+import math
+from datetime import date, timedelta, tzinfo
 from datetime import datetime as dt
-from datetime import tzinfo
 from zoneinfo import ZoneInfo
 
 from deltadewa.formatters.values import format_date
@@ -41,8 +43,12 @@ from deltadewa.formatters.values import format_date
 __all__ = [
     "DEFAULT_PROGRAM_TIMEZONE",
     "days_between",
+    "days_in_months_before",
     "describe_stamp",
     "is_date_only",
+    "months_after",
+    "months_before",
+    "months_between",
     "program_now",
     "program_trading_date",
 ]
@@ -173,3 +179,85 @@ def days_between(as_of: dt, maturity: dt) -> int:
 
     """
     return (maturity.date() - as_of.date()).days
+
+
+def _shift_months(day: date, months: int) -> date:
+    """Return *day* moved back *months* whole calendar months, clamped.
+
+    A day the earlier month does not have (31 March less one month) is that
+    month's last day.
+    """
+    total = day.year * 12 + (day.month - 1) - months
+    year, month = divmod(total, 12)
+    month += 1
+    last = calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last))
+
+
+def months_after(day: date, months: int) -> date:
+    """Return the date *months* whole calendar months after *day*, clamped."""
+    return _shift_months(day, -months)
+
+
+def days_in_months_before(day: date, months: float) -> float:
+    """Return how many days *months* calendar months before *day* span.
+
+    Whole months are counted on the calendar, so six months before an
+    expiry is the same day of the month six months earlier (clamped to the
+    month's last day), not 180 days. A fraction is that share of the
+    calendar month before the whole-month date, so 4.5 months is four
+    calendar months and half the month before. The roll window is this
+    count: its length depends on the expiry, by a few days.
+
+    Args:
+        day: The date the span ends on (an expiry).
+        months: The span, in calendar months; zero or more.
+
+    Returns:
+        The span in days, fractional when *months* is.
+
+    Raises:
+        ValueError: If *months* is negative.
+
+    """
+    if months < 0:
+        raise ValueError(f"months must be >= 0, got {months}")
+    whole = math.floor(months)
+    anchor = _shift_months(day, whole)
+    days = float((day - anchor).days)
+    fraction = months - whole
+    if fraction:
+        days += fraction * (anchor - _shift_months(anchor, 1)).days
+    return days
+
+
+def months_before(day: date, months: float) -> date:
+    """Return the date *months* calendar months before *day*.
+
+    A fraction rounds down to a whole day, the same floor the roll window's
+    opening day uses (:func:`days_in_months_before`).
+    """
+    return day - timedelta(
+        days=math.floor(round(days_in_months_before(day, months), 6))
+    )
+
+
+def months_between(start: date, end: date) -> float:
+    """Return the calendar months from *start* to *end*, fractional.
+
+    The inverse of :func:`months_before` for a date on or before *end*: the
+    whole months that fit, plus the days left over as a share of the
+    calendar month before the last whole-month date. Zero when *start* is
+    not before *end*.
+    """
+    if start >= end:
+        return 0.0
+    whole = 0
+    while _shift_months(end, whole + 1) >= start:
+        whole += 1
+    anchor = _shift_months(end, whole)
+    leftover = (anchor - start).days
+    if not leftover:
+        return float(whole)
+    month = (anchor - _shift_months(anchor, 1)).days
+    return whole + leftover / month

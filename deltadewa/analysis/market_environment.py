@@ -19,11 +19,9 @@ from typing import TYPE_CHECKING, Any, Final
 from deltadewa.formatters.values import (
     format_ordinal_percentile,
     format_sessions,
+    format_years,
 )
-from deltadewa.ips_config import (
-    NO_POLICY_MARKET_ENVIRONMENT,
-    IpsMarketEnvironment,
-)
+from deltadewa.ips_config import IpsMarketEnvironment
 from deltadewa.marketdata._errors import MarketDataError
 from deltadewa.marketdata._observation import Observation, Source
 
@@ -218,7 +216,9 @@ _SESSIONS_PER_YEAR: Final[int] = 252
 
 
 def describe_lookback(sessions: int) -> str:
-    """Name a percentile rank window for a reader, e.g. ``"trailing 5y"``.
+    """Name a percentile rank window for a reader.
+
+    E.g. ``"trailing 5 years"``.
 
     The handbook lets a program rank skew over any window "provided it
     states the window every time it quotes a percentile"
@@ -232,13 +232,13 @@ def describe_lookback(sessions: int) -> str:
         sessions: The window in trading sessions.
 
     Returns:
-        ``"trailing Ny"`` for a whole number of 252-session years,
+        ``"trailing N years"`` for a whole number of 252-session years,
         otherwise ``"trailing N sessions"``.
 
     """
     years, remainder = divmod(sessions, _SESSIONS_PER_YEAR)
     if remainder == 0 and years > 0:
-        return f"trailing {years}y"
+        return f"trailing {format_years(years, places=0)}"
     return f"trailing {format_sessions(sessions)}"
 
 
@@ -248,7 +248,7 @@ def describe_skew_percentile(
 ) -> str:
     """Render a skew percentile with the window it was ranked over.
 
-    E.g. ``"88th percentile (trailing 5y)"``. The one formatter every
+    E.g. ``"88th percentile (trailing 5 years)"``. The one formatter every
     surface quoting a skew percentile uses — the ``/design`` skew row,
     the entry-timing step, and the program report —
     so the handbook's "state the window every time" condition (#317) is
@@ -431,9 +431,30 @@ def _oldest_series_name(
     return min(dated, key=lambda pair: pair[1])[0]
 
 
+def _unmeasured_environment() -> MarketEnvironment:
+    """Return the snapshot with every reading unmeasured.
+
+    Used when the feed raised and when no policy is loaded: either way
+    nothing can be graded, and no number is made up to stand in.
+    """
+    return MarketEnvironment(
+        vix=None,
+        regime_band_position_pct=None,
+        regime_label=None,
+        skew_index=None,
+        skew_percentile=None,
+        term_structure=None,
+        term_shape=None,
+        forward_vol_front_3m=None,
+        hedge_cost_verdict=None,
+        data_quality=DataQuality.UNAVAILABLE,
+        as_of=None,
+    )
+
+
 def assess_market_environment(
     provider: MarketDataProvider,
-    env_policy: IpsMarketEnvironment | None = None,
+    env_policy: IpsMarketEnvironment | None,
 ) -> MarketEnvironment:
     """Assess current market conditions from a ``MarketDataProvider``.
 
@@ -448,7 +469,9 @@ def assess_market_environment(
         provider: Source of VIX/SKEW market data.
         env_policy: The IPS market-environment policy bands
             (``ips_config.market_environment``). ``None`` (no ips.yaml
-            loaded) uses ``NO_POLICY_MARKET_ENVIRONMENT``.
+            loaded) grades nothing and fetches nothing: every reading is
+            unmeasured, as for an unavailable feed. The bands, the skew
+            window and the term tolerance are policy, so none stands in.
             The skew percentile band is converted to the 0-1 fraction
             ``get_skew_percentile`` returns once, here at the edge. The
             skew percentile is ranked over its ``skew_lookback_days``
@@ -461,11 +484,9 @@ def assess_market_environment(
         ``data_quality=UNAVAILABLE`` on any provider failure.
 
     """
-    # No ips.yaml loaded: grade on the no-policy values, never a default
-    # filling a key in a loaded file (#527).
-    policy = (
-        env_policy if env_policy is not None else NO_POLICY_MARKET_ENVIRONMENT
-    )
+    if env_policy is None:
+        return _unmeasured_environment()
+    policy = env_policy
     regime_bands = (policy.vol_regime_low, policy.vol_regime_high)
     # Skew band is policy in percentiles (0-100); convert to the 0-1 fraction
     # ``get_skew_percentile`` returns, once, here at the edge.
@@ -481,19 +502,7 @@ def assess_market_environment(
         skew_index_obs = provider.get_skew_index()
         skew_pctile_obs = provider.get_skew_percentile(skew_lookback_days)
     except MarketDataError:
-        return MarketEnvironment(
-            vix=None,
-            regime_band_position_pct=None,
-            regime_label=None,
-            skew_index=None,
-            skew_percentile=None,
-            term_structure=None,
-            term_shape=None,
-            forward_vol_front_3m=None,
-            hedge_cost_verdict=None,
-            data_quality=DataQuality.UNAVAILABLE,
-            as_of=None,
-        )
+        return _unmeasured_environment()
 
     vix = vix_obs.value
     term = term_obs.value

@@ -40,13 +40,13 @@ on.
 ### 3. Read "Does anything need doing?" (4 min)
 
 On `/monitor#action-queue`. The first line counts what is below it. Note each
-**Do this** item, and its date where one is shown. A **Do this** item with no
-date, such as a decision or the review itself, is for today. Each says why,
-and what doing it looks like. A breach is a small table: the reading now, the
+**Do this** item, and its date: **Due by** a date, or **Due now**. Each says
+why, and what doing it looks like. A breach is a small table: the reading now, the
 limit, and whether it needs more hedge or less. **Standing since** a date,
-**(3rd week)**, means it has now been there three weeks running; **new this
-week** means it started with the latest Monday email. An item with several
-readings says either that **both** (or **all**) have stood since a date, or,
+**(3rd week)**, means it has now been there three weeks running; **new since
+the last weekly email** means it began after the latest Monday email, and
+**new this week** that the latest Monday email already showed it. An item
+with several readings says either that **both** (or **all**) have stood since a date, or,
 when they differ, that **the oldest**, naming it, has; each row then gives its
 own week.
 
@@ -59,8 +59,9 @@ earlier decision counts.
 On `/monitor#section-compliance`. The sentence says whether the book is inside
 its written limits: **PASS**, **FAIL** or **INCOMPLETE** (a figure could not
 be worked out). Under it are five numbers, including what the program has cost
-so far. **Not yet measurable** (the cost) and **not measured** (any figure)
-are answers too: write down what the line under it says. A breach you accepted
+so far. **Not yet measurable** (the cost, before two marks), **Not checked
+yet** (the cost against the budget, on a record shorter than a year) and **not
+measured** (any figure) are answers too: write down what the line under it says. A breach you accepted
 earlier still reads **FAIL**, with the date you accepted it beside it.
 
 For anything outside a limit, note since when: its queue item says so.
@@ -117,15 +118,16 @@ On the Design page, open **Quarterly review**, under the queue
    know, clear it. Clearing
    it prices the book on the feed again. A kept one is raised again after
    `review.override_max_age_days`.
-3. **Breaches.** The form lists those that ask for a decision or follow one; a
-   breach only just begun is not there yet. For each, choose, then write your
+3. **Breaches.** The form lists those that belong to an item asking for a
+   decision, and those that follow one you recorded. For each, choose, then write your
    **reason** and, under **Revisit if**, what would make you look again. Both
    are written down for the next reader; the program does not watch for them.
    For **Act**, give the date by which you will have made the change, as
-   YYYY-MM-DD: if you mean to do it at a roll, the date on the roll's item. A
-   decision that still holds is offered as **Keep**, which renews it; **Leave
-   it, not renewed** does not cancel it. One that has lapsed is chosen afresh,
-   reason and all.
+   YYYY-MM-DD: if you mean to do it at a roll, the next roll's date the form
+   shows, or your own date if it says no roll is scheduled. A decision that
+   still holds is offered as **Keep**, which renews it; **Leave it, not
+   renewed** keeps it until its date, then it lapses. One that has lapsed is
+   chosen afresh, reason and all.
 
 Press **Review** and read what will be recorded. The **Confirm review** button
 appears only then.

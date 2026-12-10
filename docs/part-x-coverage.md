@@ -542,8 +542,8 @@ All four boundaries therefore come from keys `IpsTriggers` **already** owned:
 | --- | --- |
 | URGENT | `triggers.expiry_urgent_days` |
 | SOON | `triggers.expiry_soon_days` |
-| ROLL DUE | `triggers.roll_at_months_remaining` x `const.CALENDAR_DAYS_PER_MONTH` |
-| ROLL REVIEW | ROLL DUE x `triggers.roll_review_buffer` |
+| ROLL DUE | `triggers.roll_at_months_remaining` calendar months before the leg's own expiry (`clock.days_in_months_before`) |
+| ROLL REVIEW | the ROLL DUE window, in days, x `triggers.roll_review_buffer` |
 
 The upper two are exactly the window
 `roll_status._time_trigger_verdict` grades against, so the aging panel and
@@ -1588,17 +1588,36 @@ renaming one would move no reading.
 | "Action" | the roll table's column, the override control, "Recommended action" | a column, a button and a prefix |
 | "checked" | the `CHECKED` roll action and "not fully checked" | the action says a check was asked for; the phrase says a reading was missing |
 
-**Left, not named in decision 12** (the auditor found them; none changes a
-reading): `stale` for market readings and for prices (each says which it is
-about); `Fetched` against `LIVE` (origin against quality); a trigger's `ROLL`
-and `REVIEW` printed in two roll-planner sentences against the roll actions;
-`EXPIRED` for a verdict and for a lot's origin; "cheap" in the cost panel's
-prose against `CHEAP`; the dash for nothing to show; "Nothing to do" against
-the level "Nothing needs you". The two spread words (`Over limit`, `Thin`)
-stay two glossed words, the digest subject stays upper case as an email
-subject, "N/A" (the stored worst-leg word for a book with no positions, and
-for one with no gradable leg) is one word for two states and is left, "Not
-checked yet" (a record shorter than a year) is not "not fully checked" (a
-reading that could not be read), `ERROR` on `/health` is glossed in RUNBOOK
-§12 only, and "in band", "within policy" and "all pass" remain three phrasings
-of PASS.
+**Moved in PR 5 (#653).** `/health` says `NOTHING CACHED` for a feed series
+the cache holds nothing of (it is not the alarm, which reads the prices the
+app started with). A what-if on `/monitor` reads "would pass" or "would
+fail", and a ladder rung "alone would fail the carry budget". The stored
+worst-leg word is one per reason ("no positions", "all legs expired",
+"nothing priced"), no longer "N/A": a saved snapshot holding "N/A" costs the
+first digest after deploy one crossing line. A roll-planner sentence says the
+rally trigger "also asks for a review", not that it is "at REVIEW". "cheap"
+in the cost panel's prose and "Nothing to do" no longer sit beside the words
+`CHEAP` and "Nothing needs you".
+
+**Accepted, with the reason.** `stale` (market readings and prices: each
+says which it is about); `EXPIRED` (a verdict, and the origin of one lot:
+never on one line); the dash for nothing to show; and `Fetched` against
+`LIVE` (origin against quality: `/health` now carries both, `origin` beside
+`quality`). The two spread words (`Over limit`, `Thin`) stay two glossed
+words, the digest subject stays upper case as an email subject, "Not checked
+yet" (a record shorter than a year) is not "not fully checked" (a reading
+that could not be read), `ERROR` on `/health` is glossed in RUNBOOK §12 only,
+and "in band", "within policy" and "all pass" remain three phrasings of PASS.
+
+### Edges and months (PR 5, #616, #651)
+
+"Under N" is strict: an expiry exactly `expiry_urgent_days` out is not
+urgent, and exactly `expiry_soon_days` out is not soon. Reaching an outer
+delta or gamma line counts as past it, in the reasons and in the action list
+alike, and the SOON band for delta is `warn <= |deviation| < action`. The roll
+window is `roll_at_months_remaining` **calendar months** before each leg's own
+expiry (`clock.days_in_months_before`), not 30 days a month, so a roll date
+moves by up to about four days against 4.x; `roll_review_buffer` is still a
+multiple of that window in days. With no `ips.yaml` there is no stand-in
+policy: `assess_market_environment` reads and grades nothing, and the refresh
+job exits (code 4) before any fetch.

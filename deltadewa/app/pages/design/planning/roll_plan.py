@@ -134,6 +134,8 @@ def _cost_cell(
         if record.action is None:
             return [NO_WORD]
         cost = _roll_cost(target.net_cost, target.gap)
+        if target.net_cost is not None:
+            cost = f"As held: {cost}"
         if grouped:
             return [cost]
         return [

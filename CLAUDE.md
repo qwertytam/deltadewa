@@ -344,7 +344,7 @@ review #3's market-environment and Part X findings:
   only source of the window, `get_skew_percentile`'s `lookback_days` is
   required, a series shorter than the window raises rather than ranking a
   truncated sample, and every surface states the window
-  (`describe_skew_percentile`: "88th percentile (trailing 5y)") — the
+  (`describe_skew_percentile`: "88th percentile (trailing 5 years)") — the
   handbook's condition for any window. **Breaking for a live
   `config/ips.yaml`**: set the key explicitly. Moving 252 → 1260 did not
   flip the 2026-11-06 verdict (90.5 → 87.6, both above 70) but reads LOW
@@ -665,6 +665,26 @@ design in `docs/quarterly-operator.md`, "As built (9c.5)"). The rules:
   (`tests/test_app/conftest.py`'s `open_sections`).
 - **The five headline numbers** are `reporting/headline_numbers.py`'s alone.
 - The **Sizing workbench is gone**: one rung of the Ladder composer.
+
+**B10 close-out PR 5 (the re-read's fixes) has shipped** (#644-#655, #616).
+The rules:
+- **There is no 30-day month and no stand-in policy.** The roll window is
+  `roll_at_months_remaining` calendar months before each leg's own expiry
+  (`clock.days_in_months_before`/`months_before`), and `NO_POLICY_MARKET_ENVIRONMENT`
+  is deleted: with no `ips.yaml`, `assess_market_environment` reads nothing and
+  the refresh job exits (4) before any fetch.
+- **"Under N" is strict; an outer line reached is past.** Expiry, delta and
+  gamma edges in `hedge_triggers` read the same in the reasons and the action
+  list.
+- **A Do-this item with no date says "Due now."** (`by` stays `None`), and a run
+  that began after the last weekly snapshot is "new since the last weekly
+  email".
+- **`/health` names a fault by its exception type only** (the log has the text),
+  and says `NOTHING CACHED` for an empty feed series: not the alarm's word.
+- **The stored worst-roll word is one per reason** ("no positions", "all legs
+  expired", "nothing priced"), never "N/A".
+- **Jargon is glossed once**, in `analysis/vocabulary.TERMS`, which the digest
+  footer and the pages' word key both read.
 
 **Read `docs/part-x-coverage.md` before adding or moving a dashboard panel**
 — it is the current handbook-item → surface map (mapping into the public

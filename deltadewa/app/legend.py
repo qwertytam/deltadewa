@@ -9,7 +9,7 @@ from __future__ import annotations
 from dash import html
 
 from deltadewa.analysis.pricing_resolution import FEED_DOWN_WORD
-from deltadewa.analysis.vocabulary import LEGEND, word_key
+from deltadewa.analysis.vocabulary import LEGEND, TERMS, word_key
 
 __all__ = ["legend_block", "word_key_block"]
 
@@ -29,7 +29,7 @@ def legend_block() -> html.Ul:
 
 
 def word_key_block() -> html.Details:
-    """Return every status word with its level and meaning, closed."""
+    """Return every status word and every term, with its meaning, closed."""
     rows = [
         html.Tr(
             [
@@ -63,10 +63,21 @@ def word_key_block() -> html.Details:
                 ],
                 className="planning-table",
             ),
-            html.P(
-                "A day is a calendar day. A session is a trading day, the "
-                "unit a price's age is counted in.",
-                className="plain-language",
+            html.Table(
+                [
+                    html.Thead(
+                        html.Tr([html.Th("Term"), html.Th("Meaning")]),
+                    ),
+                    html.Tbody(
+                        [
+                            html.Tr(
+                                [html.Td(term.word), html.Td(term.gloss)],
+                            )
+                            for term in TERMS
+                        ],
+                    ),
+                ],
+                className="planning-table",
             ),
             html.P(
                 f"{FEED_DOWN_WORD}: the line that says it says which of the "

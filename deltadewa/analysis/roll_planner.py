@@ -78,6 +78,7 @@ from deltadewa.analysis.roll_target import (
 )
 from deltadewa.analysis.runs import roll_key
 from deltadewa.analysis.strike_ladder import strike_for_delta
+from deltadewa.clock import months_between
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
     edge_places,
@@ -201,8 +202,9 @@ class NextRoll:
     roll" both read this, so they cannot name two different rolls.
 
     Attributes:
-        legs: The legs that roll together: the one whose window opens first,
-            and any others sharing its structure tag.
+        legs: The legs that roll together: every one whose window opens
+            first (or that is due now), and any others sharing their
+            structure tag.
         opens: The first day its roll window is open, or ``None`` when the
             roll is due now.
         by: The last session to roll by (:func:`roll_by_day`), or ``None``
@@ -234,6 +236,24 @@ def _rolls_with(
     )
 
 
+#: The actions that carry a roll window the plan can date: ROLL BY at the day
+#: the window opens, HOLD at the window it will next open. DELAY, CHECKED and
+#: ROLL IF ADDING carry no date on the Roll plan, so none is read from them.
+_DATED_ACTIONS: Final = frozenset({RollAction.ROLL_BY, RollAction.HOLD})
+
+
+def _together(
+    due: Sequence[RollStatusRecord],
+    records: Sequence[RollStatusRecord],
+) -> tuple[OptionPosition, ...]:
+    """Return every leg that rolls with any of *due*, once each, in order."""
+    legs: dict[str, OptionPosition] = {}
+    for record in due:
+        for leg in _rolls_with(record, records):
+            legs.setdefault(leg.position_id, leg)
+    return tuple(legs.values())
+
+
 def find_next_roll(
     records: Sequence[RollStatusRecord],
     *,
@@ -241,10 +261,16 @@ def find_next_roll(
 ) -> NextRoll | None:
     """Return the next roll among the legs the plan acts on.
 
-    A lot that has expired and is not settled, or a leg at ROLL NOW, is due
-    now, and the first such leg is the answer. Otherwise it is the leg whose
-    roll window opens first, among the legs the plan gives an action. A leg
-    held at HOLD counts: its window is when it will next be rolled.
+    One reading, which every surface that says "the next roll" shares:
+
+    - A lot that has expired and is not settled is due now, and is named
+      before a leg at ROLL NOW; each is due now.
+    - Otherwise it is the day a roll window opens first, among the legs whose
+      action carries a window (ROLL BY and HOLD). A leg at DELAY, CHECKED or
+      ROLL IF ADDING has no date on the Roll plan, so it has none here.
+    - **A tie names every leg.** All the legs whose window opens that day are
+      the answer, with the legs that roll with them (a structure's tag), not
+      the first one listed.
 
     Args:
         records: Every leg's roll status.
@@ -254,35 +280,44 @@ def find_next_roll(
         The next roll, or ``None`` when no leg has a roll date.
 
     """
-    first: RollStatusRecord | None = None
-    first_opens: date | None = None
+    expired: list[RollStatusRecord] = []
+    at_roll_now: list[RollStatusRecord] = []
+    windows: list[tuple[date, RollStatusRecord]] = []
     for record in records:
         if record.verdict is RollVerdict.EXPIRED:
-            return NextRoll(
-                legs=(record.position,),
-                opens=None,
-                by=None,
-                due_now=True,
-                why="a lot has expired and is not settled",
-            )
+            expired.append(record)
+            continue
         decided = leg_action(record, ips_triggers=ips_triggers)
         if decided is None:
             continue
         if decided.action is RollAction.ROLL_NOW:
-            return NextRoll(
-                legs=_rolls_with(record, records),
-                opens=None,
-                by=None,
-                due_now=True,
-                why="a leg is at ROLL NOW",
-            )
-        opens = roll_window_opens(record)
-        if first_opens is None or opens < first_opens:
-            first, first_opens = record, opens
-    if first is None or first_opens is None:
+            at_roll_now.append(record)
+        elif decided.action in _DATED_ACTIONS:
+            windows.append((roll_window_opens(record), record))
+    if expired:
+        return NextRoll(
+            legs=tuple(record.position for record in expired),
+            opens=None,
+            by=None,
+            due_now=True,
+            why="a lot has expired and is not settled",
+        )
+    if at_roll_now:
+        return NextRoll(
+            legs=_together(at_roll_now, records),
+            opens=None,
+            by=None,
+            due_now=True,
+            why="a leg is at ROLL NOW",
+        )
+    if not windows:
         return None
+    first_opens = min(opens for opens, _ in windows)
     return NextRoll(
-        legs=_rolls_with(first, records),
+        legs=_together(
+            [record for opens, record in windows if opens == first_opens],
+            records,
+        ),
         opens=first_opens,
         by=roll_by_day(first_opens),
     )
@@ -679,11 +714,11 @@ def _unchecked_note(record: RollStatusRecord) -> str:
     """Return the sentence for a leg whose other trigger decided its action."""
     if rally_review_over(record):
         return (
-            "The rally trigger is also at REVIEW; crash convexity is above"
+            "The rally trigger also asks for a review; crash convexity is above"
             " its band, which asks no roll up, so it adds no roll action."
         )
     return (
-        "The rally trigger is also at REVIEW; its condition could not be"
+        "The rally trigger also asks for a review; its condition could not be"
         f" checked because crash convexity {COULD_NOT_BE_MEASURED}, so it"
         " adds no roll action."
     )
@@ -1372,7 +1407,11 @@ def _resolve_time(
         )
     if verdict is not RollVerdict.REVIEW:
         return None
-    months_to_maturity = record.days_to_maturity / const.CALENDAR_DAYS_PER_MONTH
+    expiry = record.position.option.maturity_date.date()
+    months_to_maturity = months_between(
+        expiry - timedelta(days=record.days_to_maturity),
+        expiry,
+    )
     if gamma_theta_delay(
         months_to_maturity=months_to_maturity,
         convexity=record.convexity,
@@ -1498,8 +1537,8 @@ def _also_note(
     """
     if action is RollAction.CHECKED:
         return (
-            "The rally trigger is also at REVIEW; convexity is in band, so it"
-            " is not a reason to roll sooner."
+            "The rally trigger also asks for a review; convexity is in band,"
+            " so it is not a reason to roll sooner."
         )
     if (
         name == "time"

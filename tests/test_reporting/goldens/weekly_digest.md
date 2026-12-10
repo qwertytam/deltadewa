@@ -8,25 +8,30 @@
 
 - **Reduce the hedge: it costs more than the budget allows**
   - Annual carry cost a reading against a band, needs less hedge
+  - Due now.
   - Standing since 5 Aug 2026 (new this week).
-  - How: Trim at the next roll (long PUT 4,150 31 Dec 2026, due now) rather than sell now.
+  - How: Trim at the next roll (long PUT 150 6 Jul 2026, due now) rather than sell now.
 - **Roll long PUT 4,150 31 Dec 2026 now**
   - Time trigger: 28d to maturity — inside the 180d roll window. Rally trigger also at ROLL.
+  - Due now.
   - Standing since 5 Aug 2026 (new this week).
   - How: Open the Roll plan for the target strike and the cost of rolling, then place the roll on /design.
 - **Settle 1 lot that expired 6 Jul 2026**
   - Still in the book past expiry: long PUT 150 6 Jul 2026.
+  - Due now.
   - Since 6 Jul 2026.
   - How: Record each settlement on /design's Settle form; the expired lot is priced at its intrinsic value until then.
 
 ## Where the program stands
 
-IPS compliance: FAIL — Annual carry cost 1.15% against ≤ 1.00% of notional.
+IPS compliance: FAIL — Annual carry cost 1.15% against ≤ 1.00% of notional; crash convexity (-25% shock) and vega sufficiency within policy.
 
 | Reading | Value | |
 |---|---|---|
 | Hedge gain | +$1,000 | a |
 | Next roll date | due now |  |
+
+Priced on the 4 Aug 2026 close; counted from 5 Aug 2026.
 
 ## What changed
 
@@ -99,10 +104,10 @@ _Priced on the 4 Aug 2026 close._
 |--------|-------|
 | VIX | 22.0 |
 | VIX regime | NORMAL |
-| SKEW percentile | 45th percentile (trailing 1y) |
-| Hedge-cost verdict | FAIR |
+| SKEW percentile | 45th percentile (trailing 1 year) |
+| Price of protection now | FAIR |
 | Prices | Prices from the 2026-08-04 close. |
-| Market readings | CACHED |
+| Market readings (VIX, term structure, SKEW) | CACHED |
 
 ## 4. Return Framing
 
@@ -157,10 +162,13 @@ No digest for two weeks usually means the system itself is down, not a quiet mar
 Do this — something needs a decision or an action, by its date where one is shown.
 Worth a look — something changed or is coming due; it can wait.
 Nothing needs you — nothing is asked of you. A breach you accepted is still listed, and is still outside policy.
-Theta: the ongoing daily cost of holding this hedge in a normal market — like an insurance premium (§1 Cost, above).
-Convexity: how much value the hedge itself gains if a crash happens — the reason it's held (§2 Protection, above).
+Theta: the ongoing daily cost of holding this hedge in a normal market, like an insurance premium (§1 Cost, above).
+Convexity: how much value the hedge itself gains if a crash happens, the reason it is held (§2 Protection, above).
 Days and sessions: a day is a calendar day; a session is a trading day, the unit a price's age is counted in.
-IPS: Investment Policy Statement — this program's own written rules behind every PASS/FAIL above (§6 IPS Compliance).
+IPS: Investment Policy Statement, this program's own written rules behind every PASS/FAIL (§6 IPS Compliance).
+Vega: how much a lot's value changes for each point of change in implied volatility.
+Notional: the value of what the book protects: the base a percentage is a share of.
+Roll window: the span before expiry in which the policy asks a leg to be rolled; it opens on the date shown.
 CACHED: fetched earlier, still in its time
 EXPIRED: past maturity: record its settlement; or priced at intrinsic value until settled
 FAIL: outside policy; once accepted, listed quietly

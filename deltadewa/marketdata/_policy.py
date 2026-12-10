@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from deltadewa.clock import program_now
-from deltadewa.ips_config import NO_POLICY_MARKET_ENVIRONMENT
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -117,18 +116,11 @@ def read_cache_manifest(cache_dir: Path) -> CacheManifest | None:
         return None
 
 
-def resolve_data_ttl(ips_config: IpsConfig | None) -> timedelta:
+def resolve_data_ttl(ips_config: IpsConfig) -> timedelta:
     """Return the market-data freshness window from IPS policy.
 
     The CACHED/STALE boundary is policy, so it comes from ``ips.yaml``
-    rather than the provider's constructor default. A missing or
-    unreadable ``ips.yaml`` falls back to
-    ``NO_POLICY_MARKET_ENVIRONMENT``'s, the no-policy value: a loaded file
-    always states its own.
+    rather than the provider's constructor default. There is no value for
+    "no ips.yaml": a caller without one has no window to resolve.
     """
-    minutes = (
-        NO_POLICY_MARKET_ENVIRONMENT.data_ttl_minutes
-        if ips_config is None
-        else ips_config.market_environment.data_ttl_minutes
-    )
-    return timedelta(minutes=minutes)
+    return timedelta(minutes=ips_config.market_environment.data_ttl_minutes)

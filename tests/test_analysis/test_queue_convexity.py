@@ -8,7 +8,6 @@ queue is the real builder.
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -37,7 +36,8 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.app import queue_block
 from deltadewa.app.pages import monitor as monitor_page
 from deltadewa.app.pages.design.planning import roll_plan, roll_status
-from deltadewa.formatters.values import format_date
+from deltadewa.clock import months_before
+from deltadewa.formatters.values import format_date, format_days
 from deltadewa.portfolio.decisions import BreachChoice
 from deltadewa.reporting import headline_numbers
 from tests.layout_helpers import collect_text
@@ -47,12 +47,13 @@ from .test_queue_ladder import _decision
 from .test_roll_by import (
     _BELOW_BAND,
     _ENTRY,
-    _WINDOW_DAYS,
+    _MONTHS,
     _book,
     _buffer_days,
     _convexity,
     _ips,
     _put,
+    _window,
 )
 
 if TYPE_CHECKING:
@@ -138,7 +139,10 @@ class TestAShortfallQueuesNoLeg:
 
         (item,) = _roll_items(records)
         assert item.what.startswith("No standalone roll for short PUT")
-        assert "inside the roll window (opens at 180 days)" in item.why
+        assert (
+            f"inside the roll window (opens at {format_days(_window(150))})"
+            in item.why
+        )
         assert "band" not in item.why
 
     def test_a_spreads_short_leg_folds_into_its_item(
@@ -261,8 +265,9 @@ class TestTheNextRollDate:
 
         opens = roll_window_opens(record)
         assert value != "due now"
-        assert opens == record.position.option.maturity_date.date() - timedelta(
-            days=_WINDOW_DAYS,
+        assert opens == months_before(
+            record.position.option.maturity_date.date(),
+            _MONTHS,
         )
 
 

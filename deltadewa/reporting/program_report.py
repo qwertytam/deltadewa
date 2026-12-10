@@ -15,6 +15,7 @@ from enum import StrEnum
 from html import escape
 from typing import TYPE_CHECKING, Any, Final
 
+from deltadewa.analysis.book_changes import build_book_change_log
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.carry import (
     CARRY_BASIS,
@@ -458,6 +459,9 @@ def build_realized_carry_section(
             cost,
             budget_pct=budget_pct,
             limit_sessions=feed_down_after_sessions,
+            changes_after_mark=(
+                build_book_change_log(history, limit=0).since_last_mark or 0
+            ),
         ),
         inception_return=(
             hedged_return(
@@ -1261,9 +1265,13 @@ def build_ips_compliance(
         )
     elif cost.within_budget is True:
         carry_action = None
-        earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
+        earned = format_pct(
+            cost.earned_pct_of_notional,
+            of=CARRY_BASIS,
+            places=2,
+        )
         carry_actual = (
-            f"earns {earned} {PER_YEAR}, spends nothing"
+            f"earns {earned}, spends nothing"
             if cost.earned_pct_of_notional > 0
             else display_carry(
                 cost.carry_pct_of_notional,
@@ -1571,11 +1579,6 @@ _REALIZED_VS_THETA_NOTE: Final = (
 )
 
 
-def _signed_rate(value: float) -> str:
-    """Say a signed two-place percentage with its basis left to the row."""
-    return format_pct(value, of=None, places=2, signed=True)
-
-
 def _figure_cell(figure: str, annualised: str | None) -> str:
     return figure if annualised is None else f"{figure} ({annualised})"
 
@@ -1789,8 +1792,14 @@ def _measured_rows(
                 + (
                     ""
                     if section.latest.gross_annual_pct is None
-                    else f" ({_signed_rate(section.latest.gross_annual_pct)} "
-                    "of notional a year)"
+                    else " ("
+                    + format_pct(
+                        section.latest.gross_annual_pct,
+                        of=CARRY_BASIS,
+                        places=2,
+                        signed=True,
+                    )
+                    + ")"
                 ),
             ),
         )
@@ -2153,9 +2162,12 @@ def _market_context_markdown(mc: MarketContextSection) -> list[str]:
         f"| VIX | {vix_str} |",
         f"| VIX regime | {mc.regime_label or '—'} |",
         f"| SKEW percentile | {skew_str} |",
-        f"| Hedge-cost verdict | {mc.hedge_cost_verdict or '—'} |",
+        f"| Price of protection now | {mc.hedge_cost_verdict or '—'} |",
         f"| Prices | {mc.freshness} |",
-        f"| Market readings | {mc.market_readings_quality} |",
+        (
+            "| Market readings (VIX, term structure, SKEW) | "
+            f"{mc.market_readings_quality} |"
+        ),
         "",
     ]
     if mc.old_quotes is not None:
@@ -2197,10 +2209,10 @@ def _market_context_html(mc: MarketContextSection) -> str:
 <tr><td>VIX</td><td>{vix_str}</td></tr>
 <tr><td>VIX regime</td><td>{_html_or_dash(mc.regime_label)}</td></tr>
 <tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
-<tr><td>Hedge-cost verdict</td>\
+<tr><td>Price of protection now</td>\
 <td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
 <tr><td>Prices</td><td>{escape(mc.freshness)}</td></tr>
-<tr><td>Market readings</td>\
+<tr><td>Market readings (VIX, term structure, SKEW)</td>\
 <td>{escape(mc.market_readings_quality)}</td></tr>
 </table>
 {old_quotes_html}

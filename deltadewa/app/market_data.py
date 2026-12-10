@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 
     from deltadewa.analysis.liquidity import QuotedLiquidity
     from deltadewa.analysis.pricing_resolution import (
+        FeedAlarm,
         ResolvedInputs,
         ResolvedValue,
     )
@@ -230,6 +231,7 @@ def _lot_row(
     override: OverrideNote | None,
     *,
     now: datetime,
+    alarm: FeedAlarm | None = None,
 ) -> html.Tr:
     value = resolution.legs.get(leg.position_id)
     reading = resolution.readings.get(leg.position_id)
@@ -241,6 +243,11 @@ def _lot_row(
             reading.flags,
             sessions_old=chain_sessions_behind(reading.session_date, now=now),
             limit=resolution.feed_down_after_sessions,
+            whole_feed_sessions=(
+                alarm.sessions
+                if alarm is not None and reading.session_date == alarm.session
+                else None
+            ),
         )
     )
     if value is not None and value.origin is InputOrigin.UNMEASURED:
@@ -274,7 +281,7 @@ def _lot_row(
 _LOT_HEADER: Final = (
     "Leg",
     "IV",
-    "From",
+    "Where it came from",
     "Bid / ask (mid), a share",
     "Spread, of mid",
     "Open interest",
@@ -360,7 +367,8 @@ def _book_rows(
                         f" {PER_YEAR}",
                     ),
                     html.Td(
-                        "Your value",
+                        "Your value (typed by you: the one input the feed "
+                        "does not supply, not an override)",
                         className="origin origin--due"
                         if dividend.due
                         else "origin",
@@ -461,6 +469,7 @@ def build_market_data(
                         ips_config.liquidity,
                         overrides.get(_lot_key(leg.position_id)),
                         now=now,
+                        alarm=ledger.alarm,
                     )
                     for leg in record.legs
                 ],
@@ -481,7 +490,7 @@ def build_market_data(
         children.append(html.P("No legs in the book.", className="env-verdict"))
     children.append(
         _table(
-            ("Input", "Priced on", "From", "Detail"),
+            ("Input", "Priced on", "Where it came from", "Detail"),
             _book_rows(resolution, ledger, now=now),
         ),
     )
