@@ -2153,9 +2153,12 @@ def _market_context_markdown(mc: MarketContextSection) -> list[str]:
         f"| VIX | {vix_str} |",
         f"| VIX regime | {mc.regime_label or '—'} |",
         f"| SKEW percentile | {skew_str} |",
-        f"| Hedge-cost verdict | {mc.hedge_cost_verdict or '—'} |",
+        f"| Price of protection now | {mc.hedge_cost_verdict or '—'} |",
         f"| Prices | {mc.freshness} |",
-        f"| Market readings | {mc.market_readings_quality} |",
+        (
+            "| Market readings (VIX, term structure, SKEW) | "
+            f"{mc.market_readings_quality} |"
+        ),
         "",
     ]
     if mc.old_quotes is not None:
@@ -2197,10 +2200,10 @@ def _market_context_html(mc: MarketContextSection) -> str:
 <tr><td>VIX</td><td>{vix_str}</td></tr>
 <tr><td>VIX regime</td><td>{_html_or_dash(mc.regime_label)}</td></tr>
 <tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
-<tr><td>Hedge-cost verdict</td>\
+<tr><td>Price of protection now</td>\
 <td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
 <tr><td>Prices</td><td>{escape(mc.freshness)}</td></tr>
-<tr><td>Market readings</td>\
+<tr><td>Market readings (VIX, term structure, SKEW)</td>\
 <td>{escape(mc.market_readings_quality)}</td></tr>
 </table>
 {old_quotes_html}

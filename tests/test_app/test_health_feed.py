@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from deltadewa.analysis.vocabulary import FEED_DOWN_WORD
+from deltadewa.analysis.pricing_resolution import InputOrigin
+from deltadewa.analysis.vocabulary import FEED_DOWN_WORD, say
 from deltadewa.app.factory import create_app
 from deltadewa.clock import program_now
 from deltadewa.marketdata import StaticProvider, write_cache_manifest
@@ -71,6 +72,16 @@ class TestFeedSeries:
         assert set(feed) == {"chain", "rate"}
         assert feed["chain"]["quality"] == "STATIC"
         assert feed["rate"]["quality"] == "STATIC"
+        # Origin is where the price came from, in the pages' own word;
+        # quality is how fresh the reading is.
+        assert feed["chain"]["origin"] in {
+            say(InputOrigin.FETCHED),
+            say(InputOrigin.LAST_GOOD),
+        }
+        assert feed["rate"]["origin"] in {
+            say(InputOrigin.FETCHED),
+            say(InputOrigin.LAST_GOOD),
+        }
 
     def test_they_are_not_in_the_environments_series(
         self,
@@ -108,6 +119,7 @@ class TestFeedSeries:
         assert payload["market_data"]["feed"] == {
             "chain": {
                 "quality": FEED_DOWN_WORD,
+                "origin": None,
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
@@ -115,6 +127,7 @@ class TestFeedSeries:
             },
             "rate": {
                 "quality": FEED_DOWN_WORD,
+                "origin": None,
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,

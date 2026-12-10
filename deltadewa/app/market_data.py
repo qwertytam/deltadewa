@@ -274,7 +274,7 @@ def _lot_row(
 _LOT_HEADER: Final = (
     "Leg",
     "IV",
-    "From",
+    "Where it came from",
     "Bid / ask (mid), a share",
     "Spread, of mid",
     "Open interest",
@@ -360,7 +360,8 @@ def _book_rows(
                         f" {PER_YEAR}",
                     ),
                     html.Td(
-                        "Your value",
+                        "Your value (typed by you: the one input the feed "
+                        "does not supply, not an override)",
                         className="origin origin--due"
                         if dividend.due
                         else "origin",
@@ -481,7 +482,7 @@ def build_market_data(
         children.append(html.P("No legs in the book.", className="env-verdict"))
     children.append(
         _table(
-            ("Input", "Priced on", "From", "Detail"),
+            ("Input", "Priced on", "Where it came from", "Detail"),
             _book_rows(resolution, ledger, now=now),
         ),
     )

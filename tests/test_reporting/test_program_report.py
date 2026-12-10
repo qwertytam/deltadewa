@@ -814,7 +814,7 @@ class TestRenderMarkdown:
     def test_stale_readings_are_said_without_the_feed_alarm(self) -> None:
         """Stale VIX or SKEW do not price the book: said, never alarmed."""
         md = render_markdown(_build(data_quality=DataQuality.STALE))
-        assert "| Market readings | STALE |" in md
+        assert "| Market readings (VIX, term structure, SKEW) | STALE |" in md
         assert "they do not price the book" in md
         assert "PRICING FEED DOWN" not in md
 

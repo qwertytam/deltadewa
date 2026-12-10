@@ -53,11 +53,12 @@ _NOTHING_SENTENCE = (
     f"{say(Level.NOTHING)}: every IPS band the program checks is met, and "
     "nothing else is due."
 )
+#: What an item at Do this with no date says it is due.
+DUE_NOW = "Due now."
 #: Over the quiet lines, and in place of the sentence above when the only
 #: items are quiet ones: a breach is then standing, so "every band is met"
 #: would be untrue.
-DUE_NOW = "Due now."
-QUIET_HEADING = "Accepted: nothing to do before the review"
+QUIET_HEADING = f"{say(Level.NOTHING)}: accepted until the review"
 QUIET_SENTENCE = (
     f"{say(Level.NOTHING)}. What you have accepted is listed below; each is "
     f"still {say(BreachState.BREACH)}."

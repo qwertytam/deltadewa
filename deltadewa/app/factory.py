@@ -20,6 +20,8 @@ from flask import jsonify
 from deltadewa.analysis.cache import ScenarioGridCache
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import (
+    InputOrigin,
+    aged_origin,
     newer_cached_session,
     oldest_quote_sessions,
     origin_at,
@@ -281,7 +283,9 @@ def _feed_payload(
     """Build ``/health``'s ``market_data.feed``: the pricing-feed series.
 
     The option chain and the policy's FRED rate series, each with the same
-    quality / as_of / fetched_at triple ``series`` carries, plus
+    quality / as_of / fetched_at triple ``series`` carries, ``origin`` (the
+    pages' word for where the price came from: fetched, or last good once a
+    newer session has been released) and
     ``sessions_behind``: how far the cached value is behind the newest one
     its source could have released at *graded_at*, the time of this request
     (``None`` with nothing cached). Unlike ``pricing``, which describes the
@@ -315,6 +319,7 @@ def _feed_payload(
         except MarketDataError:
             payload[name] = {
                 "quality": FEED_DOWN_WORD,
+                "origin": None,
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
@@ -327,14 +332,17 @@ def _feed_payload(
             )
             payload[name] = {
                 "quality": "ERROR",
+                "origin": None,
                 "session_date": None,
                 "as_of": None,
                 "fetched_at": None,
                 "sessions_behind": None,
             }
             continue
+        behind = _sessions_behind(name, observation, graded_at)
         payload[name] = {
             "quality": observation.source.value,
+            "origin": say(aged_origin(InputOrigin.FETCHED, behind)),
             "session_date": (
                 observation.value.session_date.isoformat()
                 if name == "chain"
@@ -350,7 +358,7 @@ def _feed_payload(
                 if observation.fetched_at is not None
                 else None
             ),
-            "sessions_behind": _sessions_behind(name, observation, graded_at),
+            "sessions_behind": behind,
         }
     return payload
 

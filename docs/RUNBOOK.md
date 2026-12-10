@@ -2102,6 +2102,11 @@ also say; none is a new status.
   app started with, so the two can differ until the next restart); `ERROR` means
   reading the cache raised, and the log has the traceback. Only the feed
   alarm moves `status`, never a market reading's quality.
+- **A feed series' `origin`** (`feed.chain`, `feed.rate`): where the price
+  came from, in the pages' own word: `Fetched`, or `Last good` once a newer
+  session has been released. `quality` is how fresh the reading is; `origin`
+  is where the price came from. A series with nothing cached, or that could
+  not be read, has a null `origin`.
 - **A history `condition`**: said above, one clause each.
 
 Also check the healthchecks.io (or equivalent) dashboard — all three
