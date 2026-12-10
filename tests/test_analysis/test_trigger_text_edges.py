@@ -129,7 +129,8 @@ class TestAFractionalWindowIsPrintedAsComparedAndDated:
 
         window = _window(days, self._MONTHS)
         assert isinstance(record.roll_window_days, float)
-        assert record.roll_window_days == window
+        # The record rounds to six places (#579); the helper does not.
+        assert record.roll_window_days == pytest.approx(window, abs=1e-6)
         assert not window.is_integer()
 
     def test_the_time_sentence_the_table_cell_and_the_date_agree(

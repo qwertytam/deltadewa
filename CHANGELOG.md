@@ -17,10 +17,38 @@ history for that record instead.
 
 ## [Unreleased]
 
-**The next release is 5.0.0, not a 4.x.** It carries breaking changes (#596
-and #587, under "Changed"; #618 lists what a conversion must handle). **Before
-deploying, run `python -m deltadewa.upgrade_to_5` on `config/ips.yaml`**
-(RUNBOOK §9): without it the app will not start.
+Nothing yet.
+
+## [5.0.0] - 2026-12-10
+
+**This is a major release.** It carries breaking changes, listed here so they
+are read before deploying:
+
+- **`config/ips.yaml` must be converted first** (#596, #587, #618; under
+  "Changed"). **Before deploying, run `python -m deltadewa.upgrade_to_5` on
+  `config/ips.yaml`** (RUNBOOK §9): without it the app will not start.
+- **The position history takes only real numbers** (#596): a line with a
+  number written as text, as true/false, or as a fraction where a whole
+  number belongs is now unreadable, where 4.0.0 read it as a number. Run
+  `history_cli check` before starting the app.
+- **Four verdicts move** (#587), and **roll dates move by up to about four
+  days** because the roll window now counts calendar months (#651). A leg can
+  read ROLL BY or ROLL NOW a day or two earlier or later than on 4.x; nothing
+  else about the verdict changes. Expect this on the first Monday email.
+- **`/health` changed shape** (#647, #653, #655). A fault is named by its
+  exception type only, not its message (a watcher that parses the message
+  breaks); `feed.chain` and `feed.rate` gain `origin`; an empty cache reads
+  `NOTHING CACHED`. The log keeps every message and traceback.
+- **The refresh job exits (4) before fetching** when `ips.yaml` does not load
+  (#651), where 4.x fell back to a stand-in policy.
+- **The first weekly digest after deploy can show one extra "crossing" line**,
+  because the stored worst-roll word is now one word per reason (#653).
+
+**B10 is not met.** The cold re-read after close-out PR 5 left five checklist
+steps guessed and several contradictions between surfaces. The operator chose
+to release with those known and open: #661-#678, against #558; the record is
+in `docs/implementation-plan.md`, "Cold read (B10 close-out re-read,
+2026-12-10)".
 
 ### Added
 
@@ -1905,7 +1933,8 @@ Phase 1 close-out and the start of Phase 2, tagged together:
 - **M2.2 — Dash skeleton + shared layer** (#212) — the two-page app
   scaffold and `state.ProgramState`. Observation provenance (#213).
 
-[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/qwertytam/deltadewa/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/qwertytam/deltadewa/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/qwertytam/deltadewa/compare/v2.0.1...v3.0.0
 [2.0.1]: https://github.com/qwertytam/deltadewa/compare/v2.0.0...v2.0.1

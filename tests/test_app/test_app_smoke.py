@@ -29,7 +29,7 @@ from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.ips_config import load_ips_config
 from tests.state_helpers import FlatFeedState
 
-from .conftest import EXAMPLE_IPS, open_sections
+from .conftest import EXAMPLE_IPS, open_sections, wait_until_usable
 from .roll_book import (
     LEGS,
     SPOT,
@@ -162,6 +162,8 @@ class TestRollSurfacesRenderInTheBrowser:
         )
         open_sections(page)
         page.wait_for_selector(".decision-row", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        # The badge is upper-cased by the stylesheet: read it once that loads.
+        wait_until_usable(page)
 
         printed = page.locator(".decision-row .verdict-badge")
         rows = page.locator(".decision-row").all_inner_texts()
@@ -185,6 +187,8 @@ class TestRollSurfacesRenderInTheBrowser:
             "#plan-roll-plan-panel .verdict-badge",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
+        # The badge is upper-cased by the stylesheet: read it once that loads.
+        wait_until_usable(page)
 
         panel = page.locator("#plan-roll-plan-panel")
         badges = panel.locator(".verdict-badge").all_inner_texts()
@@ -208,6 +212,8 @@ class TestRollSurfacesRenderInTheBrowser:
             "#plan-roll-panel .verdict-badge",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
+        # The badge is upper-cased by the stylesheet: read it once that loads.
+        wait_until_usable(page)
 
         printed = page.locator(
             "#plan-roll-panel .verdict-badge"

@@ -2991,7 +2991,151 @@ Fetched / CACHED / STALE and for **accepted** (4). Each is filed (#644 the decis
 checklist and the form, #647 one word per reading, #648 two answers for one
 thing, #649 the pages' glossary, #650-#655 what the earlier PRs left); built in
 close-out PR 5 (`fix/b10-5-reread`), which closes #644-#655 and #616. The
-re-read itself waits for its own prompt.
+re-read is the next section.
+
+### Cold read (B10 close-out re-read, 2026-12-10)
+
+Run on `main` after close-out PR 5 (#659) merged, with no code change. The
+harness built the four states of the invented book; one `cold-reader` (Haiku)
+per state was given only that state's pages (each file named, including
+`published-yield.txt` and `operator-brief.txt`), `docs/quarterly-review.md` as
+the checklist and the eight questions. The day of reading was the day the pages
+state. The readers' reports quote page text and so stay in the session.
+
+Two first readings were discarded and re-run, since the fault was the brief's:
+one reader was given a folder and could not list it, and one saw only three of
+the ten files. The four readings below each had every file.
+
+The eight checklist steps, by state:
+
+| Step | Healthy | Feed down | Override | After a time roll |
+| --- | --- | --- | --- | --- |
+| 1. The email's subject | answered | answered | answered | answered |
+| 2. The price line | answered | answered | answered | answered |
+| 3. "Does anything need doing?" | answered | answered | answered | answered |
+| 4. "Where the program stands" | answered | answered | answered | guessed |
+| 5. The roll plan | answered | answered | answered | answered |
+| 6. A decision's choices | guessed | guessed | guessed | answered |
+| 7. The quarterly review | answered | answered | guessed | answered |
+| 8. Confirm | answered | answered | answered | answered |
+
+| Checklist | Answered | Guessed | Stuck |
+| --- | --- | --- | --- |
+| Feed healthy | 7 | 1 | 0 |
+| Feed down | 7 | 1 | 0 |
+| Override | 6 | 2 | 0 |
+| After a time roll | 7 | 1 | 0 |
+| This read, four states (32 readings) | 27 | 5 | 0 |
+| Previous re-read, four states (32 readings) | 23 | 7 | 2 |
+
+The eight questions, by state:
+
+| Question | Healthy | Feed down | Override | After a time roll |
+| --- | --- | --- | --- | --- |
+| Does anything need me? | answered | answered | answered | answered |
+| By when? | answered | answered | guessed | answered |
+| Inside policy; if not, which rule and for how long? | answered | answered | answered | guessed |
+| Is any number stale or typed? | guessed | answered | answered | answered |
+| The next roll, and when? | answered | answered | answered | answered |
+| What did it cost? | answered | answered | answered | guessed |
+| What must I confirm? | answered | answered | guessed | answered |
+| What if the feed is down? | guessed | answered | guessed | guessed |
+
+| Eight questions | Answered | Guessed | Stuck |
+| --- | --- | --- | --- |
+| Feed healthy | 6 | 2 | 0 |
+| Feed down | 8 | 0 | 0 |
+| Override | 5 | 3 | 0 |
+| After a time roll | 5 | 3 | 0 |
+| This read, four states (32 readings) | 24 | 8 | 0 |
+| Previous re-read, four states (32 readings) | 21 | 11 | 0 |
+
+**B10 is not met.** No step is stuck, and steps 3 and 7, which failed in every
+state last time, are now answered in all but one. But five steps are still
+guessed (bar: none), and every state has at least one contradiction between
+surfaces (bar: none). The bar was 32 of 32; it is 27. **9e.8 waits.** (Superseded: the operator released 5.0.0
+with B10 unmet; see the issues below.)
+
+What is still guessed, and why:
+
+1. **Step 6, what an Act choice trades (healthy, feed down, override).** The
+   choice's text says the trim reaches every option lot, short ones too, while
+   the roll plan resizes one lot; and what the choice does to convexity, vega
+   and the net loss is "not worked out here". A reader cannot say which lots
+   Act touches or what it leaves in or out of policy. Override also reads the
+   restructure option as not costable, since the ladder's rungs cannot be
+   priced.
+2. **Step 7, the override part (override).** The form shows neither Keep nor
+   Clear chosen, the review step shows Clear, and `operator-brief.txt` says
+   nothing about the override. **The harness's fault:** the brief lists
+   breaches only.
+3. **Step 4, how long (after a time roll).** Carry's row says since when;
+   convexity's row says only its week count, with no start date.
+4. **By when (override).** The carry decision's item says "Due now" while its
+   Act choice carries a by date; the page does not say which governs.
+5. **What if the feed is down (healthy, override, after a time roll).** The
+   limit past which the feed counts as down is on no page, and who mends it
+   is a pointer to the RUNBOOK.
+6. **Stale or typed (healthy).** The market readings are stamped at the start
+   of the day while the prices are a close, so a reader cannot tell which close
+   a reading is.
+7. **Cost after a roll (after a time roll).** The roll's cash is in Book
+   changes and no page totals it or says whether it is "cost"; the realized
+   cost beside it says some changes are not in it.
+
+Contradictions between surfaces, by class (the states they were found in):
+
+- **Delta-ratio target.** The word key says the target is the share of
+  equity delta the hedge should offset; the trigger's deviation reads from the
+  net delta. Read one way the deviation is small, the other way large
+  (all four).
+- **Fetched on the pages, CACHED on `/health`** for the chain and the rate,
+  beside a word key that says CACHED means fetched earlier (override, after a
+  roll). #647 glossed the pair; it did not make one word.
+- **Accepted-until date.** The checklist says the form shows the last day the
+  next review can be on time; the form shows a day after the grace period
+  (healthy, override). Also "until the next review" in the word key against a
+  later date on the form (feed down).
+- **Net delta "Past its outer line" in `/design`, "This can wait" in the
+  queue** (feed down, after a roll). Each reader assumed an outer line is not
+  urgency; no page says so.
+- **Digest against pages**, from different valuation days. Readers explained
+  these by the new "Priced on" line, but only by assuming it (feed down, after
+  a roll). In the feed-down state the digest's realized carry equals its model
+  theta in the same section that says they "will not agree".
+- **Runway.** "The longest put" in the word key; "the nearest long put" in the
+  cliff panel (override, healthy).
+- **Trigger name.** The delta note cites "Delta ratio deviation"; the row is
+  "Net delta vs target" (healthy).
+- **Numbers that move on Confirm** when an override is cleared: the decision
+  was made on figures the book no longer shows (override).
+- **/health against pages.** The manifest reads as just written while the page
+  says to refresh; history reads fine while a weekly mark was priced past the
+  limit (feed down).
+- **A crash payoff** in the strike candidates reads below the intrinsic value of
+  the put it describes (healthy). Not yet checked: it may be a basis the page
+  does not say.
+- **Market-readings stamp** against the close (healthy, after a roll).
+
+Not contradictions, but flagged: "stood since" equals the first day of the
+history in every state (it may be counted from the history's start, and no page
+says); and words with no gloss that cost a reader (the crash-skew chip, "tenor",
+"rung", "tranche", "gross", "pp", "covering count", "net loss", "FAIR",
+"CACHED", "runway" and the ladder's terms).
+
+The fixes, in order of how many states each clears: the delta-ratio target's
+one meaning (all four); the Act choice naming the lots it trims and saying what
+it does to the other rows (3); the feed-down limit stated on a page (3); one
+word, or a stated difference, for Fetched / CACHED (2); the accepted-until
+date, checklist and form agreeing (2); convexity's start date (1); the
+override's line in the brief, in the harness (1); a roll's cash totalled and
+named (1); the market readings' stamp (1); glosses for the words above. Each
+is filed, #661-#678 (the delta-ratio target #661, the Act choice #662, the
+feed-down limit #663, Fetched/CACHED #664, the accepted-until date #665,
+convexity's start #666, the harness's override brief #667, the roll's cash
+#668, the readings' stamp #669, the glosses #670, and the remaining
+contradictions #671-#678). The operator has decided to release v5 with B10
+unmet; these stay open against #558.
 
 ### Partner test
 
@@ -3357,7 +3501,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 
 ## Batch 9e — the decisions
 
-**Status: 9e.3, 9e.4, 9e.5 and 9e.6 built; the format pass (decision 11) built.** The target is #558: the quarterly operator design's
+**Status: 9e.1-9e.7 done; close-out PRs 1-5 merged (PR 5 is #659); 9e.8, release 5.0.0, is on `release/5.0.0` and is tagged from `main` after it merges. B10 is not met and the operator released with it unmet (#661-#678, open against #558).** The target is #558: the quarterly operator design's
 cold-read bar (B10). A reader with no context answers the eight questions
 without guessing. Steps: 9e.1 orient, 9e.2 this note, 9e.3–9e.6 the PRs, 9e.7
 the cold re-read on four states (feed healthy, feed down, override, after a
@@ -3451,8 +3595,8 @@ What the orient found, so it is not re-derived:
   here: it adds a surface decision 10 does not name, and is filed instead.
 - **9e.7** — the cold re-read, run on `main` at 9e.5: **B10 not met**; the
   fixes are in "Cold read (9e.7, 2026-12-09)", and what follows is decided in
-  "Batch 9e — B10 Close out Decisions". **9e.8** — release 5.0.0, not
-  started.
+  "Batch 9e — B10 Close out Decisions". **9e.8** — release 5.0.0, on
+  `release/5.0.0`; tagged from `main` after the release PR merges.
 
 The two questions left open under #558 are decided there: the harness
 supplies the dividend-yield figure, and the partner test is retired from B10.
@@ -3461,7 +3605,7 @@ supplies the dividend-yield figure, and the partner test is retired from B10.
 
 ## Batch 9e — B10 Close out Decisions
 
-**Status: decided; PRs 1-4 merged; the re-read (2026-12-10) did not meet B10; PR 5 builds its fixes (#644-#655, #616).** It covers everything left before 9e.8,
+**Status: decided; PRs 1-5 merged; the re-read after PR 5 (2026-12-10) did not meet B10; the operator released 5.0.0 with it unmet (see "Cold read (B10 close-out re-read, 2026-12-10)").** It covers everything left before 9e.8,
 done now:
 
 - the B10 fixes;
@@ -3660,7 +3804,7 @@ contradictions in every state.
 
 13. **The re-read, then the release.** The 9e.7 method runs on all four
     states, against the amended B10. If it is met, 9e.8 tags 5.0.0. If not,
-    the fixes are listed and the release waits.
+    the fixes are listed and the release waits (superseded for 5.0.0: the operator released with B10 unmet).
 
 ### Checks per PR
 
