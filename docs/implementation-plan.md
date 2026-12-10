@@ -2987,8 +2987,9 @@ The fixes, in order of how many states each clears: the decision item's own
 date (1), the harness's published yield, operator decisions and clock pin
 (2a, 2b, 4), the checklist and form for a state with no roll item (2c), the
 checklist's cost wording (4), the vega row (3), and one word per reading for
-Fetched / CACHED / STALE and for **accepted** (4). Each is filed or noted in
-the issues raised from this read; none is made here.
+Fetched / CACHED / STALE and for **accepted** (4). Each is filed (#644 the decision's date, #645 the harness, #646 the
+checklist and the form, #647 one word per reading, #648 two answers for one
+thing, #649 the pages' glossary); none is made here.
 
 ### Partner test
 
