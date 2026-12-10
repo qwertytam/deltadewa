@@ -1596,5 +1596,9 @@ and `REVIEW` printed in two roll-planner sentences against the roll actions;
 prose against `CHEAP`; the dash for nothing to show; "Nothing to do" against
 the level "Nothing needs you". The two spread words (`Over limit`, `Thin`)
 stay two glossed words, the digest subject stays upper case as an email
-subject, and "in band", "within policy" and "all pass" remain three phrasings
+subject, "N/A" (the stored worst-leg word for a book with no positions, and
+for one with no gradable leg) is one word for two states and is left, "Not
+checked yet" (a record shorter than a year) is not "not fully checked" (a
+reading that could not be read), `ERROR` on `/health` is glossed in RUNBOOK
+§12 only, and "in band", "within policy" and "all pass" remain three phrasings
 of PASS.
