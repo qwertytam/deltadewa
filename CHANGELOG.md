@@ -43,9 +43,9 @@ deploying, run `python -m deltadewa.upgrade_to_5` on `config/ips.yaml`**
 ### Changed
 
 - **The vocabulary registry: a status word is printed once, through `say()`**
-  (decision 12 of the B10 close-out; #558). Words only: no verdict, grade or
-  level moves. The queue's breach words ("Decision needed", "outside policy",
-  "accepted"), the Market data panel's origins, the header's and digest's
+  (decision 12 of the B10 close-out; #558). No verdict, grade or level moves;
+  the words do, and one `/health` value (below) with them. The queue's breach
+  words ("Decision needed", "outside policy", "accepted"), the Market data panel's origins, the header's and digest's
   quality words, the efficiency verdict, PASS / FAIL / INCOMPLETE and the
   digest's regime, term-shape and hedge-cost words now come from
   `analysis/vocabulary.py`, and `tests/test_typed_words.py` fails a new typed

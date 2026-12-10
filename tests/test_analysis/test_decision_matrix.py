@@ -124,6 +124,20 @@ class TestDecisionMatrixInsufficientData:
         assert result.data_quality_note is not None
         assert "STATIC" in result.data_quality_note
 
+    def test_stale_quality_says_the_readings_are_old(self) -> None:
+        """STALE is worded as old readings, never as "cached" ones."""
+        env = _make_env(data_quality=DataQuality.STALE)
+        result = decision_matrix(
+            env,
+            convexity_now_pct=15.0,
+            ips_convexity=_IPS,
+        )
+        note = result.data_quality_note
+        assert note is not None
+        assert "these old readings are past what the IPS trusts" in note
+        assert note.endswith("needs readings that are not old.")
+        assert "cached" not in note
+
     def test_unavailable_quality_returns_insufficient_data(self) -> None:
         """UNAVAILABLE provider gives INSUFFICIENT_DATA verdict."""
         env = _make_env(
