@@ -326,7 +326,7 @@ class TestFaultsAreNamedNeverA500:
         payload = _health(_app(tmp_path, make_provider()))
 
         assert payload["pricing"] == {
-            "error": "RuntimeError: spot check fault",
+            "error": "RuntimeError",
         }
 
 
