@@ -1119,8 +1119,15 @@ About 30 minutes, unaided, ending in the review-session confirm:
   dividend yield with a figure published outside it, which no screen can
   show. Each dump therefore carries `published-yield.txt`, an invented
   published figure equal to the book's typed yield, as a person looking it up
-  would find. The reader is graded on what the program owns: finding the
-  figure shown, comparing the two, and what Confirm records.
+  would find, dated to the day of reading and naming the S&P page it came
+  from. The reader is graded on what the program owns: finding the figure
+  shown, comparing the two, and what Confirm records.
+- **The operator's brief.** Step 7 asks for a choice, a reason and a "Revisit
+  if" for each breach, which are the operator's own words and so on no page.
+  Each dump therefore carries `operator-brief.txt`: for each breach the form
+  listed, what the operator chose, the reason, the "Revisit if" and any
+  act-by date. The harness writes it from the same values it types into the
+  form, so the brief and the review cannot differ.
 - **Pass, after 9c.5, 9c.6 and the B10 close-out:** every checklist step
   ANSWERED (no GUESSED, no STUCK) on all four dumps, and no contradiction
   between surfaces.

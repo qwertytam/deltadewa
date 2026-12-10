@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 import yaml
@@ -108,7 +109,13 @@ class TestTheSavedStampReadsTheProgramClock:
             data = _written(tmp_path, record)
 
         stamp = datetime.fromisoformat(data["metadata"]["exported_at"])
-        assert stamp == datetime(2027, 3, 10, 12, tzinfo=UTC)
+        assert stamp == datetime(
+            2027,
+            3,
+            10,
+            12,
+            tzinfo=ZoneInfo("America/New_York"),
+        )
 
 
 class TestFilesAndFormats:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from deltadewa.formatters.values import format_date
 from tests import cold_read
 
 if TYPE_CHECKING:
@@ -40,3 +41,23 @@ def test_the_dump_reaches_a_recorded_review(
     assert "[box:" in (out / "design-after-review.txt").read_text(
         encoding="utf-8",
     )
+
+    # #645: the operator's words, which no page holds, are in a brief written
+    # from the values the dump typed, and it names every breach the form
+    # listed.
+    brief = (out / "operator-brief.txt").read_text(encoding="utf-8")
+    breaches = [line for line in brief.splitlines()[2:] if line.strip()]
+    assert breaches, "the invented book must have a breach to decide"
+    form = (out / "design-after-review.txt").read_text(encoding="utf-8")
+    for line in breaches:
+        assert cold_read._REASON in line
+        assert cold_read._REVISIT in line
+        assert line.split(": ")[0] in form
+
+
+def test_the_published_yield_is_dated_and_names_its_page() -> None:
+    """#645: a reader can call the figure current, and knows where from."""
+    text = cold_read.published_yield_text()
+
+    assert format_date(cold_read.READ_ON) in text
+    assert "S&P Dow Jones Indices" in text
