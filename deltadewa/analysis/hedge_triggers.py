@@ -391,9 +391,10 @@ def _expiry_reason(
         f"urgent under {format_days(t.expiry_urgent_days)}, "
         f"plan rolls under {format_days(t.expiry_soon_days)}"
     )
-    if days_to_nearest_expiry > t.expiry_soon_days:
+    # "Under N" is strict: a nearest expiry exactly N days out is not under N.
+    if days_to_nearest_expiry >= t.expiry_soon_days:
         return HedgeTriggerReason(label, TriggerStatus.OK, reason)
-    if days_to_nearest_expiry > t.expiry_urgent_days:
+    if days_to_nearest_expiry >= t.expiry_urgent_days:
         return HedgeTriggerReason(label, TriggerStatus.MONITOR, reason)
     return HedgeTriggerReason(label, TriggerStatus.ACTION, reason)
 
@@ -1059,7 +1060,7 @@ def _build_action_list(
         )
     if (
         delta_ratio_deviation_pct is not None
-        and abs(delta_ratio_deviation_pct) > t.delta_ratio_deviation_action_pct
+        and abs(delta_ratio_deviation_pct) >= t.delta_ratio_deviation_action_pct
     ):
         shares = _shares_to_target(stats, t)
         side = "buy" if shares > 0 else "sell"
@@ -1075,7 +1076,7 @@ def _build_action_list(
 
     # Important but not urgent
     if (
-        days_to_nearest_expiry <= t.expiry_soon_days
+        days_to_nearest_expiry < t.expiry_soon_days
         and not near_expiry_positions
     ):
         actions.append(
@@ -1087,8 +1088,8 @@ def _build_action_list(
     if (
         delta_ratio_deviation_pct is not None
         and t.delta_ratio_deviation_warn_pct
-        < abs(delta_ratio_deviation_pct)
-        <= t.delta_ratio_deviation_action_pct
+        <= abs(delta_ratio_deviation_pct)
+        < t.delta_ratio_deviation_action_pct
     ):
         actions.append(
             (
@@ -1101,7 +1102,10 @@ def _build_action_list(
             ),
         )
     # Monitoring
-    if gamma_drift_pct is not None and gamma_drift_pct > t.gamma_drift_high_pct:
+    if (
+        gamma_drift_pct is not None
+        and gamma_drift_pct >= t.gamma_drift_high_pct
+    ):
         actions.append(
             (
                 "🟢 MONITOR",

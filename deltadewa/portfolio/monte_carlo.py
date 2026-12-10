@@ -8,7 +8,7 @@ import numpy as np
 
 from deltadewa import constants as const
 from deltadewa.batch_pricer import BatchPricer
-from deltadewa.clock import days_between
+from deltadewa.clock import days_between, months_after
 
 if TYPE_CHECKING:
     from deltadewa.portfolio._protocols import _PortfolioProtocol
@@ -58,7 +58,8 @@ class MonteCarloMixin:
     def default_horizon_days(self: "_PortfolioProtocol") -> int:
         """Return the horizon used when none is given: the nearest expiry."""
         if not self.positions:
-            return const.CALENDAR_DAYS_PER_MONTH
+            today = self.valuation_date.date()
+            return (months_after(today, 1) - today).days
         nearest = min(pos.option.maturity_date for pos in self.positions)
         return max(1, days_between(self.valuation_date, nearest))
 

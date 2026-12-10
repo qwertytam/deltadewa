@@ -58,11 +58,11 @@ from deltadewa.analysis.market_environment import (
 from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.analysis.position_aging import (
     BUCKET_ORDER,
-    ExpiryBoundaries,
     ExpiryBucketLabel,
     ExpiryCalendarEntry,
+    ExpiryWindows,
     SignedTotals,
-    expiry_boundaries,
+    expiry_windows,
 )
 from deltadewa.analysis.queue_items import ActionQueue
 from deltadewa.analysis.roll_planner import RollAction, build_roll_plan
@@ -89,6 +89,8 @@ from deltadewa.formatters.values import (
     format_band_edge,
     format_date,
     format_money,
+    format_months,
+    format_multiple,
 )
 from deltadewa.marketdata import StaticProvider
 from deltadewa.persistence import PortfolioSerializer
@@ -1995,29 +1997,32 @@ class TestPositionAgingPanel:
             quantity=10,
             option_type=OptionType.PUT,
         )
-        boundaries = expiry_boundaries(ips_config.triggers)
+        windows = expiry_windows(ips_config.triggers)
 
         text = _collect_text(self._panel(app))
 
-        assert f"under {boundaries.urgent_days} days" in text
-        assert f"over {boundaries.roll_review_days} days" in text
+        assert f"under {windows.urgent_days} days" in text
+        assert f"{format_months(windows.roll_months)} to " in text
+        assert (
+            f"over {format_multiple(windows.review_buffer)} the roll window"
+            in text
+        )
 
     def test_collapsed_window_reads_as_unreachable_not_inverted(self) -> None:
         """A degenerate-but-legal IPS must not print an inverted range.
 
-        ``expiry_boundaries`` clamps rather than raising, so a
-        ``roll_review_buffer`` of 1.0 leaves ROLL REVIEW with no days in it.
+        A ``roll_review_buffer`` of 1.0 leaves ROLL REVIEW with no days in it.
         """
-        boundaries = ExpiryBoundaries(
+        windows = ExpiryWindows(
             urgent_days=7,
             soon_days=21,
-            roll_due_days=270,
-            roll_review_days=270,
+            roll_months=9.0,
+            review_buffer=1.0,
         )
 
         text = design._expiry_window_text(
             ExpiryBucketLabel.ROLL_REVIEW,
-            boundaries,
+            windows,
         )
 
         assert text == "none (IPS windows meet)"
@@ -2067,11 +2072,11 @@ class TestPositionAgingPanel:
         assert _collect_text(self._panel(app)) != before
 
 
-_BOUNDARIES = ExpiryBoundaries(
+_BOUNDARIES = ExpiryWindows(
     urgent_days=30,
     soon_days=90,
-    roll_due_days=270,
-    roll_review_days=405,
+    roll_months=9.0,
+    review_buffer=1.5,
 )
 
 

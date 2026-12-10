@@ -479,7 +479,7 @@ class TestTheDigestCarriesTheRollPlansAction:
 
         days = shapes._buffer_days()
         records = self._real_records(monkeypatch, shapes._put(days=days))
-        opens = days_from_today(days).date() - timedelta(days=180)
+        opens = shapes._opens(days)
 
         digest = build_weekly_digest(
             queue=NO_QUEUE,
@@ -493,8 +493,7 @@ class TestTheDigestCarriesTheRollPlansAction:
         assert row.word == f"ROLL BY {format_date(opens)}"
         assert row.action == f"ROLL BY {format_date(opens)}"
         assert (
-            "approaching the roll window (opens at 180 days; "
-            "review starts at 270 days)"
+            f"approaching the roll window ({shapes._window_sentence(days)})"
         ) in row.reason
         markdown = render_weekly_digest_markdown(digest)
         html = render_weekly_digest_html(digest)

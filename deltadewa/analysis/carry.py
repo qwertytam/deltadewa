@@ -387,7 +387,7 @@ class CarryMixin:
             "total_theta_daily": total_theta_daily,
             "total_theta_weekly": total_theta_daily * const.DAYS_PER_WEEK,
             "total_theta_monthly": total_theta_daily
-            * const.CALENDAR_DAYS_PER_MONTH,
+            * const.MEAN_DAYS_PER_MONTH,
             "total_theta_annual": total_theta_daily * const.DAYS_PER_YEAR,
             "theta_by_bucket": theta_by_bucket,
             "theta_by_type": theta_by_type,
@@ -473,7 +473,7 @@ class CarryMixin:
                     "weekly": carry_metrics["covered_call_theta"]
                     * const.DAYS_PER_WEEK,
                     "monthly": carry_metrics["covered_call_theta"]
-                    * const.CALENDAR_DAYS_PER_MONTH,
+                    * const.MEAN_DAYS_PER_MONTH,
                     "annual": carry_metrics["covered_call_theta"]
                     * const.DAYS_PER_YEAR,
                 },
@@ -488,7 +488,7 @@ class CarryMixin:
                     "weekly": carry_metrics["short_put_theta"]
                     * const.DAYS_PER_WEEK,
                     "monthly": carry_metrics["short_put_theta"]
-                    * const.CALENDAR_DAYS_PER_MONTH,
+                    * const.MEAN_DAYS_PER_MONTH,
                     "annual": carry_metrics["short_put_theta"]
                     * const.DAYS_PER_YEAR,
                 },
@@ -504,7 +504,7 @@ class CarryMixin:
                     "weekly": carry_metrics["hedge_put_theta"]
                     * const.DAYS_PER_WEEK,
                     "monthly": carry_metrics["hedge_put_theta"]
-                    * const.CALENDAR_DAYS_PER_MONTH,
+                    * const.MEAN_DAYS_PER_MONTH,
                     "annual": carry_metrics["hedge_put_theta"]
                     * const.DAYS_PER_YEAR,
                 },
@@ -519,7 +519,7 @@ class CarryMixin:
                     "weekly": carry_metrics["long_call_theta"]
                     * const.DAYS_PER_WEEK,
                     "monthly": carry_metrics["long_call_theta"]
-                    * const.CALENDAR_DAYS_PER_MONTH,
+                    * const.MEAN_DAYS_PER_MONTH,
                     "annual": carry_metrics["long_call_theta"]
                     * const.DAYS_PER_YEAR,
                 },

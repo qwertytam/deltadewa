@@ -542,8 +542,8 @@ All four boundaries therefore come from keys `IpsTriggers` **already** owned:
 | --- | --- |
 | URGENT | `triggers.expiry_urgent_days` |
 | SOON | `triggers.expiry_soon_days` |
-| ROLL DUE | `triggers.roll_at_months_remaining` x `const.CALENDAR_DAYS_PER_MONTH` |
-| ROLL REVIEW | ROLL DUE x `triggers.roll_review_buffer` |
+| ROLL DUE | `triggers.roll_at_months_remaining` calendar months before the leg's own expiry (`clock.days_in_months_before`) |
+| ROLL REVIEW | the ROLL DUE window, in days, x `triggers.roll_review_buffer` |
 
 The upper two are exactly the window
 `roll_status._time_trigger_verdict` grades against, so the aging panel and

@@ -1,16 +1,16 @@
 """Tests for deltadewa.analysis.position_aging."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from deltadewa import constants as const
 from deltadewa.analysis.position_aging import (
     BUCKET_ORDER,
     ExpiryBucketLabel,
     classify_expiry_bucket,
     evaluate_position_aging,
     expiry_boundaries,
+    expiry_windows,
 )
 from deltadewa.analysis.roll_status import (
     RollVerdict,
@@ -35,6 +35,10 @@ from deltadewa.valuation import OptionValuation
 from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today, program_date
 from tests.ips_sections import policy_sections
+
+#: One invented expiry. Roll windows are counted in calendar months before
+#: it, so the boundary tests need a date, not a day count.
+_EXPIRY = date(2027, 3, 15)
 
 
 def _make_ips_config(
@@ -128,19 +132,19 @@ class TestExpiryBoundaries:
 
     def test_all_four_boundaries_come_from_the_ips(self) -> None:
         """Test the defaults resolve to the documented ladder."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert boundaries.urgent_days == 7
         assert boundaries.soon_days == 21
-        assert boundaries.roll_due_days == 9 * const.CALENDAR_DAYS_PER_MONTH
-        assert boundaries.roll_review_days == round(
-            9 * const.CALENDAR_DAYS_PER_MONTH * 1.5,
-        )
+        # 9 calendar months before 15 Mar 2027 is 15 Jun 2026: 273 days.
+        assert boundaries.roll_due_days == 273
+        # 1.5 times the 273-day window, 409.5, floored.
+        assert boundaries.roll_review_days == 409
 
     def test_expiry_urgent_days_moves_the_urgent_boundary(self) -> None:
         """Test the URGENT boundary tracks expiry_urgent_days."""
         boundaries = expiry_boundaries(
-            _make_ips_config(expiry_urgent_days=3).triggers,
+            _make_ips_config(expiry_urgent_days=3).triggers, _EXPIRY
         )
 
         assert boundaries.urgent_days == 3
@@ -148,7 +152,7 @@ class TestExpiryBoundaries:
     def test_expiry_soon_days_moves_the_soon_boundary(self) -> None:
         """Test the SOON boundary tracks expiry_soon_days."""
         boundaries = expiry_boundaries(
-            _make_ips_config(expiry_soon_days=30).triggers,
+            _make_ips_config(expiry_soon_days=30).triggers, _EXPIRY
         )
 
         assert boundaries.soon_days == 30
@@ -156,18 +160,43 @@ class TestExpiryBoundaries:
     def test_roll_at_months_remaining_moves_the_roll_due_boundary(self) -> None:
         """Test the ROLL DUE boundary tracks roll_at_months_remaining."""
         boundaries = expiry_boundaries(
-            _make_ips_config(roll_at_months_remaining=12.0).triggers,
+            _make_ips_config(roll_at_months_remaining=12.0).triggers, _EXPIRY
         )
 
-        assert boundaries.roll_due_days == 12 * const.CALENDAR_DAYS_PER_MONTH
+        # 12 calendar months before 15 Mar 2027 is 15 Mar 2026.
+        assert boundaries.roll_due_days == 365
+
+    def test_the_window_is_counted_on_the_calendar_per_expiry(self) -> None:
+        """Nine calendar months is not a fixed number of days (#651)."""
+        triggers = _make_ips_config().triggers
+
+        # 9 months before 15 Mar 2027 is 15 Jun 2026: 273 days; before
+        # 15 Apr 2027 it is 15 Jul 2026: 274; before 28 Feb 2027 it is
+        # 28 May 2026: 276.
+        assert expiry_boundaries(triggers, _EXPIRY).roll_due_days == 273
+        assert (
+            expiry_boundaries(triggers, date(2027, 4, 15)).roll_due_days == 274
+        )
+        assert (
+            expiry_boundaries(triggers, date(2027, 2, 28)).roll_due_days == 276
+        )
+
+    def test_the_page_windows_are_stated_in_months(self) -> None:
+        """The book-wide windows have no day count to print."""
+        windows = expiry_windows(_make_ips_config().triggers)
+
+        assert (windows.urgent_days, windows.soon_days) == (7, 21)
+        assert windows.roll_months == pytest.approx(9.0)
+        assert windows.review_buffer == pytest.approx(1.5)
 
     def test_roll_review_buffer_moves_the_review_boundary(self) -> None:
         """Test the ROLL REVIEW boundary tracks roll_review_buffer."""
         boundaries = expiry_boundaries(
-            _make_ips_config(roll_review_buffer=2.0).triggers,
+            _make_ips_config(roll_review_buffer=2.0).triggers, _EXPIRY
         )
 
-        assert boundaries.roll_review_days == 2 * boundaries.roll_due_days
+        # 2 times the 273-day window.
+        assert boundaries.roll_review_days == 546
 
     def test_short_roll_window_clamps_instead_of_inverting(self) -> None:
         """Test a legal but tiny roll window keeps the ladder monotonic."""
@@ -177,6 +206,7 @@ class TestExpiryBoundaries:
                 roll_at_months_remaining=0.5,
                 roll_review_buffer=1.0,
             ).triggers,
+            _EXPIRY,
         )
 
         assert boundaries.urgent_days <= boundaries.soon_days
@@ -191,7 +221,7 @@ class TestClassifyExpiryBucket:
         """#365: days_to_expiry == 0 grades EXPIRED, matching is_expired's
         maturity.date() <= valuation_date.date() boundary.
         """
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert classify_expiry_bucket(0, boundaries) == (
             ExpiryBucketLabel.EXPIRED
@@ -199,7 +229,7 @@ class TestClassifyExpiryBucket:
 
     def test_negative_days_is_expired(self) -> None:
         """A maturity strictly in the past also grades EXPIRED."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert classify_expiry_bucket(-5, boundaries) == (
             ExpiryBucketLabel.EXPIRED
@@ -207,7 +237,7 @@ class TestClassifyExpiryBucket:
 
     def test_one_day_is_not_expired(self) -> None:
         """The boundary is exclusive above zero — one day out is URGENT."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert classify_expiry_bucket(1, boundaries) == (
             ExpiryBucketLabel.URGENT
@@ -215,19 +245,19 @@ class TestClassifyExpiryBucket:
 
     def test_below_urgent_is_urgent(self) -> None:
         """Test a leg inside the urgent window grades URGENT."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert classify_expiry_bucket(6, boundaries) == ExpiryBucketLabel.URGENT
 
     def test_exactly_urgent_days_is_soon_not_urgent(self) -> None:
         """Test URGENT uses `<`, matching hedge_triggers' urgent count."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert classify_expiry_bucket(7, boundaries) == ExpiryBucketLabel.SOON
 
     def test_exactly_soon_days_is_roll_due_not_soon(self) -> None:
         """Test SOON uses `<` on its upper edge."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert (
             classify_expiry_bucket(21, boundaries) == ExpiryBucketLabel.ROLL_DUE
@@ -235,7 +265,7 @@ class TestClassifyExpiryBucket:
 
     def test_exactly_roll_due_days_is_roll_due(self) -> None:
         """Test ROLL DUE uses `<=`, matching roll_status' time trigger."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert (
             classify_expiry_bucket(boundaries.roll_due_days, boundaries)
@@ -244,7 +274,7 @@ class TestClassifyExpiryBucket:
 
     def test_one_day_past_roll_due_is_roll_review(self) -> None:
         """Test the ROLL REVIEW band opens above the roll window."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert (
             classify_expiry_bucket(boundaries.roll_due_days + 1, boundaries)
@@ -254,7 +284,7 @@ class TestClassifyExpiryBucket:
     def test_roll_due_edge_holds_at_twelve_months(self) -> None:
         """Test the ROLL DUE edge at the top of the handbook's 9-12 band."""
         boundaries = expiry_boundaries(
-            _make_ips_config(roll_at_months_remaining=12.0).triggers,
+            _make_ips_config(roll_at_months_remaining=12.0).triggers, _EXPIRY
         )
 
         assert (
@@ -268,7 +298,7 @@ class TestClassifyExpiryBucket:
 
     def test_exactly_review_days_is_roll_review(self) -> None:
         """Test ROLL REVIEW uses `<=` on its upper edge."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert (
             classify_expiry_bucket(boundaries.roll_review_days, boundaries)
@@ -277,7 +307,7 @@ class TestClassifyExpiryBucket:
 
     def test_beyond_review_is_long_term(self) -> None:
         """Test the longest bucket opens above the review window."""
-        boundaries = expiry_boundaries(_make_ips_config().triggers)
+        boundaries = expiry_boundaries(_make_ips_config().triggers, _EXPIRY)
 
         assert (
             classify_expiry_bucket(boundaries.roll_review_days + 1, boundaries)
@@ -299,9 +329,15 @@ class TestAgreementWithRollStatus:
     def _compare(
         days: int,
         ips: IpsConfig,
+        expiry: date = _EXPIRY,
     ) -> tuple[ExpiryBucketLabel, RollVerdict]:
-        """Age and roll-status one leg pinned to exactly *days* of runway."""
+        """Age and roll-status one leg of *expiry* with *days* of runway."""
         position = _make_position(days_to_maturity=days + 1)
+        position.option.maturity_date = datetime(
+            expiry.year,
+            expiry.month,
+            expiry.day,
+        )
         portfolio = _portfolio_with(position)
         # Pin the runway exactly rather than trusting the default valuation
         # date, so the boundary edges under test are the ones evaluated.
@@ -320,7 +356,7 @@ class TestAgreementWithRollStatus:
         """Test a leg on the roll window is ROLL DUE here and ROLL there."""
         ips = _make_ips_config()
         bucket, verdict = self._compare(
-            expiry_boundaries(ips.triggers).roll_due_days,
+            expiry_boundaries(ips.triggers, _EXPIRY).roll_due_days,
             ips,
         )
 
@@ -331,7 +367,7 @@ class TestAgreementWithRollStatus:
         """Test a leg in the buffer band is ROLL REVIEW here, REVIEW there."""
         ips = _make_ips_config()
         bucket, verdict = self._compare(
-            expiry_boundaries(ips.triggers).roll_review_days,
+            expiry_boundaries(ips.triggers, _EXPIRY).roll_review_days,
             ips,
         )
 
@@ -342,7 +378,7 @@ class TestAgreementWithRollStatus:
         """Test a leg beyond the buffer is LONG-TERM here and HOLD there."""
         ips = _make_ips_config()
         bucket, verdict = self._compare(
-            expiry_boundaries(ips.triggers).roll_review_days + 1,
+            expiry_boundaries(ips.triggers, _EXPIRY).roll_review_days + 1,
             ips,
         )
 
@@ -353,18 +389,19 @@ class TestAgreementWithRollStatus:
 class TestTheRollEdgeIsTheTriggersOwn:
     """#579: a window that is not a whole number of days."""
 
-    #: 6.05 months is 181.5 days; at 182 the panel read ROLL DUE and the
-    #: roll table REVIEW.
+    #: 6.05 calendar months before 15 Mar 2027 is 181 days (15 Sep 2026)
+    #: and 0.05 of the 31-day month before that: 182.55 days. At 183 the
+    #: panel and the roll table must both read it past the window.
     MONTHS = 6.05
 
     @pytest.mark.parametrize(
         ("days", "bucket", "verdict"),
         [
-            (181, ExpiryBucketLabel.ROLL_DUE, RollVerdict.ROLL),
-            (182, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
-            # The review edge is 181.5 x 1.5 = 272.25 days.
-            (272, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
-            (273, ExpiryBucketLabel.LONG_TERM, RollVerdict.HOLD),
+            (182, ExpiryBucketLabel.ROLL_DUE, RollVerdict.ROLL),
+            (183, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
+            # The review edge is 182.55 x 1.5 = 273.825 days.
+            (273, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
+            (274, ExpiryBucketLabel.LONG_TERM, RollVerdict.HOLD),
         ],
     )
     def test_both_panels_turn_on_the_same_day(
@@ -382,10 +419,14 @@ class TestTheRollEdgeIsTheTriggersOwn:
     @pytest.mark.parametrize(
         ("months", "buffer", "days", "bucket", "verdict"),
         [
-            # 4.1 x 30 is 122.99999999999999 in floating point.
-            (4.1, 1.5, 123, ExpiryBucketLabel.ROLL_DUE, RollVerdict.ROLL),
-            # 180 x 1.15 is 206.99999999999997.
-            (6.0, 1.15, 207, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
+            # 4 months before 15 Apr 2027 is 15 Dec 2026 (121 days); 0.1 of
+            # the 30-day month before is 3 days, though 4.1 - 4 is
+            # 0.0999999999999996 in floating point.
+            (4.1, 1.5, 124, ExpiryBucketLabel.ROLL_DUE, RollVerdict.ROLL),
+            # 6 months before 15 Apr 2027 is 15 Oct 2026 (182 days) and
+            # 6 x 1.15 is 6.8999999999999995, but the edge is 1.15 times the
+            # 182-day window: 209.3, so day 209 is the last of the band.
+            (6.0, 1.15, 209, ExpiryBucketLabel.ROLL_REVIEW, RollVerdict.REVIEW),
         ],
     )
     def test_an_edge_that_is_a_whole_day_includes_that_day(
@@ -401,7 +442,11 @@ class TestTheRollEdgeIsTheTriggersOwn:
             roll_review_buffer=buffer,
         )
 
-        got = TestAgreementWithRollStatus._compare(days, ips)
+        got = TestAgreementWithRollStatus._compare(
+            days,
+            ips,
+            date(2027, 4, 15),
+        )
 
         assert got == (bucket, verdict)
 
@@ -418,15 +463,15 @@ class TestTheRollEdgeIsTheTriggersOwn:
             roll_at_months_remaining=months,
             roll_review_buffer=buffer,
         ).triggers
-        boundaries = expiry_boundaries(triggers)
+        boundaries = expiry_boundaries(triggers, _EXPIRY)
 
         for days in range(triggers.expiry_soon_days, 500):
             bucket = classify_expiry_bucket(days, boundaries)
             assert (bucket is ExpiryBucketLabel.ROLL_DUE) == (
-                days <= time_window_days(triggers)
+                days <= time_window_days(triggers, _EXPIRY)
             ), days
             assert (bucket is ExpiryBucketLabel.LONG_TERM) == (
-                days > review_edge_days(triggers)
+                days > review_edge_days(triggers, _EXPIRY)
                 and days > boundaries.roll_due_days
             ), days
 
@@ -441,7 +486,7 @@ class TestEvaluatePositionAging:
             _make_ips_config(),
         )
 
-        assert aging.boundaries.urgent_days == 7
+        assert aging.windows.urgent_days == 7
         assert len(aging.buckets) == len(BUCKET_ORDER)
         assert all(bucket.legs == 0 for bucket in aging.buckets)
         assert all(bucket.contracts == 0 for bucket in aging.buckets)

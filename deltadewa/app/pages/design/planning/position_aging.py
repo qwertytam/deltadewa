@@ -22,11 +22,14 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import MODEL_VALUE_NOTE, question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
+from deltadewa.constants import MEAN_DAYS_PER_MONTH
 from deltadewa.formatters.values import (
     format_date,
     format_day_range,
     format_days,
     format_money,
+    format_months,
+    format_multiple,
     format_number,
 )
 
@@ -36,9 +39,9 @@ if TYPE_CHECKING:
     from dash.development.base_component import Component
 
     from deltadewa.analysis.position_aging import (
-        ExpiryBoundaries,
         ExpiryBucketTotal,
         ExpiryCalendarEntry,
+        ExpiryWindows,
         PositionAging,
         SignedTotals,
     )
@@ -54,14 +57,7 @@ SECTION: Final[SectionSpec] = SectionSpec(
 
 
 def _day_range_text(low: int, high: int) -> str:
-    """Format an inclusive day range, naming a collapsed one as empty.
-
-    ``expiry_boundaries`` clamps its upper boundaries to keep the ladder
-    monotonic rather than raising, so a legal-but-degenerate IPS (a short
-    ``roll_at_months_remaining``, or a ``roll_review_buffer`` of 1.0) can
-    leave a bucket with no days in it at all. Printing the arithmetic range
-    would read as an inverted window; say the bucket is unreachable instead.
-    """
+    """Format an inclusive day range, naming a collapsed one as empty."""
     if low > high:
         return "none (IPS windows meet)"
     return format_day_range(low, high)
@@ -69,7 +65,7 @@ def _day_range_text(low: int, high: int) -> str:
 
 def _bucket_words(
     label: ExpiryBucketLabel,
-    boundaries: ExpiryBoundaries,
+    windows: ExpiryWindows,
 ) -> str:
     """Name a bucket in plain words (9c.5, B3).
 
@@ -78,10 +74,8 @@ def _bucket_words(
     """
     words = {
         ExpiryBucketLabel.EXPIRED: "expired",
-        ExpiryBucketLabel.URGENT: (
-            f"under {format_days(boundaries.urgent_days)}"
-        ),
-        ExpiryBucketLabel.SOON: f"under {format_days(boundaries.soon_days)}",
+        ExpiryBucketLabel.URGENT: (f"under {format_days(windows.urgent_days)}"),
+        ExpiryBucketLabel.SOON: f"under {format_days(windows.soon_days)}",
         ExpiryBucketLabel.ROLL_DUE: "inside the roll window",
         ExpiryBucketLabel.ROLL_REVIEW: "approaching the roll window",
         ExpiryBucketLabel.LONG_TERM: "beyond the roll window",
@@ -91,40 +85,44 @@ def _bucket_words(
 
 def _expiry_window_text(
     label: ExpiryBucketLabel,
-    boundaries: ExpiryBoundaries,
+    windows: ExpiryWindows,
 ) -> str:
-    """Spell out the day window *label* covers, from *boundaries*.
+    """Spell out what *label* covers, from *windows*.
 
     The bucket labels deliberately carry no numbers (see
-    :class:`~deltadewa.analysis.position_aging.ExpiryBucketLabel`) — this is
-    where the IPS-resolved boundaries become visible, so editing
-    ``ips.yaml`` moves both the grading and the printed window. The
-    inclusive/exclusive edges here mirror
-    :func:`~deltadewa.analysis.position_aging.classify_expiry_bucket`
-    exactly.
+    :class:`~deltadewa.analysis.position_aging.ExpiryBucketLabel`): this is
+    where the IPS-resolved windows become visible, so editing ``ips.yaml``
+    moves both the grading and the printed window. The roll window is
+    counted in calendar months before each leg's own expiry, so it is
+    stated in months here and graded in days per leg.
     """
-    windows = {
+    nominal_roll_days = windows.roll_months * MEAN_DAYS_PER_MONTH
+    roll_due = (
+        "none (IPS windows meet)"
+        if nominal_roll_days < windows.soon_days
+        else f"{format_days(windows.soon_days)} to "
+        f"{format_months(windows.roll_months)}"
+    )
+    review = (
+        "none (IPS windows meet)"
+        if windows.review_buffer <= 1.0
+        else f"{format_months(windows.roll_months)} to "
+        f"{format_multiple(windows.review_buffer)} that"
+    )
+    texts = {
         ExpiryBucketLabel.EXPIRED: f"{format_days(0)} or less",
-        ExpiryBucketLabel.URGENT: (
-            f"under {format_days(boundaries.urgent_days)}"
-        ),
+        ExpiryBucketLabel.URGENT: f"under {format_days(windows.urgent_days)}",
         ExpiryBucketLabel.SOON: _day_range_text(
-            boundaries.urgent_days,
-            boundaries.soon_days - 1,
+            windows.urgent_days,
+            windows.soon_days - 1,
         ),
-        ExpiryBucketLabel.ROLL_DUE: _day_range_text(
-            boundaries.soon_days,
-            boundaries.roll_due_days,
-        ),
-        ExpiryBucketLabel.ROLL_REVIEW: _day_range_text(
-            boundaries.roll_due_days + 1,
-            boundaries.roll_review_days,
-        ),
+        ExpiryBucketLabel.ROLL_DUE: roll_due,
+        ExpiryBucketLabel.ROLL_REVIEW: review,
         ExpiryBucketLabel.LONG_TERM: (
-            f"over {format_days(boundaries.roll_review_days)}"
+            f"over {format_multiple(windows.review_buffer)} the roll window"
         ),
     }
-    return windows[label]
+    return texts[label]
 
 
 def _nets_near_zero(value: float) -> bool:
@@ -187,15 +185,15 @@ def _aging_row_class(
 
 def _aging_bucket_row(
     total: ExpiryBucketTotal,
-    boundaries: ExpiryBoundaries,
+    windows: ExpiryWindows,
 ) -> html.Tr:
     """One bucket's window, leg count and the size rolling off in it."""
     totals = total.totals
     show_gross = totals.is_offsetting
     return html.Tr(
         [
-            html.Td(_bucket_words(total.label, boundaries)),
-            html.Td(_expiry_window_text(total.label, boundaries)),
+            html.Td(_bucket_words(total.label, windows)),
+            html.Td(_expiry_window_text(total.label, windows)),
             html.Td(format_number(total.legs)),
             html.Td(format_number(total.contracts, signed=True)),
             _net_and_gross_cell(
@@ -217,7 +215,7 @@ def _aging_bucket_row(
 
 def _aging_calendar_row(
     entry: ExpiryCalendarEntry,
-    boundaries: ExpiryBoundaries,
+    windows: ExpiryWindows,
 ) -> html.Tr:
     """One dated roll-off: every leg sharing this maturity."""
     totals = entry.totals
@@ -226,7 +224,7 @@ def _aging_calendar_row(
         [
             html.Td(format_date(entry.maturity_date)),
             html.Td(format_number(entry.days_to_expiry)),
-            html.Td(_bucket_words(entry.bucket, boundaries)),
+            html.Td(_bucket_words(entry.bucket, windows)),
             html.Td(format_number(entry.legs)),
             html.Td(format_number(entry.contracts, signed=True)),
             _net_and_gross_cell(
@@ -269,7 +267,7 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
             ),
             html.Tbody(
                 [
-                    _aging_bucket_row(total, aging.boundaries)
+                    _aging_bucket_row(total, aging.windows)
                     for total in aging.buckets
                 ],
             ),
@@ -293,7 +291,7 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
             ),
             html.Tbody(
                 [
-                    _aging_calendar_row(entry, aging.boundaries)
+                    _aging_calendar_row(entry, aging.windows)
                     for entry in aging.calendar
                 ],
             ),

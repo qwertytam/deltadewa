@@ -78,6 +78,7 @@ from deltadewa.analysis.roll_target import (
 )
 from deltadewa.analysis.runs import roll_key
 from deltadewa.analysis.strike_ladder import strike_for_delta
+from deltadewa.clock import months_between
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
     edge_places,
@@ -1406,7 +1407,11 @@ def _resolve_time(
         )
     if verdict is not RollVerdict.REVIEW:
         return None
-    months_to_maturity = record.days_to_maturity / const.CALENDAR_DAYS_PER_MONTH
+    expiry = record.position.option.maturity_date.date()
+    months_to_maturity = months_between(
+        expiry - timedelta(days=record.days_to_maturity),
+        expiry,
+    )
     if gamma_theta_delay(
         months_to_maturity=months_to_maturity,
         convexity=record.convexity,

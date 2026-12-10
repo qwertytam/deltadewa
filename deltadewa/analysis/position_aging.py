@@ -24,6 +24,7 @@ from deltadewa.analysis.roll_status import (
 from deltadewa.clock import days_between
 
 if TYPE_CHECKING:
+    from datetime import date
     from datetime import datetime as dt
 
     from deltadewa.ips_config import IpsConfig, IpsTriggers
@@ -73,8 +74,34 @@ BUCKET_ORDER: Final[tuple[ExpiryBucketLabel, ...]] = (
 
 
 @dataclass(frozen=True)
+class ExpiryWindows:
+    """The windows a page prints: what the buckets cover, before any expiry.
+
+    The roll window is counted in calendar months before each leg's own
+    expiry, so its length in days is not one number for the book
+    (:class:`ExpiryBoundaries` is per leg). The page states it in months.
+
+    Attributes:
+        urgent_days: ``triggers.expiry_urgent_days``.
+        soon_days: ``triggers.expiry_soon_days``.
+        roll_months: ``triggers.roll_at_months_remaining``.
+        review_buffer: ``triggers.roll_review_buffer``: the review band ends
+            at this multiple of the roll window, in days, as the roll table
+            reads it.
+
+    """
+
+    urgent_days: int
+    soon_days: int
+    roll_months: float
+    review_buffer: float
+
+
+@dataclass(frozen=True)
 class ExpiryBoundaries:
-    """The four IPS-derived day boundaries separating the five buckets.
+    """The four IPS-derived day boundaries separating a leg's five buckets.
+
+    Per leg: the roll window's length in days depends on the leg's expiry.
 
     Attributes:
         urgent_days: ``triggers.expiry_urgent_days``. Below this, a leg is
@@ -262,11 +289,11 @@ class ExpiryCalendarEntry:
 
 @dataclass(frozen=True)
 class PositionAging:
-    """The full aging read: boundaries, bucket totals, legs, calendar.
+    """The full aging read: windows, bucket totals, legs, calendar.
 
     Attributes:
-        boundaries: The resolved IPS boundaries, so a caller can print the
-            window each bucket covers without re-deriving it.
+        windows: The resolved IPS windows, so a caller can print what each
+            bucket covers without re-deriving it.
         buckets: One total per canonical bucket, in :data:`BUCKET_ORDER`,
             **zero-filled** when empty -- a real absence of legs in that
             bucket, not missing data (matches
@@ -276,14 +303,27 @@ class PositionAging:
 
     """
 
-    boundaries: ExpiryBoundaries
+    windows: ExpiryWindows
     buckets: tuple[ExpiryBucketTotal, ...]
     positions: tuple[AgedPosition, ...]
     calendar: tuple[ExpiryCalendarEntry, ...]
 
 
-def expiry_boundaries(triggers: IpsTriggers) -> ExpiryBoundaries:
-    """Derive the five buckets' boundaries from existing IPS trigger keys.
+def expiry_windows(triggers: IpsTriggers) -> ExpiryWindows:
+    """Return the windows a page prints, from the IPS alone."""
+    return ExpiryWindows(
+        urgent_days=triggers.expiry_urgent_days,
+        soon_days=triggers.expiry_soon_days,
+        roll_months=triggers.roll_at_months_remaining,
+        review_buffer=triggers.roll_review_buffer,
+    )
+
+
+def expiry_boundaries(triggers: IpsTriggers, expiry: date) -> ExpiryBoundaries:
+    """Derive one leg's bucket boundaries from existing IPS trigger keys.
+
+    The roll edges depend on the leg's *expiry*: the window is counted in
+    calendar months before it.
 
     All four boundaries come from keys ``IpsTriggers`` already owns --
     ``expiry_urgent_days``, ``expiry_soon_days``,
@@ -306,6 +346,7 @@ def expiry_boundaries(triggers: IpsTriggers) -> ExpiryBoundaries:
 
     Args:
         triggers: The IPS ``triggers:`` section.
+        expiry: The leg's expiry date.
 
     Returns:
         The four day boundaries, monotonically non-decreasing.
@@ -314,11 +355,11 @@ def expiry_boundaries(triggers: IpsTriggers) -> ExpiryBoundaries:
     urgent_days = triggers.expiry_urgent_days
     soon_days = triggers.expiry_soon_days
     roll_due_days = max(
-        math.floor(time_window_days(triggers)),
+        math.floor(time_window_days(triggers, expiry)),
         soon_days - 1,
     )
     roll_review_days = max(
-        math.floor(review_edge_days(triggers)),
+        math.floor(review_edge_days(triggers, expiry)),
         roll_due_days,
     )
     return ExpiryBoundaries(
@@ -438,12 +479,15 @@ def evaluate_position_aging(
         book returns real boundaries with zero-filled buckets and no legs.
 
     """
-    boundaries = expiry_boundaries(ips_config.triggers)
     as_of = portfolio.valuation_date
 
     aged: list[AgedPosition] = []
     for position in portfolio.positions:
         days_to_expiry = days_between(as_of, position.option.maturity_date)
+        boundaries = expiry_boundaries(
+            ips_config.triggers,
+            position.option.maturity_date.date(),
+        )
         aged.append(
             AgedPosition(
                 position=position,
@@ -455,7 +499,7 @@ def evaluate_position_aging(
     ordered = tuple(sorted(aged, key=lambda entry: entry.days_to_expiry))
 
     return PositionAging(
-        boundaries=boundaries,
+        windows=expiry_windows(ips_config.triggers),
         buckets=_bucket_totals(ordered),
         positions=ordered,
         calendar=_calendar(ordered),

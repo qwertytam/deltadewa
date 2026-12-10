@@ -324,6 +324,17 @@ def format_days(days: float) -> str:
     return f"{format_band_edge(days)} days"
 
 
+def format_months(months: float) -> str:
+    """Return a span in calendar months: ``6 months``, ``1 month``.
+
+    A whole number reads as a count; a policy edge that is not whole keeps
+    every decimal it has, and is plural.
+    """
+    if float(months).is_integer():
+        return format_count(months, "month")
+    return f"{format_band_edge(months)} months"
+
+
 def format_day_range(low: int, high: int | None) -> str:
     """Return a range of calendar days: ``31-60 days``, ``181+ days``.
 

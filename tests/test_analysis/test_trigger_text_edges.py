@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import math
 import re
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -22,9 +23,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from deltadewa import constants as const
 from deltadewa.analysis.hedge_triggers import (
     TriggerStatus,
+    _build_action_list,
+    _delta_reason,
+    _expiry_reason,
+    _gamma_reason,
     rally_reason,
 )
 from deltadewa.analysis.roll_planner import (
@@ -39,7 +43,9 @@ from deltadewa.analysis.roll_status import (
     roll_window_opens,
 )
 from deltadewa.app.pages.design.planning.roll_status import _dte_text
+from deltadewa.clock import days_in_months_before, months_before
 from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.formatters.values import format_days
 from deltadewa.ips_config import IpsConfig, load_ips_config
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.valuation import OptionValuation
@@ -88,8 +94,26 @@ def _status(
     return record
 
 
+def _window(days: int, months: float) -> float:
+    """The roll window of a leg that expires *days* from today, in days.
+
+    Counted on the calendar from that expiry, which is how the trigger
+    counts it, so it is not a fixed number of days for any one policy value.
+    """
+    return days_in_months_before(days_from_today(days).date(), months)
+
+
+def _first_day_past_the_window(months: float) -> int:
+    """The least runway, in days, at which the window has already closed."""
+    return next(days for days in range(60, 400) if days > _window(days, months))
+
+
 class TestAFractionalWindowIsPrintedAsComparedAndDated:
-    """4.55 months is a 136.5-day window; every surface says 136.5."""
+    """4.55 calendar months is a window of a whole month count plus a part.
+
+    The part is a share of a calendar month, so the window is not a whole
+    number of days; every surface says the number the trigger compares.
+    """
 
     _MONTHS = 4.55
 
@@ -100,52 +124,63 @@ class TestAFractionalWindowIsPrintedAsComparedAndDated:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        record = _status(monkeypatch, self._ips(), days=137)
+        days = _first_day_past_the_window(self._MONTHS)
+        record = _status(monkeypatch, self._ips(), days=days)
 
-        compared = self._MONTHS * const.CALENDAR_DAYS_PER_MONTH
+        window = _window(days, self._MONTHS)
         assert isinstance(record.roll_window_days, float)
-        assert record.roll_window_days == compared
-        assert compared == pytest.approx(136.5)
+        assert record.roll_window_days == window
+        assert not window.is_integer()
 
     def test_the_time_sentence_the_table_cell_and_the_date_agree(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        review = _status(monkeypatch, self._ips(), days=137)
+        days = _first_day_past_the_window(self._MONTHS)
+        review = _status(monkeypatch, self._ips(), days=days)
 
+        window = format_days(_window(days, self._MONTHS))
         assert review.time_trigger.verdict is RollVerdict.REVIEW
-        assert "opens at 136.5 days" in review.time_trigger.reason
-        assert _dte_text(review) == "137 days / 136.5 days"
+        assert f"opens at {window}" in review.time_trigger.reason
+        assert _dte_text(review) == f"{format_days(days)} / {window}"
 
     def test_the_date_is_the_first_day_the_trigger_reads_roll(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """ROLL at 136 days, REVIEW at 137: the date is 136 days out.
+        """ROLL one day before the edge, REVIEW at it: the date is the edge.
 
-        A day count is whole, so a 136.5-day window fires at 136 and not at
-        137. The date is the floor of the window, which is the trigger's own
-        edge. Neither a 137-day date (a day early) nor a rounded 136.5 would
-        be.
+        A day count is whole, so a fractional window fires on the day below
+        it and not on the day above. The date is the floor of the window,
+        which is the trigger's own edge. Neither a date a day early nor a
+        rounded window would be.
         """
         ips = self._ips()
-        at_edge = _status(monkeypatch, ips, days=136)
-        past_edge = _status(monkeypatch, ips, days=137)
-        maturity = days_from_today(137).date()
+        days = _first_day_past_the_window(self._MONTHS)
+        at_edge = _status(monkeypatch, ips, days=days - 1)
+        past_edge = _status(monkeypatch, ips, days=days)
+        maturity = days_from_today(days).date()
 
         assert at_edge.time_trigger.verdict is RollVerdict.ROLL
         assert past_edge.time_trigger.verdict is RollVerdict.REVIEW
-        assert (maturity - roll_window_opens(past_edge)).days == 136
+        opens = roll_window_opens(past_edge)
+        assert opens == months_before(maturity, self._MONTHS)
+        assert (maturity - opens).days == math.floor(
+            _window(days, self._MONTHS),
+        )
 
     def test_a_whole_window_still_prints_without_a_decimal(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """``:g`` keeps 180, not 180.0: the shipped values read as before."""
+        """``:g`` keeps 180, not 180.0: whole months are whole days."""
         record = _status(monkeypatch, _ips(), days=233)
 
-        assert _dte_text(record) == "233 days / 180 days"
-        assert "opens at 180 days" in record.time_trigger.reason
+        window = _window(233, _ips().triggers.roll_at_months_remaining)
+        assert window.is_integer()
+        text = format_days(window)
+        assert _dte_text(record) == f"233 days / {text}"
+        assert f"opens at {text}" in record.time_trigger.reason
 
 
 class TestTheRallyBandsPrintTheirEdges:
@@ -270,10 +305,10 @@ class TestTheDelayWindowIsPrintedAsComparedAndDated:
 class TestABufferLegKeepsItsDate:
     """A buffer-zone leg keeps its window-open date under the shipped IPS.
 
-    The window is 6.0 months, so 180 days, and the date does not move when
+    The window is 6.0 calendar months, and the date does not move when
     the window is carried as a float. Pinned as a calendar fact on an
-    invented book: a leg maturing 2027-04-21 opens its window 180 days
-    earlier.
+    invented book: a leg maturing 2027-04-21 opens its window six calendar
+    months earlier, on 2026-10-21 (182 days).
     """
 
     def test_the_date_under_the_shipped_ips(self) -> None:
@@ -305,11 +340,11 @@ class TestABufferLegKeepsItsDate:
         (record,) = evaluate_roll_status(book, ips)
 
         assert record.days_to_maturity == 233
-        assert record.roll_window_days == pytest.approx(180.0)
-        assert roll_window_opens(record) == date(2026, 10, 23)
+        assert record.roll_window_days == pytest.approx(182.0)
+        assert roll_window_opens(record) == date(2026, 10, 21)
         assert (
             leg_action_label(record, ips_triggers=ips.triggers)
-            == "ROLL BY 23 Oct 2026"
+            == "ROLL BY 21 Oct 2026"
         )
 
 
@@ -376,3 +411,101 @@ class TestNoSentenceRoundsAnEdgeAgain:
         source: str,
     ) -> None:
         assert _fixed_precision_edges(ast.parse(source)) == []
+
+
+class TestTheExactEdgesAreSettled:
+    """#616: "under N" is strict, and the outer line counts as past it.
+
+    One reading at exactly each edge, on both sides, so a ``<`` that drifts
+    back to ``<=`` fails here. The thresholds are the shipped ones (urgent 7
+    days, soon 21, delta warn 5 / action 10, gamma moderate 2 / high 5).
+    """
+
+    @pytest.mark.parametrize(
+        ("days", "status"),
+        [
+            (6, TriggerStatus.ACTION),
+            (7, TriggerStatus.MONITOR),
+            (20, TriggerStatus.MONITOR),
+            (21, TriggerStatus.OK),
+        ],
+    )
+    def test_expiry_edges_are_under_n(
+        self,
+        days: int,
+        status: TriggerStatus,
+    ) -> None:
+        assert _expiry_reason(days, hedge_thresholds()).status is status
+
+    @pytest.mark.parametrize(
+        ("deviation", "status"),
+        [
+            (4.9, TriggerStatus.OK),
+            (5.0, TriggerStatus.MONITOR),
+            (9.9, TriggerStatus.MONITOR),
+            (10.0, TriggerStatus.ACTION),
+            (-10.0, TriggerStatus.ACTION),
+        ],
+    )
+    def test_delta_edges_the_outer_line_is_past(
+        self,
+        deviation: float,
+        status: TriggerStatus,
+    ) -> None:
+        assert _delta_reason(deviation, hedge_thresholds()).status is status
+
+    @pytest.mark.parametrize(
+        ("drift", "status"),
+        [
+            (1.9, TriggerStatus.OK),
+            (2.0, TriggerStatus.MONITOR),
+            (4.9, TriggerStatus.MONITOR),
+            (5.0, TriggerStatus.ACTION),
+        ],
+    )
+    def test_gamma_edges_the_outer_line_is_past(
+        self,
+        drift: float,
+        status: TriggerStatus,
+    ) -> None:
+        assert _gamma_reason(drift, hedge_thresholds()).status is status
+
+    @staticmethod
+    def _labels(
+        *,
+        deviation: float | None = None,
+        days: int = 999,
+        drift: float | None = None,
+        near: int = 0,
+    ) -> list[str]:
+        actions = _build_action_list(
+            {"underlying_quantity": 1_000.0, "net_delta": 0.0},
+            deviation,
+            [object()] * near,
+            days,
+            drift,
+            hedge_thresholds(),
+        )
+        return [label for label, _ in actions]
+
+    def test_the_action_list_agrees_with_the_reasons_at_the_delta_edges(
+        self,
+    ) -> None:
+        # At the outer line the reason says ACTION, so the list asks for a
+        # rebalance; at the inner line it says MONITOR, so the list says so.
+        assert "🔴 URGENT" in self._labels(deviation=10.0)
+        assert "🟡 SOON" not in self._labels(deviation=10.0)
+        assert "🟡 SOON" in self._labels(deviation=5.0)
+        assert self._labels(deviation=4.9) == []
+
+    def test_the_action_list_agrees_with_the_reasons_at_the_expiry_edges(
+        self,
+    ) -> None:
+        assert self._labels(days=21) == []
+        assert self._labels(days=20) == ["🟡 SOON"]
+
+    def test_the_action_list_agrees_with_the_reasons_at_the_gamma_edge(
+        self,
+    ) -> None:
+        assert self._labels(drift=5.0) == ["🟢 MONITOR"]
+        assert self._labels(drift=4.9) == []

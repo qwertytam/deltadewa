@@ -1869,7 +1869,7 @@ command above is a documented diagnosis, not a guess:
 |`1`|Some series refreshed+verified live, some did not, with the chain and the rate among those that did (partial — routine for FRED's VIXCLS lag)|Data cache (the series that succeeded) + refresh manifest|Yes|
 |`2`|No series fetched live at all (a fetch failure)|No data cache writes this run — refresh manifest still written, recording an empty series list (not if the run stopped on an unexpected error)|No|
 |`3`|At least one series fetched live, but none of it reads back through the app's own read path (#377, a write-readability failure — distinct from exit 2: the network worked, the write didn't land somewhere this process's own read path can see)|Data cache write happened but couldn't be confirmed readable + refresh manifest|No|
-|`4`|No pricing feed (#541): `config/ips.yaml` did not load, or the chain or the rate was not fetched and read back|The series that succeeded (and chain history, if the chain was one) + refresh manifest|No|
+|`4`|No pricing feed (#541): `config/ips.yaml` did not load (nothing is fetched, #651), or the chain or the rate was not fetched and read back|When the policy loaded: the series that succeeded (and chain history, if the chain was one) + refresh manifest. When it did not: nothing|No|
 |`5`|The chain was fetched and read back, and lists **none** of the held, unexpired contracts (#542)|The series that succeeded + chain history + refresh manifest|No|
 
 See `deltadewa/marketdata/refresh.py`'s module docstring for the
@@ -1883,8 +1883,10 @@ still restarted and prices on the last good close. A run that stopped on an
 unexpected error says `refresh: run FAILED unexpectedly` instead. Neither line
 means the job never ran: read the compose error in the log.
 
-- **Exit `4`.** If the log says `did not load`, fix `config/ips.yaml` (the
-  error is on that line), then rebuild and check it (§5, "IPS policy file").
+- **Exit `4`.** If the log says `did not load`, nothing was fetched: the
+  freshness window, the skew window and the pricing feed are all policy, so
+  there is no stand-in. Fix `config/ips.yaml` (the error is on that line),
+  then rebuild and check it (§5, "IPS policy file").
   Otherwise look for `live fetch failed (…)`, `chain: FAILED` or
   `chain: NOT refreshed`, or the same for `rate`: a missing or rejected
   `MARKETDATA_TOKEN`, the vendor down, or FRED down. One bad night raises this

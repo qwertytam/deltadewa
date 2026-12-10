@@ -210,11 +210,11 @@ def roll_out_expiry(
     earliest = _out(selection.maintain_min_years)
     latest = _out(selection.maintain_max_years)
     wanted = _out(selection.entry_tenor_years)
-    flagged = review_edge_days(triggers)
     candidates = [
         expiry
         for expiry in listed
-        if earliest <= expiry <= latest and (expiry - as_of).days > flagged
+        if earliest <= expiry <= latest
+        and (expiry - as_of).days > review_edge_days(triggers, expiry)
     ]
     return min(
         candidates,

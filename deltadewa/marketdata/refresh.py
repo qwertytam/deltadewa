@@ -61,8 +61,10 @@ only fresh source of spot, the rate and each held option's IV, and the
 heartbeat is the check that says this job did its work. So the run fails, and
 does not ping, when ``ips.yaml`` did not load, when the chain or the rate was
 not fetched and read back, or when the chain lists none of the held,
-unexpired contracts. It still does everything else it can first. The exit
-code summarizes the run:
+unexpired contracts. A policy that did not load ends the run before any
+fetch (the TTL, the skew window and the feed are all policy); every other
+failure still does everything else it can first. The exit code summarizes
+the run:
 
     0   every series refreshed live and read back through the app's own path
     1   some series refreshed+verified live, some did not; the chain and the
@@ -125,7 +127,6 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.heartbeat import ping
 from deltadewa.ips_config import (
-    NO_POLICY_MARKET_ENVIRONMENT,
     load_ips_config,
 )
 from deltadewa.marketdata import (
@@ -153,7 +154,6 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-_DEFAULT_SYMBOL = "SPX"
 _DEFAULT_IPS_PATH = Path("config/ips.yaml")
 _DEFAULT_EXPORTS_DIR = Path("exports")
 _BOOK_FILENAME = "program_state.json"
@@ -470,7 +470,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "Underlying to warm the spot (and chain) cache for. Default: "
             "the policy file's program.instrument, so the job warms the "
             "key the app reads (#509); "
-            f"{_DEFAULT_SYMBOL} if the policy cannot be loaded."
+            "a policy that cannot be loaded ends the run before any fetch."
         ),
     )
     parser.add_argument(
@@ -604,16 +604,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         ips_config = load_ips_config(args.ips_path)
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # Not IpsConfigError alone: a blank number raises TypeError, and an
-        # escape here exits 1, which reads as a partial run (#541).
+        # escape here exits 1, which reads as a partial run (#541). No
+        # policy means no TTL, no lookback window and no pricing feed to
+        # fetch, so nothing is fetched and the heartbeat is not pinged.
         _logger.error(
-            "%s did not load, using the default TTL and fetching NO pricing "
-            "feed (the chain and the rate need its pricing_feed section): "
-            "%s: %s",
+            "%s did not load, so nothing is fetched: %s: %s",
             args.ips_path,
             type(exc).__name__,
             exc,
         )
-        ips_config = None
+        print(
+            f"refresh: {args.ips_path} did not load "
+            f"({type(exc).__name__}); nothing was fetched",
+            file=sys.stderr,
+        )
+        _finish(_EXIT_NO_PRICING_FEED)
+        return _EXIT_NO_PRICING_FEED
 
     cache_dir = (
         args.cache_dir if args.cache_dir is not None else default_cache_dir()
@@ -621,13 +627,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     symbol: str = (
         args.symbol
         if args.symbol is not None
-        else (
-            ips_config.program.instrument
-            if ips_config is not None
-            else _DEFAULT_SYMBOL
-        )
+        else ips_config.program.instrument
     )
-    feed = ips_config.pricing_feed if ips_config is not None else None
+    feed = ips_config.pricing_feed
     rate_series = feed.rate_series if feed is not None else None
 
     try:
@@ -646,11 +648,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             refetch_chain=args.refetch_chain,
         )
 
-        skew_lookback_days = (
-            ips_config.market_environment.skew_lookback_days
-            if ips_config is not None
-            else NO_POLICY_MARKET_ENVIRONMENT.skew_lookback_days
-        )
+        skew_lookback_days = ips_config.market_environment.skew_lookback_days
         live, total = refresh_all(
             provider,
             symbol,
