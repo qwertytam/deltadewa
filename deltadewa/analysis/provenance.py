@@ -44,6 +44,7 @@ from deltadewa.analysis.pricing_resolution import (
     old_quotes,
     sessions_behind,
 )
+from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
     format_count,
     format_date,
@@ -274,7 +275,7 @@ class ProvenanceLedger:  # pylint: disable=too-many-instance-attributes  # one f
             return None
         note = (
             "Market readings (VIX, term structure, SKEW) are "
-            f"{self.market_data_quality.value}"
+            f"{say(self.market_data_quality)}"
         )
         if self.oldest_series is not None:
             note += f" (oldest series: {self.oldest_series})"

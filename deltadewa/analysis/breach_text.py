@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.breach_escalation import ACCEPTED_WORD
 from deltadewa.analysis.compliance import HedgeDirection
 from deltadewa.formatters.values import format_date
 
@@ -109,7 +110,9 @@ def breach_line(reading: BreachReading) -> str:
     """
     extra = [reading.run] if reading.run else []
     if reading.accepted is not None:
-        extra.append(f"accepted {format_date(reading.accepted)}")
+        extra.append(
+            f"{ACCEPTED_WORD} {format_date(reading.accepted)}",
+        )
     tail = f" ({', '.join(extra)})" if extra else ""
     return f"{reading.metric} {breach_values(reading)}{tail}"
 

@@ -36,7 +36,7 @@ Compared against the snapshot from 29 Jul 2026.
 
 - **Worst leg's plan action:** HOLD → ROLL NOW (PUT 4,150, 28d to maturity — inside the 180d roll window)
 - **Expired legs:** 0 → 1 leg past maturity
-- **Carry budget:** within budget → over budget
+- **Carry budget:** PASS → FAIL
 - **IPS compliance (overall):** all pass → a metric failing
 - **IPS compliance: Annual carry cost:** pass → fail
 
@@ -161,3 +161,13 @@ Theta: the ongoing daily cost of holding this hedge in a normal market — like 
 Convexity: how much value the hedge itself gains if a crash happens — the reason it's held (§2 Protection, above).
 Days and sessions: a day is a calendar day; a session is a trading day, the unit a price's age is counted in.
 IPS: Investment Policy Statement — this program's own written rules behind every PASS/FAIL above (§6 IPS Compliance).
+CACHED: fetched earlier, still in its time
+EXPIRED: past maturity: record its settlement; or priced at intrinsic value until settled
+FAIL: outside policy; once accepted, listed quietly
+FAIR: protection fairly priced
+HOLD: no trigger has fired; one that cannot be measured does not fire
+MAINTAIN: market timing: keep what is held
+NORMAL: VIX mid-way up the band
+PASS: inside policy
+ROLL: a trigger is past its roll line
+ROLL NOW: replace the leg now

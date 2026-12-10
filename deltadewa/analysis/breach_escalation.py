@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.runs import breach_key
 from deltadewa.portfolio.decisions import BreachChoice, BreachDirection
@@ -44,7 +44,19 @@ if TYPE_CHECKING:
     from deltadewa.ips_config import IpsBreachEscalation
     from deltadewa.portfolio.decisions import BreachDecision, ReviewLog
 
-__all__ = ["BreachStanding", "BreachState", "Lapse", "breach_standings"]
+__all__ = [
+    "ACCEPTED_WORD",
+    "BreachStanding",
+    "BreachState",
+    "Lapse",
+    "breach_standings",
+]
+
+#: What a surface says of a breach the operator accepted. The registry
+#: (:mod:`deltadewa.analysis.vocabulary`) prints it for
+#: ``BreachState.ACCEPTED``; it is defined here because the registry imports
+#: the modules that word a breach, so they cannot import it back.
+ACCEPTED_WORD: Final = "accepted"
 
 
 class BreachState(StrEnum):

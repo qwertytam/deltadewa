@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.breach_escalation import BreachState
+from deltadewa.analysis.breach_escalation import ACCEPTED_WORD, BreachState
 from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
@@ -75,8 +75,8 @@ __all__ = [
 #: different: it means the program tried and could not.
 NO_WORD: Final = "—"
 
-#: What a grade says when there is nothing to grade it with or against.
-NOT_GRADED: Final = "not graded"
+#: What a reading says when ips.yaml sets no line to check it against.
+NO_LIMIT: Final = "no limit set"
 
 #: What a roll verdict carries when one of its triggers could not be read.
 PARTLY_UNMEASURED: Final = "not fully checked"
@@ -157,7 +157,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "amend the band or accept it",
         ),
         BreachState.ACCEPTED: Word(
-            "accepted",
+            ACCEPTED_WORD,
             _QUIET,
             "outside its band, and you recorded that you accept it until the "
             "next quarterly review",
@@ -408,10 +408,10 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         SpreadGrade.OK: Word("OK", None, "spread inside the IPS line"),
         SpreadGrade.WIDE: Word("Over limit", None, "spread over the IPS line"),
         SpreadGrade.UNGRADED: Word(
-            NOT_GRADED,
+            NO_LIMIT,
             None,
-            "no spread to check, or no liquidity line in ips.yaml to grade it "
-            "against",
+            "the spread is shown, and ips.yaml sets no liquidity line to "
+            "check it against",
         ),
     },
     OpenInterestGrade: {
@@ -422,10 +422,10 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
             "Thin", None, "open interest below the minimum"
         ),
         OpenInterestGrade.UNGRADED: Word(
-            NOT_GRADED,
+            NO_LIMIT,
             None,
-            "no open interest to check, or no liquidity line in ips.yaml to "
-            "grade it against",
+            "the open interest is shown, and ips.yaml sets no liquidity line "
+            "to check it against",
         ),
     },
     HistoryCondition: {
@@ -639,11 +639,15 @@ def words_in(
 
     A word counts when it appears in *text* as a whole word in the
     registry's own spelling, so a glossary built from it explains what a
-    reader met and no more. A bare lower-case detail word (``within``,
-    ``below``) is skipped: it is ordinary prose as often as it is a status.
+    reader met and no more. The longest words are matched first and blanked
+    out, so ``ROLL NOW`` does not also say ``ROLL``. A bare lower-case detail
+    word (``within``, ``below``) is skipped: it is ordinary prose as often as
+    it is a status.
     """
+    rows = sorted(word_key(), key=lambda row: len(row[0]), reverse=True)
+    remaining = text
     found = []
-    for row in word_key():
+    for row in rows:
         word, levels, _ = row
         pattern = _TERM_PATTERNS.get(word)
         if pattern is None:
@@ -651,9 +655,10 @@ def words_in(
             if plain and all(level is None for level in levels):
                 continue
             pattern = re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])")
-        if pattern.search(text):
+        if pattern.search(remaining):
             found.append(row)
-    return tuple(found)
+            remaining = pattern.sub(" ", remaining)
+    return tuple(sorted(found, key=lambda row: row[0].casefold()))
 
 
 def legend_lines() -> tuple[str, ...]:

@@ -15,6 +15,7 @@ from enum import StrEnum
 from html import escape
 from typing import TYPE_CHECKING, Any, Final
 
+from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.carry import (
     CARRY_BASIS,
     NO_NOTIONAL,
@@ -1099,17 +1100,17 @@ def _build_market_context(
     return MarketContextSection(
         vix=market_env.vix,
         regime_label=(
-            market_env.regime_label.value
+            say(market_env.regime_label)
             if market_env.regime_label is not None
             else None
         ),
         skew_percentile=market_env.skew_percentile,
         hedge_cost_verdict=(
-            market_env.hedge_cost_verdict.value
+            say(market_env.hedge_cost_verdict)
             if market_env.hedge_cost_verdict is not None
             else None
         ),
-        market_readings_quality=provenance_ledger.market_data_quality.value,
+        market_readings_quality=say(provenance_ledger.market_data_quality),
         alarm=provenance_ledger.alarm,
         old_quotes=provenance_ledger.old_quotes,
         freshness=provenance_ledger.freshness_sentence,
@@ -2012,19 +2013,23 @@ def _pass_fail_md(value: bool | None) -> str:
     """Markdown pass/fail indicator (✓ PASS / ✗ FAIL / —)."""
     if value is None:
         return "—"
-    return "✓ PASS" if value else "✗ FAIL"
+    if value:
+        return f"✓ {say(ComplianceStanding.PASS)}"
+    return f"✗ {say(ComplianceStanding.FAIL)}"
 
 
 def _accepted_words(metric: str, accepted: Mapping[str, date]) -> str:
     """Say beside a row that its breach is accepted, or nothing."""
     day = accepted.get(metric)
-    return "" if day is None else f" (accepted {format_date(day)})"
+    if day is None:
+        return ""
+    return f" ({say(BreachState.ACCEPTED)} {format_date(day)})"
 
 
 def _action_lead(metric: str, accepted: Mapping[str, date]) -> str:
     """Head a failing row's note: an accepted one recommends no action."""
     if metric in accepted:
-        return f"Accepted — {metric}"
+        return f"{say(BreachState.ACCEPTED).capitalize()} — {metric}"
     return f"Recommended action — {metric}"
 
 
@@ -2047,7 +2052,8 @@ def _standing_md(ic: IpsComplianceSection) -> str:
     standing = ic.standing
     if standing is ComplianceStanding.INCOMPLETE:
         missing = ", ".join(ic.unmeasured_metrics)
-        return f"— INCOMPLETE ({NOT_MEASURED}: {missing})"
+        word = say(ComplianceStanding.INCOMPLETE)
+        return f"— {word} ({NOT_MEASURED}: {missing})"
     return _pass_fail_md(standing is ComplianceStanding.PASS)
 
 
@@ -2056,7 +2062,8 @@ def _standing_html(ic: IpsComplianceSection) -> str:
     standing = ic.standing
     if standing is ComplianceStanding.INCOMPLETE:
         missing = escape(", ".join(ic.unmeasured_metrics))
-        return f"<span>&#8212; INCOMPLETE ({NOT_MEASURED}: {missing})</span>"
+        word = say(ComplianceStanding.INCOMPLETE)
+        return f"<span>&#8212; {word} ({NOT_MEASURED}: {missing})</span>"
     return _pass_fail_html(standing is ComplianceStanding.PASS)
 
 
@@ -2065,8 +2072,9 @@ def _pass_fail_html(value: bool | None) -> str:
     if value is None:
         return "<span>—</span>"
     if value:
-        return '<span class="pass">✓ PASS</span>'
-    return '<span class="fail">✗ FAIL</span>'
+        word = say(ComplianceStanding.PASS)
+        return f'<span class="pass">✓ {word}</span>'
+    return f'<span class="fail">✗ {say(ComplianceStanding.FAIL)}</span>'
 
 
 def _html_or_dash(value: str | None) -> str:

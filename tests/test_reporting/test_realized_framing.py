@@ -561,8 +561,8 @@ class TestTheGaugeBeforeAndAfterAYear:
     def test_a_few_weeks_are_not_read_against_an_annual_budget(self) -> None:
         _, notes = _section_notes(_two_marks())
 
-        (gauge,) = [n for n in notes if n.startswith("Not graded yet")]
-        assert gauge.startswith("Not graded yet: against the annual carry")
+        (gauge,) = [n for n in notes if n.startswith("Not checked yet")]
+        assert gauge.startswith("Not checked yet: against the annual carry")
         assert "7 days" in gauge
         assert "the budget's one grade" in gauge
 
@@ -594,7 +594,7 @@ class TestTheGaugeBeforeAndAfterAYear:
         _, notes = _section_notes(history)
 
         assert any(
-            "not graded, because the figure is not reconciled" in n
+            "not checked, because the figure is not reconciled" in n
             for n in notes
         )
 

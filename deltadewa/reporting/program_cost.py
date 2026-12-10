@@ -302,13 +302,13 @@ def _budget_sentence(
     head = f"Against the annual carry budget of {budget}: "
     if carry.days < BUDGET_PERIOD_DAYS:
         return (
-            f"Not graded yet: against the annual carry budget of {budget}, "
+            f"Not checked yet: against the annual carry budget of {budget}, "
             f"this record covers {format_days(carry.days)} and the budget is "
             f"for a year. {_ONE_GRADE}"
         )
     if not carry.reconcilable:
         return (
-            f"{head}not graded, because the figure is not reconciled. "
+            f"{head}not checked, because the figure is not reconciled. "
             f"{_ONE_GRADE}"
         )
     if cost.holding_changed:

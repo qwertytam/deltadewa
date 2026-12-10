@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Final, TypedDict
 
 from dash import ALL, Input, NoUpdate, Output, State, ctx, dcc, html, no_update
 
+from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     NOT_MEASURED,
     ConvexityGrade,
@@ -37,6 +38,7 @@ from deltadewa.analysis.convexity_band import (
 )
 from deltadewa.analysis.sizing import GROSS_SIZING_NOTE
 from deltadewa.analysis.strike_ladder import build_candidate_grid
+from deltadewa.analysis.vocabulary import say
 from deltadewa.analysis.vol_source import vol_basis_note
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import NoticeKind, panel_notice
@@ -320,20 +322,21 @@ def _budget_band_verdict(rung: GridCell) -> str:
 
     The column used to say "over" for any candidate that missed *either* test,
     so a rung inside its carry budget but under the convexity band read
-    "over". Now it says which: over budget, below the band, above the band.
+    "over". Now it says which: the carry budget failed, below the band, above
+    the band.
     The band side is the referee's grade (#434).
     """
     failures = []
     if not rung.within_budget:
-        failures.append("over budget")
+        failures.append(f"carry budget {say(ComplianceStanding.FAIL)}")
     grade = rung.achieved_convexity.grade
     if grade is ConvexityGrade.UNMEASURED:
         failures.append(f"band {NOT_MEASURED}")
     elif grade is ConvexityGrade.BELOW:
-        failures.append("below band")
+        failures.append(f"{say(ConvexityGrade.BELOW)} band")
     elif grade is ConvexityGrade.ABOVE:
-        failures.append("above band")
-    return ", ".join(failures) if failures else "within"
+        failures.append(f"{say(ConvexityGrade.ABOVE)} band")
+    return ", ".join(failures) if failures else say(ConvexityGrade.WITHIN)
 
 
 def _ladder_rung_row(rung: GridCell) -> html.Tr:

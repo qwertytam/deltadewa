@@ -17,6 +17,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.decision_matrix import DecisionVerdict
 from deltadewa.analysis.hedge_triggers import TriggerStatus
@@ -862,8 +863,8 @@ def diff_snapshots(
             "Carry budget",
             prior.within_budget,
             current.within_budget,
-            true_word="within budget",
-            false_word="over budget",
+            true_word=say(ComplianceStanding.PASS),
+            false_word=say(ComplianceStanding.FAIL),
         ),
         _bool_crossing(
             "IPS compliance (overall)",

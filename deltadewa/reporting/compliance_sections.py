@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_line, breach_reading
 from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
@@ -154,7 +155,7 @@ def compliance_sentence(
         found = (
             "nothing could be checked:"
             if len(unmeasured) == len(compliance.rows)
-            else "nothing is out of policy, but"
+            else f"nothing is {say(BreachState.BREACH)}, but"
         )
         return (
             (

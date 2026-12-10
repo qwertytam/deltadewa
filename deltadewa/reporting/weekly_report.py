@@ -100,6 +100,7 @@ from deltadewa.analysis import (
     evaluate_roll_status,
     verdict_reason,
 )
+from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.drawdown import grade_crash_loss
 from deltadewa.analysis.hedge_triggers import (
@@ -116,7 +117,11 @@ from deltadewa.analysis.pricing_resolution import (
     feed_alarm,
     stale_verdict_mark,
 )
-from deltadewa.analysis.queue_items import ActionQueue, convexity_waits_on
+from deltadewa.analysis.queue_items import (
+    ActionQueue,
+    Level,
+    convexity_waits_on,
+)
 from deltadewa.analysis.queue_sources import REFRESH_HOW, snapshot_roll_keys
 from deltadewa.analysis.roll_planner import (
     ROLL_IF_ADDING,
@@ -129,6 +134,8 @@ from deltadewa.analysis.runs import WEEK_DAYS, roll_key
 from deltadewa.analysis.vocabulary import (
     leg_word,
     legend_lines,
+    say,
+    words_in,
 )
 from deltadewa.clock import (
     describe_stamp,
@@ -272,7 +279,9 @@ _GLOSSARY: Final[tuple[tuple[str, str], ...]] = (
         "IPS",
         (
             "Investment Policy Statement — this program's own written "
-            "rules behind every PASS/FAIL above (§6 IPS Compliance)."
+            "rules behind every "
+            f"{say(ComplianceStanding.PASS)}/{say(ComplianceStanding.FAIL)} "
+            "above (§6 IPS Compliance)."
         ),
     ),
 )
@@ -726,6 +735,7 @@ def _footer_facts(
     *,
     glossary: bool = True,
     legend: bool = True,
+    printed: str = "",
 ) -> tuple[str, ...]:
     """Facts appended to the digest footer, one per line (#319, Batch 6).
 
@@ -740,6 +750,10 @@ def _footer_facts(
 
     With *legend*, the three levels the queue ranks by are explained, in the
     words the pages use (9c.5); a message with no queue passes ``False``.
+
+    With *glossary*, every status word the registry holds that *printed* (the
+    digest's own text) says is explained once, in the registry's gloss, so
+    the glossary cannot fall behind the words a digest prints.
     """
     monitor_url = _monitor_url()
     dashboard_fact = (
@@ -764,6 +778,9 @@ def _footer_facts(
         facts.extend(legend_lines())
     if glossary:
         facts.extend(f"{term}: {definition}" for term, definition in _GLOSSARY)
+        facts.extend(
+            f"{word}: {meaning}" for word, _levels, meaning in words_in(printed)
+        )
     return tuple(facts)
 
 
@@ -1126,15 +1143,9 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
     # single source, enriched by build_weekly_digest above).
     lines += ["---", ""]
 
-    footer = "\n".join(["---", *_footer_facts()])
-    return (
-        "\n".join(lines)
-        + "\n"
-        + render_markdown(digest.report)
-        + "\n\n"
-        + footer
-        + "\n"
-    )
+    body = "\n".join(lines) + "\n" + render_markdown(digest.report)
+    footer = "\n".join(["---", *_footer_facts(printed=body)])
+    return body + "\n\n" + footer + "\n"
 
 
 def _changes_html(title: str, changes: tuple[SnapshotChange, ...]) -> str:
@@ -1204,9 +1215,10 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
 {_roll_unpriced_html(digest.report.cost.unpriced_lots)}
 <hr>"""
 
+    body_html = f"{lede}\n\n{render_html_body(digest.report)}"
     footer_html = "\n".join(
         f'<p class="note">{_linkify_urls(escape(fact))}</p>'
-        for fact in _footer_facts()
+        for fact in _footer_facts(printed=body_html)
     )
 
     return f"""<!DOCTYPE html>
@@ -1220,9 +1232,7 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
 </head>
 <body>
 
-{lede}
-
-{render_html_body(digest.report)}
+{body_html}
 
 <footer>
 {footer_html}
@@ -1659,7 +1669,7 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
     if not isinstance(queue, ActionQueue):
         # The queue is what says what to do; without it the notice still
         # carries the one instruction an unpriced book always has.
-        facts.append(f"Do this: {REFRESH_HOW}")
+        facts.append(f"{say(Level.DO)}: {REFRESH_HOW}")
     facts.append(
         "No figure is shown, and no weekly snapshot is written, until "
         "something prices the book.",
