@@ -384,7 +384,7 @@ class TestRender:
         notes = composer._comparability_notes(book, ladder)
 
         excluded, basis = notes
-        assert "2 leg(s)" in excluded
+        assert "2 legs" in excluded
         assert "short, call or expired" in excluded
         assert "volatility basis" in basis
 
@@ -411,7 +411,7 @@ class TestRender:
             rungs_raw="20@1.5:35, 30@1.5:40, 40@1.5:25",
         )
 
-        assert "1 leg(s) of the current book" in _text(panel)
+        assert "1 leg of the current book is not" in _text(panel)
 
     def test_share_held_is_shown_beside_the_weight_asked(self) -> None:
         """Rounding up moves a rung off its weight; the table says so."""

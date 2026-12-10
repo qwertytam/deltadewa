@@ -33,6 +33,7 @@ from deltadewa.analysis.pricing_resolution import (
 )
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
+    PER_YEAR,
     format_date,
     format_index,
     format_number,
@@ -350,8 +351,8 @@ def _book_rows(
                 [
                     html.Td("Dividend yield"),
                     html.Td(
-                        format_pct(dividend.value * 100, of=None, places=2)
-                        + " a year",
+                        f"{format_pct(dividend.value * 100, of=None, places=2)}"
+                        f" {PER_YEAR}",
                     ),
                     html.Td(
                         "Your value",

@@ -775,9 +775,10 @@ def _comparability_notes(
     outside = max(legs_outside_ladder(portfolio), ladder.excluded_leg_count)
     if outside:
         notes.append(
-            f"{format_count(outside, 'leg')} of the current book are not "
-            "live long puts "
-            '(short, call or expired). "Current book" includes them; '
+            f"{format_count(outside, 'leg')} of the current book "
+            f"{'is' if outside == 1 else 'are'} not live long puts "
+            '(short, call or expired). "Current book" includes '
+            f"{'it' if outside == 1 else 'them'}; "
             '"This ladder" cannot.'
         )
     # 9b: a held leg is on the chain's basis where the feed prices it, and

@@ -65,6 +65,7 @@ from deltadewa.analysis.realized_carry import (
 from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.formatters.values import (
+    PER_YEAR,
     edge_places,
     format_band_edge,
     format_carry_cost,
@@ -1260,7 +1261,7 @@ def build_ips_compliance(
         carry_action = None
         earned = format_pct(cost.earned_pct_of_notional, of=None, places=2)
         carry_actual = (
-            f"earns {earned} a year, spends nothing"
+            f"earns {earned} {PER_YEAR}, spends nothing"
             if cost.earned_pct_of_notional > 0
             else display_carry(
                 cost.carry_pct_of_notional,
@@ -1279,7 +1280,7 @@ def build_ips_compliance(
             if cost.within_budget is None
             else (
                 "Carry is above the IPS budget of "
-                f"{budget} a year — trim position"
+                f"{budget} {PER_YEAR} — trim position"
                 " size, or roll to a less expensive structure, to"
                 " bring theta back within budget."
             )
@@ -1287,7 +1288,7 @@ def build_ips_compliance(
     rows: list[IpsComplianceRow] = [
         IpsComplianceRow(
             metric="Annual carry cost",
-            target=f"≤ {budget} a year",
+            target=f"≤ {budget} {PER_YEAR}",
             actual=carry_actual,
             passes=cost.within_budget,
             action=carry_action,
@@ -2244,8 +2245,8 @@ def _drag_text(rf: ReturnFramingSection) -> str:
         places=2,
     )
     if rf.carry_drag_annual_pct == 0:
-        return f"{drag} a year"
-    return f"\u2212{drag} a year"
+        return f"{drag} {PER_YEAR}"
+    return f"\u2212{drag} {PER_YEAR}"
 
 
 def _return_framing_markdown(report: ProgramReport) -> list[str]:

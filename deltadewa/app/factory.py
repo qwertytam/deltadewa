@@ -569,7 +569,7 @@ def create_app(
             market_data_payload["feed"] = _feed_payload(
                 market_data,
                 ips_config,
-                program_now(),
+                program_now(state.program_timezone),
             )
             if ledger is not None:
                 pricing_payload = _pricing_payload(
@@ -577,7 +577,7 @@ def create_app(
                     market_data,
                     ips_config,
                     ledger,
-                    now=program_now(),
+                    now=program_now(state.program_timezone),
                 )
                 # The one feed alarm, graded at this request (A3). Only
                 # reachable on this branch: a raise above leaves nothing to

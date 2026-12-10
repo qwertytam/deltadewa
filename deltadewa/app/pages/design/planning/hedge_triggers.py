@@ -35,7 +35,10 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.queue_block import build_queue, queue_pointer
 from deltadewa.app.section_nav import SectionSpec
-from deltadewa.formatters.values import format_pct
+from deltadewa.formatters.values import (
+    PER_YEAR,
+    format_pct,
+)
 
 from ..book import BOOK_VERSION_STORE
 
@@ -79,7 +82,7 @@ def _theta_text(triggers: HedgeTriggerSet) -> str:
             f"{triggers.theta_unmeasured}"
         )
     return (
-        f"{format_pct(pct, of='the book', places=2)} a year. It is checked "
+        f"{format_pct(pct, of='the book', places=2)} {PER_YEAR}. It is checked "
         "once, against the carry budget: the Annual carry cost row under "
         "Compliance."
     )

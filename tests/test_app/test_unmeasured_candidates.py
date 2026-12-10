@@ -172,7 +172,7 @@ class TestNothingIsPricedOffTheChain:
     ) -> None:
         text = _composer_text(_book(), f"20@{_INSIDE}:50, 30@{_PAST}:50")
 
-        assert "This ladder is not measured: 1 of its 2 rung(s)" in text
+        assert "This ladder is not measured: 1 of its 2 rungs" in text
         assert "Not sized: the ladder is unmeasured." in text
         for absent in ("Scorecard", "Crash gain by depth", "annual carry"):
             assert absent not in text
