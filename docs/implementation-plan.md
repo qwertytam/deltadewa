@@ -3053,7 +3053,8 @@ The eight questions, by state:
 **B10 is not met.** No step is stuck, and steps 3 and 7, which failed in every
 state last time, are now answered in all but one. But five steps are still
 guessed (bar: none), and every state has at least one contradiction between
-surfaces (bar: none). The bar was 32 of 32; it is 27. **9e.8 waits.**
+surfaces (bar: none). The bar was 32 of 32; it is 27. **9e.8 waits.** (Superseded: the operator released 5.0.0
+with B10 unmet; see the issues below.)
 
 What is still guessed, and why:
 
@@ -3500,7 +3501,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 
 ## Batch 9e — the decisions
 
-**Status: 9e.3, 9e.4, 9e.5 and 9e.6 built; the format pass (decision 11) built.** The target is #558: the quarterly operator design's
+**Status: 9e.1-9e.7 done; close-out PRs 1-5 merged (PR 5 is #659); 9e.8, release 5.0.0, is on `release/5.0.0` and is tagged from `main` after it merges. B10 is not met and the operator released with it unmet (#661-#678, open against #558).** The target is #558: the quarterly operator design's
 cold-read bar (B10). A reader with no context answers the eight questions
 without guessing. Steps: 9e.1 orient, 9e.2 this note, 9e.3–9e.6 the PRs, 9e.7
 the cold re-read on four states (feed healthy, feed down, override, after a
@@ -3594,8 +3595,8 @@ What the orient found, so it is not re-derived:
   here: it adds a surface decision 10 does not name, and is filed instead.
 - **9e.7** — the cold re-read, run on `main` at 9e.5: **B10 not met**; the
   fixes are in "Cold read (9e.7, 2026-12-09)", and what follows is decided in
-  "Batch 9e — B10 Close out Decisions". **9e.8** — release 5.0.0, not
-  started.
+  "Batch 9e — B10 Close out Decisions". **9e.8** — release 5.0.0, on
+  `release/5.0.0`; tagged from `main` after the release PR merges.
 
 The two questions left open under #558 are decided there: the harness
 supplies the dividend-yield figure, and the partner test is retired from B10.
@@ -3604,7 +3605,7 @@ supplies the dividend-yield figure, and the partner test is retired from B10.
 
 ## Batch 9e — B10 Close out Decisions
 
-**Status: decided; PRs 1-4 merged; the re-read (2026-12-10) did not meet B10; PR 5 builds its fixes (#644-#655, #616).** It covers everything left before 9e.8,
+**Status: decided; PRs 1-5 merged; the re-read after PR 5 (2026-12-10) did not meet B10; the operator released 5.0.0 with it unmet (see "Cold read (B10 close-out re-read, 2026-12-10)").** It covers everything left before 9e.8,
 done now:
 
 - the B10 fixes;
@@ -3803,7 +3804,7 @@ contradictions in every state.
 
 13. **The re-read, then the release.** The 9e.7 method runs on all four
     states, against the amended B10. If it is met, 9e.8 tags 5.0.0. If not,
-    the fixes are listed and the release waits.
+    the fixes are listed and the release waits (superseded for 5.0.0: the operator released with B10 unmet).
 
 ### Checks per PR
 
