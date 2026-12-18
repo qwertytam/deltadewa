@@ -8,12 +8,25 @@ not covered here.
 ## Setup
 
 ```bash
+pipx install "poetry>=2.0,<3"            # as CI does; no Poetry 1
+poetry config virtualenvs.in-project true  # optional: .venv/, for your editor
 poetry install
-poetry run pre-commit install   # once per clone
+poetry run playwright install chromium   # tests/test_app needs the browser
+poetry run pre-commit install            # once per clone
 ```
 
-Python `>=3.11,<4.0`, managed with Poetry. Run everything through
-`poetry run`.
+Python `>=3.11,<4.0`, managed with Poetry; CI and the Docker image test only
+3.11, so use `poetry env use 3.11` if you have several. Run everything
+through `poetry run`: `pyproject.toml` disables pylint's `import-error`, so a
+bare `pylint` outside the environment can score 10.00 with QuantLib
+unresolved.
+
+**Install `age`** (`brew install age`, or `sudo apt-get install age`; CI
+does). `tests/test_ops/test_backup_exports.py` skips its whole suite without
+it, so "every test green" can hide a skipped suite on a laptop. Read the
+skip count at the end of `poetry run pytest`: after installing `age` it
+should be zero for that file (`poetry run pytest -rs
+tests/test_ops/test_backup_exports.py` names the reason for any skip).
 
 ## Before opening a PR
 

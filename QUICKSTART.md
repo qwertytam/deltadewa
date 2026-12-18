@@ -3,11 +3,14 @@
 ## Installation
 
 ```bash
-# Install Poetry
-curl -sSL https://install.python-poetry.org | python3 -
+# Install Poetry 2 (Python 3.11; `poetry env use 3.11` picks it)
+pipx install "poetry>=2.0,<3"
 
 # Install dependencies (includes the dev tools; no extra flags needed)
 poetry install
+
+# The app tests drive a browser that `poetry install` does not fetch
+poetry run playwright install chromium
 
 # Copy the config templates and fill in your own policy
 cp config/ips.example.yaml config/ips.yaml
