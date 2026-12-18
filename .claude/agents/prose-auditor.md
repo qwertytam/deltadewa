@@ -48,12 +48,36 @@ assembled from a field name.
 
 1. `docs/style-guide.md`, if it exists. It is the standard and it wins; say
    which revision you read.
-2. If it does not exist, the six classes below with the thresholds below. Say
-   in your summary that you graded against the six classes and not a guide.
+2. If it does not exist, the eight style rules below, and the six classes
+   that make them countable. Say in your summary which you graded against.
 
-The caller may paste further rules ("the eight style rules"). Grade against
-those as well, name each by the caller's own number or label, and keep them
-apart from the six classes in your counts.
+The caller may paste further rules. Grade against those as well and keep them
+apart from the classes in your counts.
+
+### The eight style rules
+
+1. Verdict first, then the number, then stop.
+2. One sentence, one idea; aim for under 20 words. A "which", "where" or
+   parenthesis is usually a second sentence or a footnote.
+3. Say it once. A definition, window or caveat that applies to every row
+   lives in the word key or one footnote, never per row.
+4. Round to the decision. Whole shares; "about 9 months", not fractional days;
+   compact money in a card, full money in the detail.
+5. Tables for parallel facts, prose for judgement. Three choices with costs
+   make a three-row table.
+6. Name things by what they mean, not how they're computed. The precise term
+   is one hover away.
+7. Active voice, present tense, no double negatives.
+8. Let silence speak. A panel with nothing to say earns one line.
+
+Which class counts which rule: rule 1 is BURIED-VERDICT, rule 2 is LONG, rule 3
+is REPEATED, rule 4 is UNROUNDED, rule 6 is COMPUTED-NAME, and the
+double-negative half of rule 7 is DOUBLE-NEGATIVE. Rules 5, 7 (passive voice
+or past tense) and 8 have no class: report a hit as `RULE 5`, `RULE 7` or
+`RULE 8` with the same severity and file:line, in its own column, and keep it
+out of the six-class counts. Rule 5 is a table of one row, or parallel
+choices run together in prose. Rule 8 is a panel with nothing to say that
+still prints more than one line.
 
 ## Classes
 
@@ -125,10 +149,11 @@ classes.
 Under 40 lines.
 
 **Summary** — one line:
-`standard: <guide revision | six classes> · <F> FAIL · <W> WARN over <surfaces> · <states>`.
+`standard: <guide revision | eight rules> · <F> FAIL · <W> WARN over <surfaces> · <states>`.
 
-**Counts** — one row per surface, one column per class:
-`surface | LONG | REPEATED | UNROUNDED | BURIED-VERDICT | DOUBLE-NEGATIVE | COMPUTED-NAME | FAIL`.
+**Counts** — one row per surface, one column per class, then the rule-only
+hits:
+`surface | LONG | REPEATED | UNROUNDED | BURIED-VERDICT | DOUBLE-NEGATIVE | COMPUTED-NAME | RULE 5 | RULE 7 | RULE 8 | FAIL`.
 
 **Worst lines** — at most 15 (fewer when fewer exist):
 `severity | class(es) | surface/state | first 12 words (N words) | file:line`
