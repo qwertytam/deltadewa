@@ -135,13 +135,18 @@ and that first refresh, `sudo rm -r ~/deltadewa/exports/marketdata-cache`
 §10). The old copy is now unread, and still committed by the next backup
 until it is gone, so confirm with `ls ~/deltadewa/exports`.
 
-**exports/ ownership (#220):** the container runs as a fixed-UID non-root
-user, not root, and `docker-entrypoint.sh` chowns the bind-mounted
-`exports/` tree to that user on every container start — so a fresh
-`exports/` that Docker auto-creates as `root:root` on this first `up`
-self-heals immediately, no manual `chown` needed. This only works cleanly
-if that fixed UID/GID (default `1000`, matching the first non-root user
-`adduser deploy` creates on a fresh Ubuntu box) actually matches `deploy`:
+**exports/ ownership (#220, #237):** the container runs as a fixed-UID
+non-root user, not root. On every start `docker-entrypoint.sh` gives
+`exports/` that user's **group** with `g+w` and the sticky bit (`chgrp`,
+never `chown`), and chowns the existing children **except** `.git/` to that
+user. `exports/` itself, and `exports/.git`, stay owned by **root**: the root
+backup cron needs that (§10's Ownership note). So a healthy host shows
+`exports/` as `root`, group `deploy`, mode `1775`, **not** owned by `deploy`
+(§2 has the check). **Never `chown` `exports/` or `exports/.git` to fix a
+permission error:** that is #237, and the next backup push fails on git's
+dubious-ownership guard. The group route only works cleanly if the fixed
+UID/GID (default `1000`, matching the first non-root user `adduser deploy`
+creates on a fresh Ubuntu box) actually matches `deploy`:
 
 ```bash
 # (deploy) — confirm before the first docker compose build, or after if
@@ -190,10 +195,19 @@ above after any fresh `docker compose up`, since both catch a config
 problem before it becomes a 3am surprise:
 
 ```bash
-ls -la ~/deltadewa/exports
-# expected: owned by deploy (uid 1000, or whatever APP_UID/APP_GID §1 set),
-# not root — confirms docker-entrypoint.sh's chown ran and deploy can
-# scp/mv into it directly (§5) without a manual chown workaround
+stat -c '%U %G %a' ~/deltadewa/exports
+# expected: root deploy 1775
+#   owner root (never deploy: §10, #237), group = the group of
+#   APP_GID (§1; "deploy" by default), mode 1775 = group-writable + sticky.
+#   Group write is what lets deploy scp/mv into it directly (§5).
+# A different owner is the fault; do not chown it back to "fix" it: run
+# `docker compose restart app` and check again, since the entrypoint
+# re-applies the group and mode on every start.
+stat -c '%U %a' ~/deltadewa/exports/.git
+# expected, once the first backup has run (§9): root 755 (any mode is fine;
+# the owner must be root). "No such file" before that is normal.
+ls -ln ~/deltadewa/exports | head
+# the entries inside (not .git) show APP_UID, 1000 by default
 ```
 
 ## 3. Client setup — what the other users do once
@@ -267,7 +281,8 @@ docker compose restart app
 # Health check — read past "status": "ok"; check boot_wiring.ips_loaded.ok,
 # pricing.priced and history.findings too (§12, #309). /health returns 200
 # even when degraded, by design, so a bare 200 here doesn't confirm the
-# policy actually loaded.
+# policy actually loaded. If ips_loaded.ok is false, its detail is the parse
+# error: §12 says what each field means, §5 ("IPS policy file") the remedy.
 curl http://<tailscale-ip>:8050/health
 ```
 
@@ -1415,8 +1430,8 @@ the third dead-man's-switch check (§13; left unset, the backup still runs
 but sends no ping). Neither goes in `.env` or is hardcoded in the script
 (§10). Before the first run, `age` must be installed (§1) and
 `BACKUP_AGE_RECIPIENTS_FILE` (default
-`/etc/deltadewa/backup-age-recipients.txt`, §10) must exist with both
-recipients' public keys. The script fails rather than push unencrypted if
+`/etc/deltadewa/backup-age-recipients.txt`, §10, which has the command that
+creates it) must exist with both recipients' public keys. The script fails rather than push unencrypted if
 either is missing (#320). Since 9d.3 it also runs `history_cli check` in the
 `jobs` container before archiving, so root's cron needs `docker` on its PATH
 (cron's is short: set `PATH=` at the top of root's crontab), a built `jobs`
@@ -1726,7 +1741,19 @@ needed here.
   Add both **public** keys to this file, one per line, before the first
   encrypted backup can run — `ops/backup-exports.sh` fails loudly at
   start if the file is missing or empty rather than falling back to an
-  unencrypted push. Losing the recipients file itself is not a recovery
+  unencrypted push. Nothing else creates it, so on a new droplet run:
+
+  ```bash
+  # Replace the two words in capitals with the two PUBLIC keys (the age1...
+  # lines): the operator's, then the escrowed one. Left as they are, the
+  # check below prints 0.
+  sudo install -d -m 755 /etc/deltadewa
+  printf '%s\n%s\n' OPERATOR_PUBLIC_KEY ESCROW_PUBLIC_KEY \
+      | sudo tee /etc/deltadewa/backup-age-recipients.txt > /dev/null
+  # Check: must print 2. Any other number, and the cron fails every night.
+  sudo grep -c '^age1' /etc/deltadewa/backup-age-recipients.txt
+  ```
+ Losing the recipients file itself is not a recovery
   emergency: it only drives future encryptions, and can be rebuilt from
   either party's own public key (`age-keygen -y <private-key-file>`
   reprints it) at any time.
