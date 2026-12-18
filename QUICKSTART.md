@@ -132,9 +132,9 @@ poetry run python -m deltadewa.app
 The pages price the book on the pricing feed, read once when the app starts:
 the cached option chain and Treasury rate. With none cached (and no
 recorded chain history) they show only the **Market data** panel and say what
-to do. `poetry run python -m deltadewa.marketdata.refresh` fills the cache;
-the chain needs your own MarketData.app token in `MARKETDATA_TOKEN`, used
-from one machine only (`docs/RUNBOOK.md` §4.1).
+to do. The chain refresh (`deltadewa.marketdata.refresh`) runs on the
+deployed host only: the vendor allows one IP at a time, so never fetch the
+chain from a development machine (`docs/RUNBOOK.md` §4.1, §9).
 
 See `README.md`'s Dashboard Organization section for the full panel list.
 

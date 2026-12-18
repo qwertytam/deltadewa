@@ -1491,14 +1491,21 @@ Root's crontab then needs only the schedule line:
 
 ```bash
 sudo crontab -e
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
 ```
+
+The `PATH=` line is there for the history check, which runs `docker` (cron's
+own PATH is short). Check that it is in root's crontab, whichever option you
+use: `sudo crontab -l | grep '^PATH='` must print it, and a missing line shows
+up as "could not be checked" in the log (§13).
 
 **Option B — in root's crontab**, above the schedule line. No
 `backup.env` is needed:
 
 ```bash
 sudo crontab -e
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 BACKUP_REMOTE=<see private ops doc>
 BACKUP_HEARTBEAT_URL=<see private ops doc>
 30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
