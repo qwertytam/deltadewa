@@ -61,12 +61,13 @@ services:
     profiles: ["jobs"]
     environment:
       DELTADEWA_CACHE_DIR: /app/cache
-      # Fail loudly at `docker compose run` time — not silently, 3am,
-      # inside a job's Python traceback — if .env was never populated
-      # with these per .env.example. This is a one-time setup gate, not a
-      # per-command one: once .env carries a real key it stays populated,
-      # so `docker compose run jobs python -m deltadewa.marketdata.refresh`
-      # (which needs none of these) is never blocked by it in practice.
+      # Fail loudly — not silently, 3am, inside a job's Python traceback —
+      # if .env was never populated with these per .env.example. Compose
+      # checks them when it LOADS this file, so EVERY command stops at a
+      # missing one (build, up and `run app` too, despite the profile; checked
+      # on Compose 5.8: RUNBOOK §1's `docker compose config -q`). This is a
+      # one-time setup gate, not a per-command one: once .env carries a
+      # real key it stays populated, so nothing is blocked in practice.
       SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env — see .env.example}
       SMTP_PORT: ${SMTP_PORT:?Set SMTP_PORT in .env — see .env.example}
       SMTP_USERNAME: ${SMTP_USERNAME:?Set SMTP_USERNAME in .env — see .env.example}

@@ -80,7 +80,17 @@ cd deltadewa
 # BIND_ADDR: docker compose reads this from .env (gitignored, not committed).
 # MUST be the Tailscale IP just printed above — never 0.0.0.0. See the
 # exposure check (§2) for why this is the actual security boundary.
-echo "BIND_ADDR=<tailscale-ip-from-above>" > .env
+cp .env.example .env
+# edit .env now: BIND_ADDR=<tailscale-ip-from-above>, and the six email
+# values the template lists (SMTP_HOST, SMTP_PORT, SMTP_USERNAME,
+# SMTP_PASSWORD, REPORT_EMAIL_TO, REPORT_EMAIL_FROM; see §10 and the private
+# ops doc). Compose requires those six when it LOADS compose.yaml, so EVERY
+# command stops without them (the build below, `up`, and `run app`, even
+# though `jobs` is profile-gated): "required variable SMTP_HOST is missing a
+# value". The tokens and heartbeat URLs can wait for §10 and §9.
+grep '^BIND_ADDR=' .env     # must print the Tailscale IP, never 0.0.0.0
+docker compose config -q    # prints nothing and exits 0 only when .env is
+                            # complete; exits 1, naming each missing variable, if not
 
 # config/ips.yaml holds this program's real policy and is gitignored (#245)
 # — the clone above does not include it. Copy the template and fill in your
@@ -986,8 +996,11 @@ above, not after the first missed digest surfaces it.
 **`.env` is not restored by any of the above.** It is deliberately never
 part of the offsite backup — see §10's "Why `.env` stays out of the
 backup." Recreate it from the private ops doc's own copy (kept current
-there per §14's quarterly review) before the jobs service can send email
-or the backup cron can run on this new droplet.
+there per §14's quarterly review) **before step 3's build**, not after it:
+Compose stops at a missing email value on every command, `build` included
+(§1). `docker compose config -q` is the check: it prints nothing and exits
+0 only when `.env` is complete. The jobs service also needs it to send
+email, and the backup cron to run, on this new droplet.
 
 **A backup taken under an earlier major version** loads on the commit it was
 captured under (step 2b). Upgrading it afterwards is a normal deploy, one
@@ -1802,7 +1815,17 @@ docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_repo
 # works with /etc/deltadewa/backup.env (§9, Option A). A manual run does not
 # see variables set in root's crontab, so with Option B pass them inline:
 #   sudo BACKUP_REMOTE='...' BACKUP_HEARTBEAT_URL='...' <same script path>
-sudo /home/deploy/deltadewa/ops/backup-exports.sh
+sudo /home/deploy/deltadewa/ops/backup-exports.sh > /tmp/backup-run.txt 2>&1
+echo "exit $?"; cat /tmp/backup-run.txt
+# A run that did nothing exits 0 too, so read the result, not just the exit
+# code. It worked only if the exit is 0, the output ends "pushed <sha>" or
+# "nothing to commit, exports/ unchanged", and this prints "ping sent":
+if grep -qE 'not configured|ping failed' /tmp/backup-run.txt; then
+    echo "NO PING: BACKUP_HEARTBEAT_URL was not set for this run (§9)"
+else
+    echo "ping sent"
+fi
+rm -f /tmp/backup-run.txt
 
 # Position history (#313): start it (once), take a mark by hand (e.g. a
 # quarter-end boundary; at most one per date), or list what's recorded.
@@ -1940,9 +1963,14 @@ ls -la ~/deltadewa/exports/reports/weekly/ | tail -5
 # Market-data cache freshness (mtimes should track the refresh schedule)
 ls -la ~/deltadewa/cache/
 
-# Last backup commit actually pushed
-# (exports/ is a root-owned git repo, so ask as root.)
+# Last backup commit actually pushed. `git log -1` alone reads the LOCAL
+# HEAD, and the script commits before it pushes, so a failed push still
+# shows a fresh commit. Ask the remote too (exports/ is a root-owned git
+# repo, so ask as root, which also holds the SSH key):
 sudo git -C ~/deltadewa/exports log -1 --format='%H %ci'
+local_head=$(sudo git -C ~/deltadewa/exports rev-parse HEAD)
+remote_head=$(sudo git -C ~/deltadewa/exports ls-remote --exit-code origin main | cut -f1)
+if [ "$local_head" = "$remote_head" ]; then echo "landed"; else echo "NOT LANDED: remote has ${remote_head:-nothing (unreachable?)}"; fi
 
 # The app's own view of data freshness AND boot-wiring health (#309)
 curl http://<tailscale-ip>:8050/health
@@ -2169,8 +2197,9 @@ also runs nightly, at 03:30).
   there means `exports/` or `.git/` ended up owned by something other
   than root; see §10's Ownership note and #237 before assuming it's a
   network/credential problem. Otherwise re-run §11's backup command by
-  hand (`sudo ...backup-exports.sh`, no `>>` redirect, so errors print
-  directly). **A no-op run only pings after confirming the remote (#252):**
+  hand (§11's block, which prints the output and checks that the ping was
+  sent; then §12's `landed` check, which also fails when a push did not
+  land). **A no-op run only pings after confirming the remote (#252):**
   on the "nothing to commit" path the script now runs `git ls-remote`
   against `origin main` and compares it to local `HEAD` before pinging —
   a genuinely unreachable remote or a SHA mismatch (an earlier push that
