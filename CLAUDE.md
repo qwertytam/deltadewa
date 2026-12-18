@@ -931,9 +931,11 @@ don't fix):
   of when. Nearest sibling is `vocabulary-auditor`: that grades the words; this
   grades the units and the dates under them.
 - **prose-auditor** — renders `tests/cold_read.py`'s four invented-book states
-  and grades the sentences a reader meets on `/monitor`, `/design` and the digest:
-  LONG (over 20 words; FAIL over 30) / REPEATED / UNROUNDED / BURIED-VERDICT /
-  DOUBLE-NEGATIVE / COMPUTED-NAME, each with the `file:line` that wrote it, as
+  and grades the sentences a reader meets on `/monitor`, `/design` and the digest
+  against the eight style rules (or `docs/style-guide.md`, once it exists). Six
+  rules are countable as classes: LONG (over 20 words; FAIL over 30) / REPEATED /
+  UNROUNDED / BURIED-VERDICT / DOUBLE-NEGATIVE / COMPUTED-NAME; rules 5, 7 and 8
+  get their own columns. Each hit carries the `file:line` that wrote it, as
   counts per surface and the worst lines. Use it before and after any wording or
   layout change and on every surface a PR touches. Nearest sibling is
   `format-auditor`: that grades whether a figure or date reaches the reader
