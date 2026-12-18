@@ -168,7 +168,8 @@ conformant book; the regime figure is a real percentile or honestly named.
 - **Crash vol-shock single-source** — tie `crash_vol_shock` to
   `crash_scenario_pct` so the two cannot diverge: when a crash scenario is
   supplied, the vol shock must be sourced from the IPS too. Remove the independent
-  `= 0.0` fallback in `health.calculate_health_metrics` and `crash_payoff`
+  `= 0.0` fallback in `health.calculate_health_metrics` (retired in #435; see
+  `part-x-coverage.md`) and `crash_payoff`
   (`compute_crash_convexity`) so a supplied scenario can never be repriced
   spot-only by omission. M1.2 made the `calculate_crash_convexity_pct` primitive
   require `crash_vol_shock`; this closes the same gap at the metric-assembly
@@ -211,7 +212,7 @@ and a missing IPS disables the crash gauges rather than repricing spot-only.
   IPS-anchored row: it reprices the **entire curve and every scenario row**
   spot-only, understating all 51 grid points while still looking plausible. It is
   documented in a comment rather than surfaced, and the M1.4 tie closed this at
-  `health.calculate_health_metrics` but not here.
+  `health.calculate_health_metrics` (retired in #435) but not here.
   **Resolution — separate the pricing input from the policy target.** Make
   `crash_vol_shock` an **explicit required parameter** of
   `compute_crash_convexity` (and of the `scenario_rows` wrapper at ~L447), so
@@ -3501,7 +3502,7 @@ def cost_lines(cost: ProgramCost, *, budget_pct: float | None) -> CostLines: ...
 
 ## Batch 9e — the decisions
 
-**Status: 9e.1-9e.7 done; close-out PRs 1-5 merged (PR 5 is #659); 9e.8, release 5.0.0, is on `release/5.0.0` and is tagged from `main` after it merges. B10 is not met and the operator released with it unmet (#661-#678, open against #558).** The target is #558: the quarterly operator design's
+**Status: done — released as 5.0.0 (tag `v5.0.0`, release PR #679, 2026-12-10).** The PRs: 9e.3 #626, 9e.4 #627, 9e.5 #632, close-out PR 1 #639, PR 2 (9e.6) #641, PR 3 #642, PR 4 #643, PR 5 #659, and the release #679. B10 itself was not met when it shipped, and the operator released with it unmet: #661-#678 stay open against #558. The target is #558: the quarterly operator design's
 cold-read bar (B10). A reader with no context answers the eight questions
 without guessing. Steps: 9e.1 orient, 9e.2 this note, 9e.3–9e.6 the PRs, 9e.7
 the cold re-read on four states (feed healthy, feed down, override, after a
@@ -3595,8 +3596,7 @@ What the orient found, so it is not re-derived:
   here: it adds a surface decision 10 does not name, and is filed instead.
 - **9e.7** — the cold re-read, run on `main` at 9e.5: **B10 not met**; the
   fixes are in "Cold read (9e.7, 2026-12-09)", and what follows is decided in
-  "Batch 9e — B10 Close out Decisions". **9e.8** — release 5.0.0, on
-  `release/5.0.0`; tagged from `main` after the release PR merges.
+  "Batch 9e — B10 Close out Decisions". **9e.8** — release 5.0.0, done: #679, tagged `v5.0.0`.
 
 The two questions left open under #558 are decided there: the harness
 supplies the dividend-yield figure, and the partner test is retired from B10.
@@ -3605,7 +3605,7 @@ supplies the dividend-yield figure, and the partner test is retired from B10.
 
 ## Batch 9e — B10 Close out Decisions
 
-**Status: decided; PRs 1-5 merged; the re-read after PR 5 (2026-12-10) did not meet B10; the operator released 5.0.0 with it unmet (see "Cold read (B10 close-out re-read, 2026-12-10)").** It covers everything left before 9e.8,
+**Status: done — decided, PRs 1-5 merged (#639, #641, #642, #643, #659), and released as 5.0.0 (#679). The re-read after PR 5 (2026-12-10) did not meet B10, and the operator released 5.0.0 with it unmet (see "Cold read (B10 close-out re-read, 2026-12-10)").** It covers everything left before 9e.8,
 done now:
 
 - the B10 fixes;
@@ -3974,3 +3974,21 @@ from the 2026-08-06 Part X re-audit and subsequent field-testing.
 | #316    | #390                                             |
 | #330    | #390                                             |
 | #358    | decided in #390's body, built in Batch 7e.2      |
+
+### Batch 9a findings
+
+Review #4's findings, each with the PR that closed it (#480). The convexity
+band has one grader since PR A, `analysis/convexity_band.grade_convexity`.
+
+| Finding | PR                                                         |
+| ------- | ---------------------------------------------------------- |
+| #434    | #466 (PR A) — the referee itself                            |
+| #431    | #466                                                        |
+| #433    | #466                                                        |
+| #436    | #466 — decided GROSS, see Batch 8d                          |
+| #442    | #466 — `ips_anchor_dials`; no visible change                |
+| #435    | #466 — `calculate_health_metrics` retired                   |
+| #432    | #468 (PR B)                                                 |
+| #461    | #468                                                        |
+| #462    | #468                                                        |
+| #463    | #468                                                        |

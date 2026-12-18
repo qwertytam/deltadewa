@@ -56,6 +56,9 @@ The package is layered. Put logic in the lower layers; keep the UI dumb.
   `ExerciseStyle.EUROPEAN` (analytic Black–Scholes). Enum is in `constants.py`.
 - `analysis/` — metrics and decision logic: `health.py`, `hedge_triggers.py`,
   `carry.py`, `volatility.py`. **New metric/decision code goes here, UI-free.**
+  `convexity_band.grade_convexity` is the **one** place crash convexity is
+  graded against the IPS band (9a): every surface reads its result, and
+  `TestOneComparisonSite` fails an inline comparison.
 - `app/` — the Dash app (Phase 2 rebuild). `factory.py` builds the two-page
   (`/monitor`, `/design`) app over the shared `state.ProgramState`; `chrome.py`
   is the freshness header shared by both pages; `pages/` holds page layouts.

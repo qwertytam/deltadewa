@@ -1339,6 +1339,12 @@ verdict changes below were never released on their own, and ship here.
 
 ### Changed
 
+- **#442 — the efficiency sentence at load equals the composer's "Current
+  book" figure by construction.** `/monitor`'s opening dials and the
+  compliance scorecard now read one helper, `ips_anchor_dials`
+  (`analysis/monitor_scenario.py`), instead of three fields read twice.
+  Nothing an operator sees changed.
+
 - **#463 — the time trigger's reason states the rule.** "NNNd to maturity,
   180d roll window" read as though a leg in the buffer were already past the
   window; it was graded REVIEW for being in the buffer. The reason now says

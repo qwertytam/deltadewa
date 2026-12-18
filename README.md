@@ -27,7 +27,7 @@ job does, and when it fails the app prices on the last good close and says so.
 
 ## Features
 
-- **Crash convexity & payoff ratio** — hedge P&L at the IPS crash scenario
+- **Crash convexity & payoff-vs-premium multiple** — hedge P&L at the IPS crash scenario
   (`convexity.crash_scenario_pct`); realised payoff vs. cumulative carry paid
 - **Net carry** — annualized theta as % of notional; tracked against the IPS carry budget
 - **Market-environment tiers** — VIX term structure (contango / flat / backwardation),
