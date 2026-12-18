@@ -125,9 +125,10 @@ poetry run pre-commit install            # once per clone
 cp config/ips.example.yaml config/ips.yaml
 ```
 
-   The template's numbers are examples: each line that carries one ends in a
-   `# EXAMPLE VALUE` comment. Set the value to your program's own, then delete
-   the comment. The app runs on the template but says so, in every page's
+   A line that ends in a `# EXAMPLE VALUE` comment is a policy choice that is
+   yours to make: set the value to your program's own, then delete the
+   comment. (The unmarked required keys are reasoned starting points, which
+   the template's header explains.) The app runs on the template but says so, in every page's
    header and in `/health`, until the last marker is gone.
 
 <!-- markdownlint-disable-next-line -->

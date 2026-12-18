@@ -99,14 +99,17 @@ docker compose config -q    # prints nothing and exits 0 only when .env is
 # build. (#279 retired the companion config/dashboard.yaml; the IPS is now
 # the only config the app loads.)
 cp config/ips.example.yaml config/ips.yaml
-# edit config/ips.yaml now. The template's numbers are examples: each line
-# that carries one ends in a "# EXAMPLE VALUE" comment. Set the value to your
-# program's own, then delete that comment. The app does not refuse the
+# edit config/ips.yaml now. A line that ends in a "# EXAMPLE VALUE" comment is
+# a policy choice that is yours to make. Set the value to your program's own,
+# then delete that comment. (The required keys the template leaves unmarked,
+# such as the review, history and sizing sections, are reasoned starting
+# points: the template's header says which, and the app does not count them.
+# Read them once too.) The app does not refuse the
 # template, it says so: every page's header and /health's
 # boot_wiring.ips_loaded read "still carries EXAMPLE VALUE placeholders" while
 # a marker remains (status stays "ok": it is said, not alarmed), and
 # `ips_config --check` (§4) prints the same sentence.
-# Check: prints nothing once every marker is gone.
+# Check: prints the lines still marked, and nothing once every marker is gone.
 grep -nE '^[[:space:]]*[^#[:space:]][^#]*#.*EXAMPLE VALUE' config/ips.yaml
 
 # Build BOTH images explicitly, then start. `docker compose up -d --build`
@@ -206,8 +209,10 @@ stat -c '%U %G %a' ~/deltadewa/exports
 stat -c '%U %a' ~/deltadewa/exports/.git
 # expected, once the first backup has run (§9): root 755 (any mode is fine;
 # the owner must be root). "No such file" before that is normal.
-ls -ln ~/deltadewa/exports | head
-# the entries inside (not .git) show APP_UID, 1000 by default
+ls -ln ~/deltadewa/exports/program_state.json
+# the app's own files show APP_UID, 1000 by default (once the app has saved).
+# exports.tar.age is root's own file, written by the backup: it stays root's
+# until the next container start, which is normal.
 ```
 
 ## 3. Client setup — what the other users do once
@@ -283,6 +288,9 @@ docker compose restart app
 # even when degraded, by design, so a bare 200 here doesn't confirm the
 # policy actually loaded. If ips_loaded.ok is false, its detail is the parse
 # error: §12 says what each field means, §5 ("IPS policy file") the remedy.
+# ok true is not enough either: read its detail, which should be just
+# "ips.yaml loaded". "still carries EXAMPLE VALUE placeholders" means a
+# marker is left in the file (§1).
 curl http://<tailscale-ip>:8050/health
 ```
 
@@ -909,6 +917,11 @@ being gone rather than the droplet — a different scenario, with no
 #    part of this — leave it; step 2b below overwrites it with the real
 #    policy. Skipping it isn't a shortcut: later steps (docker compose
 #    run, the app itself) expect config/ips.yaml to exist.
+#    Section 1 does NOT cover the host-side backup and cron setup: after
+#    step 3, redo §9's crontabs and /etc/deltadewa/backup.env, §10's age
+#    recipients file and the root SSH deploy key with its ~/.ssh alias (step
+#    2a's clone needs that key first). None of it is in the backup, and no
+#    alarm fires until §13's grace window passes.
 
 # 2a. Restore exports/ from the offsite backup remote (see §8) — clone
 #    it directly into the repo's exports/ directory (the bind-mount
@@ -1876,14 +1889,19 @@ docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_repo
 # see variables set in root's crontab, so with Option B pass them inline:
 #   sudo BACKUP_REMOTE='...' BACKUP_HEARTBEAT_URL='...' <same script path>
 sudo /home/deploy/deltadewa/ops/backup-exports.sh > /tmp/backup-run.txt 2>&1
-echo "exit $?"; cat /tmp/backup-run.txt
-# A run that did nothing exits 0 too, so read the result, not just the exit
-# code. It worked only if the exit is 0, the output ends "pushed <sha>" or
-# "nothing to commit, exports/ unchanged", and this prints "ping sent":
-if grep -qE 'not configured|ping failed' /tmp/backup-run.txt; then
+status=$?
+cat /tmp/backup-run.txt
+# The ping is sent only when the run exits 0 (a failed run never pings, and
+# its output says why) and the output has neither of the two ping messages.
+# A run that did nothing can still read like success, so this decides:
+if [ "$status" -ne 0 ]; then
+    echo "FAILED (exit $status): nothing was pinged; read the message above"
+elif grep -q 'not configured' /tmp/backup-run.txt; then
     echo "NO PING: BACKUP_HEARTBEAT_URL was not set for this run (§9)"
+elif grep -q 'ping failed' /tmp/backup-run.txt; then
+    echo "PING FAILED: the push landed but the URL did not answer (§13)"
 else
-    echo "ping sent"
+    echo "pushed or unchanged, and the ping was sent"
 fi
 rm -f /tmp/backup-run.txt
 
