@@ -189,28 +189,6 @@ No VPN client config, no port, no password beyond the Tailscale login.
 
 ## 4. Routine ops
 
-**One-time, the first deploy past #245 only:** before that tag's
-`git checkout`, `config/ips.yaml` and `config/dashboard.yaml` are still
-git-tracked on this droplet (#279 has since retired `dashboard.yaml`
-altogether — if the droplet is already past #245, back up `ips.yaml` alone
-and skip the rest of this step); after it, they're gitignored and no longer
-shipped by any tag. `git checkout` deletes a tracked file from the working
-tree when the target tag no longer tracks it — so checking out that tag
-straight will silently wipe your live policy out from under the running
-container. Back the two files up first, checkout, then put them back
-(they're untracked from then on, so this is a one-time step, not a
-per-deploy one):
-
-```bash
-cp config/ips.yaml config/dashboard.yaml /tmp/
-git fetch --tags
-git checkout <the #245 tag or later>
-cp /tmp/ips.yaml /tmp/dashboard.yaml config/
-docker compose build app jobs   # COPY config ./config bakes the restored
-                                 # files in; name both — §1 explains why
-docker compose up -d
-```
-
 **Moving a 4.x host to 5.0.0 is not this procedure.** Follow §9, "Upgrading
 4.x to 5.0.0", instead: `config/ips.yaml` has to be converted before the new
 image will load it. A 3.x host goes to `v4.0.0` first, by that tag's own
@@ -1042,8 +1020,12 @@ converter writes the 2.x format.
 ### 7.1. Recovery drill — run this before you need it
 
 Run this **from the live droplet**, in a scratch directory outside
-`~/deltadewa/exports/` — the real bind mount is never touched, the live
-container is never restarted, and nothing here is destructive. Reuses the
+`~/deltadewa/exports/` — nothing here writes the real `exports/`, the live
+container is never restarted, and nothing here is destructive. One thing does
+touch it: every `docker compose run app` below starts the entrypoint, which
+re-applies `exports/`'s group, `g+w` and sticky bit and the owner of its
+existing children other than `.git` (§2). That is idempotent and changes
+no content, so a healthy host reads the same after it. Reuses the
 `app` image already built on this droplet, so there is nothing new to
 build. Fifteen to twenty minutes the first time; a few minutes once it's
 routine. See §14 for how often.
