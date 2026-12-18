@@ -1014,15 +1014,14 @@ docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
 # earlier backup commit rather than editing it.
 ```
 
-**Email will fail until the SMTP relay's IP allowlist is updated.** A new
-droplet means a new outbound IP, and most transactional-email providers
-only accept sends from allowlisted sending IPs — the weekly digest job
-fails to send until the new droplet's IP is added on the relay's side
-(see private ops doc for which provider and dashboard). This trips the
-`DIGEST_HEARTBEAT_URL` alarm (§13) on the next scheduled run, which is
-the mechanism that will actually catch it if this step gets missed — but
-don't rely on that: add the new IP to the allowlist as part of step 3
-above, not after the first missed digest surfaces it.
+**If the mail relay restricts by sending address, add the rebuilt host's
+address before the first scheduled digest.** A new droplet has a new outbound
+address. A relay that only accepts allowlisted senders will not send the weekly
+digest until that address is added, and the `DIGEST_HEARTBEAT_URL` alarm
+(§13) will fire on the next scheduled run. The private ops doc says whether
+this deployment's relay does that, and where to change it. Do it as part of
+the rebuild, before step 3's `docker compose up -d`, not after the first
+missed digest.
 
 **`.env` is not restored by any of the above.** It is deliberately never
 part of the offsite backup — see §10's "Why `.env` stays out of the
