@@ -61,6 +61,24 @@ def _classes(chrome: Component) -> list[str]:
     return [cls for cls, _text in _lines(chrome)]
 
 
+class TestATemplatePolicyIsSaid:
+    """#459: a policy still carrying the template's markers is on the header."""
+
+    def test_the_banner_names_the_marker_and_the_count(self) -> None:
+        lines = _lines(_chrome(_ledger(_HEALTHY), example_value_lines=31))
+
+        said = [text for cls, text in lines if cls.endswith("--example")]
+        assert len(said) == 1
+        assert "still carries EXAMPLE VALUE placeholders" in said[0]
+        assert "31 lines" in said[0]
+
+    def test_a_policy_with_no_markers_adds_nothing(self) -> None:
+        with_none = _classes(_chrome(_ledger(_HEALTHY), example_value_lines=0))
+
+        assert with_none == _classes(_chrome(_ledger(_HEALTHY)))
+        assert not any(cls.endswith("--example") for cls in with_none)
+
+
 class TestAHealthyProgramIsQuiet:
     def test_the_stamp_and_the_read_time_and_nothing_else(self) -> None:
         lines = _lines(_chrome(_ledger(_HEALTHY)))

@@ -158,7 +158,11 @@ from deltadewa.formatters.values import (
     format_number,
 )
 from deltadewa.history_store import HISTORY_DIRNAME, HistoryStore
-from deltadewa.ips_config import IpsConfigError, load_ips_config
+from deltadewa.ips_config import (
+    IpsConfigError,
+    count_example_value_lines,
+    load_ips_config,
+)
 from deltadewa.marketdata.chain_history import read_recent_sessions
 from deltadewa.persistence import PortfolioSerializer
 from deltadewa.portfolio.book_record import (
@@ -316,6 +320,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         state_path: Path,
         ips_path: Path,
         ips_load_error: str | None = None,
+        ips_example_value_lines: int = 0,
         written_by: str | None = None,
         loaded_at: str | None = None,
         loaded_mtime: float | None = None,
@@ -348,6 +353,7 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         self._ips_config = ips_config
         self._ips_path = ips_path
         self._ips_load_error = ips_load_error
+        self._ips_example_value_lines = ips_example_value_lines
         self._serializer = serializer
         self._default_exercise_style = default_exercise_style
         self._dirty = False
@@ -546,6 +552,11 @@ class ProgramState:  # pylint: disable=too-many-public-methods
             state_path=state_path,
             ips_path=ips_path,
             ips_load_error=ips_load_error,
+            ips_example_value_lines=(
+                count_example_value_lines(ips_path)
+                if ips_config is not None
+                else 0
+            ),
             written_by=written_by,
             loaded_at=loaded_at,
             loaded_mtime=loaded_mtime,
@@ -699,6 +710,16 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         distinguish those via :attr:`ips_config`.
         """
         return self._ips_load_error
+
+    @property
+    def ips_example_value_lines(self) -> int:
+        """How many lines of the loaded ``ips.yaml`` still say EXAMPLE VALUE.
+
+        Counted once, when the file was read, so it describes the policy
+        this process runs on and not whatever the file says now. ``0`` when
+        no policy loaded: that case has its own message.
+        """
+        return self._ips_example_value_lines
 
     @property
     def dirty(self) -> bool:

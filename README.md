@@ -125,6 +125,11 @@ poetry run pre-commit install            # once per clone
 cp config/ips.example.yaml config/ips.yaml
 ```
 
+   The template's numbers are examples: each line that carries one ends in a
+   `# EXAMPLE VALUE` comment. Set the value to your program's own, then delete
+   the comment. The app runs on the template but says so, in every page's
+   header and in `/health`, until the last marker is gone.
+
 <!-- markdownlint-disable-next-line -->
 5. Run everything through `poetry run` (for example
    `poetry run python -m deltadewa.app` or `poetry run pytest`); it needs no
@@ -231,7 +236,8 @@ and `/design` render an explicit "No IPS policy is loaded" screen; the weekly
 digest refuses to build). Copy the example rather than relying on that
 fallback — it means the app is running without your program's real policy.
 
-For the IPS, start from `config/ips.example.yaml` above;
+For the IPS, start from `config/ips.example.yaml` above (its `EXAMPLE VALUE`
+markers are cleared one line at a time, as you set each value);
 `examples/ips/ips_default.yaml` illustrates the same schema with the same
 placeholder numbers. Nothing under `examples/` is this
 program's real policy (#249).

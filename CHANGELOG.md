@@ -17,7 +17,19 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **A policy still carrying the template's placeholders now says so
+  (#459).** A `config/ips.yaml` copied from `config/ips.example.yaml` loaded
+  without a word. Now, while any line of it still ends in a
+  `# EXAMPLE VALUE` comment, every page's header and `/health`'s
+  `boot_wiring.ips_loaded.detail` read "still carries EXAMPLE VALUE
+  placeholders on N lines", with the count in `value.example_value_lines`, and
+  `python -m deltadewa.ips_config --check` prints the same sentence. It is
+  said, not alarmed: `status` stays `ok` and `--check` still exits 0. A
+  file that is the template with only its name changed will show the line on
+  every page until each value is confirmed and its comment deleted; the
+  RUNBOOK (section 1) says how. No new IPS key.
 
 ## [5.0.0] - 2026-12-10
 

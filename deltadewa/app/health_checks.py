@@ -22,7 +22,8 @@ the operator did not configure?*
   ``ProgramState.load``), so this one boolean covers every *required*
   section at once; there is nothing to gain from checking
   budget/convexity/drawdown/triggers/monetization individually — they
-  cannot be individually absent.
+  cannot be individually absent. It also says, without grading it, when the
+  loaded file still carries the template's ``EXAMPLE VALUE`` markers (#459).
 - ``exercise_style_wired`` — #295 itself: ``state.portfolio.
   default_exercise_style`` is object-*materialized*, not merely present.
   ``state.portfolio`` was never ``None`` throughout #295; the gap was one
@@ -159,6 +160,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.clock import describe_stamp, program_now
 from deltadewa.formatters.values import format_count, format_hours_ago
+from deltadewa.ips_config import example_value_sentence
 from deltadewa.marketdata import read_cache_manifest
 
 if TYPE_CHECKING:
@@ -203,17 +205,32 @@ class CheckResult:
 
 
 def check_ips_loaded(state: ProgramState) -> CheckResult:
-    """Whether ``ips.yaml`` loaded at all."""
+    """Whether ``ips.yaml`` loaded at all, and whose policy it holds.
+
+    A file copied from the template loads without complaint, so the check
+    also says when it still carries the template's ``EXAMPLE VALUE``
+    placeholders (#459). That is said, not graded: ``ok`` stays true, the
+    way a due dividend or an active override is said and never alarmed.
+    """
     loaded = state.ips_config is not None
-    detail = (
-        "ips.yaml loaded"
-        if loaded
-        else (
-            "ips.yaml did not load — /monitor and /design both render "
-            "'No IPS policy is loaded' in place of their real content"
+    if not loaded:
+        return CheckResult(
+            name="ips_loaded",
+            ok=False,
+            detail=(
+                "ips.yaml did not load — /monitor and /design both render "
+                "'No IPS policy is loaded' in place of their real content"
+            ),
         )
-    )
-    return CheckResult(name="ips_loaded", ok=loaded, detail=detail)
+    example_lines = state.ips_example_value_lines
+    if example_lines:
+        return CheckResult(
+            name="ips_loaded",
+            ok=True,
+            detail=f"ips.yaml loaded. {example_value_sentence(example_lines)}",
+            value={"example_value_lines": example_lines},
+        )
+    return CheckResult(name="ips_loaded", ok=True, detail="ips.yaml loaded")
 
 
 def check_exercise_style_wired(state: ProgramState) -> CheckResult:

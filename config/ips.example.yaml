@@ -30,6 +30,12 @@
 #     explicitly so the template is a complete, working file. Still yours to
 #     override.
 #
+# The app reads a marker as "not yet confirmed": while any line of the file
+# you run still says EXAMPLE VALUE in a trailing comment, /health and every
+# page's header say the policy is the template's. Set the value, then delete
+# the marker from that line (RUNBOOK §1). The comment lines here, this one
+# included, are not counted.
+#
 # This is the only config the app loads, and the source of truth for hedge
 # program thresholds AND the pricing-engine default exercise style. Changing
 # this file changes program behaviour: see deltadewa/ips_config.py for the

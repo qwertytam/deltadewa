@@ -17,7 +17,10 @@
 #
 # Fields marked EXAMPLE VALUE are real policy choices with no code fallback
 # (deltadewa/ips_config.py has no default for them) — change every one of them
-# before running against a real book. Unmarked fields in market_environment,
+# before running against a real book, then delete the marker from each line:
+# while any line still says EXAMPLE VALUE in a trailing comment, /health and
+# every page's header say the policy is the template's (RUNBOOK §1).
+# Unmarked fields in market_environment,
 # sizing, vega, review, breach_escalation, history, maturity_buckets and
 # maturity_selection, the three convexity.cliff_* keys and
 # triggers.roll_review_buffer are required too (#527, #474); unmarked fields

@@ -99,7 +99,15 @@ docker compose config -q    # prints nothing and exits 0 only when .env is
 # build. (#279 retired the companion config/dashboard.yaml; the IPS is now
 # the only config the app loads.)
 cp config/ips.example.yaml config/ips.yaml
-# edit config/ips.yaml now
+# edit config/ips.yaml now. The template's numbers are examples: each line
+# that carries one ends in a "# EXAMPLE VALUE" comment. Set the value to your
+# program's own, then delete that comment. The app does not refuse the
+# template, it says so: every page's header and /health's
+# boot_wiring.ips_loaded read "still carries EXAMPLE VALUE placeholders" while
+# a marker remains (status stays "ok": it is said, not alarmed), and
+# `ips_config --check` (§4) prints the same sentence.
+# Check: prints nothing once every marker is gone.
+grep -nE '^[[:space:]]*[^#[:space:]][^#]*#.*EXAMPLE VALUE' config/ips.yaml
 
 # Build BOTH images explicitly, then start. `docker compose up -d --build`
 # on its own only builds/starts `app` — `jobs` is profile-gated (see
@@ -449,12 +457,13 @@ does) — see that message rather than trusting "Loaded N position(s)..."
 alone.
 
 ```bash
-# 1. Write the portfolio YAML into exports/ (the bind-mounted, stateful
-#    directory — see §8). examples/portfolios/spx_protective_put.yaml (in
-#    the repo, not on the droplet's bind mount) is the format to copy —
-#    scp it up or paste its contents into a new file here.
-scp examples/portfolios/spx_protective_put.yaml \
-    deploy@<tailscale-ip>:~/deltadewa/exports/portfolio.yaml
+# 1. Write YOUR book as a portfolio YAML into exports/ (the bind-mounted,
+#    stateful directory — see §8). examples/portfolios/spx_protective_put.yaml
+#    (in the repo, not on the droplet's bind mount) is only the FORMAT to
+#    copy: its lots are invented, and nothing in the app flags them as a demo
+#    once imported. Edit a copy on your own machine until every lot is a
+#    contract you hold, then scp that file up — never the example itself.
+scp my-book.yaml deploy@<tailscale-ip>:~/deltadewa/exports/portfolio.yaml
 
 # 2. Run the importer inside the container (matches the app's own
 #    Python/deps — this is the normal path)
@@ -501,7 +510,7 @@ an explicit "unavailable" rather than a number:
 time (`COPY config ./config` in the `Dockerfile`) — it is *not* on the
 `exports/` bind mount, and it's gitignored (#245): the clone doesn't
 include it, and `git checkout`/`git pull` never touch it once it exists
-here (see §4's one-time note for the transition). If it's missing or
+here. If it's missing or
 invalid, `/monitor` renders a single "No IPS policy is loaded" screen in
 place of the crash-led content (there's no partial-policy state). **That
 screen names the parse error itself** (#385) — the missing key or bad
@@ -534,7 +543,10 @@ curl http://<tailscale-ip>:8050/health
 # latest close, legs_by_origin with no UNMEASURED. After an ips.yaml edit, check
 # boot_wiring.ips_loaded.ok too (§12, #309): /health returns 200 even when
 # degraded, by design, so a bare 200 here won't catch a policy file that
-# failed to load or a rebuild that was never cut over.
+# failed to load or a rebuild that was never cut over. If ok is false, the
+# detail is the parse error: fix that line, rebuild and cut over (above). Its
+# detail should read just "ips.yaml loaded": "still carries EXAMPLE VALUE
+# placeholders" means a marker is left in the file (§1).
 ```
 
 Reload `http://<tailscale-ip>:8050/monitor` and confirm:
@@ -546,7 +558,11 @@ Reload `http://<tailscale-ip>:8050/monitor` and confirm:
   was set on the puts, or its explicit "No entry price is recorded..."
   sentence if it wasn't
 - the header says which close the book is priced on, with no PRICING FEED
-  DOWN banner unless the feed really is behind (§4.1)
+  DOWN banner unless the feed really is behind (§4.1), and no line saying the
+  policy still carries `EXAMPLE VALUE` placeholders (§1)
+- the lots listed are your own contracts, strike for strike: after a first
+  load, compare them with your broker statement, since an example book that
+  was imported by mistake looks like any other
 
 ### 5.1. Start the position history — once, after the first load (#313)
 
@@ -1219,8 +1235,9 @@ one problem per run; work through it rather than guessing:
    old enough it predates something else you need).
 2. **Never seed a live file from `config/ips.example.yaml`.** It carries
    `EXAMPLE VALUE` placeholders (#249/#257) — booting on it runs the
-   program on numbers that are not this program's, and nothing in the
-   app says so. Keep the restored file as the source of truth throughout.
+   program on numbers that are not this program's. The app says so (the
+   header and `/health`'s `boot_wiring.ips_loaded`, §1) but still runs.
+   Keep the restored file as the source of truth throughout.
 3. **Add only the fields the error names, one at a time, re-running
    `--check --strict` after each.** A pre-5.0.0 backup on 5.0.0 with the old
    tag unavailable: run the §9 converter instead, which holds the 4.x value

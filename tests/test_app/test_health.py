@@ -328,6 +328,47 @@ class TestBootWiring:
         }
         assert all(check["ok"] for check in boot_wiring.values())
 
+    def test_the_template_policy_is_said_and_never_alarmed(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#459: a file copied from the template loads, and says so."""
+        _write_matching_manifest(tmp_path)
+        app = create_app(
+            state=_fully_wired_state(tmp_path),
+            market_data=_fresh_provider(),
+        )
+
+        payload = app.server.test_client().get("/health").get_json()
+
+        check = payload["boot_wiring"]["ips_loaded"]
+        assert payload["status"] == "ok"
+        assert check["ok"] is True
+        assert "still carries EXAMPLE VALUE placeholders" in check["detail"]
+        assert check["value"]["example_value_lines"] > 0
+
+    def test_a_policy_with_its_markers_deleted_is_not_said(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        _write_matching_manifest(tmp_path)
+        ips_path = tmp_path / "ips.yaml"
+        ips_path.write_text(
+            _EXAMPLE_IPS.read_text(encoding="utf-8").replace(
+                "# EXAMPLE VALUE",
+                "#",
+            ),
+            encoding="utf-8",
+        )
+        state = FlatFeedState.load(tmp_path, ips_path=ips_path)
+        app = create_app(state=state, market_data=_fresh_provider())
+
+        payload = app.server.test_client().get("/health").get_json()
+
+        check = payload["boot_wiring"]["ips_loaded"]
+        assert check["detail"] == "ips.yaml loaded"
+        assert "value" not in check
+
     def test_missing_ips_degrades_status_and_flags_ips_loaded(
         self,
         tmp_path: Path,

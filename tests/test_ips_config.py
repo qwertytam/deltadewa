@@ -14,6 +14,8 @@ from deltadewa.ips_config import (
     REMOVED_KEYS,
     IpsConfigError,
     _loader_keys,
+    count_example_value_lines,
+    example_value_sentence,
     load_ips_config,
     main,
 )
@@ -1691,6 +1693,87 @@ class TestCheckCli:
         captured = capsys.readouterr()
         assert exit_code == 0
         assert "warnings:" not in captured.out
+
+
+class TestExampleValueMarkers:
+    """#459: a policy copied from the template says so, and says how much."""
+
+    def test_a_trailing_marker_counts_and_a_comment_line_does_not(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        path = tmp_path / "ips.yaml"
+        path.write_text(
+            "# EXAMPLE VALUE - what the marker means\n"
+            "budget:\n"
+            "  # EXAMPLE VALUE sits at that edge\n"
+            "  annual_carry_pct: 1.0  # EXAMPLE VALUE\n"
+            "  band: 2.0  # EXAMPLE VALUE - said again\n"
+            "  floor: 3.0  # a number of my own\n",
+            encoding="utf-8",
+        )
+
+        assert count_example_value_lines(path) == 2
+
+    def test_the_shipped_template_carries_them(self) -> None:
+        template = Path("config/ips.example.yaml")
+
+        assert count_example_value_lines(template) > 0
+
+    def test_a_file_with_every_marker_deleted_counts_none(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        path = tmp_path / "ips.yaml"
+        template = Path("config/ips.example.yaml").read_text(encoding="utf-8")
+        path.write_text(
+            template.replace("# EXAMPLE VALUE", "#"),
+            encoding="utf-8",
+        )
+
+        assert count_example_value_lines(path) == 0
+
+    def test_a_file_that_cannot_be_read_counts_none(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        assert count_example_value_lines(tmp_path / "absent.yaml") == 0
+
+    def test_the_sentence_names_the_marker_the_count_and_the_remedy(
+        self,
+    ) -> None:
+        said = example_value_sentence(31)
+
+        assert "still carries EXAMPLE VALUE placeholders" in said
+        assert "31 lines" in said
+        assert "delete its marker" in said
+
+    def test_check_says_so_and_still_exits_zero(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        path = tmp_path / "ips.yaml"
+        path.write_text(
+            Path("config/ips.example.yaml").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+
+        exit_code = main(["--check", str(path)])
+
+        assert exit_code == 0
+        assert "still carries EXAMPLE VALUE" in capsys.readouterr().out
+
+    def test_check_is_quiet_about_a_file_with_no_markers(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        path = _write_yaml(tmp_path, deepcopy(_VALID_CONFIG))
+
+        main(["--check", str(path)])
+
+        assert "EXAMPLE VALUE" not in capsys.readouterr().out
 
 
 class TestLiquidity:

@@ -39,6 +39,7 @@ from dash import dcc, html
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.clock import describe_stamp
 from deltadewa.formatters.values import format_date
+from deltadewa.ips_config import example_value_sentence
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -203,6 +204,7 @@ def build_chrome(
     zone: tzinfo,
     *,
     newer_session: date | None = None,
+    example_value_lines: int = 0,
 ) -> html.Div:
     """Build the shared header: one freshness line, then what must not hide.
 
@@ -212,6 +214,9 @@ def build_chrome(
         zone: The program's timezone (``ips.program.timezone``), which every
             instant in the header is shown in.
         newer_session: A cached close newer than the priced one, or ``None``.
+        example_value_lines: How many lines of the loaded ``ips.yaml`` still
+            carry the template's ``EXAMPLE VALUE`` marker (#459); ``0`` adds
+            nothing.
 
     Returns:
         The chrome ``html.Div``, meant to be placed above page content.
@@ -258,6 +263,10 @@ def build_chrome(
         )
     if ledger.old_quotes is not None:
         children.append(_warning(ledger.old_quotes.sentence, "old-quote"))
+    if example_value_lines:
+        children.append(
+            _warning(example_value_sentence(example_value_lines), "example"),
+        )
     children.extend(
         _warning(note.sentence(), "override") for note in ledger.overrides
     )

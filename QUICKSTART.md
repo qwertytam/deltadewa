@@ -12,7 +12,9 @@ poetry install
 # The app tests drive a browser that `poetry install` does not fetch
 poetry run playwright install chromium
 
-# Copy the config templates and fill in your own policy
+# Copy the config template and fill in your own policy: set each value that
+# ends in a "# EXAMPLE VALUE" comment, then delete the comment. The app runs on
+# the template but says so in its header and /health until none is left.
 cp config/ips.example.yaml config/ips.yaml
 ```
 
