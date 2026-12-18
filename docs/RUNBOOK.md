@@ -355,9 +355,18 @@ prices after the app restarts." The restart takes a few seconds.
    `chain: refreshed live`. Then `docker compose restart app`.
 4. Check `curl http://<tailscale-ip>:8050/health`: `status: "ok"`, and in
    `pricing`, `priced: true`, `priced_session` the latest close,
-   `legs_by_origin` all `FETCHED`, and `error: null`. `/design`'s **Market
-   data** panel shows, per lot, the IV that prices it, where it came from and
-   the quote behind it.
+   `legs_by_origin` with no `UNMEASURED`, and `error: null`. `FETCHED` is what
+   most lots read, but a working setup can show others: `LAST_GOOD` (a
+   contract with no usable quote last night, priced on its last good one),
+   `FILL` (a lot opened that day, which has never quoted, priced on its own
+   opening fill) and `EXPIRED`. `OVERRIDE` is yours: if you set none, stop and
+   look at the Market data panel. For each lot that is not `FETCHED`, the
+   panel's "From" column and its reason say why; act only on `UNMEASURED`,
+   which means that lot is not priced and every whole-book figure reads "not
+   measured". Run the refresh again (§11), restart the app, and if the lot
+   still reads `UNMEASURED` the panel names what its contract lacks. `/design`'s
+   **Market data** panel shows, per lot, the IV that prices it, where it came
+   from and the quote behind it.
 5. Put the §9 refresh line in your crontab. It runs at 15:00 UTC because
    MarketData serves a session only from 09:30 New York the next trading day:
    a run then prices the day on the previous close.
@@ -589,6 +598,14 @@ starts**. Start it as soon as the real book is loaded:
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli init
 # history_cli: marked N lots on <date> at <value> — the position history starts here
 ```
+
+**It needs a priced book.** On a host with no refresh yet, or no spot or no
+rate, `init` prints `no mark taken: the book is not priced (<reason>)` and
+exits 1. That is the same exit code as "already started" (below), so read the
+message. Run the refresh by hand (§4.1 step 3, §11) and restart the app, check
+that `/health` reads `pricing.priced: true`, then run `init` again: nothing was
+started by the failed run. If the book is priced but one lot is not, `init` still marks it and
+says so in its output (`N lot(s) not priced`); §4.1 says how to price it.
 
 That writes the **opening mark**: the book as it stands, priced once. Legs
 already held enter the history at their value in it; their earlier
