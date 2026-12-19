@@ -17,6 +17,10 @@ history for that record instead.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [5.1.0] - 2026-12-18
+
 ### Added
 
 - **A policy still carrying the template's placeholders now says so
@@ -30,6 +34,21 @@ history for that record instead.
   file that is the template with only its name changed will show the line on
   every page until each value is confirmed and its comment deleted; the
   RUNBOOK (section 1) says how. No new IPS key.
+
+### Changed
+
+**Not breaking:** no file under `config/` or `exports/` needs converting, and
+the only thing to expect after deploying is the line above.
+
+- **RUNBOOK and install docs corrected (#456, #457, #458, #478, #498, #580).**
+  Fill `.env`'s six email values before the first build: Compose checks them
+  when it loads `compose.yaml`, for every command (§1, §7;
+  `docker compose config -q` is the check). The manual backup run, §12's
+  freshness check and the recipients file now have checks that fail when the
+  step did nothing. §2 says what a healthy `exports/` is (owner `root`, mode
+  `1775`; never `chown` it), root's crontab carries `PATH=`, and §4.1 names
+  the origins a healthy first run can show. README, QUICKSTART and
+  CONTRIBUTING install blocks match CI. Nothing in the app changed.
 
 ## [5.0.0] - 2026-12-10
 
@@ -1951,7 +1970,8 @@ Phase 1 close-out and the start of Phase 2, tagged together:
 - **M2.2 — Dash skeleton + shared layer** (#212) — the two-page app
   scaffold and `state.ProgramState`. Observation provenance (#213).
 
-[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v5.0.0...HEAD
+[Unreleased]: https://github.com/qwertytam/deltadewa/compare/v5.1.0...HEAD
+[5.1.0]: https://github.com/qwertytam/deltadewa/compare/v5.0.0...v5.1.0
 [5.0.0]: https://github.com/qwertytam/deltadewa/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/qwertytam/deltadewa/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/qwertytam/deltadewa/compare/v2.0.1...v3.0.0
