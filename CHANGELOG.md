@@ -17,7 +17,19 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **A policy still carrying the template's placeholders now says so
+  (#459).** A `config/ips.yaml` copied from `config/ips.example.yaml` loaded
+  without a word. Now, while any line of it still ends in a
+  `# EXAMPLE VALUE` comment, every page's header and `/health`'s
+  `boot_wiring.ips_loaded.detail` read "still carries EXAMPLE VALUE
+  placeholders on N lines", with the count in `value.example_value_lines`, and
+  `python -m deltadewa.ips_config --check` prints the same sentence. It is
+  said, not alarmed: `status` stays `ok` and `--check` still exits 0. A
+  file that is the template with only its name changed will show the line on
+  every page until each value is confirmed and its comment deleted; the
+  RUNBOOK (section 1) says how. No new IPS key.
 
 ## [5.0.0] - 2026-12-10
 
@@ -1326,6 +1338,12 @@ verdict changes below were never released on their own, and ship here.
   changelog and no-version-bump checklist lines.
 
 ### Changed
+
+- **#442 — the efficiency sentence at load equals the composer's "Current
+  book" figure by construction.** `/monitor`'s opening dials and the
+  compliance scorecard now read one helper, `ips_anchor_dials`
+  (`analysis/monitor_scenario.py`), instead of three fields read twice.
+  Nothing an operator sees changed.
 
 - **#463 — the time trigger's reason states the rule.** "NNNd to maturity,
   180d roll window" read as though a leg in the buffer were already past the

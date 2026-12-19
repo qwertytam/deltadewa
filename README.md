@@ -27,7 +27,7 @@ job does, and when it fails the app prices on the last good close and says so.
 
 ## Features
 
-- **Crash convexity & payoff ratio** — hedge P&L at the IPS crash scenario
+- **Crash convexity & payoff-vs-premium multiple** — hedge P&L at the IPS crash scenario
   (`convexity.crash_scenario_pct`); realised payoff vs. cumulative carry paid
 - **Net carry** — annualized theta as % of notional; tracked against the IPS carry budget
 - **Market-environment tiers** — VIX term structure (contango / flat / backwardation),
@@ -75,8 +75,13 @@ exercise style is selected per-position in the portfolio YAML.
 
 ### Prerequisites
 
-- Python 3.11 or higher
-- Poetry (for dependency management)
+- Python 3.11. CI and the Docker image test only 3.11; `pyproject.toml`
+  allows `>=3.11,<4.0`, and `poetry env use 3.11` selects the interpreter
+  when more than one is installed.
+- Poetry 2 (for dependency management), installed with `pipx`, as CI does.
+- `age`, only to run the backup tests (see
+  [CONTRIBUTING.md](CONTRIBUTING.md#setup)): without it that whole suite is
+  skipped, not failed.
 
 ### Setup
 
@@ -91,15 +96,26 @@ cd deltadewa
 2. Install Poetry (if not already installed):
 
 ```bash
-curl -sSL https://install.python-poetry.org | python3 -
+pipx install "poetry>=2.0,<3"
+poetry --version   # must print 2.x; if "poetry" is not found, run `pipx ensurepath`
 ```
 
+   Optional: `poetry config virtualenvs.in-project true` puts the
+   environment in `.venv/`, where an editor finds it (CI sets it too).
+   `poetry run` works without it.
+
 <!-- markdownlint-disable-next-line -->
-3. Install dependencies:
+3. Install dependencies, the browser the app tests drive, and the commit
+   hooks:
 
 ```bash
 poetry install
+poetry run playwright install chromium   # tests/test_app needs it
+poetry run pre-commit install            # once per clone
 ```
+
+   `poetry install` installs the Playwright package but not Chromium; without
+   the second command the app tests error on a fresh clone.
 
 <!-- markdownlint-disable-next-line -->
 4. Copy the config templates and fill in your own program's policy (they
@@ -108,6 +124,12 @@ poetry install
 ```bash
 cp config/ips.example.yaml config/ips.yaml
 ```
+
+   A line that ends in a `# EXAMPLE VALUE` comment is a policy choice that is
+   yours to make: set the value to your program's own, then delete the
+   comment. (The unmarked required keys are reasoned starting points, which
+   the template's header explains.) The app runs on the template but says so, in every page's
+   header and in `/health`, until the last marker is gone.
 
 <!-- markdownlint-disable-next-line -->
 5. Run everything through `poetry run` (for example
@@ -215,7 +237,8 @@ and `/design` render an explicit "No IPS policy is loaded" screen; the weekly
 digest refuses to build). Copy the example rather than relying on that
 fallback — it means the app is running without your program's real policy.
 
-For the IPS, start from `config/ips.example.yaml` above;
+For the IPS, start from `config/ips.example.yaml` above (its `EXAMPLE VALUE`
+markers are cleared one line at a time, as you set each value);
 `examples/ips/ips_default.yaml` illustrates the same schema with the same
 placeholder numbers. Nothing under `examples/` is this
 program's real policy (#249).

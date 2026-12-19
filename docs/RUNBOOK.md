@@ -80,7 +80,17 @@ cd deltadewa
 # BIND_ADDR: docker compose reads this from .env (gitignored, not committed).
 # MUST be the Tailscale IP just printed above — never 0.0.0.0. See the
 # exposure check (§2) for why this is the actual security boundary.
-echo "BIND_ADDR=<tailscale-ip-from-above>" > .env
+cp .env.example .env
+# edit .env now: BIND_ADDR=<tailscale-ip-from-above>, and the six email
+# values the template lists (SMTP_HOST, SMTP_PORT, SMTP_USERNAME,
+# SMTP_PASSWORD, REPORT_EMAIL_TO, REPORT_EMAIL_FROM; see §10 and the private
+# ops doc). Compose requires those six when it LOADS compose.yaml, so EVERY
+# command stops without them (the build below, `up`, and `run app`, even
+# though `jobs` is profile-gated): "required variable SMTP_HOST is missing a
+# value". The tokens and heartbeat URLs can wait for §10 and §9.
+grep '^BIND_ADDR=' .env     # must print the Tailscale IP, never 0.0.0.0
+docker compose config -q    # prints nothing and exits 0 only when .env is
+                            # complete; exits 1, naming each missing variable, if not
 
 # config/ips.yaml holds this program's real policy and is gitignored (#245)
 # — the clone above does not include it. Copy the template and fill in your
@@ -89,7 +99,18 @@ echo "BIND_ADDR=<tailscale-ip-from-above>" > .env
 # build. (#279 retired the companion config/dashboard.yaml; the IPS is now
 # the only config the app loads.)
 cp config/ips.example.yaml config/ips.yaml
-# edit config/ips.yaml now
+# edit config/ips.yaml now. A line that ends in a "# EXAMPLE VALUE" comment is
+# a policy choice that is yours to make. Set the value to your program's own,
+# then delete that comment. (The required keys the template leaves unmarked,
+# such as the review, history and sizing sections, are reasoned starting
+# points: the template's header says which, and the app does not count them.
+# Read them once too.) The app does not refuse the
+# template, it says so: every page's header and /health's
+# boot_wiring.ips_loaded read "still carries EXAMPLE VALUE placeholders" while
+# a marker remains (status stays "ok": it is said, not alarmed), and
+# `ips_config --check` (§4) prints the same sentence.
+# Check: prints the lines still marked, and nothing once every marker is gone.
+grep -nE '^[[:space:]]*[^#[:space:]][^#]*#.*EXAMPLE VALUE' config/ips.yaml
 
 # Build BOTH images explicitly, then start. `docker compose up -d --build`
 # on its own only builds/starts `app` — `jobs` is profile-gated (see
@@ -117,13 +138,18 @@ and that first refresh, `sudo rm -r ~/deltadewa/exports/marketdata-cache`
 §10). The old copy is now unread, and still committed by the next backup
 until it is gone, so confirm with `ls ~/deltadewa/exports`.
 
-**exports/ ownership (#220):** the container runs as a fixed-UID non-root
-user, not root, and `docker-entrypoint.sh` chowns the bind-mounted
-`exports/` tree to that user on every container start — so a fresh
-`exports/` that Docker auto-creates as `root:root` on this first `up`
-self-heals immediately, no manual `chown` needed. This only works cleanly
-if that fixed UID/GID (default `1000`, matching the first non-root user
-`adduser deploy` creates on a fresh Ubuntu box) actually matches `deploy`:
+**exports/ ownership (#220, #237):** the container runs as a fixed-UID
+non-root user, not root. On every start `docker-entrypoint.sh` gives
+`exports/` that user's **group** with `g+w` and the sticky bit (`chgrp`,
+never `chown`), and chowns the existing children **except** `.git/` to that
+user. `exports/` itself, and `exports/.git`, stay owned by **root**: the root
+backup cron needs that (§10's Ownership note). So a healthy host shows
+`exports/` as `root`, group `deploy`, mode `1775`, **not** owned by `deploy`
+(§2 has the check). **Never `chown` `exports/` or `exports/.git` to fix a
+permission error:** that is #237, and the next backup push fails on git's
+dubious-ownership guard. The group route only works cleanly if the fixed
+UID/GID (default `1000`, matching the first non-root user `adduser deploy`
+creates on a fresh Ubuntu box) actually matches `deploy`:
 
 ```bash
 # (deploy) — confirm before the first docker compose build, or after if
@@ -172,10 +198,21 @@ above after any fresh `docker compose up`, since both catch a config
 problem before it becomes a 3am surprise:
 
 ```bash
-ls -la ~/deltadewa/exports
-# expected: owned by deploy (uid 1000, or whatever APP_UID/APP_GID §1 set),
-# not root — confirms docker-entrypoint.sh's chown ran and deploy can
-# scp/mv into it directly (§5) without a manual chown workaround
+stat -c '%U %G %a' ~/deltadewa/exports
+# expected: root deploy 1775
+#   owner root (never deploy: §10, #237), group = the group of
+#   APP_GID (§1; "deploy" by default), mode 1775 = group-writable + sticky.
+#   Group write is what lets deploy scp/mv into it directly (§5).
+# A different owner is the fault; do not chown it back to "fix" it: run
+# `docker compose restart app` and check again, since the entrypoint
+# re-applies the group and mode on every start.
+stat -c '%U %a' ~/deltadewa/exports/.git
+# expected, once the first backup has run (§9): root 755 (any mode is fine;
+# the owner must be root). "No such file" before that is normal.
+ls -ln ~/deltadewa/exports/program_state.json
+# the app's own files show APP_UID, 1000 by default (once the app has saved).
+# exports.tar.age is root's own file, written by the backup: it stays root's
+# until the next container start, which is normal.
 ```
 
 ## 3. Client setup — what the other users do once
@@ -188,28 +225,6 @@ ls -la ~/deltadewa/exports
 No VPN client config, no port, no password beyond the Tailscale login.
 
 ## 4. Routine ops
-
-**One-time, the first deploy past #245 only:** before that tag's
-`git checkout`, `config/ips.yaml` and `config/dashboard.yaml` are still
-git-tracked on this droplet (#279 has since retired `dashboard.yaml`
-altogether — if the droplet is already past #245, back up `ips.yaml` alone
-and skip the rest of this step); after it, they're gitignored and no longer
-shipped by any tag. `git checkout` deletes a tracked file from the working
-tree when the target tag no longer tracks it — so checking out that tag
-straight will silently wipe your live policy out from under the running
-container. Back the two files up first, checkout, then put them back
-(they're untracked from then on, so this is a one-time step, not a
-per-deploy one):
-
-```bash
-cp config/ips.yaml config/dashboard.yaml /tmp/
-git fetch --tags
-git checkout <the #245 tag or later>
-cp /tmp/ips.yaml /tmp/dashboard.yaml config/
-docker compose build app jobs   # COPY config ./config bakes the restored
-                                 # files in; name both — §1 explains why
-docker compose up -d
-```
 
 **Moving a 4.x host to 5.0.0 is not this procedure.** Follow §9, "Upgrading
 4.x to 5.0.0", instead: `config/ips.yaml` has to be converted before the new
@@ -271,7 +286,11 @@ docker compose restart app
 # Health check — read past "status": "ok"; check boot_wiring.ips_loaded.ok,
 # pricing.priced and history.findings too (§12, #309). /health returns 200
 # even when degraded, by design, so a bare 200 here doesn't confirm the
-# policy actually loaded.
+# policy actually loaded. If ips_loaded.ok is false, its detail is the parse
+# error: §12 says what each field means, §5 ("IPS policy file") the remedy.
+# ok true is not enough either: read its detail, which should be just
+# "ips.yaml loaded". "still carries EXAMPLE VALUE placeholders" means a
+# marker is left in the file (§1).
 curl http://<tailscale-ip>:8050/health
 ```
 
@@ -344,9 +363,18 @@ prices after the app restarts." The restart takes a few seconds.
    `chain: refreshed live`. Then `docker compose restart app`.
 4. Check `curl http://<tailscale-ip>:8050/health`: `status: "ok"`, and in
    `pricing`, `priced: true`, `priced_session` the latest close,
-   `legs_by_origin` all `FETCHED`, and `error: null`. `/design`'s **Market
-   data** panel shows, per lot, the IV that prices it, where it came from and
-   the quote behind it.
+   `legs_by_origin` with no `UNMEASURED`, and `error: null`. `FETCHED` is what
+   most lots read, but a working setup can show others: `LAST_GOOD` (a
+   contract with no usable quote last night, priced on its last good one),
+   `FILL` (a lot opened that day, which has never quoted, priced on its own
+   opening fill) and `EXPIRED`. `OVERRIDE` is yours: if you set none, stop and
+   look at the Market data panel. For each lot that is not `FETCHED`, the
+   panel's "From" column and its reason say why; act only on `UNMEASURED`,
+   which means that lot is not priced and every whole-book figure reads "not
+   measured". Run the refresh again (§11), restart the app, and if the lot
+   still reads `UNMEASURED` the panel names what its contract lacks. `/design`'s
+   **Market data** panel shows, per lot, the IV that prices it, where it came
+   from and the quote behind it.
 5. Put the §9 refresh line in your crontab. It runs at 15:00 UTC because
    MarketData serves a session only from 09:30 New York the next trading day:
    a run then prices the day on the previous close.
@@ -461,12 +489,13 @@ does) — see that message rather than trusting "Loaded N position(s)..."
 alone.
 
 ```bash
-# 1. Write the portfolio YAML into exports/ (the bind-mounted, stateful
-#    directory — see §8). examples/portfolios/spx_protective_put.yaml (in
-#    the repo, not on the droplet's bind mount) is the format to copy —
-#    scp it up or paste its contents into a new file here.
-scp examples/portfolios/spx_protective_put.yaml \
-    deploy@<tailscale-ip>:~/deltadewa/exports/portfolio.yaml
+# 1. Write YOUR book as a portfolio YAML into exports/ (the bind-mounted,
+#    stateful directory — see §8). examples/portfolios/spx_protective_put.yaml
+#    (in the repo, not on the droplet's bind mount) is only the FORMAT to
+#    copy: its lots are invented, and nothing in the app flags them as a demo
+#    once imported. Edit a copy on your own machine until every lot is a
+#    contract you hold, then scp that file up — never the example itself.
+scp my-book.yaml deploy@<tailscale-ip>:~/deltadewa/exports/portfolio.yaml
 
 # 2. Run the importer inside the container (matches the app's own
 #    Python/deps — this is the normal path)
@@ -513,7 +542,7 @@ an explicit "unavailable" rather than a number:
 time (`COPY config ./config` in the `Dockerfile`) — it is *not* on the
 `exports/` bind mount, and it's gitignored (#245): the clone doesn't
 include it, and `git checkout`/`git pull` never touch it once it exists
-here (see §4's one-time note for the transition). If it's missing or
+here. If it's missing or
 invalid, `/monitor` renders a single "No IPS policy is loaded" screen in
 place of the crash-led content (there's no partial-policy state). **That
 screen names the parse error itself** (#385) — the missing key or bad
@@ -546,7 +575,10 @@ curl http://<tailscale-ip>:8050/health
 # latest close, legs_by_origin with no UNMEASURED. After an ips.yaml edit, check
 # boot_wiring.ips_loaded.ok too (§12, #309): /health returns 200 even when
 # degraded, by design, so a bare 200 here won't catch a policy file that
-# failed to load or a rebuild that was never cut over.
+# failed to load or a rebuild that was never cut over. If ok is false, the
+# detail is the parse error: fix that line, rebuild and cut over (above). Its
+# detail should read just "ips.yaml loaded": "still carries EXAMPLE VALUE
+# placeholders" means a marker is left in the file (§1).
 ```
 
 Reload `http://<tailscale-ip>:8050/monitor` and confirm:
@@ -558,7 +590,11 @@ Reload `http://<tailscale-ip>:8050/monitor` and confirm:
   was set on the puts, or its explicit "No entry price is recorded..."
   sentence if it wasn't
 - the header says which close the book is priced on, with no PRICING FEED
-  DOWN banner unless the feed really is behind (§4.1)
+  DOWN banner unless the feed really is behind (§4.1), and no line saying the
+  policy still carries `EXAMPLE VALUE` placeholders (§1)
+- the lots listed are your own contracts, strike for strike: after a first
+  load, compare them with your broker statement, since an example book that
+  was imported by mistake looks like any other
 
 ### 5.1. Start the position history — once, after the first load (#313)
 
@@ -570,6 +606,14 @@ starts**. Start it as soon as the real book is loaded:
 docker compose run --rm --no-deps jobs python -m deltadewa.history_cli init
 # history_cli: marked N lots on <date> at <value> — the position history starts here
 ```
+
+**It needs a priced book.** On a host with no refresh yet, or no spot or no
+rate, `init` prints `no mark taken: the book is not priced (<reason>)` and
+exits 1. That is the same exit code as "already started" (below), so read the
+message. Run the refresh by hand (§4.1 step 3, §11) and restart the app, check
+that `/health` reads `pricing.priced: true`, then run `init` again: nothing was
+started by the failed run. If the book is priced but one lot is not, `init` still marks it and
+says so in its output (`N lot(s) not priced`); §4.1 says how to price it.
 
 That writes the **opening mark**: the book as it stands, priced once. Legs
 already held enter the history at their value in it; their earlier
@@ -873,6 +917,11 @@ being gone rather than the droplet — a different scenario, with no
 #    part of this — leave it; step 2b below overwrites it with the real
 #    policy. Skipping it isn't a shortcut: later steps (docker compose
 #    run, the app itself) expect config/ips.yaml to exist.
+#    Section 1 does NOT cover the host-side backup and cron setup: after
+#    step 3, redo §9's crontabs and /etc/deltadewa/backup.env, §10's age
+#    recipients file and the root SSH deploy key with its ~/.ssh alias (step
+#    2a's clone needs that key first). None of it is in the backup, and no
+#    alarm fires until §13's grace window passes.
 
 # 2a. Restore exports/ from the offsite backup remote (see §8) — clone
 #    it directly into the repo's exports/ directory (the bind-mount
@@ -995,21 +1044,23 @@ docker compose run --rm --no-deps jobs python -m deltadewa.history_cli status
 # earlier backup commit rather than editing it.
 ```
 
-**Email will fail until the SMTP relay's IP allowlist is updated.** A new
-droplet means a new outbound IP, and most transactional-email providers
-only accept sends from allowlisted sending IPs — the weekly digest job
-fails to send until the new droplet's IP is added on the relay's side
-(see private ops doc for which provider and dashboard). This trips the
-`DIGEST_HEARTBEAT_URL` alarm (§13) on the next scheduled run, which is
-the mechanism that will actually catch it if this step gets missed — but
-don't rely on that: add the new IP to the allowlist as part of step 3
-above, not after the first missed digest surfaces it.
+**If the mail relay restricts by sending address, add the rebuilt host's
+address before the first scheduled digest.** A new droplet has a new outbound
+address. A relay that only accepts allowlisted senders will not send the weekly
+digest until that address is added, and the `DIGEST_HEARTBEAT_URL` alarm
+(§13) will fire on the next scheduled run. The private ops doc says whether
+this deployment's relay does that, and where to change it. Do it as part of
+the rebuild, before step 3's `docker compose up -d`, not after the first
+missed digest.
 
 **`.env` is not restored by any of the above.** It is deliberately never
 part of the offsite backup — see §10's "Why `.env` stays out of the
 backup." Recreate it from the private ops doc's own copy (kept current
-there per §14's quarterly review) before the jobs service can send email
-or the backup cron can run on this new droplet.
+there per §14's quarterly review) **before step 3's build**, not after it:
+Compose stops at a missing email value on every command, `build` included
+(§1). `docker compose config -q` is the check: it prints nothing and exits
+0 only when `.env` is complete. The jobs service also needs it to send
+email, and the backup cron to run, on this new droplet.
 
 **A backup taken under an earlier major version** loads on the commit it was
 captured under (step 2b). Upgrading it afterwards is a normal deploy, one
@@ -1042,8 +1093,12 @@ converter writes the 2.x format.
 ### 7.1. Recovery drill — run this before you need it
 
 Run this **from the live droplet**, in a scratch directory outside
-`~/deltadewa/exports/` — the real bind mount is never touched, the live
-container is never restarted, and nothing here is destructive. Reuses the
+`~/deltadewa/exports/` — nothing here writes the real `exports/`, the live
+container is never restarted, and nothing here is destructive. One thing does
+touch it: every `docker compose run app` below starts the entrypoint, which
+re-applies `exports/`'s group, `g+w` and sticky bit and the owner of its
+existing children other than `.git` (§2). That is idempotent and changes
+no content, so a healthy host reads the same after it. Reuses the
 `app` image already built on this droplet, so there is nothing new to
 build. Fifteen to twenty minutes the first time; a few minutes once it's
 routine. See §14 for how often.
@@ -1224,8 +1279,9 @@ one problem per run; work through it rather than guessing:
    old enough it predates something else you need).
 2. **Never seed a live file from `config/ips.example.yaml`.** It carries
    `EXAMPLE VALUE` placeholders (#249/#257) — booting on it runs the
-   program on numbers that are not this program's, and nothing in the
-   app says so. Keep the restored file as the source of truth throughout.
+   program on numbers that are not this program's. The app says so (the
+   header and `/health`'s `boot_wiring.ips_loaded`, §1) but still runs.
+   Keep the restored file as the source of truth throughout.
 3. **Add only the fields the error names, one at a time, re-running
    `--check --strict` after each.** A pre-5.0.0 backup on 5.0.0 with the old
    tag unavailable: run the §9 converter instead, which holds the 4.x value
@@ -1403,8 +1459,8 @@ the third dead-man's-switch check (§13; left unset, the backup still runs
 but sends no ping). Neither goes in `.env` or is hardcoded in the script
 (§10). Before the first run, `age` must be installed (§1) and
 `BACKUP_AGE_RECIPIENTS_FILE` (default
-`/etc/deltadewa/backup-age-recipients.txt`, §10) must exist with both
-recipients' public keys. The script fails rather than push unencrypted if
+`/etc/deltadewa/backup-age-recipients.txt`, §10, which has the command that
+creates it) must exist with both recipients' public keys. The script fails rather than push unencrypted if
 either is missing (#320). Since 9d.3 it also runs `history_cli check` in the
 `jobs` container before archiving, so root's cron needs `docker` on its PATH
 (cron's is short: set `PATH=` at the top of root's crontab), a built `jobs`
@@ -1435,14 +1491,21 @@ Root's crontab then needs only the schedule line:
 
 ```bash
 sudo crontab -e
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
 ```
+
+The `PATH=` line is there for the history check, which runs `docker` (cron's
+own PATH is short). Check that it is in root's crontab, whichever option you
+use: `sudo crontab -l | grep '^PATH='` must print it, and a missing line shows
+up as "could not be checked" in the log (§13).
 
 **Option B — in root's crontab**, above the schedule line. No
 `backup.env` is needed:
 
 ```bash
 sudo crontab -e
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 BACKUP_REMOTE=<see private ops doc>
 BACKUP_HEARTBEAT_URL=<see private ops doc>
 30 3 * * * /home/deploy/deltadewa/ops/backup-exports.sh >> /var/log/deltadewa-backup.log 2>&1
@@ -1714,7 +1777,19 @@ needed here.
   Add both **public** keys to this file, one per line, before the first
   encrypted backup can run — `ops/backup-exports.sh` fails loudly at
   start if the file is missing or empty rather than falling back to an
-  unencrypted push. Losing the recipients file itself is not a recovery
+  unencrypted push. Nothing else creates it, so on a new droplet run:
+
+  ```bash
+  # Replace the two words in capitals with the two PUBLIC keys (the age1...
+  # lines): the operator's, then the escrowed one. Left as they are, the
+  # check below prints 0.
+  sudo install -d -m 755 /etc/deltadewa
+  printf '%s\n%s\n' OPERATOR_PUBLIC_KEY ESCROW_PUBLIC_KEY \
+      | sudo tee /etc/deltadewa/backup-age-recipients.txt > /dev/null
+  # Check: must print 2. Any other number, and the cron fails every night.
+  sudo grep -c '^age1' /etc/deltadewa/backup-age-recipients.txt
+  ```
+ Losing the recipients file itself is not a recovery
   emergency: it only drives future encryptions, and can be rebuilt from
   either party's own public key (`age-keygen -y <private-key-file>`
   reprints it) at any time.
@@ -1820,7 +1895,22 @@ docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_repo
 # works with /etc/deltadewa/backup.env (§9, Option A). A manual run does not
 # see variables set in root's crontab, so with Option B pass them inline:
 #   sudo BACKUP_REMOTE='...' BACKUP_HEARTBEAT_URL='...' <same script path>
-sudo /home/deploy/deltadewa/ops/backup-exports.sh
+sudo /home/deploy/deltadewa/ops/backup-exports.sh > /tmp/backup-run.txt 2>&1
+status=$?
+cat /tmp/backup-run.txt
+# The ping is sent only when the run exits 0 (a failed run never pings, and
+# its output says why) and the output has neither of the two ping messages.
+# A run that did nothing can still read like success, so this decides:
+if [ "$status" -ne 0 ]; then
+    echo "FAILED (exit $status): nothing was pinged; read the message above"
+elif grep -q 'not configured' /tmp/backup-run.txt; then
+    echo "NO PING: BACKUP_HEARTBEAT_URL was not set for this run (§9)"
+elif grep -q 'ping failed' /tmp/backup-run.txt; then
+    echo "PING FAILED: the push landed but the URL did not answer (§13)"
+else
+    echo "pushed or unchanged, and the ping was sent"
+fi
+rm -f /tmp/backup-run.txt
 
 # Position history (#313): start it (once), take a mark by hand (e.g. a
 # quarter-end boundary; at most one per date), or list what's recorded.
@@ -1958,9 +2048,14 @@ ls -la ~/deltadewa/exports/reports/weekly/ | tail -5
 # Market-data cache freshness (mtimes should track the refresh schedule)
 ls -la ~/deltadewa/cache/
 
-# Last backup commit actually pushed
-# (exports/ is a root-owned git repo, so ask as root.)
+# Last backup commit actually pushed. `git log -1` alone reads the LOCAL
+# HEAD, and the script commits before it pushes, so a failed push still
+# shows a fresh commit. Ask the remote too (exports/ is a root-owned git
+# repo, so ask as root, which also holds the SSH key):
 sudo git -C ~/deltadewa/exports log -1 --format='%H %ci'
+local_head=$(sudo git -C ~/deltadewa/exports rev-parse HEAD)
+remote_head=$(sudo git -C ~/deltadewa/exports ls-remote --exit-code origin main | cut -f1)
+if [ "$local_head" = "$remote_head" ]; then echo "landed"; else echo "NOT LANDED: remote has ${remote_head:-nothing (unreachable?)}"; fi
 
 # The app's own view of data freshness AND boot-wiring health (#309)
 curl http://<tailscale-ip>:8050/health
@@ -2187,8 +2282,9 @@ also runs nightly, at 03:30).
   there means `exports/` or `.git/` ended up owned by something other
   than root; see §10's Ownership note and #237 before assuming it's a
   network/credential problem. Otherwise re-run §11's backup command by
-  hand (`sudo ...backup-exports.sh`, no `>>` redirect, so errors print
-  directly). **A no-op run only pings after confirming the remote (#252):**
+  hand (§11's block, which prints the output and checks that the ping was
+  sent; then §12's `landed` check, which also fails when a push did not
+  land). **A no-op run only pings after confirming the remote (#252):**
   on the "nothing to commit" path the script now runs `git ls-remote`
   against `origin main` and compares it to local `HEAD` before pinging —
   a genuinely unreachable remote or a SHA mismatch (an earlier push that

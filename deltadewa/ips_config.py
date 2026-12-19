@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE
 from deltadewa.constants import ExerciseStyle
+from deltadewa.formatters.values import format_count
 
 # The shipped template (#245) — the canonical key set an ips.yaml is
 # checked against by `--check` below. Resolved from this module's own
@@ -1627,6 +1628,55 @@ def load_ips_config(path: str | Path) -> IpsConfig:
     )
 
 
+# What the shipped template writes after a value it does not vouch for
+# (config/ips.example.yaml, its header). The marker is a trailing comment on
+# the line that carries the value; the template's explanatory comment lines
+# use the words too, and those are not placeholders.
+EXAMPLE_VALUE_MARKER: Final[str] = "EXAMPLE VALUE"
+
+
+def count_example_value_lines(path: str | Path) -> int:
+    """Count the lines of an ips file that still carry the template's marker.
+
+    A line counts when it holds a value and a trailing ``# EXAMPLE VALUE``
+    comment. Comment-only lines do not: they explain the marker, and the
+    template's header is copied with the file. Deleting the marker from a
+    line is how an operator says the value is theirs.
+
+    Args:
+        path: The ``ips.yaml`` that was loaded.
+
+    Returns:
+        The number of such lines; ``0`` when the file cannot be read, since
+        a file that did not load is reported on its own.
+
+    """
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    count = 0
+    for line in text.splitlines():
+        code, hash_sign, comment = line.partition("#")
+        if hash_sign and code.strip() and EXAMPLE_VALUE_MARKER in comment:
+            count += 1
+    return count
+
+
+def example_value_sentence(count: int) -> str:
+    """Say that a loaded policy still carries the template's placeholders.
+
+    One sentence for ``/health``, the page banner and ``--check``, so the
+    three cannot word it three ways. ``count`` is at least one.
+    """
+    return (
+        f"The loaded ips.yaml still carries {EXAMPLE_VALUE_MARKER} "
+        f"placeholders on {format_count(count, 'line')}: "
+        "that policy is the template's, not yet confirmed as yours. "
+        "Set each value, then delete its marker (RUNBOOK §1)."
+    )
+
+
 def _load_raw_mapping(path: Path) -> dict[str, Any]:
     """Parse ``path`` into a plain dict, or ``{}`` on any read/parse issue.
 
@@ -1800,6 +1850,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     print(f"ips_config --check: {path} loaded successfully")
+    example_lines = count_example_value_lines(path)
+    if example_lines:
+        print(f"ips_config --check: {example_value_sentence(example_lines)}")
 
     warnings: list[str] = []
 

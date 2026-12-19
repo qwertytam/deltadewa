@@ -131,7 +131,8 @@ body {
   font-weight: 600;
 }
 
-.chrome-notice--override {
+.chrome-notice--override,
+.chrome-notice--example {
   border-left-color: #7a0000;
   color: #7a0000;
   font-weight: 600;

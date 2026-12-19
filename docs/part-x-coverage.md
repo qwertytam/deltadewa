@@ -370,8 +370,9 @@ data gaps — both closed in M2.8. See the coverage table above:
 `add_maturity_buckets` rather than a second bucketing scheme, so it and
 `carry.py`'s `theta_by_bucket` can never disagree on where a boundary falls.
 
-> Do not wire `health.delta_drift_from_target` /
-> `HealthMixin.calculate_delta_drift_pct` for handbook [#13. Delta
+> Do not wire `health.delta_deviation_from_target` /
+> `HealthMixin.calculate_delta_ratio_deviation_pct` (both renamed in 4.2 from
+> `delta_drift_from_target` / `calculate_delta_drift_pct`) for handbook [#13. Delta
 > Drift](https://qwertytam.github.io/deltadewa-handbook/part-10/tier-4-tactical-optional-trading-metrics/#13-delta-drift).
 > Despite the
 > name, it implements a different metric — signed deviation from a target
@@ -392,12 +393,13 @@ which the app instantiates, so the module is on a shipping path:
 | Method | Reachable from |
 | --- | --- |
 | `calculate_crash_convexity_pct` | `crash_payoff`, `roll_status`, `crash_repricing`, `/design`'s market-environment panel — **live** |
+| Grading crash convexity against the IPS band | `analysis/convexity_band.grade_convexity`, **the one grader** (9a, #434): the compliance strip, `/design`, the digest and the roll plan read its result and never compare a figure with the band themselves. `TestOneComparisonSite` (`tests/test_analysis/test_convexity_band.py`) fails an inline comparison |
 | `calculate_vol_regime_percentile` | **retired in 9c.3** — no production caller (the book volatility it ranked is gone) |
 | `calculate_vega_sufficiency_pct` | `/design` sizing panel — **live since M2.7** |
 | `calculate_health_metrics` | **retired in #435** — its one caller, `widgets/health_dashboard.py`, was deleted in Stage 4.3, and the aggregator itself went with #435 (no consumer for two stages; its single-source test now reads `calculate_crash_convexity_pct` directly) |
 | `calculate_overall_health_score` | **nothing** — same |
-| `calculate_delta_drift_pct` | `calculate_health_metrics` (retired, #435) → nothing; the underlying `delta_drift_from_target` also backs `/design`'s hedge-trigger delta row — **live** |
-| `calculate_net_carry_pct` | **nothing** — `calculate_health_metrics` only |
+| `calculate_delta_ratio_deviation_pct` (was `calculate_delta_drift_pct`, 4.2) | nothing: its only consumer, the retired aggregator, was removed in #435; the underlying `delta_deviation_from_target` (was `delta_drift_from_target`) also backs `/design`'s hedge-trigger delta row — **live** |
+| `calculate_net_carry_pct` | **nothing**: its only consumer, the retired aggregator, was removed in #435 |
 | `calculate_convexity_cliff_days` | `/design` convexity cliff panel — **live** |
 | `calculate_hedge_success_pct` | **deleted in 9d.4** (#447) — its framing, a modelled crash P&L against carry, is the one Part IX rejects |
 
@@ -420,7 +422,7 @@ point — only one was a real loss:
 | Gauge | Dash equivalent | Outcome |
 | --- | --- | --- |
 | Vega sufficiency | `/design` sizing panel, since M2.7 | Nothing to do |
-| Delta drift (health form) | `/design` hedge-trigger delta row, via `delta_drift_from_target` | Nothing to do. Only the *gauge form* (a needle against bands) is lost; the number and its verdict are on the page. Not to be confused with §13, which has its own panel |
+| Delta drift (health form) | `/design` hedge-trigger delta row, via `delta_deviation_from_target` | Nothing to do. Only the *gauge form* (a needle against bands) is lost; the number and its verdict are on the page. Not to be confused with §13, which has its own panel |
 | Convexity cliff | **None** | **Ported** — new `/design` PLANNING panel; see below |
 | Hedge success | **None**, deliberately | Stays retired. Not a surfacing gap: it cannot compute a real value without the position-history layer ([#70](https://github.com/qwertytam/deltadewa/issues/70)), so porting it would ship the permanently-neutral gauge M2.4 finding **M2** rejected. Already under [Conscious retirements](#conscious-retirements) |
 

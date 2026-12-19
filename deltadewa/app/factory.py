@@ -486,6 +486,7 @@ def create_app(
                 ips_config,
                 state.resolution,
             ),
+            example_value_lines=state.ips_example_value_lines,
         )
 
     def _serve_layout() -> html.Div:
