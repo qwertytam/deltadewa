@@ -56,7 +56,9 @@ _NOTHING_SENTENCE = (
 #: Over the quiet lines, and in place of the sentence above when the only
 #: items are quiet ones: a breach is then standing, so "every band is met"
 #: would be untrue.
-QUIET_HEADING = f"{say(Level.NOTHING)}: accepted until the review"
+QUIET_HEADING = (
+    f"{say(Level.NOTHING)}: accepted until the next review is overdue"
+)
 QUIET_SENTENCE = (
     f"{say(Level.NOTHING)}. What you have accepted is listed below; each is "
     f"still {say(BreachState.BREACH)}."

@@ -144,9 +144,9 @@ Decided in #658. The registry (`analysis/vocabulary.py`) holds the words.
 | not measured (could not) | a dash; a dash is nothing to show |
 | may be longer than shown | where the count may be short |
 | Nothing needs you | any other spelling |
-| accepted until 6 Dec 2026 | holds until, accepted until the next review |
+| accepted until 6 Dec 2026 | holds until |
 | Decide now / Do now (an undated item) | Due now |
-| roll now (a leg at ROLL NOW), now (the next roll, when it is due) | due now |
+| now (the next roll, when a leg is at ROLL NOW or a lot has expired unsettled) | due now |
 | Protection to buy now | Price of protection now |
 
 ## Glossary

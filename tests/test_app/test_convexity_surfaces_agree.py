@@ -706,7 +706,7 @@ class TestAnEmptyBookIsUnmeasuredOnVegaToo:
 
         assert COULD_NOT_BE_MEASURED in text
         assert UNMEASURED_NOT_BREACHING in text
-        assert "outside band" not in text
+        assert "outside policy" not in text
 
 
 def _all_text(component: Any) -> str:

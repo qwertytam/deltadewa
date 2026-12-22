@@ -42,8 +42,9 @@ history for that record instead.
   "Nothing needs you" in one spelling; "not measured" for a protection
   verdict nothing could read; "may be longer than shown". An undated Do-this
   item says "Decide now." (a decision) or "Do now." (a task), not "Due now.",
-  which also named a leg at ROLL NOW and a review never held. The next roll
-  due today reads "now". The review form no longer reads the rendered string
+  which also named a leg at ROLL NOW and a review never held. A next roll
+  that is due now (a leg at ROLL NOW, or an expired lot to settle) reads
+  "now". The review form no longer reads the rendered string
   to decide whether a roll is due.
 - **"Protection to buy now"** replaces "Price of protection now", and FAIR,
   CHEAP and EXPENSIVE say what they mean.

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from dash import html
 
 from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.breach_escalation import OUTSIDE_POLICY_WORD
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
     UNMEASURED_NOT_BREACHING,
@@ -72,9 +73,9 @@ def vega_sufficiency_block(
             ],
             id="vega-sufficiency",
         )
-    verdict = "within band" if section.meets_target else "outside band"
+    verdict = "inside policy" if section.meets_target else OUTSIDE_POLICY_WORD
     # The referee's display rule, as the convexity panels use it (#469): the
-    # figure printed beside "outside band" never sits on the band's edge.
+    # figure printed beside "outside policy" never sits on the band's edge.
     return html.Div(
         [
             html.H4("Vega sufficiency"),
