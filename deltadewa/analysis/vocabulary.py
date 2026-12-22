@@ -525,26 +525,6 @@ NOT_STATUS: Final[dict[str, str]] = {
 }
 
 
-#: Terms printed beside the status words that are not members of any enum.
-_TERMS: Final[dict[str, str]] = {
-    "weekly mark": (
-        "the program's record of the book's value at the close of a week, "
-        "taken by Monday's digest; the realized cost is what was lost "
-        "between two of them"
-    ),
-    "(Nth week)": (
-        "beside an item: the Nth weekly digest running with it; where the "
-        "count may be short, the item says so"
-    ),
-}
-
-#: How a printed string shows each term in :data:`_TERMS`.
-_TERM_PATTERNS: Final[dict[str, re.Pattern[str]]] = {
-    "weekly mark": re.compile(r"\bweekly marks?\b", re.IGNORECASE),
-    "(Nth week)": re.compile(r"\(\d+(?:st|nd|rd|th) week\)"),
-}
-
-
 def say(member: StrEnum) -> str:
     """Return the word a surface prints for *member*.
 
@@ -600,7 +580,8 @@ TERMS: Final[tuple[Term, ...]] = (
         "Days and sessions",
         "a day is a calendar day; a session is a trading day, the unit a "
         "price's age is counted in",
-        r"\b(?:days?|sessions?)\b",
+        # A count of them: the word on its own is ordinary prose.
+        r"\d\s+(?:days?|sessions?)\b",
     ),
     _term(
         "IPS",
@@ -623,6 +604,8 @@ TERMS: Final[tuple[Term, ...]] = (
         "Delta",
         "how much a lot's value moves for a move in the index; a long put's "
         "is negative",
+        # Not "net delta", "delta-ratio" or "delta drift": each is its own.
+        r"(?<!net )\bdelta\b(?![- ]ratio)(?!\s+drift)",
     ),
     _term(
         "Net delta",
@@ -653,6 +636,7 @@ TERMS: Final[tuple[Term, ...]] = (
     _term(
         "Mid",
         "halfway between a quote's bid and ask",
+        r"(?<![\w-])mid(?![\w-])",
     ),
     _term(
         "OTM",
@@ -667,7 +651,7 @@ TERMS: Final[tuple[Term, ...]] = (
     ),
     _term(
         "Runway",
-        "the days left before the longest put reaches the high-gamma "
+        "the days left before the nearest long put reaches the high-gamma "
         "window, where its convexity decays quickly",
     ),
     _term(
@@ -706,6 +690,93 @@ TERMS: Final[tuple[Term, ...]] = (
         "the contract count that covers the crash offset with the other "
         "lots as held",
         r"\bcovering count\b",
+    ),
+    _term(
+        "Weekly mark",
+        "the program's record of the book's value at the close of a week, "
+        "taken by Monday's digest; the realized cost is what was lost "
+        "between two of them",
+        r"\bweekly marks?\b",
+    ),
+    _term(
+        "(Nth week)",
+        "beside an item: the Nth weekly digest running with it; where the "
+        "count may be short, the item says so",
+        r"\(\d+(?:st|nd|rd|th) week\)",
+    ),
+    _term(
+        "Tenor",
+        "the time left until a contract expires, or the life a new one is "
+        "bought with",
+    ),
+    _term(
+        "Tranche",
+        "the lots bought together as one layer of the hedge; each has its "
+        "own entry, window and roll date",
+    ),
+    _term(
+        "Rung",
+        "one put in a ladder: a strike, set by how far out of the money it "
+        "is, and its share of the contracts",
+    ),
+    _term(
+        "Gross",
+        "before the premium paid is taken off",
+    ),
+    _term(
+        "pp",
+        "percentage points: the gap between two percentages",
+        r"\bpp\b",
+    ),
+    _term(
+        "Net loss",
+        "what the book loses in the IPS crash once the hedge has paid: the "
+        "underlying's fall less the hedge's gain",
+    ),
+    _term(
+        "Vol shock",
+        "the rise in implied volatility assumed alongside a fall in the "
+        "index, in volatility points",
+    ),
+    _term(
+        "Crash-skew basis",
+        "priced with the volatility skew steepened at the crash, as the "
+        "IPS sets it, rather than at today's flat quote",
+        r"\bcrash-skew\b",
+    ),
+    _term(
+        "Payoff-vs-premium multiple",
+        "the hedge's payoff in the crash divided by the premium paid for it",
+        r"\bpayoff-vs-premium\b",
+    ),
+    _term(
+        "GBM",
+        "geometric Brownian motion: the random walk the Monte Carlo draws "
+        "index paths from",
+        r"\bGBM\b",
+    ),
+    _term(
+        "VaR",
+        "value at risk: the loss that a stated share of the simulated paths "
+        "stay inside",
+        r"\bVaR\b",
+    ),
+    _term(
+        "CVaR",
+        "the average loss over the simulated paths that end worse than the "
+        "VaR line",
+        r"\bCVaR\b",
+    ),
+    _term(
+        "VIXCLS",
+        "the FRED series for the VIX's daily close",
+        r"\bVIXCLS\b",
+    ),
+    _term(
+        "DGS1",
+        "the FRED series the IPS names for the book's one rate: by default "
+        "the one-year Treasury yield",
+        r"\bDGS1\b",
     ),
 )
 
@@ -775,12 +846,6 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
         "one of the leg's triggers could not be read, so what is said of the "
         "leg rests on the others": None,
     }
-    # The weekly record the digest takes, and the digest's run count: terms a
-    # page or the digest prints beside a word, with no member of their own.
-    for term, meaning in _TERMS.items():
-        spelt[term.casefold()] = term
-        levels[term.casefold()] = {None: None}
-        glosses[term.casefold()] = {meaning: None}
     # The one freshness alarm: a banner and a headline prefix, not a status
     # of any table row, so the registry has no member for it (B10).
     alarm = FEED_DOWN_WORD
@@ -825,16 +890,14 @@ def words_in(
     found = []
     for row in rows:
         word, levels, _ = row
-        pattern = _TERM_PATTERNS.get(word)
-        if pattern is None:
-            plain = word.islower() and word.isalpha()
-            if plain and all(level is None for level in levels):
-                continue
-            first = word[0]
-            lead = f"[{first.upper()}{first}]" if first.islower() else first
-            pattern = re.compile(
-                rf"(?<![\w-]){lead}{re.escape(word[1:])}(?![\w-])",
-            )
+        plain = word.islower() and word.isalpha()
+        if plain and all(level is None for level in levels):
+            continue
+        first = word[0]
+        lead = f"[{first.upper()}{first}]" if first.islower() else first
+        pattern = re.compile(
+            rf"(?<![\w-]){lead}{re.escape(word[1:])}(?![\w-])",
+        )
         if pattern.search(remaining):
             found.append(row)
             remaining = pattern.sub(" ", remaining)
