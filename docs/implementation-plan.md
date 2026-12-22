@@ -3822,6 +3822,594 @@ contradictions in every state.
 
 ---
 
+## Batch 12 — the reading decisions
+
+**Status: decided (D1, 2026-12-19), awaiting approval. Nothing is built.**
+The sources are the pack's "The spec from the review" (the eight style rules,
+`/monitor`'s five zones, the digest's four zones and `/design`'s order) and
+the 12.0 orient. Every example below is an invented book.
+
+What the orient found, so it is not re-derived:
+
+- **The prose baseline.** Sentences over 30 words: `/monitor` 30, `/design`
+  23, the digest 18. Repeated sentences: 29, 19 and 19.
+- **Tier-1 is not the five headline numbers.** Tier-1 is Part X #1-5
+  (`docs/part-x-coverage.md`'s Tier column). The five numbers are hedge gain,
+  offset ratio, annual carry in dollars, realized cost and the next roll.
+- **Tier-2 is not on `/monitor`.** It is `/design`'s Market environment
+  panel, and the digest's §3 and "What changed".
+- **The weekly snapshot stores carry and convexity as values.** It stores
+  vega sufficiency and the net loss as pass or fail only, and stores no
+  efficiency and no forward vol.
+- **The VIX label cut is already policy.** The orient says the 25/75 cut is
+  hardcoded. On `main` it has been `market_environment.vix_label_low_pct`
+  and `_high_pct` since #553 (`market_environment.py:298`). That changes
+  decision 4.
+- **`health.compute_vol_regime` has no caller.** The true trailing rank is
+  shown nowhere.
+
+### The PRs
+
+The PRs are the review 5 pack's; this section decides what they build.
+
+| PR | Decisions | Issues | Moves a verdict |
+| --- | --- | --- | --- |
+| 12a.1 the standard | 1, 2 | #658, #664, #665, #670, #673 | no |
+| 12a.2 formats and deletions | none here (9e decision 11's rules) | #628, #630, #631, #660 (format half), #629, #448 | no |
+| 12r.1 verdict moves | 4, 9 | #633, #634, #635, #429, #660 (policy half) | **yes** (decision 9) |
+| 12r.2 readings that mean one thing | 3 | #656, #657, #661, #662, #663, #666, #667, #668, #669, #671, #672, #674, #675, #677, #678 | no |
+| 12b.1 `/monitor` re-layout | 5, 7 | #549, #476 (item 1) | no |
+| 12b.2 digest and full report | 6 | #640, #637 | no |
+| 12c.3 composer UI and `/design` order | 8 | D2 may revise it | recorded here, built there |
+
+They land in that order. The registry exists before anyone writes a
+template. The words and the readings are settled before the zones place
+them. 12b.1 and 12b.2 build the Tier-1 and Tier-2 reading functions they
+share (decision 5). 5.1.0 shipped (#683) before this batch, so the pack's
+"5.1.0" release step after 12b is 5.2.0, and 12c.4's is 5.3.0.
+
+### Decisions
+
+#### 1. The standard (12a.1)
+
+**`docs/style-guide.md` holds the eight rules**, as the spec states them.
+Under each rule it gives what the rule means here, one invented before and
+after, and how the rule is checked: a test, or `prose-auditor` only. It
+also holds two tables: the rounding contexts and the slot kinds below.
+`prose-auditor` grades against this file once it exists; its definition
+already says so.
+
+**Which rules are tests:**
+
+| Rule | Checked by | How |
+| --- | --- | --- |
+| 1. Verdict first | test, registry | A template with a verdict slot (a status word with a level) puts the slot in its first three words. |
+| 2. One idea, under 20 words | test, registry and render | A registered template's longest rendering is 30 words or fewer. Over 20 is `prose-auditor`'s WARN. A render ratchet over the four cold-read states keeps each surface's count over 30 at or below the baseline above. 12b.1 takes `/monitor` to zero, 12b.2 the digest and 12c `/design`. |
+| 3. Say it once | test, render | REPEATED: a sentence of six words or more printed twice on one surface fails, over the four cold-read states. A table of allowed repeats says why each stays, as `test_typed_words.py` does. It starts as a ratchet at the baseline, and each 12b PR takes its surface to zero. |
+| 4. Round to the decision | registry | The rounding is the formatter's, chosen by the slot's kind and its context (card or detail). No call site picks places. |
+| 5. Tables for parallel facts | `prose-auditor` only | Judgement. |
+| 6. Name by meaning | test | `test_typed_words.py` grows a scan: no `.value` of an enum printed on a render path. `legend.py:22` and `queue_block.py:236`, `:367` are its first fixes. Structure tags are printed through the structure's class name. |
+| 7. Active, present, no double negatives | `prose-auditor` only | A regex count is not reliable (the orient's 162). |
+| 8. Let silence speak | test, render | On the healthy state, an empty queue is one line, on `/monitor` and in the digest. Every other panel is `prose-auditor`'s. |
+
+**A ruling on rule 7, so the auditor stops raising it.** A status word that
+names an absence (GAP, LOSS UNCHECKED, INCOMPLETE, not measured) is not a
+negative. "One that cannot be measured does not fire" is a double negative;
+it reads "An unmeasured trigger stays silent".
+
+**`say()` grows into a sentence registry**, in `analysis/vocabulary.py`
+(or a sibling, `analysis/sentences.py`, if pylint's line limit says so):
+
+```python
+class Slot(StrEnum):            # what a slot holds, so what formats it
+    WORD = "word"               # a status member: say()
+    MONEY = "money"             # format_money
+    PCT = "pct"                 # format_pct (of= is part of the template)
+    PP = "pp"                   # format_pp
+    MULTIPLE = "multiple"       # format_multiple
+    DATE = "date"               # format_date
+    SPAN = "span"               # format_days or "about N months"
+    COUNT = "count"             # format_count (noun in the template)
+    PHRASE = "phrase"           # a noun phrase built elsewhere; max words declared
+
+class Context(StrEnum):
+    CARD = "card"               # a card, a summary line, a one-line item
+    DETAIL = "detail"           # a table cell, a disclosure body, the full report
+
+@dataclass(frozen=True)
+class Sentence:
+    key: str
+    text: str                   # "{verdict}: carry is {carry} of notional."
+    slots: Mapping[str, Slot]
+    phrase_words: Mapping[str, int] = field(default_factory=dict)
+
+SENTENCES: Final[dict[str, Sentence]]
+
+def sentence(key: str, /, *, context: Context, **values: object) -> str: ...
+def longest_rendering(entry: Sentence) -> int: ...   # in words
+```
+
+`sentence()` checks each value against its slot's kind and formats it. A
+WORD slot takes a member, never a string. A missing or extra slot raises.
+`longest_rendering` counts each slot at its longest: a WORD at its enum's
+longest word, a DATE at three, a PHRASE at its declared maximum. So the
+tests above lint every template without rendering a page.
+
+**Rounding by context.**
+
+| Kind | Card | Detail |
+| --- | --- | --- |
+| MONEY | compact (`$1.2M`) | full dollars |
+| PCT | whole percent, except next to a band edge (below) | the #493 precision |
+| SPAN | "about 9 months" from 60 days up, else days | days |
+| COUNT, DATE | the same in both | the same in both |
+
+A card's percentage is never rounded across the band edge it is graded
+against: a FAIL at the floor shows the places that put it below (#436). The
+edge rule is `format_pct_band`'s `edge_places`, reused.
+
+**Migration is per template.** 12a.1 builds the registry, the tests and the
+guide, and registers nothing outside them. Each later PR registers the
+sentences it writes. The render ratchets cover what is not registered yet.
+
+- Not chosen: *a length test over every f-string in the package* (it cannot
+  see a slot's length, so it would pass "{reason}" whatever the reason says).
+  *Registering every sentence in 12a.1* (one PR touches every surface before
+  the zones decide which sentences survive).
+
+#### 2. One glossary (12a.1)
+
+**One table.** `TERMS` is the only glossary. `_TERMS`' two entries ("weekly
+mark", "(Nth week)") become `Term`s and `_TERM_PATTERNS` goes. `word_key()`
+reads its jargon rows from `TERMS`, so the word key and the digest footer
+cannot gloss one word two ways.
+
+**Narrow patterns.** Each `Term` gets a must-match and a must-not-match
+example, in a test table.
+
+- "Days and sessions" leaves `TERMS` for the legend. The legend says once
+  what a day and a session are (9e decision 11), so the gloss no longer
+  matches every "day".
+- "Delta" does not match "delta-ratio", "Net delta" or "Delta drift".
+- "Mid" does not match "mid-way".
+
+**Synonyms: one word each (#658).**
+
+| Said today | One word |
+| --- | --- |
+| "outside policy", "outside its band" | **outside policy** (FAIL's gloss, 9e decision 12) |
+| "Due by <date>", "roll by <date>", "by <date>" | **by <date>**, in the item's date slot |
+| "covering count", "covers the offset", "the count that covers the crash offset" | **covering count**, glossed |
+| "weekly email", "weekly digest" | **weekly digest**: the name on the email and in the docs |
+| an unmeasured hedge-cost verdict as "not measured" or "—" | **not measured**; "—" stays "nothing to show" |
+| "may be longer than shown", "where the count may be short" | **may be longer than shown** |
+| "Nothing needs you" in four spellings | `say(Level.NOTHING)` only. The b10-4 "Yes:" / "Nothing to do" answers read as the queue's own words |
+
+**Collisions: one meaning each (#658).**
+
+- **"due now".** A leg at ROLL NOW says "roll now". A Do-this decision with
+  no date says "decide now" (decision 3, #677). A review never recorded says
+  "no review recorded yet". The review form chooses its sentence from the
+  item's state, never by searching the rendered string for "due now".
+- **"as held".** It keeps the rolled structure's meaning. The composer's
+  column reads "Current book".
+- **Fetched and CACHED (#664).** The pages say a reading's origin
+  (Fetched, Last good) and nothing else. The quality words (CACHED, LIVE,
+  STALE) are `/health`'s alone. They leave the pages' word key and are
+  glossed in RUNBOOK §12, beside `origin`, as different conditions: where
+  the price came from, and how old the cache file is.
+- **FAIR and PASS/FAIL.** The Tier-2 slot reads "Protection to buy now:
+  FAIR". FAIR's gloss says the reading is neither cheap nor expensive
+  against the skew window. The carry budget keeps PASS/FAIL for what the
+  book costs to hold.
+
+**Orphans.** Each word #658 lists gets a registry entry with a gloss, or is
+reworded away. Nothing printed is left without a source.
+
+**#673.**
+
+- Runway runs to **the nearest long put**, which is what the code measures
+  (`calculate_convexity_cliff`, `queue_sources.py` "the nearest long put").
+  The `Runway` gloss loses "longest".
+- The delta trigger is **"Net delta vs target"** everywhere. The Delta drift
+  note (`delta_drift.py:88`) cites it by that name; the IPS keys keep
+  `delta_ratio_deviation_*`.
+
+**#670.** Its words go into the same table: one `Term` each, or reworded
+away.
+
+**#665, the accepted-until date.** An acceptance lapses on `review_by`: the
+review's due date plus `review.grace_days` (`quarterly_review.py:47`). That
+is the one date, and it has one phrase everywhere: "accepted until
+<date>". The checklist, the word key and the form all say it. The review's
+own due date stays a separate fact: "review due <date>". The checklist
+stops calling the lapse date "the last day the review can be on time".
+
+#### 3. The meanings (12r.2)
+
+One decision each. All are words, except #674's preview and #668's total,
+which are new figures from existing functions. None moves a verdict.
+
+- **#661, the delta-ratio target: both, with the deviation on net.** The
+  trigger measures **net** delta as a share of the equity's delta
+  (`health.delta_deviation_from_target`); that does not change. A reader
+  thinks of the hedge, though, so each surface says both ways round, once,
+  in one registered sentence: "The book keeps <net> of the equity's delta
+  (the hedge offsets <gross>); the target keeps <target>, so the deviation
+  is <pp> from target." The word key's gloss for the target is: "the share
+  of the equity's delta the book keeps after the hedge; the hedge offsets
+  the rest". The sentence is the same in the word key, the trigger row, the
+  queue item and the digest; a test pins that all four read one function.
+  (Decided by the operator, 2026-12-21.)
+  - Not chosen: *net only* (the first recommendation: one number, but a
+    reader who thinks in hedge terms reads it backwards); *gross* (moves the
+    trigger's reading, so a verdict, and changes the IPS key's meaning).
+- **#671, past the outer line.** A rebalance trigger's outer line asks for
+  a review. It is not a policy limit and it sets no urgency: only the
+  queue's level does (9e decision 1). `TriggerStatus.ACTION`'s gloss and the
+  panel both say so: "past its outer line: worth reviewing a rebalance; not
+  a policy limit".
+  - Not chosen: *Do this at the outer line* (moves a level).
+- **#677 and #656 (2), "Due now" vs "by <date>".** A decision has two dates.
+  It is due now, and its action has a date. A Do-this decision's date slot
+  reads "decide now; act by <date>". The act-by date comes from the one
+  function the next-roll date reads (9e decision 5). A How line is
+  conditional: "If you choose Act, trim at the next roll, by <date>". Under
+  AVOID it reads "If you wait for cheaper protection, …". No How line reads
+  as an order to act now.
+- **#666 and #678, a breach's start.** Every breach row gives its start
+  date: "since <date>, <Nth> week". Today only the item's oldest row does.
+  A run counts weekly digests, not the position history (`analysis/runs.py`).
+  When the start is the oldest digest on record, it reads "since <date>,
+  the first weekly digest on record". It may have begun earlier, and the
+  existing "may be longer than shown" note says so.
+- **#663, the feed-down limit.** The pages state it from the IPS. The
+  Market data answer always says "Prices count as old after <n> sessions".
+  The alarm banner, when it fires, says "No new close for <n> sessions; the
+  policy allows <limit>. Run the refresh and restart the app (RUNBOOK §9)."
+  The limit is `pricing_feed.feed_down_after_sessions`, an existing key.
+- **#675, what `/health` grades.** `/health` grades files and freshness,
+  not prices: it is the dead-man's switch's reader. Prices are the ledger's
+  alarm. Each top-level `/health` object carries a one-line `grades`
+  string, from one table. The cache manifest says "written after the app
+  started; restart to price on it" when that is true. The history object
+  says it checks the records, not the prices a mark used. The `grades` key
+  is additive; `consumer-tracer` confirms nothing parses `/health` beyond
+  `ok` and the status code before it lands.
+  - Not chosen: *grade the prices on `/health`* (a second alarm beside the
+    ledger's one).
+- **#674, the repricing before Confirm.** When a review clears an override,
+  the review step shows each breached row with and without it, before
+  Confirm: "Clearing the override reprices the book: carry <a> → <b>,
+  convexity <c> → <d>". The "without" figures come from the one grader
+  (`compliance_sections_at_ips_anchor`) on a shadow state priced without
+  the override. If nothing prices the book without it, the step says
+  Confirm leaves the book unpriced.
+- **#669, a reading's stamp.** A market reading is stamped by the close it
+  is: "<date> close", never "<date>, 00:00". The fetch instant stays on
+  `/health`.
+- **#672, realized carry equal to model theta.** When both marks of a period
+  were priced on the same close (`BookMark.priced_session`), only time moved
+  between them. Realized carry then equals model theta by construction, and
+  digest §4 says so beside the two figures: "Equal by construction: both
+  marks are priced on the <date> close."
+- **#668, a trade's cash.** A close or a roll's linked fills are totalled
+  with their kind: "The roll on <date> cost <$> net (paid <$>, received <$>,
+  fees <$>)", or "brought in <$> net". One function in
+  `analysis/book_changes.py` does it, read by `/monitor`'s zone 4 cost
+  block, `/design`'s Book changes panel and the digest's "What changed". An
+  uncaptured fee makes the total unmeasured, never zero.
+- **#662, what Act touches.** Act names the lots and the contract counts
+  from the roll plan's own figures (`roll_planner.build_roll_plan`), never
+  a second sizing. It says the trim reaches the lot the plan resizes, not
+  every option lot. On the other rows it says "This page does not work out
+  its effect on convexity, vega or the net loss" until 12c, where Act opens
+  a Structure composer draft that does. In the override state the
+  restructure choice says "cannot be costed: the candidates are not priced".
+
+#### 4. #429 and the Tier-2 strip (12r.1)
+
+**The strip shows a band read, with its basis:** "VIX <level> · below,
+inside or above the IPS band <low>–<high>". It is the reading with a policy
+behind it, and it names no cut the IPS does not state. The relative read is
+the skew percentile beside it, which states its window. (Decided by the
+operator, 2026-12-21: the band read, and the two label keys go in 12e.)
+
+**The LOW / NORMAL / HIGH label goes.** `RegimeLabel` and `classify_vix_regime`'s
+cut at `vix_label_low_pct` / `_high_pct` are replaced by a three-way read
+against `vol_regime_low` / `_high`. 12r.1 builds that and nothing else:
+
+- The two keys stay required and unread until 12e, which deletes them from
+  `IpsMarketEnvironment`, both shipped IPS files and `ips_config --check`,
+  and `upgrade_to_6` removes them from a live file (breaking). Until then
+  `boot-wiring-checker` reports them ORPHAN, and 12r.1's PR says so.
+- The reading is band position, never a percentile; the digest, snapshot and
+  report print the three words, and a test pins that no surface calls a band
+  position a percentile.
+- **This is a words change with one verdict edge.** `monetization` adds its
+  vol-spike note when the label is HIGH, a cut at the upper quarter of the
+  band. "Above the band" is a higher bar. 12r.1 lists the case for
+  `verdict-diff-reporter` (decision 9). The snapshot's `regime_label` is
+  stored as a word, so a week that crosses the change shows one crossing.
+
+**`health.compute_vol_regime` and `VolRegimeBasis` are deleted.** Nothing
+calls them. With one reading left, #429's "two readings, nothing compares
+them" closes by having one. The decision is recorded in
+`docs/part-x-coverage.md`, as #429's acceptance asks. The deletion also takes
+#660's `VOL_REGIME_LOOKBACK_DAYS` item: its only reader goes.
+
+- Not chosen: *keep the IPS label cut* (the first recommendation: no key
+  change, but a label whose cut is not in the handbook and two keys that
+  exist only to name it); *show the trailing rank too* (a VIX-history read
+  and a lookback key: 12e at the earliest, and an ungraded number on a
+  policy strip).
+
+#### 5. `/monitor` in five zones (12b.1)
+
+**Every builder, mapped:**
+
+| Today | Builder | Zone |
+| --- | --- | --- |
+| Action queue | `queue_block` (`app/queue_block.py:403`) | 1: one line per item; today's full card in a disclosure under its line |
+| Book-shape notice | `_build_shape_notice_panel` (`monitor.py:1015`) | 2: one footnote under the cards, when the book does not conform |
+| Compliance strip | `compliance_strip` (`app/compliance.py:126`) | **deleted** (1 of 2): the cards carry its rows |
+| Five numbers | `five_numbers` (`app/standing_block.py:30`) | **deleted** (2 of 2): its figures move to the zone summaries (below) |
+| Tier-2 line | new | 2 |
+| Scenario explorer: dials, curve, numbers | `_build_scenario_explorer_panel` (`monitor.py:1061`) | 3 |
+| Headline scenario sentence | `_headline_sentence` (`monitor.py:665`) | 3, as the dials' reading under the curve |
+| Cost panel | `_cost_panel` (`monitor.py:516`) | split: its three sentences go (below); annual carry in dollars goes to zone 4's cost block |
+| Roll status, monetization | `_build_decisions_panel` (`monitor.py:1218`) | 4 |
+| Position detail | `_build_position_detail_panel` (`monitor.py:1253`) | 4 |
+| Cost since inception, a trade's cash (#668) | `reporting/program_cost.cost_lines`, decision 3 | 4: the cost block |
+| Market data | `_market_data_section` (`monitor.py:1266`) | 5 |
+| Word key | `word_key_block` (`app/legend.py:31`) | 5 |
+| Footer | `_page_footer` | unchanged |
+
+**The three buried sentences** are the efficiency sentence
+(`_efficiency_sentence`, `monitor.py:383`), the cost panel's carry-vs-budget
+line and its "doesn't change with the quantity dial" line. The first two
+become the Efficiency and Carry cards. The third becomes the dials' one
+footnote in zone 3.
+
+**`reporting/headline_numbers.py` stays the source** of the figures the five
+numbers printed. Hedge gain and offset ratio feed zone 3's summary, the
+next roll feeds zone 4's, and annual carry and realized cost feed zone 4's
+cost block. The deletion is the block, not the module. CLAUDE.md's "five
+headline numbers" rule is reworded in 12b.1 to match.
+
+**A queue item's line.** A registered sentence, card context:
+
+```
+<VERDICT> · <subject> · <date or cost> · <link>
+```
+
+- VERDICT is the level's word (`say(item.level)`).
+- The subject is `item.what`, at most 12 words.
+- The date slot is "by <date>", "decide now; act by <date>" (decision 3),
+  or, with no date, the choice's cost now, compact.
+- The link is `link_label(item)`.
+
+Everything said today (why, the readings table, the choices, the run, How,
+the price-age mark) sits in the disclosure under the line, unchanged. A
+quiet queue is one line: `say(Level.NOTHING)` (rule 8).
+
+**The five Tier-1 cards: one function per reading.** A card is name, value,
+verdict and band, and nothing else. The precise term is a hover. The cards,
+the compliance rows and the digest all read one call:
+
+```python
+# reporting/readings.py (new)
+@dataclass(frozen=True)
+class Reading:
+    name: str
+    value: float | None
+    verdict: StrEnum | None        # None: not measured
+    band: str                      # through formatters/values.py
+def tier_one(sections: ComplianceSections, efficiency: HedgeEfficiency) -> tuple[Reading, ...]
+def tier_two(environment: MarketEnvironment, policy: IpsMarketEnvironment) -> tuple[Reading, ...]
+```
+
+| Card | Source | Shared with |
+| --- | --- | --- |
+| Carry | cost section, `carry.carry_vs_budget` (`carry.py:109`) | compliance row; the digest |
+| Convexity | protection section, `convexity_band.grade_convexity` (the one referee) | compliance row; the digest |
+| Vega sufficiency | vega section, `calculate_vega_sufficiency_pct` (`health.py:286`) | compliance row; the digest |
+| Efficiency | `hedge_efficiency` (`hedge_efficiency.py:119`) at `ips_anchor_dials` | the digest (#640); not a compliance row and not a queue item |
+| Net loss at the IPS crash | loss section, `drawdown.grade_crash_loss` (`drawdown.py:102`) | compliance row; the digest |
+
+The sections come from one `compliance_sections_at_ips_anchor` call, so a
+card's verdict is its row's word by construction. A referee test says so on
+the four states. A card reads "not measured" with the reason in its hover
+when `unpriced_legs` is non-empty, as the rows do.
+
+**The Tier-2 line:** VIX regime (decision 4), skew percentile
+(`describe_skew_percentile`, with its window), forward vol (the term shape,
+unbanded since N11), protection to buy now (`HedgeCostVerdict`), and the
+timing verdict (`DecisionVerdict`). All of it comes from one assessed
+environment (decision 7).
+
+**Questions and answers.** Zones 1 and 2 are open; 3, 4 and 5 start closed.
+
+| Zone | Question | Answer |
+| --- | --- | --- |
+| 1 | Does anything need doing? | the queue's count by level, or `say(Level.NOTHING)` |
+| 2 | Where does the program stand? | "<n> of 5 readings inside their bands", naming any outside |
+| 3 Crash scenario | What does the hedge do in the IPS crash? | "The hedge gains <$X> at <−25%>, offsetting <x>× of the loss" |
+| 4 Positions and rolls | What is held, and what rolls next? | "<n> lots in <m> structures; <next roll>" |
+| 5 Data and health | Where do the prices come from, and how old are they? | the inputs and their ages (`heading_answer`) |
+
+Each answer keeps today's price-age mark when prices are old (9c.5).
+
+#### 6. The digest in four zones (12b.2)
+
+| Zone | Holds | From today's |
+| --- | --- | --- |
+| Header | subject (the queue's headline), as-of, the alarm, the backup warning | unchanged |
+| 1. Does anything need doing? | the one-line items of decision 5, plain text; a quiet week is one sentence | `queue_markdown` |
+| 2. The program at a glance | the five Tier-1 readings and the Tier-2 line, each with its week-over-week move | `_standing_markdown`, §1-§3, §6 |
+| 3. What changed | genuine crossings, material moves zone 2 does not carry, and this week's trades (#668) | "What changed" |
+| 4. Footer | as it is | `_footer_facts` |
+
+The rest moves behind one link, "The full report for this week": §1-§7, the
+roll table by leg and each item's full card. The target is four phone
+screens. A browser test renders the HTML at 390 px wide on the four states
+and holds it under four screen heights.
+
+**Week-over-week sources.** The prior snapshot is `diff.prior_as_of`'s. No
+snapshot key is added; new keys are 12e.
+
+| Reading | Prior value from | Says |
+| --- | --- | --- |
+| Carry | `carry_pct_of_notional` | "Carry <x%>, was <y%>" |
+| Convexity | `convexity_pct` | "Convexity <x%>, was <y%>" |
+| Vega sufficiency | none (the row's pass/fail only) | "<x%>, <word>; no prior reading" |
+| Efficiency | none (`payoff_vs_premium` is another quantity) | "no prior reading" |
+| Net loss | none (the row's pass/fail only) | "no prior reading" |
+| VIX regime | `vix`, `regime_label` | "<LABEL>, was <LABEL>" |
+| Skew percentile | `skew_percentile` | "was <nth>" |
+| Forward vol | none | "no prior reading" |
+| Protection to buy now | `hedge_cost_verdict` | "was <word>" |
+| Timing verdict | `decision_verdict` | "was <word>" |
+
+"No prior reading" is said once, as a footnote naming the readings it
+covers, not on each line (rule 3). A prior verdict word is shown only where
+its value is.
+
+**"What changed" drops the STALE → STALE class.** A crossing prints only
+when its two printed words differ: `_str_crossing` compares `_said()`
+words, not stored values. A test covers every crossing. A material move of
+a zone-2 reading is said in zone 2 alone.
+
+**Where the full report is served.** The digest job writes
+`exports/reports/weekly/report-<date>.html` beside `digest-<date>.html`,
+from the same build as the email. The app serves it read-only at
+`/report/weekly/<date>`. The link is built from `BIND_ADDR`, as
+`_monitor_url` is. The app never rebuilds a report: it would price on its
+own day and could disagree with the email. A missing file reads as a
+sentence, not a traceback.
+
+- Not chosen: *an attachment* (opens badly on a phone, and doubles the
+  email); *the report inline below a fold* (the email still scrolls past the
+  target);
+  *a live page* (two answers for one week).
+
+**#640.** Efficiency is zone 2's fourth Tier-1 reading, from
+`tier_one`'s one function: "Efficiency <x>×, <word>, band <a>–<b>×; no
+prior reading". It is not measured when `unpriced_legs` is non-empty.
+
+**#637.** An unmeasured row is headed "Not measured — <metric>" by
+`_action_lead`, for all three producers. That lands in the full report's
+§6; the Tier-1 line says "not measured" in its verdict slot.
+
+#### 7. #549: the per-request memo, in 12b.1
+
+**Recommended: take the memo.** Zone 2's cards, the queue and the compliance
+rows must agree. A memo makes that true by construction; a referee test
+only proves it for the provider in the test. 12b.1 rewrites `/monitor`'s
+composition anyway, and `render()` already memoises the queue and the
+numbers with `@cache` closures.
+
+- One `PageReadings` per request, built lazily: the assessed environment,
+  the compliance sections at the anchor, the roll records, the trigger set
+  and the monetization plan.
+- `assemble_queue` takes those inputs rather than building its own. It
+  stays the one route to a queue.
+- Each part is computed inside the first guard that asks for it, so a
+  raise costs the panels that need that part and nothing else (#363).
+  `blast-radius-auditor` confirms no panel becomes PAGE-FATAL.
+- The dial callbacks keep their own builds: the memo is per page load.
+  `/design`'s callbacks are 12c's.
+- The digest gets the same by building its zones from the report it already
+  builds, not from a second call.
+- Not chosen: *a referee test, memo deferred* (three readers of the same
+  sections per load from 12b.1 on, agreeing by coincidence).
+
+#### 8. `/design`'s order (built in 12c.3)
+
+1. **Action queue, review form, compliance, market environment.**
+2. **The Structure composer** (today's Ladder composer, renamed), with the
+   strike-candidates table as its leg browser, and the Roll plan beside it.
+   Act opens a composer draft here (decision 3, #662).
+3. **Record:** the book, the trade forms, grouping, Book changes, and Market
+   data (its override form records an input).
+4. **Diagnostics, behind disclosures:** Roll status by tranche, position
+   aging, hedge triggers, delta drift, skew beta, the convexity cliff,
+   monetization, and the five exploration panels.
+
+The spec does not place the Roll plan, Roll status by tranche, Book changes
+or Market data. The placements above are D1's.
+
+#### 9. What moves a verdict, and the IPS
+
+**Only 12r.1 moves verdicts**, and it lists each move before it builds.
+`verdict-diff-reporter` runs on invented books holding each case, and on a
+copy of the live book in the session only.
+
+- **#633.** A leg in rally REVIEW whose convexity is above the ceiling goes
+  from ROLL NOW to CHECKED, and its Do-this roll item goes. The over-hedge
+  stays queued, as the compliance breach.
+- **#634.** A leg whose only fired trigger is the convexity shortfall goes
+  from ROLL to HOLD in Roll status and in the snapshot's worst roll verdict.
+  The plan action and the queue item do not change. The convexity column
+  and the per-leg roll-up cost leave the Roll status table.
+- **#635.** The right count of short puts is settled first. A count can
+  then change on a book holding short puts.
+- **#660, policy half.** `default=999`, the 15-minute TTL,
+  `DEFAULT_MATURITY_BUCKETS` and the 365/12 month can move a reading at
+  their edges. Each is fixed without a new required key; any that needs one
+  is listed for 12e.
+- **#429, the band read.** The label's words change (decision 4). The
+  one verdict edge is monetization's vol-spike note, which fires at HIGH
+  today and would fire above the band. 12r.1 lists the invented case and
+  the digest's snapshot crossing before it builds.
+
+9e decision 10 recorded the first two as built in PR 2 (#641), yet #633 and
+#634 are open. The 12.0 triager reads #633 as fixed by #641 and #634 as
+partly done. 12r.1 starts by confirming each against `main`, and moves
+only what is left.
+
+**Everything else moves no verdict.** 12a, 12r.2 and 12b change words,
+placement or rounding, or add a figure from an existing function (#674's
+preview, #668's total, #640's line). `verdict-diff-reporter` reads SAME on
+the four cold-read states for each of them. Two differences are expected,
+and the PR says so:
+
+- the digest gains an efficiency reading (#640): a new row, not a flip;
+- a card's percentage rounds where the strip's did not. The grade is the
+  same; only the places change.
+
+**No required IPS key is added before 12e, and nothing is removed from
+`ips.yaml` before it.** #663 reads `pricing_feed.feed_down_after_sessions`,
+which exists. 12e removes `vix_label_low_pct` and `vix_label_high_pct`
+(decision 4). No snapshot key is added:
+decision 6 says "no prior reading" instead. The one new key anywhere is
+`/health`'s `grades` (decision 3, #675), which is not policy.
+
+### Checks per PR
+
+- **All:** the gate, `dash-smoke-runner`, `prose-auditor` before and after
+  on the surfaces touched, a CHANGELOG entry, and a field test in the PR
+  body (or `no field test: <why>`).
+- **12a.1:** the new tests start green at the baseline. `prose-auditor`
+  grades against `docs/style-guide.md`. `vocabulary-auditor` before and
+  after; `golden-diff-reporter` and `verdict-diff-reporter` read zero.
+- **12a.2:** `format-auditor`; `consumer-tracer` before each deletion.
+- **12r.1:** `verdict-diff-reporter` before coding, listing every move;
+  `consumer-tracer` before deleting `compute_vol_regime`;
+  `policy-leak-checker`; `golden-diff-reporter` lists the moves.
+- **12r.2:** `verdict-diff-reporter`; `agreement-auditor` on the act-by date
+  and on #668's total; `consumer-tracer` on `/health`'s readers;
+  `history-auditor` on the harness's rolled copy for #668 and #672;
+  `cold-reader` on the four states.
+- **12b.1:** `verdict-diff-reporter`; `agreement-auditor` (cards vs rows vs
+  queue); `blast-radius-auditor` (the memo); `reduction-auditor` (the
+  one-line items); `format-auditor`; `cold-reader`.
+- **12b.2:** `verdict-diff-reporter`; `false-green-auditor` on zone 2;
+  `format-auditor`; `runbook-auditor` (the report route and the new file in
+  `exports/`); `cold-reader` on the four states, digest first.
+
+---
+
 ## Deferred — backlog, not in this plan
 
 Only the first is genuinely blocked. The 2026-08-06 re-audit reclassified
