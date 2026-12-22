@@ -169,7 +169,7 @@ IPS: Investment Policy Statement, this program's own written rules behind every 
 Vega: how much a lot's value changes for each point of change in implied volatility.
 Notional: the value of what the book protects: the base a percentage is a share of.
 Roll window: the span before expiry in which the policy asks a leg to be rolled; it opens on the date shown.
-(Nth week): how many weekly digests running have shown an item: the Nth, "new this week" for the first, or "new since the last weekly digest" for a first the last digest did not show; where the count may be longer than shown, the item says so.
+(Nth week): how many weekly digests in a row have shown an item; "new" marks its first.
 pp: percentage points: the gap between two percentages.
 Payoff-vs-premium multiple: the hedge's payoff in the crash divided by the premium paid for it.
 CACHED: a market reading fetched earlier, still in its time

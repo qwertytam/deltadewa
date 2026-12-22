@@ -3901,32 +3901,36 @@ it reads "An unmeasured trigger stays silent".
 (or a sibling, `analysis/sentences.py`, if pylint's line limit says so):
 
 ```python
-class Slot(StrEnum):            # what a slot holds, so what formats it
-    WORD = "word"               # a status member: say()
-    MONEY = "money"             # format_money
-    PCT = "pct"                 # format_pct (of= is part of the template)
-    PP = "pp"                   # format_pp
-    MULTIPLE = "multiple"       # format_multiple
-    DATE = "date"               # format_date
-    SPAN = "span"               # format_days or "about N months"
-    COUNT = "count"             # format_count (noun in the template)
-    PHRASE = "phrase"           # a noun phrase built elsewhere; max words declared
+class Slot(StrEnum):  # what a slot holds, so what formats it
+    WORD = "word"  # a status member: say()
+    MONEY = "money"  # format_money
+    PCT = "pct"  # format_pct (of= is part of the template)
+    PP = "pp"  # format_pp
+    MULTIPLE = "multiple"  # format_multiple
+    DATE = "date"  # format_date
+    SPAN = "span"  # format_days or "about N months"
+    COUNT = "count"  # format_count (noun in the template)
+    PHRASE = "phrase"  # a noun phrase built elsewhere; max words declared
+
 
 class Context(StrEnum):
-    CARD = "card"               # a card, a summary line, a one-line item
-    DETAIL = "detail"           # a table cell, a disclosure body, the full report
+    CARD = "card"  # a card, a summary line, a one-line item
+    DETAIL = "detail"  # a table cell, a disclosure body, the full report
+
 
 @dataclass(frozen=True)
 class Sentence:
     key: str
-    text: str                   # "{verdict}: carry is {carry} of notional."
+    text: str  # "{verdict}: carry is {carry} of notional."
     slots: Mapping[str, Slot]
     phrase_words: Mapping[str, int] = field(default_factory=dict)
 
+
 SENTENCES: Final[dict[str, Sentence]]
 
+
 def sentence(key: str, /, *, context: Context, **values: object) -> str: ...
-def longest_rendering(entry: Sentence) -> int: ...   # in words
+def longest_rendering(entry: Sentence) -> int: ...  # in words
 ```
 
 `sentence()` checks each value against its slot's kind and formats it. A

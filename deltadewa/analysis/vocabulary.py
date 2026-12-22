@@ -733,10 +733,8 @@ TERMS: Final[tuple[Term, ...]] = (
     ),
     _term(
         "(Nth week)",
-        "how many weekly digests running have shown an item: the Nth, "
-        '"new this week" for the first, or "new since the last weekly '
-        'digest" for a first the last digest did not show; where the count '
-        "may be longer than shown, the item says so",
+        'how many weekly digests in a row have shown an item; "new" '
+        "marks its first",
         r"\(\d+(?:st|nd|rd|th) week\)|new this week|new since the last weekly "
         r"digest",
     ),

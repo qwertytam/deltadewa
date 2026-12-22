@@ -122,7 +122,7 @@ typed blanks, so it can be checked without rendering a page:
 
 ```python
 Sentence("queue.by", "By {date}.", {"date": DATE})
-sentence("queue.by", context=Context.CARD, date=day)   # "By 10 Mar 2027."
+sentence("queue.by", context=Context.CARD, date=day)  # "By 10 Mar 2027."
 ```
 
 A blank is one of: a status word (a member of a registry enum, printed by

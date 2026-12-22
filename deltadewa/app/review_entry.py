@@ -128,10 +128,10 @@ class BreachRow:
             or review.due is None
             or review.overdue_after != held.review_by
         ):
-            return f"{said}: the review's due date plus its grace period."
+            return f"{said}. That is the review's due date plus its grace."
         grace = format_days((held.review_by - review.due).days)
         return (
-            f"{said}: the next review is due {format_date(review.due)}, and "
+            f"{said}. The next review is due {format_date(review.due)}; "
             f"the grace period of {grace} follows it."
         )
 

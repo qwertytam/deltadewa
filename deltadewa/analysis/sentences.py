@@ -218,32 +218,30 @@ def _span(days: float, context: Context) -> str:
     return format_count(days, "day")
 
 
-def fill(spec: SlotSpec, value: object, context: Context) -> str:
-    """Return *value* as *spec*'s kind says it, for *context*.
-
-    Raises:
-        TypeError: If *value* is not what the kind holds.
-        ValueError: If a phrase is longer than its declared maximum.
-
-    """
-    card = context is Context.CARD
-    kind = spec.kind
-    if kind is Slot.WORD:
-        if not isinstance(value, StrEnum) or type(value) is not spec.enum:
-            msg = f"a status word of {spec.enum}, got {value!r}"
+def _text_slot(spec: SlotSpec, value: object) -> str:
+    """Return a WORD, PHRASE or DATE blank, or refuse the value."""
+    if spec.kind is Slot.WORD:
+        enum = spec.enum
+        if enum is None or not isinstance(value, enum):
+            msg = f"a status word of {enum}, got {value!r}"
             raise TypeError(msg)
         return say(value)
-    if kind is Slot.PHRASE:
+    if spec.kind is Slot.PHRASE:
         text = str(value)
         if spec.words is not None and len(text.split()) > spec.words:
             msg = f"a phrase of at most {spec.words} words, got {text!r}"
             raise ValueError(msg)
         return text
-    if kind is Slot.DATE:
-        if not isinstance(value, date):
-            msg = f"a date, got {value!r}"
-            raise TypeError(msg)
-        return format_date(value)
+    if not isinstance(value, date):
+        msg = f"a date, got {value!r}"
+        raise TypeError(msg)
+    return format_date(value)
+
+
+def _number_slot(spec: SlotSpec, value: object, context: Context) -> str:
+    """Return a MONEY, PCT, PP, MULTIPLE, SPAN or COUNT blank."""
+    card = context is Context.CARD
+    kind = spec.kind
     if kind is Slot.PCT and isinstance(value, Edged) and card:
         return _edged(value)
     number = _number(value)
@@ -258,6 +256,19 @@ def fill(spec: SlotSpec, value: object, context: Context) -> str:
     if kind is Slot.SPAN:
         return _span(number, context)
     return format_count(number, spec.noun or "")
+
+
+def fill(spec: SlotSpec, value: object, context: Context) -> str:
+    """Return *value* as *spec*'s kind says it, for *context*.
+
+    Raises:
+        TypeError: If *value* is not what the kind holds.
+        ValueError: If a phrase is longer than its declared maximum.
+
+    """
+    if spec.kind in {Slot.WORD, Slot.PHRASE, Slot.DATE}:
+        return _text_slot(spec, value)
+    return _number_slot(spec, value, context)
 
 
 def _number(value: object) -> float:

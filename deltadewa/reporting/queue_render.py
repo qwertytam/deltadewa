@@ -210,12 +210,12 @@ def _unavailable_markdown(reason: str, notes: Sequence[str] = ()) -> list[str]:
 
 def _unavailable_html(reason: str, notes: Sequence[str] = ()) -> str:
     """Say the queue could not be built, as HTML: static, cannot raise."""
-    sentence = _UNAVAILABLE_SENTENCE.format(reason=reason)
+    said = _UNAVAILABLE_SENTENCE.format(reason=reason)
     return "\n".join(
         [
             (
                 '<h2>The action queue</h2>\n<div class="caveat">&#9888;&#160;'
-                f"<strong>{escape(sentence)}</strong></div>"
+                f"<strong>{escape(said)}</strong></div>"
             ),
             *_notes_html(notes),
         ],
