@@ -92,6 +92,10 @@ def gamma_drift_from_spot(
 #: once, against the carry budget (5.0.0).
 THETA_LABEL: Final = "Theta cost"
 
+#: What the net-delta trigger is called wherever it is named (#673): its row
+#: on the Hedge triggers panel and the Delta drift note beside it.
+DELTA_TRIGGER_LABEL: Final = "Net delta vs target"
+
 
 @dataclass
 class HedgeTriggerThresholds:
@@ -349,7 +353,7 @@ def _delta_reason(
     the handbook's own name for a different figure (Part X §13,
     ``/design``'s Delta drift panel).
     """
-    label = "Net delta vs target"
+    label = DELTA_TRIGGER_LABEL
     if delta_ratio_deviation_pct is None:
         return HedgeTriggerReason(
             label=label,

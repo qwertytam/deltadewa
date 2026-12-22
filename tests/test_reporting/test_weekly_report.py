@@ -1170,7 +1170,7 @@ class TestTheGlossaryIsTheWordsPrinted:
             printed="since the 5 Oct weekly mark; (3rd week) beside it",
         )
 
-        assert any(f.startswith("weekly mark: ") for f in facts)
+        assert any(f.startswith("Weekly mark: ") for f in facts)
         assert any(f.startswith("(Nth week): ") for f in facts)
 
 
@@ -1237,7 +1237,7 @@ class TestGoldenMarkdown:
             # Invented figures: the golden pins where the five numbers sit.
             numbers=(
                 HeadlineNumber("hedge-gain", "Hedge gain", "+$1,000", "a"),
-                HeadlineNumber("next-roll", "Next roll date", "due now"),
+                HeadlineNumber("next-roll", "Next roll date", "now"),
             ),
         )
 

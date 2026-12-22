@@ -385,7 +385,7 @@ def _market_env_panel_view(
                 className="env-metrics",
             ),
             html.P(
-                f"Price of protection now: {cost_text}",
+                f"Protection to buy now: {cost_text}",
                 className="env-verdict",
             ),
             html.P(

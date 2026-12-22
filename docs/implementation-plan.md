@@ -4025,6 +4025,35 @@ is the one date, and it has one phrase everywhere: "accepted until
 own due date stays a separate fact: "review due <date>". The checklist
 stops calling the lapse date "the last day the review can be on time".
 
+**As built (12a.1).** Decisions 1 and 2 are built. Where building them
+differed from the text above, so it is not re-litigated:
+
+- **"Days and sessions" stays in `TERMS`, narrowed, rather than moving to the
+  legend.** The legend is the three levels, and two tests pin the "a day is a
+  calendar day" sentence in the glossary the page key and the footer share.
+  Its pattern now matches a count ("3 sessions", "42 days"), not any "day".
+- **LIVE, CACHED, STALE and STATIC stay glossed where they print.** The
+  digest's market-readings line prints them, so they cannot leave the key.
+  Each gloss now says it grades a *market reading*, a priced chain and rate
+  have an origin (Fetched, Last good), and RUNBOOK section 12 says the two can
+  differ for one price. This resolves #664 by stating the difference, which
+  its fix allows ("a stated difference where the two are shown together").
+- **The next roll due today reads "now"**, not "roll now": `NextRoll.due_now`
+  also covers an expired lot to settle.
+- **An acceptance is "accepted until <date>"**, the day the next review is
+  overdue; the choice reads "Accept until the next review is overdue".
+- **REPEATED is a ratchet with equality and no table of allowed repeats**
+  (`tests/test_prose_standard.py`). A fall fails until the baseline is
+  lowered. An allowed-repeats table waits for the first repeat worth
+  allowing.
+- **Seven sentences are registered** (the item date slot, the review's
+  title and its accepted-until date); the rest wait for the PR that writes
+  them. `queue_items` cannot import the registry, since `vocabulary` imports
+  it, so its answer line uses `Level.NOTHING.value`.
+- **The prose baselines the ratchet holds** are in the test. At 12a.1 a state
+  repeats 3 to 12 sentences on `/monitor`, 30 to 44 on `/design`, and 6 to 9
+  in the digest.
+
 #### 3. The meanings (12r.2)
 
 One decision each. All are words, except #674's preview and #668's total,
@@ -4126,11 +4155,18 @@ against `vol_regime_low` / `_high`. 12r.1 builds that and nothing else:
 - The reading is band position, never a percentile; the digest, snapshot and
   report print the three words, and a test pins that no surface calls a band
   position a percentile.
-- **This is a words change with one verdict edge.** `monetization` adds its
-  vol-spike note when the label is HIGH, a cut at the upper quarter of the
-  band. "Above the band" is a higher bar. 12r.1 lists the case for
-  `verdict-diff-reporter` (decision 9). The snapshot's `regime_label` is
-  stored as a word, so a week that crosses the change shows one crossing.
+- **The label has three readers, so this moves verdicts, not only words**
+  (found while building 12a.1; the first draft said one). `RegimeLabel` is
+  read by: `market_environment._hedge_cost_verdict` (CHEAP needs the VIX in
+  the lowest quarter of the band and EXPENSIVE the highest, with the skew
+  label and the term shape); `monetization`'s vol-spike note (the label is
+  HIGH); and the report, which prints it and stores it in the snapshot as
+  `regime_label`. "Below the band" and "above the band" are higher bars than
+  the quarters, so the protection verdict reads FAIR more often, and the
+  spike note fires less. The skew label is a separate cut on the skew
+  percentile (30/70), and stays. 12r.1 lists each case for
+  `verdict-diff-reporter` before it builds (decision 9), and a week that
+  crosses the change shows one snapshot crossing.
 
 **`health.compute_vol_regime` and `VolRegimeBasis` are deleted.** Nothing
 calls them. With one reading left, #429's "two readings, nothing compares
@@ -4358,10 +4394,10 @@ copy of the live book in the session only.
   `DEFAULT_MATURITY_BUCKETS` and the 365/12 month can move a reading at
   their edges. Each is fixed without a new required key; any that needs one
   is listed for 12e.
-- **#429, the band read.** The label's words change (decision 4). The
-  one verdict edge is monetization's vol-spike note, which fires at HIGH
-  today and would fire above the band. 12r.1 lists the invented case and
-  the digest's snapshot crossing before it builds.
+- **#429, the band read.** It moves two verdicts (decision 4): the
+  protection verdict (CHEAP, FAIR, EXPENSIVE) and monetization's vol-spike
+  note, both of which read the VIX label. 12r.1 lists an invented book for
+  each, and the digest's one snapshot crossing, before it builds.
 
 9e decision 10 recorded the first two as built in PR 2 (#641), yet #633 and
 #634 are open. The 12.0 triager reads #633 as fixed by #641 and #634 as

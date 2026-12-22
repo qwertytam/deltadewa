@@ -114,7 +114,7 @@ class TestOneUnpricedLot:
         # It reads no price today, so a lot unpriced now does not touch it.
         assert values["realized-cost"] == "not yet measurable"
         # Never "none due" or a count: the unpriced lot might be sooner.
-        assert values["next-roll"] in {"not measured", "due now"}
+        assert values["next-roll"] in {"not measured", "now"}
 
 
 class TestARaise:

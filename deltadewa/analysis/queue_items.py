@@ -162,7 +162,7 @@ class ActionItem:
             bridged because the snapshots on both sides held the condition
             (9d.3, #548). Said beside the count; ``0`` when none were.
         since_last_email: A first week that began after the latest weekly
-            email, said "new since the last weekly email" (#646).
+            digest, said "new since the last weekly digest" (#646).
         how: What doing it looks like, one sentence; empty when the item
             offers :attr:`choices` instead.
         source: Where it comes from.
@@ -345,8 +345,8 @@ class ActionQueue:
             tail = f"; {look}" if look else ""
             return f"{prefix}Yes: {' and '.join(asked)}{tail}."
         if look:
-            return f"{prefix}No: nothing needs you; {look}."
-        return f"{prefix}No: nothing needs you."
+            return f"{prefix}No: {Level.NOTHING.value}; {look}."
+        return f"{prefix}No: {Level.NOTHING.value}."
 
     def headline(self) -> str:
         """Say the queue in one line: the digest's subject.

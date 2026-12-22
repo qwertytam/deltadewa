@@ -425,7 +425,7 @@ def _figures(target: RollTarget) -> str:
     resize = "If you also resize to the covering count (the decision above)"
     if target.sized_contracts is None or target.net_cost_sized is None:
         sized = (
-            f"{resize}: the count that covers the crash offset is "
+            f"{resize}: the covering count is "
             f"{NOT_MEASURED}, {target.sized_gap}"
         )
     elif target.sized_contracts == 0:

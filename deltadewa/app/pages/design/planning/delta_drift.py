@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Final
 from dash import Input, Output, html
 
 from deltadewa.analysis.base import PortfolioAnalyzer
+from deltadewa.analysis.hedge_triggers import DELTA_TRIGGER_LABEL
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
@@ -84,8 +85,8 @@ def _delta_drift_panel_view(drift: DeltaDrift) -> Component:
                 f"spot {shock} — the handbook's own "
                 "worked example, not the IPS crash scenario. This "
                 "answers how fast the hedge starts biting in an "
-                'early-stage decline — it is not the "Delta ratio '
-                'deviation" trigger in the Hedge triggers panel above, '
+                f'early-stage decline — it is not the "{DELTA_TRIGGER_LABEL}" '
+                "trigger in the Hedge triggers panel above, "
                 "which instead measures how far net delta has wandered "
                 "from the book's target hedge ratio at today's market, "
                 "with no shock applied at all.",

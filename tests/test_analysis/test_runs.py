@@ -534,7 +534,7 @@ class TestAMissingWeekIsBridgedAndNamed:
         assert describe_weeks(1, 0) == "new this week"
         assert (
             describe_weeks(1, 0, since_last_email=True)
-            == "new since the last weekly email"
+            == "new since the last weekly digest"
         )
 
     def test_a_breach_the_latest_email_passed_is_new_since_it(self) -> None:

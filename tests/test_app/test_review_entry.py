@@ -112,7 +112,7 @@ class TestTheView:
 
         assert view.breaches, "the invented book must breach something"
         assert all(b.standing.needs_decision for b in view.breaches)
-        assert view.title.startswith("Quarterly review (none recorded")
+        assert view.title == "Quarterly review (no review recorded yet)"
 
     def test_it_says_which_roll_at_the_next_roll_means(
         self,
@@ -137,11 +137,15 @@ class TestTheView:
         assert "your own act-by date" in text
 
     def test_with_a_roll_scheduled_the_form_names_it(self) -> None:
-        view = replace(_empty_view(), next_roll=" (an invented leg, due now)")
+        view = replace(
+            _empty_view(),
+            next_roll=" (an invented leg, now)",
+            next_roll_due_now=True,
+        )
 
         (text,) = [p.children for p in _next_roll_help(view)]
 
-        assert "The next roll (an invented leg, due now)" in text
+        assert "The next roll (an invented leg, now)" in text
         assert "give an act-by date from today" in text
 
     def test_no_queue_means_no_form(self, state: ProgramState) -> None:
@@ -321,7 +325,7 @@ class TestWhatAHeldDecisionSays:
 
         for breach in _view(state).breaches:
             assert breach.holds_until is not None
-            assert breach.holds_until.startswith("It holds until")
+            assert breach.holds_until.startswith("Accepted until")
 
     def test_the_leave_it_help_says_when_it_lapses(self) -> None:
         assert "keeps its place until its date, then it lapses" in _CHOICE_HELP

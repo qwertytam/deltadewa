@@ -25,7 +25,11 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.breach_escalation import ACCEPTED_WORD, BreachState
+from deltadewa.analysis.breach_escalation import (
+    ACCEPTED_WORD,
+    OUTSIDE_POLICY_WORD,
+    BreachState,
+)
 from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
@@ -134,10 +138,26 @@ _LOOK: Final = Level.LOOK
 _QUIET: Final = Level.NOTHING
 
 _MARKET_QUALITY: Final[dict[str, Word]] = {
-    "LIVE": Word("LIVE", _QUIET, "fetched over the network just now"),
-    "CACHED": Word("CACHED", _QUIET, "fetched earlier, still in its time"),
-    "STALE": Word("STALE", _LOOK, "fetched data kept past its time"),
-    "STATIC": Word("STATIC", _LOOK, "made-up data, not from a market"),
+    "LIVE": Word(
+        "LIVE",
+        _QUIET,
+        "a market reading fetched over the network just now",
+    ),
+    "CACHED": Word(
+        "CACHED",
+        _QUIET,
+        "a market reading fetched earlier, still in its time",
+    ),
+    "STALE": Word(
+        "STALE",
+        _LOOK,
+        "a market reading kept past its time",
+    ),
+    "STATIC": Word(
+        "STATIC",
+        _LOOK,
+        "a made-up reading, not from a market",
+    ),
 }
 
 #: Every status enum, member by member. The word, its level and its gloss.
@@ -149,9 +169,9 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
     # reads FAIL in every one of these.
     BreachState: {
         BreachState.BREACH: Word(
-            "outside policy",
+            OUTSIDE_POLICY_WORD,
             _DO,
-            "a compliance row is outside its band",
+            "a compliance row's reading is past a line the IPS sets",
         ),
         BreachState.DECISION_NEEDED: Word(
             "Decision needed",
@@ -162,23 +182,24 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         BreachState.ACCEPTED: Word(
             ACCEPTED_WORD,
             _QUIET,
-            "outside its band, and you recorded that you accept it until the "
-            "next quarterly review",
+            f"{OUTSIDE_POLICY_WORD}, and you recorded that you accept it "
+            "until the next review is overdue",
         ),
         BreachState.ACTING: Word(
             "act, as you decided",
             _DO,
-            "outside its band; you decided to act by the date you recorded",
+            f"{OUTSIDE_POLICY_WORD}; you decided to act by the date you "
+            "recorded",
         ),
         BreachState.ACT_OVERDUE: Word(
             "past your act-by date",
             _DO,
-            "still outside its band after the date you set to act",
+            f"still {OUTSIDE_POLICY_WORD} after the date you set to act",
         ),
         BreachState.AMENDING: Word(
             "amend, as you decided",
             _DO,
-            "outside its band until the change you recorded is made in "
+            f"{OUTSIDE_POLICY_WORD} until the change you recorded is made in "
             "ips.yaml",
         ),
     },
@@ -187,7 +208,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         BreachChoice.ACCEPT: Word(
             "Accept",
             None,
-            "live with the breach until the next quarterly review",
+            "live with the breach until the next review is overdue",
         ),
         BreachChoice.ACT: Word(
             "Act",
@@ -359,12 +380,22 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         ),
     },
     HedgeCostVerdict: {
-        HedgeCostVerdict.CHEAP: Word("CHEAP", None, "protection costs little"),
-        HedgeCostVerdict.FAIR: Word("FAIR", None, "protection fairly priced"),
+        HedgeCostVerdict.CHEAP: Word(
+            "CHEAP",
+            None,
+            "protection costs little: volatility and skew are low and the "
+            "term structure slopes up",
+        ),
+        HedgeCostVerdict.FAIR: Word(
+            "FAIR",
+            None,
+            "neither cheap nor expensive: the readings do not all agree",
+        ),
         HedgeCostVerdict.EXPENSIVE: Word(
             "EXPENSIVE",
             None,
-            "protection costs a lot",
+            "protection costs a lot: volatility and skew are high and the "
+            "term structure is inverted",
         ),
     },
     DataQuality: {
@@ -501,6 +532,7 @@ NOT_STATUS: Final[dict[str, str]] = {
     "BreachDirection": "internal: the row prints its reading and its band",
     "BreakKind": "internal: the heading a group of reasons is printed under",
     "CloseReason": "recorded by the operator on a trade",
+    "Context": "internal: where a sentence's figures are rounded for",
     "CostStatus": "internal: printed as sentences by cost_lines",
     "EditKind": "what a book edit was",
     "EntryKind": "which form an entry came from",
@@ -520,6 +552,7 @@ NOT_STATUS: Final[dict[str, str]] = {
     "PortfolioAction": "internal: the change log's verbs",
     "PremiumBasis": "internal: which premium a figure used",
     "RealizedStatus": "internal: printed as sentences",
+    "Slot": "internal: what a sentence template's blank holds",
     "VolOrigin": "internal: printed as prose by vol_source",
     "VolRegimeBasis": "internal: which regime measure was used",
 }
@@ -700,9 +733,12 @@ TERMS: Final[tuple[Term, ...]] = (
     ),
     _term(
         "(Nth week)",
-        "beside an item: the Nth weekly digest running with it; where the "
-        "count may be short, the item says so",
-        r"\(\d+(?:st|nd|rd|th) week\)",
+        "how many weekly digests running have shown an item: the Nth, "
+        '"new this week" for the first, or "new since the last weekly '
+        'digest" for a first the last digest did not show; where the count '
+        "may be longer than shown, the item says so",
+        r"\(\d+(?:st|nd|rd|th) week\)|new this week|new since the last weekly "
+        r"digest",
     ),
     _term(
         "Tenor",

@@ -209,7 +209,7 @@ def _next_roll_help(view: ReviewView) -> list[Component]:
             "roll', "
             + (
                 "it is due now: give an act-by date from today."
-                if "due now" in view.next_roll
+                if view.next_roll_due_now
                 else "act by that date."
             ),
             className="plain-language",

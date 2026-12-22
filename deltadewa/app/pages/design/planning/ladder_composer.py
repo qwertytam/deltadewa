@@ -501,7 +501,7 @@ def _scorecard_table(
                     [
                         html.Th("Metric"),
                         html.Th("IPS target"),
-                        html.Th("Current book (as held)"),
+                        html.Th("Current book"),
                         html.Th("This ladder (in place of the book's options)"),
                     ],
                 ),

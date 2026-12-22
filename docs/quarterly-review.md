@@ -98,7 +98,8 @@ with what each costs, and says what happens if you choose none:
   written reason. This needs the operator, or someone who can deploy. It stays
   under **Do this** until the new limit is live, and asks again if the figure
   is outside that too.
-- **Accept**: record that you live with it until the next review.
+- **Accept**: record that you live with it until the next review is
+  overdue.
 
 Choose **Decide later** if you cannot yet: the item stays.
 
@@ -143,8 +144,8 @@ recorded as confirmed.
 
 ## What happens after
 
-- An **accepted** breach is listed quietly. The form shows the date it holds
-  until: the last day the next review can be done on time. It asks again if
+- An **accepted** breach is listed quietly. The form shows the date it is
+  accepted until: the day the next review turns overdue. It asks again if
   that day passes with no review, and sooner if the limit is changed, the
   figure breaks the other edge, or it gets materially worse. The program
   checks the last two once a week, with the Monday email.

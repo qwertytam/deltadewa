@@ -23,6 +23,12 @@ _NARROW = (
     ("Mid", "the mid of the quote", "a mid-way point"),
     ("Weekly mark", "the weekly mark was taken", "a weekly review"),
     ("(Nth week)", "stood since 3 Jan (3rd week)", "in the third week"),
+    ("(Nth week)", "Standing since 3 Jan (new this week)", "a new weekly plan"),
+    (
+        "(Nth week)",
+        "(new since the last weekly digest)",
+        "the last weekly digest",
+    ),
     ("pp", "up 2 pp", "a ppm figure"),
     ("Tenor", "a tenor of 2 years", "a tenorless book"),
     ("Net loss", "the net loss in the crash", "a net gain"),

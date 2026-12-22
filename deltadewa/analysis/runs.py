@@ -163,7 +163,7 @@ class Run:
         unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded:
             weeks bridged because the snapshots on both sides held the
             condition.
-        since_last_email: ``True`` when weekly emails have gone out and the
+        since_last_email: ``True`` when weekly digests have gone out and the
             latest did not show the condition: it began after it. A run
             the latest snapshot shows (or with no email yet) is ``False``.
 
@@ -219,14 +219,14 @@ def describe_weeks(
 ) -> str:
     """Say a run's length: ``"new this week"``, then ``"3rd week"``.
 
-    A first week says where it began: ``"new since the last weekly email"``
+    A first week says where it began: ``"new since the last weekly digest"``
     when that email did not show it, else ``"new this week"``. A run with
     weeks no snapshot recorded says how many: ``"5th week, 1 not recorded"``.
     """
     if weeks != 1:
         said = f"{format_ordinal(weeks)} week"
     elif since_last_email:
-        said = "new since the last weekly email"
+        said = "new since the last weekly digest"
     else:
         said = "new this week"
     return f"{said}, {unrecorded} not recorded" if unrecorded else said

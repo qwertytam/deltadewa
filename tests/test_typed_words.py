@@ -199,6 +199,11 @@ _EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "the last word of NOTHING_CACHED_WORD, which is a different word "
     "from the quality CACHED and is where it is defined",
     (
+        "deltadewa/analysis/breach_escalation.py",
+        "outside policy",
+    ): "where the word is defined (OUTSIDE_POLICY_WORD); breach_text, "
+    "queue_sources and the registry import it from here",
+    (
         "deltadewa/analysis/convexity_band.py",
         "not measured",
     ): "where the word is defined (NOT_MEASURED); every surface imports it "

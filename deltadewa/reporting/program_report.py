@@ -2162,7 +2162,7 @@ def _market_context_markdown(mc: MarketContextSection) -> list[str]:
         f"| VIX | {vix_str} |",
         f"| VIX regime | {mc.regime_label or '—'} |",
         f"| SKEW percentile | {skew_str} |",
-        f"| Price of protection now | {mc.hedge_cost_verdict or '—'} |",
+        f"| Protection to buy now | {mc.hedge_cost_verdict or NOT_MEASURED} |",
         f"| Prices | {mc.freshness} |",
         (
             "| Market readings (VIX, term structure, SKEW) | "
@@ -2209,8 +2209,8 @@ def _market_context_html(mc: MarketContextSection) -> str:
 <tr><td>VIX</td><td>{vix_str}</td></tr>
 <tr><td>VIX regime</td><td>{_html_or_dash(mc.regime_label)}</td></tr>
 <tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
-<tr><td>Price of protection now</td>\
-<td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
+<tr><td>Protection to buy now</td>\
+<td>{escape(mc.hedge_cost_verdict or NOT_MEASURED)}</td></tr>
 <tr><td>Prices</td><td>{escape(mc.freshness)}</td></tr>
 <tr><td>Market readings (VIX, term structure, SKEW)</td>\
 <td>{escape(mc.market_readings_quality)}</td></tr>

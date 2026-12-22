@@ -95,7 +95,7 @@ class TestAnAcceptedBreachInTheDigest:
         assert len(quiet) == len(metrics)
         assert not any(m in after.digest.headline for m in metrics)
         for metric in metrics:
-            assert f"{metric} outside its band, accepted" in after.markdown
+            assert f"{metric} outside policy, accepted" in after.markdown
         # Section 6 and "Where the program stands" both still fail the row.
         assert "✗ FAIL (accepted " in after.markdown
         assert "(accepted " in after.markdown.split("## Where the program")[1]

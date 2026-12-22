@@ -12,7 +12,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.breach_escalation import ACCEPTED_WORD
+from deltadewa.analysis.breach_escalation import (
+    ACCEPTED_WORD,
+    OUTSIDE_POLICY_WORD,
+)
 from deltadewa.analysis.compliance import HedgeDirection
 from deltadewa.formatters.values import format_date
 
@@ -128,7 +131,7 @@ def _phrase(reading: BreachReading) -> str:
     key = reading.band_key
     if key is not None and key in _PHRASES:
         return _PHRASES[key]
-    return f"has {reading.metric} outside its band"
+    return f"has {reading.metric} {OUTSIDE_POLICY_WORD}"
 
 
 def _joined(phrases: Sequence[str]) -> str:

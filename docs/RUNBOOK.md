@@ -2224,6 +2224,11 @@ also say; none is a new status.
   session has been released. `quality` is how fresh the reading is; `origin`
   is where the price came from. A series with nothing cached, or that could
   not be read, has a null `origin`.
+  The two can read differently for one price, and neither is wrong: a chain
+  fetched earlier is `CACHED` (its file is still inside its time) and
+  `Fetched` (it came from the feed). The pages say the origin of a priced
+  chain and rate. The quality words grade a market reading (VIX, term
+  structure, SKEW), as the digest's market-readings line prints them.
 - **A history `condition`**: said above, one clause each.
 
 Also check the healthchecks.io (or equivalent) dashboard — all three
