@@ -78,8 +78,28 @@ def _shifted_now(tz: Any = None) -> Any:
     return shifted_instant(_real_datetime.now(_datetime.UTC), SHIFT, tz)
 
 
-class ShiftedDatetime(_real_datetime):
+class _CountsTheRealType(type):
+    """Make ``isinstance`` against a shifted type accept the real one.
+
+    A module that did ``from datetime import date`` after the swap holds
+    ``ShiftedDate``. A date built by C code or by date arithmetic is a real
+    ``datetime.date``, so ``isinstance(value, date)`` would be ``False`` for
+    it: a type-identity failure that has nothing to do with the clock, and
+    that the +0 control reproduces. Without the probe that check is ``True``,
+    so the probe must say so too.
+    """
+
+    _real: type
+
+    def __instancecheck__(cls, instance: object) -> bool:
+        """Return whether *instance* is the real type or a subclass of it."""
+        return isinstance(instance, cls._real)
+
+
+class ShiftedDatetime(_real_datetime, metaclass=_CountsTheRealType):
     """``datetime.datetime`` with ``now()``/``today()`` moved by ``SHIFT``."""
+
+    _real = _real_datetime
 
     @classmethod
     def now(cls, tz: Any = None) -> Any:
@@ -97,8 +117,10 @@ class ShiftedDatetime(_real_datetime):
         return _shifted_now(_datetime.UTC).replace(tzinfo=None)
 
 
-class ShiftedDate(_real_date):
+class ShiftedDate(_real_date, metaclass=_CountsTheRealType):
     """``datetime.date`` with ``today()`` moved by ``SHIFT``."""
+
+    _real = _real_date
 
     @classmethod
     def today(cls) -> Any:
@@ -128,11 +150,12 @@ import QuantLib  # ruff: ignore[module-import-not-at-top-of-file, unused-import]
 # DO NOT REMOVE the unconditional patch — it must happen at SHIFT == 0 too.
 #
 # A control run that skipped the substitution would not be a control. What it
-# rules out is concrete: ShiftedDatetime subclasses the *real* datetime, so
-# once datetime.date is patched, isinstance(a_datetime, datetime.date) is
-# False — a shifted-run failure could be that type-identity breakage rather
-# than real date drift. The +0 control is what tells the two apart, and it can
-# only do that if it exercises the same substitution.
+# rules out is concrete: a shifted-run failure could be type-identity
+# breakage rather than real date drift. ``_CountsTheRealType`` closes the
+# ``isinstance`` half of that (a real date is still a ``date``), but ``is`` and
+# ``type(x) is date`` comparisons are still the swap's doing, and the +0
+# control is what tells them from drift. It can only do that if it exercises
+# the same substitution.
 #
 # Guarding this with `if SHIFT:` would make every shifted failure ambiguous.
 # ---------------------------------------------------------------------------

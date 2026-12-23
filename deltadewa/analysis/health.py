@@ -183,7 +183,7 @@ def delta_deviation_from_target(
     net-delta-to-equity ratio, e.g. ``90.0``) rather than against full
     delta-neutrality. This is the single definition shared by the health
     gauge (:meth:`HealthMixin.calculate_delta_ratio_deviation_pct`) and the
-    trigger (``hedge_triggers.evaluate_hedge_triggers``).
+    trigger (``hedge_triggers.evaluate_hedge_trigger_set``).
 
     Args:
         net_delta: Net portfolio delta (options + underlying).

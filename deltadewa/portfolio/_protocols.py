@@ -29,9 +29,6 @@ class _PortfolioProtocol(Protocol):
     spot_price: float
     risk_free_rate: float
     dividend_yield: float
-    monte_carlo_results: (
-        dict[str, float | int | np.ndarray[Any, np.dtype[Any]]] | None
-    )
 
     # OptionPortfolioBase methods
     def default_horizon_days(self) -> int: ...

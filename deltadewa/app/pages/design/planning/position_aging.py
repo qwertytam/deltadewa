@@ -28,8 +28,6 @@ from deltadewa.formatters.values import (
     format_day_range,
     format_days,
     format_money,
-    format_months,
-    format_multiple,
     format_number,
 )
 
@@ -74,8 +72,12 @@ def _bucket_words(
     """
     words = {
         ExpiryBucketLabel.EXPIRED: "expired",
-        ExpiryBucketLabel.URGENT: (f"under {format_days(windows.urgent_days)}"),
-        ExpiryBucketLabel.SOON: f"under {format_days(windows.soon_days)}",
+        ExpiryBucketLabel.URGENT: (
+            f"under {format_days(windows.urgent_days)} to expiry"
+        ),
+        ExpiryBucketLabel.SOON: (
+            f"under {format_days(windows.soon_days)} to expiry"
+        ),
         ExpiryBucketLabel.ROLL_DUE: "inside the roll window",
         ExpiryBucketLabel.ROLL_REVIEW: "approaching the roll window",
         ExpiryBucketLabel.LONG_TERM: "beyond the roll window",
@@ -93,21 +95,22 @@ def _expiry_window_text(
     :class:`~deltadewa.analysis.position_aging.ExpiryBucketLabel`): this is
     where the IPS-resolved windows become visible, so editing ``ips.yaml``
     moves both the grading and the printed window. The roll window is
-    counted in calendar months before each leg's own expiry, so it is
-    stated in months here and graded in days per leg.
+    counted in calendar months before each leg's own expiry and graded in
+    days per leg, so its day ranges here are "about" (a mean month); every
+    range is calendar days to expiry (the panel's note says so).
     """
     nominal_roll_days = windows.roll_months * MEAN_DAYS_PER_MONTH
+    roll_days = round(nominal_roll_days)
+    review_days = round(nominal_roll_days * windows.review_buffer)
     roll_due = (
         "none (IPS windows meet)"
         if nominal_roll_days < windows.soon_days
-        else f"{format_days(windows.soon_days)} to "
-        f"{format_months(windows.roll_months)}"
+        else f"about {format_day_range(windows.soon_days, roll_days)}"
     )
     review = (
         "none (IPS windows meet)"
         if windows.review_buffer <= 1.0
-        else f"{format_months(windows.roll_months)} to "
-        f"{format_multiple(windows.review_buffer)} that"
+        else f"about {format_day_range(roll_days + 1, review_days)}"
     )
     texts = {
         ExpiryBucketLabel.EXPIRED: f"{format_days(0)} or less",
@@ -118,9 +121,7 @@ def _expiry_window_text(
         ),
         ExpiryBucketLabel.ROLL_DUE: roll_due,
         ExpiryBucketLabel.ROLL_REVIEW: review,
-        ExpiryBucketLabel.LONG_TERM: (
-            f"over {format_multiple(windows.review_buffer)} the roll window"
-        ),
+        ExpiryBucketLabel.LONG_TERM: f"over about {format_days(review_days)}",
     }
     return texts[label]
 
@@ -280,7 +281,7 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
                 html.Tr(
                     [
                         html.Th("Expiry"),
-                        html.Th("Days to expiry"),
+                        html.Th("Calendar days to expiry"),
                         html.Th("Bucket"),
                         html.Th("Legs"),
                         html.Th("Contracts"),
@@ -301,11 +302,13 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
     return html.Div(
         [
             html.P(
-                "Every window comes from ips.yaml — expiry_urgent_days, "
+                "Every window comes from ips.yaml: expiry_urgent_days, "
                 "expiry_soon_days, and the roll window "
-                "(roll_at_months_remaining x roll_review_buffer). The two roll "
-                "buckets are the same window the roll status table "
-                "uses, so the two panels cannot disagree.",
+                "(roll_at_months_remaining x roll_review_buffer). "
+                "The two roll buckets use the roll status table's own "
+                "window. Every figure is calendar days to expiry. "
+                "The roll window is set in months before each leg's expiry, "
+                "so its day ranges are approximate.",
                 className="plain-language",
             ),
             html.P(

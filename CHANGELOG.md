@@ -46,8 +46,8 @@ history for that record instead.
   that is due now (a leg at ROLL NOW, or an expired lot to settle) reads
   "now". The review form no longer reads the rendered string
   to decide whether a roll is due.
-- **"Protection to buy now"** replaces "Price of protection now", and FAIR,
-  CHEAP and EXPENSIVE say what they mean.
+- **FAIR, CHEAP and EXPENSIVE say what they mean** beside "Price of
+  protection now" (12a.1; the row's label settled in 12a.2, below).
 - **One date for an acceptance (#665).** An accepted breach is "accepted
   until <date>": the day the next review is overdue. The checklist, the word
   key and the review form say it the same way.
@@ -57,6 +57,38 @@ history for that record instead.
 - **LIVE, CACHED, STALE and STATIC say what they grade (#664):** a market
   reading. A priced chain's origin is Fetched or Last good. RUNBOOK section
   12 says the two can differ for one price.
+
+### Changed (12a.2, formats)
+
+**Not breaking:** wording and chart text only. No grade, verdict or file moves.
+
+- **Chart ticks and hovers say their figures in words (#630).** Axes and
+  hovers on the crash, distribution and stress charts read "$1.2M", "12%" and
+  "3.0x", built server-side from the same formatters as the pages
+  (`formatters/chart_text.py`); no chart carries a d3 `tickformat`.
+- **Units come from the formatters (#628).** Trigger actions, the roll
+  window, the VIX and percentile bands, the IV bounds, the position-aging
+  windows and "net gain" no longer type a unit beside a number. The aging
+  windows are calendar days to expiry, said so in the header.
+- **One plural phrase (#631).** `plural_phrase` writes "1 lot", "2 lots" at
+  every site that used "lot(s)". The format guard's storage list is two files.
+- **"Price of protection now" keeps its name.** 12a.1 had renamed the
+  row "Protection to buy now", which reads as an instruction beside
+  "Market timing: BUY". The row says what protection costs; Market timing is
+  the only answer to whether to buy. The old spelling is a retired word.
+- **Format leftovers (#660):** an unmeasured carry share reads "not
+  measured", not "0.00%"; the carry budget names its period; the skew window says "of 252 sessions".
+
+### Removed (12a.2)
+
+- **Console code with no product caller (#629, #448).** `SummaryMixin`,
+  `OptionPortfolio.summary`, `evaluate_hedge_triggers`, `reporting/audit.py`,
+  `PortfolioAction` and the unused colour and dataframe helpers. See
+  `docs/part-x-coverage.md`.
+- **The Monte Carlo cache (#448).** `OptionPortfolio.monte_carlo_results`,
+  its three staleness fields and `run_monte_carlo_simulation`'s
+  `persist_cache` parameter had no reader. A run returns its result and
+  stores nothing. A Python API change; no saved file or page moves.
 
 ## [5.1.0] - 2026-12-18
 

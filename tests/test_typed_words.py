@@ -175,15 +175,6 @@ _EXCEPTIONS: dict[tuple[str, str], str] = {
         "CACHED",
     ): "the same gate message as LIVE",
     (
-        "deltadewa/analysis/hedge_triggers.py",
-        "LOW",
-    ): "the console printer's risk label, which no page or digest reads "
-    "(dead console code, see test_reader_formats)",
-    (
-        "deltadewa/analysis/hedge_triggers.py",
-        "HIGH",
-    ): "the console printer's risk label, as for LOW",
-    (
         "deltadewa/analysis/pricing_resolution.py",
         "PRICING FEED DOWN",
     ): "where the alarm's word is defined (FEED_DOWN_WORD); the registry "

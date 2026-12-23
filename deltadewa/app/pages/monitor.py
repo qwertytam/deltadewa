@@ -123,6 +123,7 @@ from deltadewa.formatters.values import (
     format_index,
     format_money,
     format_multiple,
+    format_multiple_band,
     format_number,
     format_pct,
     format_strike,
@@ -464,10 +465,12 @@ def _efficiency_sentence(
         )
 
     verdict_word = say(efficiency.verdict).lower()
-    band = (
-        f"{format_band_edge(efficiency.band_min_ratio)}-"
-        f"{format_band_edge(efficiency.band_max_ratio)}\u00d7 band"
+    edges = format_multiple_band(
+        efficiency.band_min_ratio,
+        efficiency.band_max_ratio,
+        sep="-",
     )
+    band = f"{edges} band"
     if efficiency.verdict is EfficiencyVerdict.POOR:
         position_clause = f"{verdict_word}, below the IPS {band}"
     elif efficiency.verdict is EfficiencyVerdict.ACCEPTABLE:
@@ -573,7 +576,7 @@ def _cost_panel(
                 ),
                 html.Span(
                     f" of {CARRY_BASIS} vs a budget of "
-                    f"{format_pct(budget_pct, of='notional', places=2)} "
+                    f"{format_pct(budget_pct, of=CARRY_BASIS, places=2)} "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
@@ -621,7 +624,7 @@ def _cost_panel(
 def _carry_figure(result: ScenarioResult, budget_pct: float) -> str:
     """Say the carry share: what is spent, what is earned, or not measured."""
     carry = result.carry
-    if carry.within_budget is None and not result.unpriced_lots:
+    if carry.within_budget is None:
         return NOT_MEASURED
     if carry.earns:
         earned = format_pct(carry.earned_pct_of_notional, of=None, places=2)

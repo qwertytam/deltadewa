@@ -38,7 +38,7 @@ from dash import dcc, html
 
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.clock import describe_stamp
-from deltadewa.formatters.values import format_date
+from deltadewa.formatters.values import format_date, plural_phrase
 from deltadewa.ips_config import example_value_sentence
 
 if TYPE_CHECKING:
@@ -253,7 +253,7 @@ def build_chrome(
         count = len(ledger.unmeasured)
         counted = (
             f"{lots_not_priced(count)}: every total leaves "
-            f"{'it' if count == 1 else 'them'} out"
+            f"{plural_phrase(count, 'it', 'them')} out"
         )
         children.append(
             _warning(

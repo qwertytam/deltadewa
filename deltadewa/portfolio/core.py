@@ -149,12 +149,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
         # Where each held lot's price came from, by position id. Set with the
         # prices; empty for a book built by hand.
         self.leg_origins: Mapping[str, InputOrigin] = {}
-        self._monte_carlo_results: dict[str, Any] | None = None
-
-        # Monte Carlo staleness tracking
-        self.monte_carlo_stale: bool = False
-        self.monte_carlo_timestamp: dt | None = None
-        self.monte_carlo_last_modified: dt | None = None
 
     def add_position(  # pylint: disable=too-many-arguments
         self,
@@ -289,27 +283,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
         """Get the symbol of the portfolio."""
         return self.symbol
 
-    @property
-    def monte_carlo_results(self) -> dict[str, Any] | None:
-        """Monte Carlo simulation results if available.
-
-        Returns:
-            Dictionary containing Monte Carlo analysis results, or None if not
-            yet computed.
-
-        """
-        return self._monte_carlo_results
-
-    @monte_carlo_results.setter
-    def monte_carlo_results(self, results: dict[str, Any] | None) -> None:
-        """Set Monte Carlo simulation results.
-
-        Args:
-            results: dictionary containing Monte Carlo analysis results
-
-        """
-        self._monte_carlo_results = results
-
     def total_value(self) -> float:
         """Calculate total portfolio value."""
         return sum(pos.position_value() for pos in self.positions)
@@ -404,34 +377,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
             stats["volatility_max"] = None
 
         return stats
-
-    def summary(self: "_PortfolioProtocol") -> str:
-        """Return a human-readable summary of the portfolio."""
-        stats = self.summary_stats()
-        parts = [f"Positions: {stats['total_positions']}"]
-        parts.append(f"Value: ${stats['total_value']:,.2f}")
-
-        if "net_delta" in stats:
-            parts.append(f"Net Delta: {stats['net_delta']:,.2f}")
-        if "total_gamma" in stats:
-            parts.append(f"Gamma: {stats['total_gamma']:.4f}")
-        if "total_vega" in stats:
-            parts.append(f"Vega: {stats['total_vega']:.2f}")
-        if "total_theta" in stats:
-            parts.append(f"Theta: {stats['total_theta']:.2f}")
-
-        return ", ".join(parts)
-
-    def summary_market(self) -> str:
-        """Return a summary of the market conditions."""
-        return (
-            f"Symbol: {self.symbol}, "
-            f"Underlying Quantity: {self.underlying_quantity:,.0f} shares, "
-            f"Spot Price: ${self.spot_price:,.2f}, "
-            f"Risk-free Rate: {self.risk_free_rate:.2%}, "
-            f"Dividend Yield: {self.dividend_yield:.2%}, "
-            f"Valuation Date: {self.valuation_date.date()}"
-        )
 
     def get_positions(self) -> list[dict[str, Any]]:
         """Return positions as plain dicts, suitable for a UI layer.

@@ -58,7 +58,6 @@ from typing import TYPE_CHECKING, Final
 from deltadewa.formatters.values import (
     EDGE_MAX_PLACES,
     edge_places,
-    format_number,
     format_pct,
     format_pct_band,
 )
@@ -197,37 +196,6 @@ def matching_places(
         if classify(float(round(value, digits))) == classify(value):
             return digits
     return EDGE_MAX_PLACES
-
-
-def display_matching(
-    value: float,
-    classify: Callable[[float], object],
-    *,
-    places: int = 1,
-    signed: bool = False,
-) -> str:
-    """Print *value* so the printed figure is judged as the raw one was.
-
-    The rule of :func:`display_graded` for a reading judged some other way (a
-    ceiling, a set of trigger bands, a non-zero test): *places* decimals
-    unless rounding would change what *classify* says of the number, then as
-    many more as it takes (up to four).
-
-    Args:
-        value: The raw reading.
-        classify: What the program decides from a reading.
-        places: The fewest decimals to show.
-        signed: Print a leading ``+`` on a positive reading.
-
-    Returns:
-        The number as text, with no unit.
-
-    """
-    return format_number(
-        value,
-        places=matching_places(value, classify, places=places),
-        signed=signed,
-    )
 
 
 def display_graded(

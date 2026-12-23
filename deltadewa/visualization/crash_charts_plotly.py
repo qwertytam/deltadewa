@@ -11,9 +11,21 @@ from typing import TYPE_CHECKING
 import plotly.graph_objects as go
 
 from deltadewa.colours import DEFAULT_PALETTE
-from deltadewa.formatters.values import format_index, format_pct
+from deltadewa.formatters.chart_text import (
+    hover_template,
+    money_ticks,
+    multiple_ticks,
+)
+from deltadewa.formatters.values import (
+    format_index,
+    format_money,
+    format_multiple,
+    format_pct,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from deltadewa.analysis.monitor_scenario import ScenarioCurvePoint
 
 _EMPTY_TEXT = "No scenario data"
@@ -88,11 +100,47 @@ def _x_ticks(
 
     tickvals = [curve[i].shock_pct for i in indices]
     ticktext = [
-        f"{format_pct(curve[i].shock_pct, of=None, places=0, signed=True)}"
+        f"{_move_text(curve[i])}"
         f"<br>SPX {format_index(curve[i].shocked_spot_price)}"
         for i in indices
     ]
     return tickvals, ticktext
+
+
+def _move_text(point: ScenarioCurvePoint) -> str:
+    """Say the shock as a signed percentage: ``-25%``."""
+    return format_pct(point.shock_pct, of=None, places=0, signed=True)
+
+
+def _hover_rows(
+    curve: list[ScenarioCurvePoint],
+    money: Callable[[ScenarioCurvePoint], float | None],
+    *,
+    as_multiple: bool = False,
+) -> list[list[str]]:
+    """Return each point's ``[move, SPX level, value]`` as words.
+
+    A point with no value (an undefined offset ratio) gets an empty
+    string; Plotly draws no hover on the gap, so it is never shown.
+    """
+    rows = []
+    for point in curve:
+        value = money(point)
+        if value is None:
+            said = ""
+        elif as_multiple:
+            said = format_multiple(value, places=1)
+        else:
+            said = format_money(value)
+        rows.append(
+            [_move_text(point), format_index(point.shocked_spot_price), said],
+        )
+    return rows
+
+
+def _line_hover(label: str) -> str:
+    """Return the hover template of one line: its value at a move and level."""
+    return hover_template(("SPX move", 0), ("SPX", 1), (label, 2))
 
 
 def plot_scenario_curve(
@@ -156,6 +204,8 @@ def plot_scenario_curve(
             mode="lines",
             name="Net P&L (+ = protected)",
             line={"color": _NET_COLOR, "width": 3},
+            customdata=_hover_rows(curve, lambda point: point.net),
+            hovertemplate=_line_hover("Net P&L"),
         ),
     )
     fig.add_trace(
@@ -165,6 +215,8 @@ def plot_scenario_curve(
             mode="lines",
             name="Hedge value",
             line={"color": _HEDGE_VALUE_COLOR, "width": 1.5, "dash": "dash"},
+            customdata=_hover_rows(curve, lambda point: point.hedge_value),
+            hovertemplate=_line_hover("Hedge value"),
         ),
     )
     fig.add_trace(
@@ -178,6 +230,8 @@ def plot_scenario_curve(
                 "width": 1.5,
                 "dash": "dash",
             },
+            customdata=_hover_rows(curve, lambda point: point.underlying_loss),
+            hovertemplate=_line_hover("Underlying loss"),
         ),
     )
     fig.add_trace(
@@ -189,6 +243,12 @@ def plot_scenario_curve(
             line={"color": _OFFSET_RATIO_COLOR, "width": 1.5, "dash": "dot"},
             yaxis="y2",
             connectgaps=False,
+            customdata=_hover_rows(
+                curve,
+                lambda point: point.offset_ratio,
+                as_multiple=True,
+            ),
+            hovertemplate=_line_hover("Offset ratio"),
         ),
     )
     fig.add_trace(
@@ -203,6 +263,17 @@ def plot_scenario_curve(
                 "symbol": "diamond",
                 "line": {"color": _NET_COLOR, "width": 1.5},
             },
+            customdata=[
+                [
+                    format_pct(marker_pct, of=None, places=0, signed=True),
+                    "",
+                    format_money(marker_hedge_value),
+                ],
+            ],
+            hovertemplate=hover_template(
+                ("SPX move", 0),
+                ("Hedge value", 2),
+            ),
         ),
     )
     fig.add_vline(
@@ -213,6 +284,17 @@ def plot_scenario_curve(
     )
 
     tickvals, ticktext = _x_ticks(curve)
+    money_vals, money_text = money_ticks(
+        [
+            value
+            for point in curve
+            for value in (point.net, point.hedge_value, point.underlying_loss)
+        ]
+        + [marker_hedge_value],
+    )
+    ratio_vals, ratio_text = multiple_ticks(
+        point.offset_ratio for point in curve
+    )
     fig.update_layout(
         title="Crash Scenario Curve",
         xaxis_title="SPX move (%) and level",
@@ -220,12 +302,17 @@ def plot_scenario_curve(
         xaxis_tickvals=tickvals,
         xaxis_ticktext=ticktext,
         yaxis_title="P&L / value ($)",
-        # d3's own currency form puts the sign ahead of the symbol.
-        yaxis_tickformat="$.3s",
+        # Words, not a d3 spec: d3's SI prefix reads a billion as "G".
+        yaxis_tickmode="array",
+        yaxis_tickvals=money_vals,
+        yaxis_ticktext=money_text,
         yaxis2={
             "title": "Offset ratio (x)",
             "overlaying": "y",
             "side": "right",
+            "tickmode": "array",
+            "tickvals": ratio_vals,
+            "ticktext": ratio_text,
         },
         # Below the plot: on the right it covered the offset-ratio axis
         # (#552).

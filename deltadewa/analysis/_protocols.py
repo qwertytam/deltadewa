@@ -64,13 +64,3 @@ class _AnalyzerProtocol(Protocol):
         spot_range: np.ndarray[Any, np.dtype[Any]] | None = None,
         num_simulations: int = 10**4,
     ) -> dict[str, Any]: ...
-
-    # SummaryMixin
-    def format_risk_summary(
-        self,
-        stats: dict[str, Any] | None = None,
-    ) -> str: ...
-    def format_risk_reward_summary(
-        self,
-        spot_range: np.ndarray[Any, np.dtype[Any]] | None = None,
-    ) -> str: ...

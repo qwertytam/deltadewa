@@ -49,7 +49,10 @@ def _vega_term_panel_view(exposure: MaturityVegaExposure) -> Component:
     panel) rather than EXPLORATION's default proportional-vol basis.
     """
     header = html.Tr(
-        [html.Th("Maturity bucket"), html.Th("Vega, $ per vol point")],
+        [
+            html.Th("Calendar days to expiry"),
+            html.Th("Vega, $ per vol point"),
+        ],
     )
     rows = [
         html.Tr([html.Td(bucket), html.Td(format_money(vega))])

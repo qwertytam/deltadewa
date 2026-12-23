@@ -19,6 +19,7 @@ from deltadewa.analysis.market_environment import RegimeLabel
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.vocabulary import say
 from deltadewa.constants import OptionType
+from deltadewa.formatters.values import plural_phrase
 
 if TYPE_CHECKING:
     from deltadewa.analysis.market_environment import MarketEnvironment
@@ -104,7 +105,7 @@ class MonetizationPlan:
         """Why the gain and schedule are not evaluated, or ``None``."""
         if self.gain_basis == "unpriced":
             count = self.unpriced_long_puts
-            held = "a held long put" if count == 1 else "held long puts"
+            held = plural_phrase(count, "a held long put", "held long puts")
             return (
                 f"{lots_not_priced(count)} ({held}), so hedge gain over the "
                 "rest is not the hedge's, and this monetization schedule is "

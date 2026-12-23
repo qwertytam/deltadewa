@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from deltadewa.analysis.pricing_resolution import InputOrigin
-from deltadewa.formatters.values import format_count
+from deltadewa.formatters.values import plural_phrase
 from deltadewa.portfolio.core import OptionPortfolio
 
 if TYPE_CHECKING:
@@ -32,8 +32,11 @@ __all__ = ["lots_not_priced", "price_book"]
 
 def lots_not_priced(count: int) -> str:
     """Say how many lots nothing prices: the one wording every surface uses."""
-    verb = "is" if count == 1 else "are"
-    return f"{format_count(count, 'lot')} {verb} not priced"
+    return plural_phrase(
+        count,
+        "{count} lot is not priced",
+        "{count} lots are not priced",
+    )
 
 
 def price_book(

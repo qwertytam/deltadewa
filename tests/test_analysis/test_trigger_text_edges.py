@@ -283,7 +283,7 @@ class TestTheDelayWindowIsPrintedAsComparedAndDated:
         (record,) = build_roll_plan(_book(deferred), ips)
 
         assert record.action is RollAction.DELAY
-        assert "outside the 4.5-month roll window" in record.rationale
+        assert "outside the roll window of 4.5 months" in record.rationale
         assert "outside the 5-month roll window" not in record.rationale
 
     def test_a_whole_window_reads_as_before(
@@ -300,7 +300,7 @@ class TestTheDelayWindowIsPrintedAsComparedAndDated:
         (record,) = build_roll_plan(_book(deferred), _ips())
 
         assert record.action is RollAction.DELAY
-        assert "outside the 6-month roll window" in record.rationale
+        assert "outside the roll window of 6 months" in record.rationale
 
 
 class TestABufferLegKeepsItsDate:

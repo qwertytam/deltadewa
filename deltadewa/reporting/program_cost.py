@@ -27,6 +27,7 @@ from deltadewa.formatters.values import (
     format_money,
     format_pct,
     format_sessions,
+    plural_phrase,
 )
 
 if TYPE_CHECKING:
@@ -253,7 +254,7 @@ def _inside(unpriced: tuple[date, ...]) -> str | None:
     """Say which marks between the ends left a lot unpriced (#605)."""
     if not unpriced:
         return None
-    marks = "mark" if len(unpriced) == 1 else "marks"
+    marks = plural_phrase(len(unpriced), "mark", "marks")
     dates = ", ".join(format_date(day) for day in unpriced)
     return (
         f"a lot was unpriced at the {dates} {marks} inside the span: the "
@@ -269,7 +270,7 @@ def _unmeasured_ends(cost: ProgramCost) -> str:
         for mark in (cost.start_mark, cost.end_mark)
         if mark is not None and mark.unpriced_legs
     ]
-    marks = "mark" if len(dates) == 1 else "marks"
+    marks = plural_phrase(len(dates), "mark", "marks")
     return f"a lot was unpriced at the {' and '.join(dates)} {marks}"
 
 
@@ -277,7 +278,7 @@ def _later_changes(count: int) -> str:
     """Say changes recorded after the span's last mark are not in it (#648)."""
     return (
         f"{format_count(count, 'change')} to the book recorded after it "
-        f"{'is' if count == 1 else 'are'} not in this figure"
+        f"{plural_phrase(count, 'is', 'are')} not in this figure"
     )
 
 

@@ -27,10 +27,10 @@ from deltadewa.analysis.runs import SkippedSnapshot
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
     format_count,
-    format_number,
     format_ordinal_percentile,
     format_pct,
     format_pp,
+    format_vix_level,
     format_vol_points,
 )
 from deltadewa.history_store import HistoryRecords
@@ -816,7 +816,7 @@ def _expired_leg_crossing(
     return SnapshotChange(
         label="Expired legs",
         detail=(
-            f"{prior.expired_leg_count} → "
+            f"{format_count(prior.expired_leg_count, 'leg')} → "
             f"{format_count(current.expired_leg_count, 'leg')} past maturity"
         ),
     )
@@ -923,7 +923,7 @@ def diff_snapshots(
             prior.vix,
             current.vix,
             floor=_VIX_MATERIAL_MOVE_PTS,
-            level=lambda value: format_number(value, places=2),
+            level=format_vix_level,
             move=lambda delta: format_vol_points(delta, places=2, signed=True),
         ),
         _material_move(

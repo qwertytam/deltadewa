@@ -127,7 +127,8 @@ class TestPlotScenarioCurve:
             _, spot_part = text.split("<br>")
             assert any(char.isdigit() for char in spot_part)
 
-    def test_yaxis_is_dollar_formatted(self) -> None:
+    def test_yaxis_ticks_are_money_in_words_not_a_d3_spec(self) -> None:
+        """#630: ticks come from format_money; d3's SI prefix says G."""
         fig = plot_scenario_curve(
             _CURVE,
             marker_pct=-30.0,
@@ -135,8 +136,73 @@ class TestPlotScenarioCurve:
             ips_crash_pct=-25.0,
         )
 
-        assert fig.layout.yaxis.tickformat == "$.3s"
-        assert fig.layout.yaxis.tickformat
+        axis = fig.layout.yaxis
+        assert not axis.tickformat
+        assert len(axis.tickvals) == len(axis.ticktext) > 1
+        assert "$0" in axis.ticktext
+        assert "-$500K" in axis.ticktext
+        assert all("$" in text for text in axis.ticktext)
+
+    def test_a_billion_reads_b_not_g(self) -> None:
+        big = [
+            ScenarioCurvePoint(
+                shock_pct=-25.0,
+                shocked_spot_price=3750.0,
+                hedge_value=2_000_000_000.0,
+                underlying_loss=-3_000_000_000.0,
+                net=-1_000_000_000.0,
+                offset_ratio=0.66,
+            ),
+            ScenarioCurvePoint(
+                shock_pct=0.0,
+                shocked_spot_price=5000.0,
+                hedge_value=0.0,
+                underlying_loss=0.0,
+                net=0.0,
+                offset_ratio=None,
+            ),
+        ]
+
+        fig = plot_scenario_curve(
+            big,
+            marker_pct=-25.0,
+            marker_hedge_value=2_000_000_000.0,
+            ips_crash_pct=-25.0,
+        )
+
+        text = " ".join(fig.layout.yaxis.ticktext)
+        assert "B" in text
+        assert "G" not in text
+
+    def test_the_offset_ratio_axis_says_times(self) -> None:
+        fig = plot_scenario_curve(
+            _CURVE,
+            marker_pct=-30.0,
+            marker_hedge_value=500_000.0,
+            ips_crash_pct=-25.0,
+        )
+
+        axis = fig.layout.yaxis2
+        assert axis.ticktext
+        assert all(text.endswith("\u00d7") for text in axis.ticktext)
+
+    def test_every_trace_hovers_in_words(self) -> None:
+        """#630: a hover names customdata, never a raw x or y."""
+        fig = plot_scenario_curve(
+            _CURVE,
+            marker_pct=-30.0,
+            marker_hedge_value=500_000.0,
+            ips_crash_pct=-25.0,
+        )
+
+        for trace in fig.data:
+            assert "%{customdata[" in trace.hovertemplate
+            assert "%{x" not in trace.hovertemplate
+            assert "%{y" not in trace.hovertemplate
+        net = fig.data[0]
+        assert net.customdata[0][0] == "-30%"
+        assert net.customdata[0][2] == "$200,000"
+        assert fig.data[3].customdata[1][2] == ""  # no ratio at a 0% shock
 
     def test_empty_curve_does_not_raise(self) -> None:
         fig = plot_scenario_curve(

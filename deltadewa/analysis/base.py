@@ -12,7 +12,6 @@ from deltadewa.analysis.maturity import MaturityMixin
 from deltadewa.analysis.recommendations import RecommendationsMixin
 from deltadewa.analysis.risk_reward import RiskRewardMixin
 from deltadewa.analysis.scenarios import ScenariosMixin
-from deltadewa.analysis.summary import SummaryMixin
 
 if TYPE_CHECKING:
     from deltadewa.portfolio.core import OptionPortfolio
@@ -42,7 +41,6 @@ class PortfolioAnalyzer(  # pylint: disable=too-many-ancestors  # mixin architec
     RecommendationsMixin,
     ScenariosMixin,
     RiskRewardMixin,
-    SummaryMixin,
     HealthMixin,
     PortfolioAnalyzerBase,
 ):
@@ -54,8 +52,6 @@ class PortfolioAnalyzer(  # pylint: disable=too-many-ancestors  # mixin architec
     - Risk concentration identification
     - Hedge recommendations
     - Scenario grid generation
-    - Risk summary formatting
-    - Actionable insights generation
     - Risk/reward analysis
     - Portfolio health metrics
     """

@@ -130,7 +130,8 @@ def describe_stamp(stamp: dt, tz: tzinfo) -> str:
     A date-only value is its date and nothing else. A real instant is shown
     in the program's timezone with the zone named, so a reader need not
     convert in their head to judge how fresh it is (#182). A naive instant
-    has no zone to name or convert from, and is shown as written.
+    has no zone to name or convert from, so it is refused: a time with no
+    zone is the one thing this must never print (#631).
 
     Args:
         stamp: An observation date or an instant.
@@ -141,11 +142,15 @@ def describe_stamp(stamp: dt, tz: tzinfo) -> str:
     Returns:
         ``"21 Aug 2026"`` or ``"22 Aug 2026, 09:14 EDT"``.
 
+    Raises:
+        ValueError: If *stamp* is a naive instant that is not midnight.
+
     """
     if is_date_only(stamp):
         return format_date(stamp)
     if stamp.tzinfo is None:
-        return f"{format_date(stamp)}, {stamp:%H:%M}"
+        msg = f"cannot name the zone of a naive instant: {stamp!r}"
+        raise ValueError(msg)
     local = stamp.astimezone(tz)
     return f"{format_date(local)}, {local:%H:%M %Z}"
 

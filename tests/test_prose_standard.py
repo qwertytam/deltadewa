@@ -60,7 +60,7 @@ _RETIRED: Final = (
     "Due now",
     "due now",
     "weekly email",
-    "Price of protection",
+    "Protection to buy now",
     "Current book (as held)",
 )
 

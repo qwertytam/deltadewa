@@ -85,13 +85,17 @@ from deltadewa.app.pages.design.planning.market_env import (
     _forward_variance_row,
 )
 from deltadewa.app.queue_block import build_queue
-from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.constants import (
+    MEAN_DAYS_PER_MONTH,
+    ExerciseStyle,
+    OptionType,
+)
 from deltadewa.formatters.values import (
     format_band_edge,
     format_date,
+    format_day_range,
+    format_days,
     format_money,
-    format_months,
-    format_multiple,
 )
 from deltadewa.marketdata import StaticProvider
 from deltadewa.persistence import PortfolioSerializer
@@ -1590,6 +1594,8 @@ class TestLadderSortRendering:
             row[1] for row in _ladder_row_texts(unsorted_panel)
         ]
         assert unsorted_maturities == ["1.00", "0.25", "0.50"]
+        # The cell is a bare number: its header says the unit.
+        assert "Maturity, years" in _collect_text(unsorted_panel)
 
         sorted_panel = design._render_ladder_panel_logic(
             portfolio=state.portfolio,
@@ -2002,12 +2008,16 @@ class TestPositionAgingPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert f"under {windows.urgent_days} days" in text
-        assert f"{format_months(windows.roll_months)} to " in text
-        assert (
-            f"over {format_multiple(windows.review_buffer)} the roll window"
-            in text
+        roll_days = round(windows.roll_months * MEAN_DAYS_PER_MONTH)
+        review_days = round(
+            windows.roll_months * MEAN_DAYS_PER_MONTH * windows.review_buffer,
         )
+        assert f"under {windows.urgent_days} days to expiry" in text
+        # One unit down the column: calendar days, "about" for a mean month.
+        assert f"about {format_day_range(windows.soon_days, roll_days)}" in text
+        assert f"about {format_day_range(roll_days + 1, review_days)}" in text
+        assert f"over about {format_days(review_days)}" in text
+        assert "calendar days to expiry" in text
 
     def test_collapsed_window_reads_as_unreachable_not_inverted(self) -> None:
         """A degenerate-but-legal IPS must not print an inverted range.
@@ -2402,7 +2412,7 @@ class TestMarketEnvironmentPanel:
 
         text = _collect_text(self._panel(tmp_path, env))
 
-        assert "88th percentile (trailing 5 years)" in text
+        assert "88th percentile (trailing 5 years of 252 sessions)" in text
 
     def test_entry_timing_grades_skew_on_the_ips_band_it_displays(
         self,
@@ -2441,7 +2451,10 @@ class TestMarketEnvironmentPanel:
         )
 
         assert "IPS band 30-85" in text
-        assert "2. Skew: 80th percentile (trailing 5 years) — Normal" in text
+        assert (
+            "2. Skew: 80th percentile "
+            "(trailing 5 years of 252 sessions) — Normal" in text
+        )
         assert "defer" not in text
 
     def test_forward_variance_carries_no_band(self, tmp_path: Path) -> None:
@@ -2474,7 +2487,7 @@ class TestMarketEnvironmentPanel:
 
         assert "Market timing:" in text
         assert "Entry timing (how to buy, from the market alone):" in text
-        assert "Protection to buy now: CHEAP" in text
+        assert "Price of protection now: CHEAP" in text
 
     def test_static_data_says_so_rather_than_fabricating_a_verdict(
         self,
@@ -3611,9 +3624,9 @@ class TestVegaTermPanel:
 
 
 class TestMonteCarloContainment:
-    """The MC panel never touches the shared cache or autosave (B0 F6)."""
+    """The MC panel never dirties state or autosaves (B0 F6)."""
 
-    def test_exercising_dials_leaves_state_and_cache_untouched(
+    def test_exercising_dials_leaves_state_untouched(
         self,
         tmp_path: Path,
     ) -> None:
@@ -3624,7 +3637,6 @@ class TestMonteCarloContainment:
 
         before_dirty = state.dirty
         before_files = set(tmp_path.iterdir())
-        before_cached = portfolio.monte_carlo_results
 
         for paths, horizon, expected_return, seed in (
             (1_000, None, None, 42),
@@ -3641,7 +3653,6 @@ class TestMonteCarloContainment:
 
         assert state.dirty == before_dirty
         assert set(tmp_path.iterdir()) == before_files
-        assert portfolio.monte_carlo_results == before_cached
 
 
 class TestScenarioCacheReuse:

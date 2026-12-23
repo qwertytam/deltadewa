@@ -91,7 +91,13 @@ class CrashLossGrading:
         if self.loss_pct is None:
             return "—"
         if self.loss_pct < 0:
-            return f"none (net gain {format_pct(-self.loss_pct, of=of)})"
+            gain = -self.loss_pct
+            shown = format_pct(
+                gain,
+                of=of,
+                places=matching_places(gain, lambda value: value > 0.0),
+            )
+            return f"none (net gain {shown})"
         return format_pct(
             self.loss_pct,
             of=of,

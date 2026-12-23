@@ -752,7 +752,7 @@ class TestWeeklyMarks:
         assert unpriced.position_id == f"lot-{_UNLISTED:g}"
         assert unpriced.value is None
         assert unpriced.price_per_share is None
-        assert "1 lot(s) not priced" in outcome.message
+        assert "1 lot not priced" in outcome.message
 
     def test_an_unpriced_book_gets_no_mark(self, tmp_path: Path) -> None:
         write_book(tmp_path)

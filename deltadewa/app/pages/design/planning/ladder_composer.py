@@ -71,14 +71,15 @@ from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.formatters.values import (
     PER_YEAR,
-    format_band_edge,
     format_count,
     format_index,
     format_money,
     format_multiple,
+    format_multiple_band,
     format_number,
     format_pct,
     format_years,
+    plural_phrase,
 )
 
 from ..book import BOOK_VERSION_STORE
@@ -466,8 +467,11 @@ def _scorecard_table(
                     "year's carry)",
                 ),
                 html.Td(
-                    f"{format_band_edge(conv.efficiency_min_ratio)}-"
-                    f"{format_band_edge(conv.efficiency_max_ratio)}\u00d7",
+                    format_multiple_band(
+                        conv.efficiency_min_ratio,
+                        conv.efficiency_max_ratio,
+                        sep="-",
+                    ),
                 ),
                 html.Td(_efficiency_text(baseline.efficiency)),
                 html.Td(_efficiency_text(proposal.efficiency)),
@@ -781,9 +785,9 @@ def _comparability_notes(
     if outside:
         notes.append(
             f"{format_count(outside, 'leg')} of the current book "
-            f"{'is' if outside == 1 else 'are'} not live long puts "
+            f"{plural_phrase(outside, 'is', 'are')} not live long puts "
             '(short, call or expired). "Current book" includes '
-            f"{'it' if outside == 1 else 'them'}; "
+            f"{plural_phrase(outside, 'it', 'them')}; "
             '"This ladder" cannot.'
         )
     # 9b: a held leg is on the chain's basis where the feed prices it, and

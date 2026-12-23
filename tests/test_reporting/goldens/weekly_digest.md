@@ -40,7 +40,7 @@ Compared against the snapshot from 29 Jul 2026.
 **Threshold crossings:**
 
 - **Worst leg's plan action:** HOLD → ROLL NOW (PUT 4,150, 28d to maturity — inside the 180d roll window)
-- **Expired legs:** 0 → 1 leg past maturity
+- **Expired legs:** 0 legs → 1 leg past maturity
 - **Carry budget:** PASS → FAIL
 - **IPS compliance (overall):** all pass → a metric failing
 - **IPS compliance: Annual carry cost:** pass → fail
@@ -104,8 +104,8 @@ _Priced on the 4 Aug 2026 close._
 |--------|-------|
 | VIX | 22.0 |
 | VIX regime | NORMAL |
-| SKEW percentile | 45th percentile (trailing 1 year) |
-| Protection to buy now | FAIR |
+| SKEW percentile | 45th percentile (trailing 1 year of 252 sessions) |
+| Price of protection now | FAIR |
 | Prices | Prices from the 2026-08-04 close. |
 | Market readings (VIX, term structure, SKEW) | CACHED |
 

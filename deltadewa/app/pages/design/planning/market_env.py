@@ -42,9 +42,11 @@ from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now
 from deltadewa.formatters.values import (
-    format_band_edge,
     format_number,
     format_pct,
+    format_percentile_band,
+    format_vix_band,
+    format_vix_level,
     format_vol_points,
 )
 from deltadewa.reporting.program_report import MARKET_TIMING_SCOPE
@@ -145,22 +147,19 @@ def _vol_regime_row(
     # (market_environment.classify_vix_regime), so the bar is drawn on the
     # VIX level in vol points — the units the reading is actually in —
     # rather than on the derived band position.
+    low_vix = policy.vol_regime_low * 100
+    high_vix = policy.vol_regime_high * 100
     return _env_metric_row(
         label="Vol regime",
         headline=(
             f"{say(market_env.regime_label)} — VIX "
-            f"{format_number(market_env.vix, places=1)}"
+            f"{format_vix_level(market_env.vix, places=1)}"
         ),
-        detail=(
-            "IPS band "
-            f"{format_band_edge(policy.vol_regime_low * 100)}-"
-            f"{format_band_edge(policy.vol_regime_high * 100)} VIX points"
-            f"{position}"
-        ),
+        detail=(f"IPS band {format_vix_band(low_vix, high_vix)}{position}"),
         bar=band_bar(
             value=market_env.vix,
-            low=policy.vol_regime_low * 100,
-            high=policy.vol_regime_high * 100,
+            low=low_vix,
+            high=high_vix,
         ),
     )
 
@@ -186,6 +185,10 @@ def _skew_row(
         if market_env.skew_index is not None
         else ""
     )
+    skew_band = format_percentile_band(
+        policy.skew_low_pctile,
+        policy.skew_high_pctile,
+    )
     return _env_metric_row(
         label="Skew percentile",
         # The window is stated every time (#317) — the handbook's condition
@@ -194,12 +197,7 @@ def _skew_row(
             market_env.skew_percentile,
             market_env.skew_lookback_days,
         ),
-        detail=(
-            "IPS band "
-            f"{format_band_edge(policy.skew_low_pctile)}-"
-            f"{format_band_edge(policy.skew_high_pctile)} percentile"
-            f"{index_text}"
-        ),
+        detail=(f"IPS band {skew_band}{index_text}"),
         bar=band_bar(
             value=percentile_pct,
             low=policy.skew_low_pctile,
@@ -263,7 +261,7 @@ def _verdict_word(token: str) -> str:
 
 
 def _vix_step_value(value: float | str, _env: MarketEnvironment) -> str:
-    return format_number(float(value), places=1)
+    return format_vix_level(float(value), places=1)
 
 
 def _skew_step_value(value: float | str, env: MarketEnvironment) -> str:
@@ -385,7 +383,7 @@ def _market_env_panel_view(
                 className="env-metrics",
             ),
             html.P(
-                f"Protection to buy now: {cost_text}",
+                f"Price of protection now: {cost_text}",
                 className="env-verdict",
             ),
             html.P(

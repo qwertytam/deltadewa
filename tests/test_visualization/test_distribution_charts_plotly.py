@@ -279,3 +279,62 @@ class TestCdfExpectedAnnotationPosition:
         # axis (y domain fraction 1.0), exactly where the CDF curve
         # asymptotes -- "bottom" (0.0) is the empty part of this panel.
         assert cdf_expected.y == pytest.approx(0.0)
+
+
+def _figure() -> go.Figure:
+    histogram, empirical_cdf = _histogram_and_cdf()
+    return plot_pnl_distribution(
+        histogram=histogram,
+        empirical_cdf=empirical_cdf,
+        expected_pnl=200.0,
+        median_pnl=150.0,
+        var_95=-7_500.0,
+        cvar_95=-8_200.0,
+        max_loss=-9_000.0,
+        is_concentrated=False,
+        most_common_pnl=None,
+        concentration_pct=0.0,
+        expected_percentile=0.62,
+        drift_measure="risk_neutral",
+    )
+
+
+class TestTicksAndHoverAreWords:
+    """#630: no d3 money or percent spec; every hover names customdata."""
+
+    def test_both_x_axes_tick_in_money_words(self) -> None:
+        fig = _figure()
+
+        for axis in (fig.layout.xaxis, fig.layout.xaxis2):
+            assert not axis.tickformat
+            assert len(axis.tickvals) == len(axis.ticktext) > 1
+            assert "$0" in axis.ticktext
+            assert all("$" in text for text in axis.ticktext)
+
+    def test_the_cdf_axis_ticks_in_percent_words(self) -> None:
+        fig = _figure()
+
+        axis = fig.layout.yaxis2
+        assert not axis.tickformat
+        assert next(iter(axis.ticktext)) == "0%"
+        assert list(axis.ticktext)[-1] == "100%"
+
+    def test_the_density_axis_prints_no_bare_float(self) -> None:
+        assert _figure().layout.yaxis.showticklabels is False
+
+    def test_a_bar_hovers_with_its_pnl_and_share_of_paths(self) -> None:
+        bars = _figure().data[0]
+
+        assert "%{x" not in bars.hovertemplate
+        assert "%{y" not in bars.hovertemplate
+        pnl, share = bars.customdata[0]
+        assert pnl.startswith(("$", "-$"))
+        assert share.endswith("%")
+
+    def test_the_cdf_hover_is_thinned_not_one_string_per_path(self) -> None:
+        fig = _figure()
+
+        line, hover = fig.data[1], fig.data[2]
+        assert line.hoverinfo == "skip"
+        assert "%{customdata[" in hover.hovertemplate
+        assert len(hover.customdata) <= 101 < len(line.x)

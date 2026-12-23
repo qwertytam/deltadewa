@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 import pandas as pd
 import requests
 
+from deltadewa.formatters.values import format_count
 from deltadewa.marketdata._errors import MarketDataError
 from deltadewa.marketdata._observation import Observation, Source
 from deltadewa.marketdata._policy import default_cache_dir, resolve_data_ttl
@@ -454,9 +455,10 @@ class CboeFredProvider:
         fetched = self._request_skew()
         if len(fetched.series) < lookback_days:
             raise MarketDataError(
-                f"SKEW history holds {len(fetched.series)} sessions, fewer "
-                f"than the {lookback_days}-session percentile window; "
-                "refusing to rank a truncated sample",
+                "SKEW history holds "
+                f"{format_count(len(fetched.series), 'session')}, fewer than "
+                f"the {format_count(lookback_days, 'session')} the percentile "
+                "ranks against; refusing to rank a truncated sample",
             )
         rows = fetched.series[-lookback_days:]
         values = [value for _, value in rows]

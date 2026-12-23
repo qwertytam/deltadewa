@@ -25,24 +25,6 @@ BUSINESS_DAYS_PER_YEAR: Final[int] = 252
 MONTHS_PER_YEAR: Final[int] = 12
 MEAN_DAYS_PER_MONTH: Final[float] = DAYS_PER_YEAR / MONTHS_PER_YEAR
 
-# Logging action types for portfolio changes
-
-
-class PortfolioAction(StrEnum):
-    """Enum of portfolio action types.
-
-    Use this when you want attribute access like `PORTFOLIO_ACTION_TYPES.ADD`.
-    The values are plain strings so they remain friendly for serialization
-    and display.
-    """
-
-    ADD = "ADD"
-    REMOVE = "REMOVE"
-    ROLL = "ROLL"
-    UPDATE = "UPDATE"
-    REBALANCE = "REBALANCE"
-    INITIALIZE = "INITIALIZE"
-
 
 class OptionType(StrEnum):
     """Enum of option types."""
@@ -80,5 +62,4 @@ __all__ = [
     "ExerciseStyle",
     "FDGridResolution",
     "OptionType",
-    "PortfolioAction",
 ]

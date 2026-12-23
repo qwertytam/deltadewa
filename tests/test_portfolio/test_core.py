@@ -457,36 +457,6 @@ class TestOptionPortfolioBase:
         # They would be present in the composed OptionPortfolio
         # but not in OptionPortfolioBase
 
-    def test_summary(self) -> None:
-        """Test summary string generation."""
-        portfolio = FlatVolPortfolio(
-            symbol="TEST", default_exercise_style=ExerciseStyle.AMERICAN
-        )
-
-        portfolio.add_position(
-            strike_price=100.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=30),
-            quantity=1,
-            option_type=OptionType.CALL,
-        )
-
-        summary = portfolio.summary()
-        assert isinstance(summary, str)
-        assert "Positions" in summary
-        assert "Value" in summary
-
-    def test_summary_market(self) -> None:
-        """Test summary_market string generation."""
-        portfolio = FlatVolPortfolioBase(
-            symbol="TEST",
-            default_exercise_style=ExerciseStyle.AMERICAN,
-        )
-
-        summary = portfolio.summary_market()
-        assert isinstance(summary, str)
-        assert "Spot Price" in summary
-        assert "TEST" in summary
-
     def test_update_market_conditions(self) -> None:
         """Test updating market conditions."""
         portfolio = FlatVolPortfolioBase(
@@ -567,19 +537,6 @@ class TestOptionPortfolioBase:
         # With symbol set
         portfolio.symbol = "TEST"
         assert portfolio.get_symbol() == "TEST"
-
-    def test_monte_carlo_results_property(self) -> None:
-        """Test monte_carlo_results property."""
-        portfolio = FlatVolPortfolioBase(
-            default_exercise_style=ExerciseStyle.AMERICAN,
-        )
-
-        assert portfolio.monte_carlo_results is None
-
-        results = {"prob_profit": 0.6, "expected_pnl": 100.0}
-        portfolio.monte_carlo_results = results
-
-        assert portfolio.monte_carlo_results == results
 
     def test_repr(self) -> None:
         """Test __repr__ method."""

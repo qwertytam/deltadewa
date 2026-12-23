@@ -770,8 +770,8 @@ def review_close(
     held = int(position.quantity)
     if entry.contracts > abs(held):
         raise TradeEntryError(
-            f"Cannot close {format_count(entry.contracts, 'contract')} of a "
-            f"{abs(held)}-contract lot.",
+            f"Cannot close {format_count(entry.contracts, 'contract')}: the "
+            f"lot holds {format_count(abs(held), 'contract')}.",
         )
     direction = 1 if held > 0 else -1
     moved = -direction * entry.contracts

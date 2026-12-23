@@ -68,6 +68,7 @@ from deltadewa.formatters.values import (
     format_count,
     format_date,
     format_sessions,
+    plural_phrase,
 )
 from deltadewa.marketdata import MarketDataError, Source
 from deltadewa.marketdata.chain import MatchFlag
@@ -211,7 +212,7 @@ def describe_flags(
         elif sessions_old is not None and limit is not None:
             reasons[MatchFlag.STALE_QUOTE] = (
                 f"quote {format_sessions(sessions_old, old=True)}, "
-                f"past the limit of {limit}"
+                f"past the limit of {format_count(limit, 'session')}"
             )
     return ", ".join(reasons.values())
 
@@ -710,13 +711,13 @@ class OldQuotes:
         if self.quotes and self.fills:
             return "quotes or fills"
         if self.fills:
-            return "its opening fill" if self.lots == 1 else "opening fills"
-        return "a quote" if self.lots == 1 else "quotes"
+            return plural_phrase(self.lots, "its opening fill", "opening fills")
+        return plural_phrase(self.lots, "a quote", "quotes")
 
     @property
     def _age(self) -> str:
         age = format_sessions(self.oldest_sessions, old=True)
-        return age if self.lots == 1 else f"up to {age}"
+        return plural_phrase(self.lots, age, f"up to {age}")
 
     @property
     def mark(self) -> str:
@@ -727,11 +728,14 @@ class OldQuotes:
     @property
     def sentence(self) -> str:
         """The warning in one sentence, for a header or a report."""
-        verb = "is" if self.lots == 1 else "are"
-        count = f"{format_count(self.lots, 'lot')} {verb}"
+        count = plural_phrase(
+            self.lots,
+            "{count} lot is",
+            "{count} lots are",
+        )
         return (
             f"{count} priced on {self._source} {self._age}, past the limit "
-            f"of {self.limit}. See Market data."
+            f"of {format_count(self.limit, 'session')}. See Market data."
         )
 
 

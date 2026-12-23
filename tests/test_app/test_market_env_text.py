@@ -107,7 +107,9 @@ def test_skew_step_reads_as_a_stated_percentile() -> None:
     skew_step = next(s for s in timing.steps if s.label == "skew_percentile")
 
     text = format_timing_step(skew_step, env)
-    assert text.startswith("2. Skew: 88th percentile (trailing 5 years) — ")
+    assert text.startswith(
+        "2. Skew: 88th percentile (trailing 5 years of 252 sessions) — "
+    )
     assert "0.87" not in text
 
 

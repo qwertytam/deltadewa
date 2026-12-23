@@ -59,7 +59,10 @@ Then, in **one release PR** off `main`:
    golden `tests/test_reporting/goldens/weekly_digest.md` quotes
    `Running vX.Y.Z` and must be updated in the same PR.
 4. Run the gate (`CONTRIBUTING.md`) and merge. `tests/test_changelog.py`
-   fails if steps 1 to 3 disagree.
+   fails if steps 1 to 3 disagree. Run `format-auditor` over the whole
+   package first: `tests/test_reader_formats.py` reads the AST, which cannot
+   see a unit, a plural or a figure in an f-string with no spec, and the
+   audit is the other half of that guard (12a.2, #631).
 5. Tag **from `main`, at the merge commit, once CI is green on it**, as an
    annotated tag, and push it:
 

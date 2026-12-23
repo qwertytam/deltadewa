@@ -1228,12 +1228,13 @@ logic, so harmless), and `formatters/dataframes.py`'s remaining helpers
 (`prepare_dataframe_display`, `apply_format_dict`, `highlight_*`,
 `to_excel_styled`) still have no product caller, as they did before.
 
-**Recorded, not acted on** (#448). With `pnl_charts.py` gone, **nothing reads
-`OptionPortfolio.monte_carlo_results` back**; `reporting/audit.py` only marks
-it stale. `run_monte_carlo_simulation`'s `persist_cache` contract, and the
-`/design` panel's `persist_cache=False` containment, therefore protect a cache
-with no reader. Removing it changes the engine's behaviour, which this
-deletion is not allowed to do, so it is left as a decision for its own issue.
+**Decided and deleted** (#448 item 1, 12a.2). With `pnl_charts.py` gone,
+nothing read `OptionPortfolio.monte_carlo_results` back, and `reporting/audit.py`,
+its one reader, went in #629. The cache, its three staleness fields
+(`monte_carlo_stale`, `_timestamp`, `_last_modified`) and
+`run_monte_carlo_simulation`'s `persist_cache` parameter are removed: a run
+returns its result and stores nothing, which is what the `/design` panel
+always asked for. No saved file held the cache, so nothing is converted.
 
 **Dependencies.** `matplotlib`, `pillow` and their transitives (`contourpy`,
 `cycler`, `fonttools`, `kiwisolver`, `pyparsing`) left `poetry.lock`: 78 → 71
@@ -1623,3 +1624,53 @@ moves by up to about four days against 4.x; `roll_review_buffer` is still a
 multiple of that window in days. With no `ips.yaml` there is no stand-in
 policy: `assess_market_environment` reads and grades nothing, and the refresh
 job exits (code 4) before any fetch.
+
+## Console code with no product caller — deleted (12a.2, #629, #448)
+
+Found by `format-auditor` in 9e.4 and traced import-path-qualified by
+`consumer-tracer` before any deletion. None had a caller in the app, the
+digest or `/health`; each had its own format specs, a second house style a
+future caller could have picked up. **Do not re-add any of it**; a figure a
+reader sees goes through `formatters/values.py`.
+
+- `analysis/summary.py` whole (`format_risk_summary`,
+  `format_risk_reward_summary`, `print_risk_reward_summary`,
+  `generate_insights`, `SummaryMixin`), with its tests.
+- `OptionPortfolio.summary` and `summary_market`.
+- `evaluate_hedge_triggers` and its five `_print_*` helpers. The product
+  function is `evaluate_hedge_trigger_set`; `_build_action_list` stays, as the
+  trigger set carries its actions.
+- `reporting/audit.py` whole (`PortfolioLogger`, `PortfolioChangeTracker`) and
+  `constants.PortfolioAction`. The log had no writer, and no export carried
+  `session_changelog` any more (the key is named only in older notes above).
+  The durable record is the position history (#313).
+
+Left alone on purpose: the warning text of `ClosedFormAccuracyWarning`
+(`valuation.py`, `batch_pricer.py`) never reaches a page, the digest or
+`/health`, and `app/import_portfolio.py`'s `!r` on `written_by` and
+`loaded_at` prints an identifier the operator compares byte for byte.
+`risk_reward_analysis` and `analyze_risk_concentration` lost their last
+product caller with `summary.py` but carry no format specs; they are filed as
+a follow-up, not swept here.
+
+## Orphans after #312 — swept (12a.2, #448)
+
+Each traced import-path-qualified first. **Do not re-add:**
+
+- `colours.Palette` keeps only what a chart reads (`negative`, `call`,
+  `orange`, `very_light_grey`, `medium_grey`, `medium_background`,
+  `dark_background`); the other twelve fields and their constants had no
+  reader.
+- `formatters/dataframes.py` keeps `display_dataframe_summary` and the
+  `IPYTHON_AVAILABLE` fallback (tested; CLAUDE.md says keep). The six helpers
+  with no caller and no test went, `to_excel_styled` among them: it read
+  `openpyxl`, which is not installed, and fell back to CSV.
+- `PortfolioLogger`: see the section above. No export ever carried
+  `session_changelog`.
+- The `_plotly` suffix on the three chart modules stays: a rename touches six
+  imports and three test files to disambiguate nothing now. The comments in
+  `stress_charts_plotly.py` that name the retired matplotlib charts are
+  provenance, and stay.
+
+The Monte Carlo cache (item 1) is a decision, recorded below once made.
+

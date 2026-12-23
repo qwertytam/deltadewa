@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 
 from deltadewa.analysis.carry import display_carry
-from deltadewa.analysis.convexity_band import display_matching
 from deltadewa.analysis.hedge_triggers import (
     TriggerStatus,
     rally_reason,
@@ -27,13 +26,6 @@ class TestCarryAgainstItsBudget:
     def test_a_hair_under_may_print_equal(self) -> None:
         """Equal to the ceiling is inside it, so rounding up is harmless."""
         assert display_carry(1.4999, 1.5, of=None) == "1.50%"
-
-
-class TestARallyAgainstItsBands:
-    def test_just_under_a_band_does_not_print_on_it(self) -> None:
-        shown = display_matching(4.97, lambda v: v >= 5.0, signed=True)
-
-        assert shown == "+4.97"
 
 
 class TestTheBookLevelRally:

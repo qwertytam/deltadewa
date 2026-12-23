@@ -104,15 +104,6 @@ class TestPortfolioAnalyzerIntegration:
         )
         assert len(spot_vol_result) > 0
 
-        # Test risk summary
-        risk_summary = analyzer.format_risk_summary()
-        assert isinstance(risk_summary, str)
-        assert len(risk_summary) > 0
-
-        # Test insights
-        insights = analyzer.generate_insights()
-        assert isinstance(insights, list)
-
     def test_all_methods_accessible(self) -> None:
         """Test that all methods from all mixins are accessible."""
         portfolio = FlatVolPortfolio(
@@ -147,10 +138,6 @@ class TestPortfolioAnalyzerIntegration:
         )
         assert callable(analyzer.scenario_grid)
         assert callable(analyzer.scenario_grid_spot_vol)
-
-        # Insights methods
-        assert callable(analyzer.format_risk_summary)
-        assert callable(analyzer.generate_insights)
 
     def test_mixin_methods_work_together(self) -> None:
         """Test that methods from different mixins work together."""
@@ -190,10 +177,6 @@ class TestPortfolioAnalyzerIntegration:
         if "delta" in concentration["by_maturity"]:
             assert len(concentration["by_maturity"]["delta"]) > 0
 
-        # Insights use both carry and concentration
-        insights = analyzer.generate_insights()
-        assert isinstance(insights, list)
-
     def test_portfolio_analyzer_with_complex_portfolio(self) -> None:
         """Test analyzer with complex multi-position portfolio."""
         portfolio = FlatVolPortfolio(
@@ -229,9 +212,7 @@ class TestPortfolioAnalyzerIntegration:
         hedge_actions = analyzer.calculate_hedge_actions(
             target_hedge_ratio=60.0,
         )
-        insights = analyzer.generate_insights()
 
         assert carry_metrics is not None
         assert concentration is not None
         assert hedge_actions is not None
-        assert insights is not None

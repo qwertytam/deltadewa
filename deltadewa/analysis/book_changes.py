@@ -1,13 +1,12 @@
 """Book changes: a readable log of what happened to the book (#262).
 
 #262 asked for a view of ``ProgramState``'s change log. That log was never
-written: ``ProgramState`` builds a ``PortfolioLogger`` but no mutator ever
-called ``log_portfolio_change``, and it reset at every process start in any
-case. The durable record of every change to the book is the position
-history (#313): ``exports/history/events.jsonl`` holds each fill and each
-book edit, stamped with when it was recorded and by which process. This
-module turns that into rows. It reads the history and builds nothing of its
-own, so there is no second store to drift from the first.
+written, and it reset at every process start in any case (the logger itself
+was deleted in 12a.2, #448). The durable record of every change to the book
+is the position history (#313): ``exports/history/events.jsonl`` holds each
+fill and each book edit, stamped with when it was recorded and by which
+process. This module turns that into rows. It reads the history and builds
+nothing of its own, so there is no second store to drift from the first.
 
 Two forms of the same list, which the issue asked about separately:
 

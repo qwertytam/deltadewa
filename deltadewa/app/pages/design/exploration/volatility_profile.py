@@ -24,7 +24,12 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import names_unpriced_in_totals
-from deltadewa.formatters.values import format_pct, format_pp, format_strike
+from deltadewa.formatters.values import (
+    format_pct,
+    format_pct_band,
+    format_pp,
+    format_strike,
+)
 
 from ..book import BOOK_VERSION_STORE
 from ..dials import _EXPLORATION_EMPTY_BOOK_MSG
@@ -54,6 +59,13 @@ SECTION: Final[SectionSpec] = SectionSpec(
 def _iv_text(volatility: float) -> str:
     """Say an implied volatility, held as a fraction, as a percentage."""
     return format_pct(volatility * 100, of=None, places=2)
+
+
+def _iv_band_text(low: float, high: float) -> str:
+    """Say a range of implied volatility, held as fractions, as percentages."""
+    return format_pct_band(
+        round(low * 100, 2), round(high * 100, 2), of=None, min_places=2
+    )
 
 
 def _pp_text(width: float) -> str:
@@ -97,6 +109,7 @@ def _volatility_profile_panel_view(
         [html.Th("Leg"), html.Th("IV (annualized)"), html.Th("vs. average")],
     )
     rows = [_volatility_profile_row(detail) for detail in profile.positions]
+    band = _iv_band_text(profile.min_volatility, profile.max_volatility)
     return html.Div(
         [
             html.P(
@@ -109,9 +122,7 @@ def _volatility_profile_panel_view(
             ),
             html.P(
                 "Vega-weighted average IV "
-                f"{_iv_text(profile.avg_volatility)}, range "
-                f"{_iv_text(profile.min_volatility)}-"
-                f"{_iv_text(profile.max_volatility)} "
+                f"{_iv_text(profile.avg_volatility)}, range {band} "
                 f"({_pp_text(profile.volatility_range)} wide).",
                 className="env-verdict",
             ),

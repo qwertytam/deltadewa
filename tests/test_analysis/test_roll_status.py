@@ -243,8 +243,8 @@ class TestTriggerHelpers:
         )
 
         assert trigger.verdict == RollVerdict.ROLL
-        assert "10 days" in trigger.reason
-        assert "30" in trigger.reason
+        assert "10 days to maturity" in trigger.reason
+        assert "opens at 30 days" in trigger.reason
 
     def test_time_trigger_review_within_buffer(self) -> None:
         """Test REVIEW when within the buffered window but not the window."""
@@ -255,8 +255,9 @@ class TestTriggerHelpers:
         )
 
         assert trigger.verdict == RollVerdict.REVIEW
-        assert "40 days" in trigger.reason
-        assert "30" in trigger.reason
+        assert "40 days to maturity" in trigger.reason
+        assert "opens at 30 days" in trigger.reason
+        assert "review starts at 45 days" in trigger.reason
 
     def test_time_trigger_hold_outside_buffer(self) -> None:
         """Test HOLD when well outside the roll window."""
@@ -267,8 +268,9 @@ class TestTriggerHelpers:
         )
 
         assert trigger.verdict == RollVerdict.HOLD
-        assert "100 days" in trigger.reason
-        assert "30" in trigger.reason
+        assert "100 days to maturity" in trigger.reason
+        assert "opens at 30 days" in trigger.reason
+        assert "review starts at 45 days" in trigger.reason
 
     def test_convexity_trigger_roll_below_min(self) -> None:
         """Test ROLL when crash convexity is below the target band."""

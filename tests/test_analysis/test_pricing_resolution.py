@@ -548,7 +548,7 @@ class TestOldQuotes:
 
         assert old.mark == mark
         assert old.sentence.endswith(
-            "9 sessions old, past the limit of 3. See Market data.",
+            "9 sessions old, past the limit of 3 sessions. See Market data.",
         )
 
     def test_the_mark_joins_the_feeds_own(self) -> None:

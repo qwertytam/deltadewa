@@ -45,7 +45,6 @@ from deltadewa.analysis.hedge_triggers import (
     HedgeTriggerThresholds,
     TriggerStatus,
     evaluate_hedge_trigger_set,
-    evaluate_hedge_triggers,
     rally_reason,
     worst_rally_from_entry,
 )
@@ -223,7 +222,6 @@ __all__ = [
     "entry_timing_tree",
     "evaluate_candidate",
     "evaluate_hedge_trigger_set",
-    "evaluate_hedge_triggers",
     "evaluate_position_aging",
     "evaluate_roll_status",
     "expiry_boundaries",

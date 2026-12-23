@@ -50,7 +50,6 @@ from deltadewa.analysis.convexity_band import (
     CONVEXITY_BASIS,
     COULD_NOT_BE_MEASURED,
     ConvexityGrade,
-    display_matching,
     matching_places,
 )
 from deltadewa.analysis.roll_status import (
@@ -82,12 +81,13 @@ from deltadewa.clock import months_between
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
     edge_places,
-    format_band_edge,
     format_count,
     format_date,
     format_index,
+    format_months,
     format_pct,
     format_pp,
+    plural_phrase,
 )
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 from deltadewa.marketdata.releases import previous_trading_day
@@ -766,16 +766,18 @@ def _delay_rationale(
         signed=False,
     )
     window = ips_triggers.roll_at_months_remaining
-    months = display_matching(
-        months_to_maturity,
-        lambda value: value > window,
+    months = format_months(
+        round(
+            months_to_maturity,
+            matching_places(months_to_maturity, lambda value: value > window),
+        ),
     )
     return (
         f"Roll warranted ({record.time_trigger.verdict.value}) but deferring:"
         f" the put has moved {nearer} nearer the money"
         " since entry, so it is gaining gamma;"
-        f" {months} months to expiry is still outside the"
-        f" {format_band_edge(window)}-month roll window;"
+        f" {months} to expiry is still outside the"
+        f" roll window of {format_months(window)};"
         " and crash convexity"
         f" {record.convexity.display(of=CONVEXITY_BASIS)} is inside the"
         f" {record.convexity.band_display(of=None, sep='-')} IPS target band."
@@ -917,14 +919,14 @@ def _named(lots: Sequence[OptionPosition] | Sequence[LegRecord]) -> str:
 
 def _not_priced(lots: Sequence[LegRecord]) -> str:
     """Say which lots of a structure nothing prices."""
-    verb = "is" if len(lots) == 1 else "are"
+    verb = plural_phrase(len(lots), "is", "are")
     return f"the {_named(lots)} of this structure {verb} not priced"
 
 
 def _settle_first(lots: Sequence[OptionPosition]) -> str:
     """Say which expired lots no figure of the roll includes."""
-    verb = "is" if len(lots) == 1 else "are"
-    them = "it" if len(lots) == 1 else "them"
+    verb = plural_phrase(len(lots), "is", "are")
+    them = plural_phrase(len(lots), "it", "them")
     return (
         f"The expired {_named(lots)} {verb} not in these figures: settle "
         f"{them} first."

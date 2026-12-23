@@ -49,12 +49,6 @@ class MonteCarloMixin:
     if TYPE_CHECKING:
         _self: "_PortfolioProtocol"
 
-    # Declare attribute for static type checkers. The concrete
-    # `OptionPortfolioBase` provides a property for this name at runtime.
-    monte_carlo_results: (
-        dict[str, float | int | np.ndarray[Any, np.dtype[Any]]] | None
-    )
-
     def default_horizon_days(self: "_PortfolioProtocol") -> int:
         """Return the horizon used when none is given: the nearest expiry."""
         if not self.positions:
@@ -251,10 +245,9 @@ class MonteCarloMixin:
         random_seed: int | None = 42,  # Set to None for true randomness
         days_to_expiry: int | None = None,
         expected_return: float | None = None,
-        persist_cache: bool = True,
         volatility: float | None = None,
     ) -> dict[str, Any]:
-        """Run Monte Carlo simulation and store results on portfolio object.
+        """Run a Monte Carlo simulation and return its results.
 
         Generates Geometric Brownian Motion terminal spots with a local RNG,
         then reprices the book at the horizon: legs still alive are repriced
@@ -276,15 +269,6 @@ class MonteCarloMixin:
                 ``"real_world"``.
             volatility: The annualised diffusion volatility. ``None`` (default)
                 reads the chain's at-the-money volatility at the horizon.
-            persist_cache: When ``True`` (default), caches the result on
-                ``self.monte_carlo_results`` as before. Since #312 nothing
-                reads that cache back (its last reader, the retired
-                matplotlib ``pnl_charts``, went with it); ``reporting.audit``
-                only marks it stale. The contract is unchanged.
-                Pass ``False`` for a scenario-local run (e.g. a what-if
-                horizon or expected-return override) that must not
-                overwrite the shared cache other panels read; the full
-                result dict is still returned either way.
 
         Returns:
             dict: Monte Carlo results dictionary
@@ -424,9 +408,5 @@ class MonteCarloMixin:
             "drift_measure": drift_measure,
             "expected_return_annual": mu_annual,
         }
-
-        # Cache results on the object, unless this is a scenario-local run
-        if persist_cache:
-            self.monte_carlo_results = results
 
         return results

@@ -294,7 +294,7 @@ class TestReadOnlyMode:
         session.get.return_value = _mock_response(_SKEW_CSV)
         provider = CboeFredProvider(cache_dir=tmp_path, session=session)
 
-        with pytest.raises(MarketDataError, match="fewer than the 11-session"):
+        with pytest.raises(MarketDataError, match="fewer than the 11 sessions"):
             provider.get_skew_percentile(lookback_days=11)
 
     def test_get_skew_percentile_ranks_only_the_window(self, tmp_path) -> None:

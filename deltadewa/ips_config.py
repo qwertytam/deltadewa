@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from deltadewa.clock import DEFAULT_PROGRAM_TIMEZONE
 from deltadewa.constants import ExerciseStyle
-from deltadewa.formatters.values import format_count
+from deltadewa.formatters.values import format_count, plural_phrase
 
 # The shipped template (#245) — the canonical key set an ips.yaml is
 # checked against by `--check` below. Resolved from this module's own
@@ -695,7 +695,7 @@ def _required_policy_section(
     if missing:
         raise IpsConfigError(
             f"ips.yaml '{name}' section is missing required "
-            f"{'field' if len(missing) == 1 else 'fields'} "
+            f"{plural_phrase(len(missing), 'field', 'fields')} "
             f"{', '.join(repr(key) for key in missing)} (no code defaults "
             "since 2.0.0; see config/ips.example.yaml)",
         )

@@ -91,6 +91,25 @@ def _put_value(valuation_date: datetime.datetime | None) -> float:
 class TestClockShiftProbeBites:
     """The probe must move the clock, and move it where it matters."""
 
+    def test_a_real_date_or_datetime_is_still_one_under_the_probe(
+        self,
+    ) -> None:
+        """The swap must not change what ``isinstance(x, date)`` says.
+
+        ``date.today()`` builds its result with C code, so under the probe it
+        is a real ``datetime.date``, not a ``ShiftedDate``. A product module
+        that checks ``isinstance(value, date)`` must still accept it, and a
+        datetime is still a date, as it is with no probe. The +0 control hit
+        this: eleven tests failed at every shift, and none was drift.
+        """
+        today = datetime.date.today()
+        now = datetime.datetime.now(tz=UTC)
+
+        assert isinstance(today, datetime.date)
+        assert isinstance(now, datetime.datetime)
+        assert isinstance(now, datetime.date)
+        assert not isinstance(today, datetime.datetime)
+
     def test_probe_moves_the_library_clock(self) -> None:
         """deltadewa's own now() — not just the test module's — is shifted.
 

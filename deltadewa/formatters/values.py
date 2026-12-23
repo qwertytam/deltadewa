@@ -292,6 +292,15 @@ def format_index(value: float, *, places: int = 0) -> str:
     return format_number(value, places=places)
 
 
+def format_vix_level(value: float, *, places: int = 2) -> str:
+    """Return a VIX level: ``18.45``.
+
+    Said beside "VIX", which is its unit (index points); a move in it is
+    ``format_vol_points``.
+    """
+    return format_number(value, places=places)
+
+
 def format_strike(value: float) -> str:
     """Return a contract's strike exactly: ``4,150``, ``450.50``."""
     return format_number(value, places=0 if float(value).is_integer() else 2)
@@ -316,6 +325,25 @@ def format_count(
     shown = format_number(count, signed=signed)
     word = noun if abs(round(count)) == 1 else (plural or f"{noun}s")
     return f"{shown} {word}"
+
+
+def plural_phrase(count: float, one: str, many: str) -> str:
+    """Return the wording for a count of one, or for any other count.
+
+    The one place a sentence's number agrees with its words, where the
+    plural carries more than a noun (``1 lot is not priced``, ``3 lots are
+    not priced``) so :func:`format_count` alone does not fit. A ``{count}``
+    in either wording is filled with the count.
+
+    Args:
+        count: What the sentence counts.
+        one: The wording for exactly one.
+        many: The wording for zero, or two or more.
+
+    """
+    chosen = one if abs(round(count)) == 1 else many
+    # A literal slot, not an f-string: the wording comes from the caller.
+    return chosen.replace("{count}", format_number(count))  # ruff: ignore[missing-f-string-syntax]
 
 
 def format_days(days: float) -> str:
@@ -405,6 +433,36 @@ def format_sessions(
 def format_multiple(value: float, *, places: int = 1) -> str:
     """Return a ratio of one amount to another: ``8.1`` and a times sign."""
     return f"{format_number(value, places=places)}\u00d7"
+
+
+def format_multiple_band(
+    low: float,
+    high: float,
+    *,
+    sep: str = "\u2013",
+) -> str:
+    """Return a band of ratios: ``3\u20136\u00d7``, ``3.25\u20136\u00d7``.
+
+    Each edge keeps every decimal it has (:func:`format_band_edge`), so a
+    policy edge of 3.25 is never read as 3.2.
+    """
+    return f"{format_band_edge(low)}{sep}{format_band_edge(high)}\u00d7"
+
+
+def format_vix_band(low: float, high: float, *, sep: str = "-") -> str:
+    """Return a band of VIX levels: ``15-25 VIX points``.
+
+    Each edge keeps every decimal it has (:func:`format_band_edge`).
+    """
+    return f"{format_band_edge(low)}{sep}{format_band_edge(high)} VIX points"
+
+
+def format_percentile_band(low: float, high: float, *, sep: str = "-") -> str:
+    """Return a band of percentile ranks: ``30-70 percentile``.
+
+    Each edge keeps every decimal it has (:func:`format_band_edge`).
+    """
+    return f"{format_band_edge(low)}{sep}{format_band_edge(high)} percentile"
 
 
 def format_ordinal(n: int) -> str:
