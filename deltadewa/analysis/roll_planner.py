@@ -87,6 +87,7 @@ from deltadewa.formatters.values import (
     format_months,
     format_pct,
     format_pp,
+    plural_phrase,
 )
 from deltadewa.marketdata.chain import first_trading_day, is_trading_day
 from deltadewa.marketdata.releases import previous_trading_day
@@ -918,14 +919,14 @@ def _named(lots: Sequence[OptionPosition] | Sequence[LegRecord]) -> str:
 
 def _not_priced(lots: Sequence[LegRecord]) -> str:
     """Say which lots of a structure nothing prices."""
-    verb = "is" if len(lots) == 1 else "are"
+    verb = plural_phrase(len(lots), "is", "are")
     return f"the {_named(lots)} of this structure {verb} not priced"
 
 
 def _settle_first(lots: Sequence[OptionPosition]) -> str:
     """Say which expired lots no figure of the roll includes."""
-    verb = "is" if len(lots) == 1 else "are"
-    them = "it" if len(lots) == 1 else "them"
+    verb = plural_phrase(len(lots), "is", "are")
+    them = plural_phrase(len(lots), "it", "them")
     return (
         f"The expired {_named(lots)} {verb} not in these figures: settle "
         f"{them} first."

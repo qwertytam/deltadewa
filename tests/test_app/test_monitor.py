@@ -1562,7 +1562,8 @@ class TestHedgeEfficiencySentence:
         text = self._sentence(no_carry)
 
         assert "no denominator" in text
-        assert "\u00d7 band" not in text
+        assert "band" not in text
+        assert not re.search(r"\d[\u2013-]\d+(?:\.\d+)?\u00d7", text)
 
     def test_negative_payoff_is_not_dressed_up_as_a_small_ratio(
         self,

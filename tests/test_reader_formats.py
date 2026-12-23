@@ -7,7 +7,9 @@ number built with its own format spec drops its unit or its basis. This
 test reads every module of the package and fails on a new one.
 
 It is default-deny: a module is scanned unless it is in :data:`_STORAGE`
-(the files whose job is to write ISO to disk). Four rules, each with a test
+(the two files whose whole job is to write ISO to disk). A function in any
+other module that writes storage is listed in :data:`_DATE_CALLS` by name.
+Four rules, each with a test
 of the rule itself further down:
 
 A. **No ``strftime``, ``isoformat`` or ``%``-date spec** outside
@@ -32,7 +34,10 @@ D. **No unit written by hand beside a number**: no inline ``%``, ``pp``,
    (by file and function) or :data:`_UNIT_MODULES` (whole file), with its
    reason. It starts at zero outside those.
 
-The scan is of source text; it never imports the package.
+The scan is of source text; it never imports the package. It cannot see a
+unit, a plural or a float in an f-string with no spec, so run
+``format-auditor`` on every surface a PR touches and over the whole package
+before each release (``docs/RELEASING.md``).
 """
 
 from __future__ import annotations
@@ -51,8 +56,6 @@ _ROOT: Final = Path(__file__).parent.parent / "deltadewa"
 _STORAGE: Final = (
     "persistence.py",
     "history_store.py",
-    "portfolio/book_record.py",
-    "marketdata/",
 )
 
 #: The formatters themselves: rule A and C do not apply to them.
@@ -111,6 +114,23 @@ _DATE_CALLS: Final[dict[_Key, str]] = {
     ("app/pages/design/trades.py", "review_trade"): (
         "input: a date field's value"
     ),
+    ("marketdata/_policy.py", "write_cache_manifest"): (
+        "stored: the cache manifest"
+    ),
+    ("marketdata/cboe_fred_provider.py", "_DiskCache.set"): (
+        "stored: the disk cache"
+    ),
+    ("marketdata/chain_history.py", "_row"): "stored: the chain history",
+    ("marketdata/chain_history.py", "_rate_row"): ("stored: the chain history"),
+    ("marketdata/chain_history.py", "append_daily_record"): (
+        "stored: the chain history"
+    ),
+    ("marketdata/marketdata_chain.py", "_request"): (
+        "data: the vendor's query string"
+    ),
+    ("marketdata/marketdata_chain.py", "fetch_marketdata_chain"): (
+        "stored: the cached payload's session date"
+    ),
     ("portfolio/core.py", "OptionPortfolioBase.to_dataframe"): (
         "data: a column read by analysis, never shown"
     ),
@@ -149,6 +169,9 @@ _DATE_CALLS: Final[dict[_Key, str]] = {
 #: A date-named value in a spec-less f-string that is not a bare date, by
 #: (file, function).
 _DATE_FIELDS: Final[dict[_Key, str]] = {
+    ("marketdata/_observation.py", "Observation.__post_init__"): (
+        "log: a developer error naming the stamps with !r, never shown"
+    ),
     ("analysis/roll_target.py", "_figures"): (
         "already words: `session` is built with format_date above"
     ),
@@ -190,11 +213,29 @@ _DATE_FIELDS: Final[dict[_Key, str]] = {
 
 #: Numeric format specs outside the formatters, per file. Lower it, never
 #: raise it: a new figure goes through ``formatters/values.py``.
-_NUMERIC_SPECS: Final[dict[str, int]] = {
-    "app/pages/design/planning/ladder_composer.py": 1,
-    "portfolio/core.py": 1,
-    "reporting/console.py": 1,
-    "valuation.py": 9,
+_NUMERIC_SPECS: Final[dict[str, tuple[int, str]]] = {
+    "app/pages/design/planning/ladder_composer.py": (
+        1,
+        (
+            "input: the rungs text field's own round trip "
+            "(pct@years:weight), which is parsed back, not read"
+        ),
+    ),
+    "portfolio/core.py": (
+        1,
+        "log: OptionPortfolioBase.__repr__, a developer repr",
+    ),
+    "reporting/console.py": (
+        1,
+        "console: the progress bar's own percent, not a report",
+    ),
+    "valuation.py": (
+        9,
+        (
+            "log: the pricing engine's closed-form accuracy warning, a "
+            "Python warning that no page, digest or /health carries"
+        ),
+    ),
 }
 
 
@@ -366,6 +407,9 @@ def test_no_date_named_value_is_left_bare_in_text() -> None:
 
 def test_the_numeric_spec_count_only_moves_toward_zero() -> None:
     """Rule C: a figure is worded by the formatters, not a format spec."""
+    assert all(why for _, why in _NUMERIC_SPECS.values()), (
+        "every file in _NUMERIC_SPECS says why its specs are not for a reader"
+    )
     counted = Counter(
         {
             rel: len(found["C"])
@@ -374,7 +418,9 @@ def test_the_numeric_spec_count_only_moves_toward_zero() -> None:
         },
     )
 
-    assert dict(counted) == _NUMERIC_SPECS, (
+    assert dict(counted) == {
+        rel: count for rel, (count, _) in _NUMERIC_SPECS.items()
+    }, (
         "a figure for a reader goes through formatters/values.py. If a "
         "count fell, lower _NUMERIC_SPECS to it; if one rose, use a "
         "formatter."
@@ -542,5 +588,9 @@ def test_storage_modules_are_the_only_ones_skipped() -> None:
 
     assert "formatters/values.py" in scanned
     assert "app/pages/monitor.py" in scanned
-    assert not any(rel.startswith("marketdata/") for rel in scanned)
+    # 12a.2 (#631): the vendor error text and LegRecord.label() were reader
+    # text inside a whole-folder exemption. Only the writers are skipped now.
+    assert "marketdata/cboe_fred_provider.py" in scanned
+    assert "portfolio/book_record.py" in scanned
     assert "persistence.py" not in scanned
+    assert "history_store.py" not in scanned

@@ -46,7 +46,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
-from deltadewa.formatters.values import format_count, format_ordinal
+from deltadewa.formatters.values import (
+    format_count,
+    format_ordinal,
+    plural_phrase,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -205,7 +209,7 @@ def describe_skipped(skipped: Sequence[SkippedSnapshot]) -> str:
     return (
         f"{format_count(count, 'weekly snapshot')} could not be read "
         f"({names}), so "
-        f"{'that week is' if count == 1 else 'those weeks are'} counted as "
+        f"{plural_phrase(count, 'that week is', 'those weeks are')} counted as "
         "not recorded in every week count and the comparison with last "
         "week. Restore from the backup (RUNBOOK section 7)."
     )

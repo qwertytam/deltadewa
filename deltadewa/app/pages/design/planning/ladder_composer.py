@@ -79,6 +79,7 @@ from deltadewa.formatters.values import (
     format_number,
     format_pct,
     format_years,
+    plural_phrase,
 )
 
 from ..book import BOOK_VERSION_STORE
@@ -784,9 +785,9 @@ def _comparability_notes(
     if outside:
         notes.append(
             f"{format_count(outside, 'leg')} of the current book "
-            f"{'is' if outside == 1 else 'are'} not live long puts "
+            f"{plural_phrase(outside, 'is', 'are')} not live long puts "
             '(short, call or expired). "Current book" includes '
-            f"{'it' if outside == 1 else 'them'}; "
+            f"{plural_phrase(outside, 'it', 'them')}; "
             '"This ladder" cannot.'
         )
     # 9b: a held leg is on the chain's basis where the feed prices it, and

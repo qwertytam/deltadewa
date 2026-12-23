@@ -310,7 +310,9 @@ class TestSettle:
         page.wait_for_selector("#trade-unsettled-prompt >> text=PUT 3,500")
         prompt = page.inner_text("#trade-unsettled-prompt")
         assert "no settlement recorded" in prompt
-        assert "PUT 4,500" not in prompt
+        # Only the lot that expired: no live lot's strike appears.
+        for live in ("4,500", "4,150", "3,800"):
+            assert f"PUT {live}" not in prompt
 
         page.click("#trade-unsettled-prompt >> text=Settle…")
         page.wait_for_function(

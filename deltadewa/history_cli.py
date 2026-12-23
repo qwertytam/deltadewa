@@ -61,7 +61,12 @@ from deltadewa.analysis.realized_carry import (
 )
 from deltadewa.analysis.vocabulary import say
 from deltadewa.clock import describe_stamp, program_now, program_trading_date
-from deltadewa.formatters.values import format_count, format_date, format_money
+from deltadewa.formatters.values import (
+    format_count,
+    format_date,
+    format_money,
+    plural_phrase,
+)
 from deltadewa.history_store import HistoryCorruptError
 from deltadewa.marketdata import read_only_provider_for
 from deltadewa.portfolio.history import BookMark, MarkInput, mark_book
@@ -213,7 +218,11 @@ def take_mark(
         )
         unpriced = len(mark.unpriced_legs)
         if unpriced:
-            started += f"; {unpriced} lot(s) not priced"
+            started += "; " + plural_phrase(
+                unpriced,
+                "{count} lot not priced",
+                "{count} lots not priced",
+            )
         return MarkOutcome(
             mark=mark,
             written=True,

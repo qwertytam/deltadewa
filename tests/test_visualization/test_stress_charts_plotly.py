@@ -1,5 +1,6 @@
 """Tests for deltadewa.visualization.stress_charts_plotly."""
 
+import re
 from datetime import UTC, datetime
 
 import numpy as np
@@ -215,11 +216,11 @@ class TestPlotTimePriceHeatmap:
         )
 
         y_labels = list(fig.data[0].y)
-        assert any("~0%" in label for label in y_labels)
-        assert any("+" in label for label in y_labels)
-        assert any(
-            label.count("-") >= 1 and "$" not in label for label in y_labels
-        )
+        assert any("(~0%)" in label for label in y_labels)
+        assert any(re.search(r"\(\+\d+%\)$", label) for label in y_labels)
+        assert any(re.search(r"\(-\d+%\)$", label) for label in y_labels)
+        # A level, then its move from today: never a dollar figure.
+        assert all("$" not in label for label in y_labels)
 
     def test_highest_spot_renders_at_top_of_y_axis(self) -> None:
         """#330: Plotly draws categorical y entries bottom-to-top, so the

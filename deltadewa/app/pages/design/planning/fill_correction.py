@@ -16,6 +16,7 @@ from dash import ALL, Input, Output, State, ctx, dcc, html
 from deltadewa.app import correction_entry as ce
 from deltadewa.app import trade_entry as te
 from deltadewa.app.panel_guard import status_message as _status
+from deltadewa.formatters.values import plural_phrase
 from deltadewa.history_store import DECISIONS_FILENAME
 from deltadewa.portfolio.history import CloseReason, FillKind
 
@@ -48,7 +49,7 @@ def _unlisted(state: ProgramState) -> str:
     if not names:
         return "Could not list the recorded trades; see the server log."
     unreadable = " and ".join(dict.fromkeys(names))
-    verb = "is" if len(set(names)) == 1 else "are"
+    verb = plural_phrase(len(set(names)), "is", "are")
     return (
         f"Could not list the recorded trades: {unreadable} {verb} "
         "unreadable; see /health."

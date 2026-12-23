@@ -57,9 +57,8 @@ def test_a_date_stays_that_date_with_no_time(
         (datetime(2027, 7, 15, 14, 30, tzinfo=UTC), "15 Jul 2027, 10:30 EDT"),
         # Midnight in New York is a time someone recorded, not a bare date.
         (datetime(2027, 1, 15, tzinfo=_NEW_YORK), "15 Jan 2027, 00:00 EST"),
-        (datetime(2027, 1, 15, 9, 30), "15 Jan 2027, 09:30"),
     ],
-    ids=["winter", "summer", "new-york-midnight", "naive-instant"],
+    ids=["winter", "summer", "new-york-midnight"],
 )
 def test_an_instant_keeps_its_time_and_zone(
     stamp: datetime,
@@ -67,6 +66,15 @@ def test_an_instant_keeps_its_time_and_zone(
 ) -> None:
     assert not is_date_only(stamp)
     assert describe_stamp(stamp, _NEW_YORK) == shown
+
+
+def test_a_naive_instant_is_refused_not_shown_without_a_zone() -> None:
+    """#631: 09:30 with no zone is the one thing describe_stamp must not say."""
+    stamp = datetime(2027, 1, 15, 9, 30)
+
+    assert not is_date_only(stamp)
+    with pytest.raises(ValueError, match="naive instant"):
+        describe_stamp(stamp, _NEW_YORK)
 
 
 @dataclass

@@ -318,6 +318,25 @@ def format_count(
     return f"{shown} {word}"
 
 
+def plural_phrase(count: float, one: str, many: str) -> str:
+    """Return the wording for a count of one, or for any other count.
+
+    The one place a sentence's number agrees with its words, where the
+    plural carries more than a noun (``1 lot is not priced``, ``3 lots are
+    not priced``) so :func:`format_count` alone does not fit. A ``{count}``
+    in either wording is filled with the count.
+
+    Args:
+        count: What the sentence counts.
+        one: The wording for exactly one.
+        many: The wording for zero, or two or more.
+
+    """
+    chosen = one if abs(round(count)) == 1 else many
+    # A literal slot, not an f-string: the wording comes from the caller.
+    return chosen.replace("{count}", format_number(count))  # ruff: ignore[missing-f-string-syntax]
+
+
 def format_days(days: float) -> str:
     """Return a count of calendar days: ``42 days``, ``1.5 days``.
 

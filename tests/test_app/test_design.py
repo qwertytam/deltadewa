@@ -1594,6 +1594,8 @@ class TestLadderSortRendering:
             row[1] for row in _ladder_row_texts(unsorted_panel)
         ]
         assert unsorted_maturities == ["1.00", "0.25", "0.50"]
+        # The cell is a bare number: its header says the unit.
+        assert "Maturity, years" in _collect_text(unsorted_panel)
 
         sorted_panel = design._render_ladder_panel_logic(
             portfolio=state.portfolio,
