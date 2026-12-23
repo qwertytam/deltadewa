@@ -33,6 +33,7 @@ from deltadewa.formatters.values import (
     format_strike,
     format_vol_points,
     format_years,
+    plural_phrase,
 )
 
 
@@ -143,6 +144,32 @@ class TestCarryCost:
 
     def test_nothing_earns_nothing(self) -> None:
         assert format_carry_cost(0.2) == "$0 a year"
+
+
+class TestPluralPhrase:
+    """One function makes a sentence's number agree with its words."""
+
+    @pytest.mark.parametrize(
+        ("count", "expected"),
+        [
+            (0, "0 lots are not priced"),
+            (1, "1 lot is not priced"),
+            (2, "2 lots are not priced"),
+            (1200, "1,200 lots are not priced"),
+        ],
+    )
+    def test_the_count_picks_the_wording_and_fills_its_slot(
+        self,
+        count: int,
+        expected: str,
+    ) -> None:
+        said = plural_phrase(
+            count,
+            "{count} lot is not priced",
+            "{count} lots are not priced",
+        )
+
+        assert said == expected
 
 
 class TestCounts:

@@ -73,8 +73,7 @@ history for that record instead.
 - **One plural phrase (#631).** `plural_phrase` writes "1 lot", "2 lots" at
   every site that used "lot(s)". The format guard's storage list is two files.
 - **Format leftovers (#660):** an unmeasured carry share reads "not
-  measured", not "0.00%"; a partial annual carry says "priced lots only"; the
-  carry budget names its period; the skew window says "of 252 sessions".
+  measured", not "0.00%"; the carry budget names its period; the skew window says "of 252 sessions".
 
 ### Removed (12a.2)
 

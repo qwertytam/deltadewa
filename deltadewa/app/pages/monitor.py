@@ -549,8 +549,7 @@ def _cost_panel(
         html.Div(
             [
                 html.Span(
-                    "Annual carry (theta)"
-                    + (", priced lots only" if result.unpriced_lots else ""),
+                    "Annual carry (theta)",
                     className="big-number-label",
                     title=(
                         "Theta: the option book's daily time-decay cost, "
