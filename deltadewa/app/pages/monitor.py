@@ -549,7 +549,8 @@ def _cost_panel(
         html.Div(
             [
                 html.Span(
-                    "Annual carry (theta)",
+                    "Annual carry (theta)"
+                    + (", priced lots only" if result.unpriced_lots else ""),
                     className="big-number-label",
                     title=(
                         "Theta: the option book's daily time-decay cost, "
@@ -576,7 +577,7 @@ def _cost_panel(
                 ),
                 html.Span(
                     f" of {CARRY_BASIS} vs a budget of "
-                    f"{format_pct(budget_pct, of='notional', places=2)} "
+                    f"{format_pct(budget_pct, of=CARRY_BASIS, places=2)} "
                     f"({verdict})",
                     className=f"cost-verdict cost-verdict--{verdict_class}",
                 ),
@@ -624,7 +625,7 @@ def _cost_panel(
 def _carry_figure(result: ScenarioResult, budget_pct: float) -> str:
     """Say the carry share: what is spent, what is earned, or not measured."""
     carry = result.carry
-    if carry.within_budget is None and not result.unpriced_lots:
+    if carry.within_budget is None:
         return NOT_MEASURED
     if carry.earns:
         earned = format_pct(carry.earned_pct_of_notional, of=None, places=2)

@@ -120,7 +120,7 @@ def _headline(log: BookChangeLog) -> str:
     text = f"{format_count(log.total, 'change')} recorded"
     if log.since_last_mark is not None:
         text += (
-            f", {log.since_last_mark} since the "
+            f", {format_count(log.since_last_mark, 'change')} since the "
             f"{format_date(log.last_mark_date)} mark"
         )
     if log.truncated:

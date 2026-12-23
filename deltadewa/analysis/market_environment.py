@@ -218,27 +218,31 @@ _SESSIONS_PER_YEAR: Final[int] = 252
 def describe_lookback(sessions: int) -> str:
     """Name a percentile rank window for a reader.
 
-    E.g. ``"trailing 5 years"``.
+    E.g. ``"trailing 5 years of 252 sessions"``.
 
     The handbook lets a program rank skew over any window "provided it
     states the window every time it quotes a percentile"
     (`The Lookback Window
     <https://qwertytam.github.io/deltadewa-handbook/part-3/volatility-skew/#the-lookback-window>`_),
     so every surface rendering ``MarketEnvironment.skew_percentile``
-    renders this beside it. Whole years read as years; anything else
-    reads as a session count rather than a rounded, misleading year.
+    renders this beside it. Whole years read as years of 252 sessions, so the
+    unit is said (a year here is not a calendar year); anything else reads
+    as a session count rather than a rounded, misleading year.
 
     Args:
         sessions: The window in trading sessions.
 
     Returns:
-        ``"trailing N years"`` for a whole number of 252-session years,
-        otherwise ``"trailing N sessions"``.
+        ``"trailing N years of 252 sessions"`` for a whole number of
+        252-session years, otherwise ``"trailing N sessions"``.
 
     """
     years, remainder = divmod(sessions, _SESSIONS_PER_YEAR)
     if remainder == 0 and years > 0:
-        return f"trailing {format_years(years, places=0)}"
+        return (
+            f"trailing {format_years(years, places=0)} of "
+            f"{format_sessions(_SESSIONS_PER_YEAR)}"
+        )
     return f"trailing {format_sessions(sessions)}"
 
 
@@ -248,9 +252,9 @@ def describe_skew_percentile(
 ) -> str:
     """Render a skew percentile with the window it was ranked over.
 
-    E.g. ``"88th percentile (trailing 5 years)"``. The one formatter every
-    surface quoting a skew percentile uses — the ``/design`` skew row,
-    the entry-timing step, and the program report —
+    E.g. ``"88th percentile (trailing 5 years of 252 sessions)"``. The one
+    formatter every surface quoting a skew percentile uses — the
+    ``/design`` skew row, the entry-timing step, and the program report —
     so the handbook's "state the window every time" condition (#317) is
     met by construction and the surfaces cannot disagree on rounding.
 

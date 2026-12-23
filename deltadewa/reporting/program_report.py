@@ -1805,11 +1805,11 @@ def _measured_rows(
         )
     rows += [
         (
-            f"Before-hedge return since {start}",
+            f"Before-hedge return since {start} (the index's price alone)",
             _return_cell(section.inception_return, after=False),
         ),
         (
-            f"After-hedge return since {start}",
+            f"After-hedge return since {start} (of starting portfolio value)",
             # It subtracts net carry; the before-hedge return is spot alone.
             NOT_MEASURED
             if inception.leaves_out_lots

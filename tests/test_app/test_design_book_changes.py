@@ -248,13 +248,13 @@ class TestMarksAndReconciliation:
             mark_of(state, is_opening=True),
         )
         before = _text(app)
-        assert "0 since the" in before
+        assert "0 changes since the" in before
         assert "Every lot in the book is explained by the history." in before
         assert "No position history before" in before
 
         state.open_position(_order(2, strike_price=4000.0))
         after = _text(app)
-        assert "2 changes recorded, 1 since the" in after
+        assert "2 changes recorded, 1 change since the" in after
         assert "After last mark" in after
 
     def test_a_change_that_skipped_the_journal_is_named(

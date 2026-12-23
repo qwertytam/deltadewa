@@ -392,9 +392,9 @@ class TestDescribeLookback:
     @pytest.mark.parametrize(
         ("sessions", "expected"),
         [
-            (252, "trailing 1 year"),
-            (504, "trailing 2 years"),
-            (1260, "trailing 5 years"),
+            (252, "trailing 1 year of 252 sessions"),
+            (504, "trailing 2 years of 252 sessions"),
+            (1260, "trailing 5 years of 252 sessions"),
             (100, "trailing 100 sessions"),
             (1254, "trailing 1,254 sessions"),
         ],

@@ -2412,7 +2412,7 @@ class TestMarketEnvironmentPanel:
 
         text = _collect_text(self._panel(tmp_path, env))
 
-        assert "88th percentile (trailing 5 years)" in text
+        assert "88th percentile (trailing 5 years of 252 sessions)" in text
 
     def test_entry_timing_grades_skew_on_the_ips_band_it_displays(
         self,
@@ -2451,7 +2451,10 @@ class TestMarketEnvironmentPanel:
         )
 
         assert "IPS band 30-85" in text
-        assert "2. Skew: 80th percentile (trailing 5 years) — Normal" in text
+        assert (
+            "2. Skew: 80th percentile "
+            "(trailing 5 years of 252 sessions) — Normal" in text
+        )
         assert "defer" not in text
 
     def test_forward_variance_carries_no_band(self, tmp_path: Path) -> None:

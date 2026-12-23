@@ -235,7 +235,10 @@ class TestRows:
         assert "Realized carry since 7 Nov 2026, gross" in labels
         assert "Realized carry since 7 Nov 2026, net of monetization" in labels
         assert "Realized carry 14 Nov 2026 to 21 Nov 2026, gross" in labels
-        assert "After-hedge return since 7 Nov 2026" in labels
+        assert (
+            "After-hedge return since 7 Nov 2026 (of starting portfolio value)"
+            in labels
+        )
         assert notes[0] == (
             "No position history before 7 Nov 2026. The book held then is "
             "carried in at its model mark of $10,000."
@@ -255,7 +258,12 @@ class TestRows:
         )
         gross = rows["Realized carry since 7 Nov 2026, gross"]
         assert gross.startswith("$10,500 (")
-        assert rows["Before-hedge return since 7 Nov 2026"] == "-10.00%"
+        assert (
+            rows[
+                "Before-hedge return since 7 Nov 2026 (the index's price alone)"
+            ]
+            == "-10.00%"
+        )
 
     def test_every_reason_is_listed_grouped_by_kind(self) -> None:
         """Seven reasons: all seven named under one heading, none counted."""
