@@ -18,6 +18,7 @@ from deltadewa.analysis.breach_text import breach_line, needs_word
 from deltadewa.analysis.queue_items import ActionQueue, Level, Where
 from deltadewa.analysis.roll_planner import RollAction
 from deltadewa.analysis.runs import describe_weeks
+from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
     format_count,
@@ -31,7 +32,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CHOICES_HEADING",
-    "DUE_NOW",
     "QUIET_HEADING",
     "QUIET_SENTENCE",
     "READING_COLUMNS",
@@ -53,12 +53,12 @@ _NOTHING_SENTENCE = (
     f"{say(Level.NOTHING)}: every IPS band the program checks is met, and "
     "nothing else is due."
 )
-#: What an item at Do this with no date says it is due.
-DUE_NOW = "Due now."
 #: Over the quiet lines, and in place of the sentence above when the only
 #: items are quiet ones: a breach is then standing, so "every band is met"
 #: would be untrue.
-QUIET_HEADING = f"{say(Level.NOTHING)}: accepted until the review"
+QUIET_HEADING = (
+    f"{say(Level.NOTHING)}: accepted until the next review is overdue"
+)
 QUIET_SENTENCE = (
     f"{say(Level.NOTHING)}. What you have accepted is listed below; each is "
     f"still {say(BreachState.BREACH)}."
@@ -154,9 +154,12 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     """
     facts = []
     if item.by is not None:
-        facts.append(f"Due by {format_date(item.by)}.")
+        facts.append(sentence("queue.by", context=Context.CARD, date=item.by))
     elif item.level is Level.DO:
-        facts.append(DUE_NOW)
+        # "Due now" also named a roll at ROLL NOW and a review never held;
+        # an undated item owes its decision, or its task, now (#658).
+        key = "queue.decide_now" if item.needs_decision else "queue.do_now"
+        facts.append(sentence(key, context=Context.CARD))
     run = _run_fact(item)
     if run is not None:
         facts.append(run)
@@ -207,12 +210,12 @@ def _unavailable_markdown(reason: str, notes: Sequence[str] = ()) -> list[str]:
 
 def _unavailable_html(reason: str, notes: Sequence[str] = ()) -> str:
     """Say the queue could not be built, as HTML: static, cannot raise."""
-    sentence = _UNAVAILABLE_SENTENCE.format(reason=reason)
+    said = _UNAVAILABLE_SENTENCE.format(reason=reason)
     return "\n".join(
         [
             (
                 '<h2>The action queue</h2>\n<div class="caveat">&#9888;&#160;'
-                f"<strong>{escape(sentence)}</strong></div>"
+                f"<strong>{escape(said)}</strong></div>"
             ),
             *_notes_html(notes),
         ],

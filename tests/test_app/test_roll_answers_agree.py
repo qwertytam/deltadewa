@@ -95,7 +95,7 @@ def test_the_countdown_is_to_the_queues_due_date(app: ProgramDashApp) -> None:
 
     assert next_roll.value.split()[0] == f"{(due - today).days:,}"
     assert next_roll.note is not None
-    assert next_roll.note.startswith(f"roll by {format_date(due)}")
+    assert next_roll.note.startswith(f"by {format_date(due)}")
 
 
 class _Row(NamedTuple):

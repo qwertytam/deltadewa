@@ -2086,11 +2086,6 @@ def _pass_fail_html(value: bool | None) -> str:
     return f'<span class="fail">✗ {say(ComplianceStanding.FAIL)}</span>'
 
 
-def _html_or_dash(value: str | None) -> str:
-    """HTML-escape a string value, or return an em-dash entity."""
-    return escape(value) if value is not None else "&mdash;"
-
-
 _MAX_NAMED_EXPIRED_LEGS: Final[int] = 3
 
 
@@ -2150,19 +2145,21 @@ def _market_context_markdown(mc: MarketContextSection) -> list[str]:
     lines = ["## 3. Market Context", ""]
     if mc.alarm is not None:
         lines += [f"> ⚠ **{mc.alarm.headline}**", ""]
-    vix_str = format_number(mc.vix, places=1) if mc.vix is not None else "—"
+    vix_str = (
+        format_number(mc.vix, places=1) if mc.vix is not None else NOT_MEASURED
+    )
     skew_str = (
         describe_skew_percentile(mc.skew_percentile, mc.skew_lookback_days)
         if mc.skew_percentile is not None
-        else "—"
+        else NOT_MEASURED
     )
     lines += [
         "| Metric | Value |",
         "|--------|-------|",
         f"| VIX | {vix_str} |",
-        f"| VIX regime | {mc.regime_label or '—'} |",
+        f"| VIX regime | {mc.regime_label or NOT_MEASURED} |",
         f"| SKEW percentile | {skew_str} |",
-        f"| Price of protection now | {mc.hedge_cost_verdict or '—'} |",
+        f"| Protection to buy now | {mc.hedge_cost_verdict or NOT_MEASURED} |",
         f"| Prices | {mc.freshness} |",
         (
             "| Market readings (VIX, term structure, SKEW) | "
@@ -2184,7 +2181,7 @@ def _market_context_html(mc: MarketContextSection) -> str:
             f"<strong>{escape(mc.alarm.headline)}</strong></div>"
         )
     vix_str = (
-        format_number(mc.vix, places=1) if mc.vix is not None else "&mdash;"
+        format_number(mc.vix, places=1) if mc.vix is not None else NOT_MEASURED
     )
     skew_str = (
         escape(
@@ -2194,7 +2191,7 @@ def _market_context_html(mc: MarketContextSection) -> str:
             ),
         )
         if mc.skew_percentile is not None
-        else "&mdash;"
+        else NOT_MEASURED
     )
     old_quotes_html = (
         ""
@@ -2207,10 +2204,10 @@ def _market_context_html(mc: MarketContextSection) -> str:
 <table>
 <tr><th>Metric</th><th>Value</th></tr>
 <tr><td>VIX</td><td>{vix_str}</td></tr>
-<tr><td>VIX regime</td><td>{_html_or_dash(mc.regime_label)}</td></tr>
+<tr><td>VIX regime</td><td>{escape(mc.regime_label or NOT_MEASURED)}</td></tr>
 <tr><td>SKEW percentile</td><td>{skew_str}</td></tr>
-<tr><td>Price of protection now</td>\
-<td>{_html_or_dash(mc.hedge_cost_verdict)}</td></tr>
+<tr><td>Protection to buy now</td>\
+<td>{escape(mc.hedge_cost_verdict or NOT_MEASURED)}</td></tr>
 <tr><td>Prices</td><td>{escape(mc.freshness)}</td></tr>
 <tr><td>Market readings (VIX, term structure, SKEW)</td>\
 <td>{escape(mc.market_readings_quality)}</td></tr>

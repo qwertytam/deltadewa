@@ -25,7 +25,11 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.breach_escalation import ACCEPTED_WORD, BreachState
+from deltadewa.analysis.breach_escalation import (
+    ACCEPTED_WORD,
+    OUTSIDE_POLICY_WORD,
+    BreachState,
+)
 from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.convexity_band import (
     COULD_NOT_BE_MEASURED,
@@ -134,10 +138,26 @@ _LOOK: Final = Level.LOOK
 _QUIET: Final = Level.NOTHING
 
 _MARKET_QUALITY: Final[dict[str, Word]] = {
-    "LIVE": Word("LIVE", _QUIET, "fetched over the network just now"),
-    "CACHED": Word("CACHED", _QUIET, "fetched earlier, still in its time"),
-    "STALE": Word("STALE", _LOOK, "fetched data kept past its time"),
-    "STATIC": Word("STATIC", _LOOK, "made-up data, not from a market"),
+    "LIVE": Word(
+        "LIVE",
+        _QUIET,
+        "a market reading fetched over the network just now",
+    ),
+    "CACHED": Word(
+        "CACHED",
+        _QUIET,
+        "a market reading fetched earlier, still in its time",
+    ),
+    "STALE": Word(
+        "STALE",
+        _LOOK,
+        "a market reading kept past its time",
+    ),
+    "STATIC": Word(
+        "STATIC",
+        _LOOK,
+        "a made-up reading, not from a market",
+    ),
 }
 
 #: Every status enum, member by member. The word, its level and its gloss.
@@ -149,9 +169,9 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
     # reads FAIL in every one of these.
     BreachState: {
         BreachState.BREACH: Word(
-            "outside policy",
+            OUTSIDE_POLICY_WORD,
             _DO,
-            "a compliance row is outside its band",
+            "a compliance row's reading is past a line the IPS sets",
         ),
         BreachState.DECISION_NEEDED: Word(
             "Decision needed",
@@ -162,23 +182,24 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         BreachState.ACCEPTED: Word(
             ACCEPTED_WORD,
             _QUIET,
-            "outside its band, and you recorded that you accept it until the "
-            "next quarterly review",
+            f"{OUTSIDE_POLICY_WORD}, and you recorded that you accept it "
+            "until the next review is overdue",
         ),
         BreachState.ACTING: Word(
             "act, as you decided",
             _DO,
-            "outside its band; you decided to act by the date you recorded",
+            f"{OUTSIDE_POLICY_WORD}; you decided to act by the date you "
+            "recorded",
         ),
         BreachState.ACT_OVERDUE: Word(
             "past your act-by date",
             _DO,
-            "still outside its band after the date you set to act",
+            f"still {OUTSIDE_POLICY_WORD} after the date you set to act",
         ),
         BreachState.AMENDING: Word(
             "amend, as you decided",
             _DO,
-            "outside its band until the change you recorded is made in "
+            f"{OUTSIDE_POLICY_WORD} until the change you recorded is made in "
             "ips.yaml",
         ),
     },
@@ -187,7 +208,7 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         BreachChoice.ACCEPT: Word(
             "Accept",
             None,
-            "live with the breach until the next quarterly review",
+            "live with the breach until the next review is overdue",
         ),
         BreachChoice.ACT: Word(
             "Act",
@@ -359,12 +380,22 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         ),
     },
     HedgeCostVerdict: {
-        HedgeCostVerdict.CHEAP: Word("CHEAP", None, "protection costs little"),
-        HedgeCostVerdict.FAIR: Word("FAIR", None, "protection fairly priced"),
+        HedgeCostVerdict.CHEAP: Word(
+            "CHEAP",
+            None,
+            "protection costs little: volatility and skew are low and the "
+            "term structure slopes up",
+        ),
+        HedgeCostVerdict.FAIR: Word(
+            "FAIR",
+            None,
+            "neither cheap nor expensive: the readings do not all agree",
+        ),
         HedgeCostVerdict.EXPENSIVE: Word(
             "EXPENSIVE",
             None,
-            "protection costs a lot",
+            "protection costs a lot: volatility and skew are high and the "
+            "term structure is inverted",
         ),
     },
     DataQuality: {
@@ -501,6 +532,7 @@ NOT_STATUS: Final[dict[str, str]] = {
     "BreachDirection": "internal: the row prints its reading and its band",
     "BreakKind": "internal: the heading a group of reasons is printed under",
     "CloseReason": "recorded by the operator on a trade",
+    "Context": "internal: where a sentence's figures are rounded for",
     "CostStatus": "internal: printed as sentences by cost_lines",
     "EditKind": "what a book edit was",
     "EntryKind": "which form an entry came from",
@@ -520,28 +552,9 @@ NOT_STATUS: Final[dict[str, str]] = {
     "PortfolioAction": "internal: the change log's verbs",
     "PremiumBasis": "internal: which premium a figure used",
     "RealizedStatus": "internal: printed as sentences",
+    "Slot": "internal: what a sentence template's blank holds",
     "VolOrigin": "internal: printed as prose by vol_source",
     "VolRegimeBasis": "internal: which regime measure was used",
-}
-
-
-#: Terms printed beside the status words that are not members of any enum.
-_TERMS: Final[dict[str, str]] = {
-    "weekly mark": (
-        "the program's record of the book's value at the close of a week, "
-        "taken by Monday's digest; the realized cost is what was lost "
-        "between two of them"
-    ),
-    "(Nth week)": (
-        "beside an item: the Nth weekly digest running with it; where the "
-        "count may be short, the item says so"
-    ),
-}
-
-#: How a printed string shows each term in :data:`_TERMS`.
-_TERM_PATTERNS: Final[dict[str, re.Pattern[str]]] = {
-    "weekly mark": re.compile(r"\bweekly marks?\b", re.IGNORECASE),
-    "(Nth week)": re.compile(r"\(\d+(?:st|nd|rd|th) week\)"),
 }
 
 
@@ -600,7 +613,8 @@ TERMS: Final[tuple[Term, ...]] = (
         "Days and sessions",
         "a day is a calendar day; a session is a trading day, the unit a "
         "price's age is counted in",
-        r"\b(?:days?|sessions?)\b",
+        # A count of them: the word on its own is ordinary prose.
+        r"\d\s+(?:days?|sessions?)\b",
     ),
     _term(
         "IPS",
@@ -623,6 +637,8 @@ TERMS: Final[tuple[Term, ...]] = (
         "Delta",
         "how much a lot's value moves for a move in the index; a long put's "
         "is negative",
+        # Not "net delta", "delta-ratio" or "delta drift": each is its own.
+        r"(?<!net )\bdelta\b(?![- ]ratio)(?!\s+drift)",
     ),
     _term(
         "Net delta",
@@ -653,6 +669,7 @@ TERMS: Final[tuple[Term, ...]] = (
     _term(
         "Mid",
         "halfway between a quote's bid and ask",
+        r"(?<![\w-])mid(?![\w-])",
     ),
     _term(
         "OTM",
@@ -667,7 +684,7 @@ TERMS: Final[tuple[Term, ...]] = (
     ),
     _term(
         "Runway",
-        "the days left before the longest put reaches the high-gamma "
+        "the days left before the nearest long put reaches the high-gamma "
         "window, where its convexity decays quickly",
     ),
     _term(
@@ -706,6 +723,94 @@ TERMS: Final[tuple[Term, ...]] = (
         "the contract count that covers the crash offset with the other "
         "lots as held",
         r"\bcovering count\b",
+    ),
+    _term(
+        "Weekly mark",
+        "the program's record of the book's value at the close of a week, "
+        "taken by Monday's digest; the realized cost is what was lost "
+        "between two of them",
+        r"\bweekly marks?\b",
+    ),
+    _term(
+        "(Nth week)",
+        'how many weekly digests in a row have shown an item; "new" '
+        "marks its first",
+        r"\(\d+(?:st|nd|rd|th) week\)|new this week|new since the last weekly "
+        r"digest",
+    ),
+    _term(
+        "Tenor",
+        "the time left until a contract expires, or the life a new one is "
+        "bought with",
+    ),
+    _term(
+        "Tranche",
+        "the lots bought together as one layer of the hedge; each has its "
+        "own entry, window and roll date",
+    ),
+    _term(
+        "Rung",
+        "one put in a ladder: a strike, set by how far out of the money it "
+        "is, and its share of the contracts",
+    ),
+    _term(
+        "Gross",
+        "before the premium paid is taken off",
+    ),
+    _term(
+        "pp",
+        "percentage points: the gap between two percentages",
+        r"\bpp\b",
+    ),
+    _term(
+        "Net loss",
+        "what the book loses in the IPS crash once the hedge has paid: the "
+        "underlying's fall less the hedge's gain",
+    ),
+    _term(
+        "Vol shock",
+        "the rise in implied volatility assumed alongside a fall in the "
+        "index, in volatility points",
+    ),
+    _term(
+        "Crash-skew basis",
+        "priced with the volatility skew steepened at the crash, as the "
+        "IPS sets it, rather than at today's flat quote",
+        r"\bcrash-skew\b",
+    ),
+    _term(
+        "Payoff-vs-premium multiple",
+        "the hedge's payoff in the crash divided by the premium paid for it",
+        r"\bpayoff-vs-premium\b",
+    ),
+    _term(
+        "GBM",
+        "geometric Brownian motion: the random walk the Monte Carlo draws "
+        "index paths from",
+        r"\bGBM\b",
+    ),
+    _term(
+        "VaR",
+        "value at risk: the loss that a stated share of the simulated paths "
+        "stay inside",
+        r"\bVaR\b",
+    ),
+    _term(
+        "CVaR",
+        "the average loss over the simulated paths that end worse than the "
+        "VaR line",
+        r"\bCVaR\b",
+    ),
+    _term(
+        "VIXCLS",
+        "the FRED series for the VIX's daily close",
+        r"\bVIXCLS\b",
+    ),
+    _term(
+        "DGS1",
+        "the FRED series the IPS names for the book's one rate: by default "
+        "the one-year Treasury yield",
+        r"\bDGS1\b",
     ),
 )
 
@@ -775,12 +880,6 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
         "one of the leg's triggers could not be read, so what is said of the "
         "leg rests on the others": None,
     }
-    # The weekly record the digest takes, and the digest's run count: terms a
-    # page or the digest prints beside a word, with no member of their own.
-    for term, meaning in _TERMS.items():
-        spelt[term.casefold()] = term
-        levels[term.casefold()] = {None: None}
-        glosses[term.casefold()] = {meaning: None}
     # The one freshness alarm: a banner and a headline prefix, not a status
     # of any table row, so the registry has no member for it (B10).
     alarm = FEED_DOWN_WORD
@@ -825,16 +924,14 @@ def words_in(
     found = []
     for row in rows:
         word, levels, _ = row
-        pattern = _TERM_PATTERNS.get(word)
-        if pattern is None:
-            plain = word.islower() and word.isalpha()
-            if plain and all(level is None for level in levels):
-                continue
-            first = word[0]
-            lead = f"[{first.upper()}{first}]" if first.islower() else first
-            pattern = re.compile(
-                rf"(?<![\w-]){lead}{re.escape(word[1:])}(?![\w-])",
-            )
+        plain = word.islower() and word.isalpha()
+        if plain and all(level is None for level in levels):
+            continue
+        first = word[0]
+        lead = f"[{first.upper()}{first}]" if first.islower() else first
+        pattern = re.compile(
+            rf"(?<![\w-]){lead}{re.escape(word[1:])}(?![\w-])",
+        )
         if pattern.search(remaining):
             found.append(row)
             remaining = pattern.sub(" ", remaining)

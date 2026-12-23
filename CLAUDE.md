@@ -162,6 +162,16 @@ with a test — not in a page callback.
   (`ProgramState.program_timezone` where a state is at hand). Days are
   calendar days and sessions are trading sessions; each surface's legend
   says so once.
+- **Reader-facing text follows `docs/style-guide.md`** (12a.1): the eight
+  rules, one word for one thing, and one glossary (`TERMS` in
+  `analysis/vocabulary.py`). A new sentence is a template in
+  `analysis/sentences.py` with typed blanks, so its length and its order are
+  tested without rendering; a figure rounds by its kind and context
+  (`Context.CARD` or `DETAIL`), never at the call site. A status word is
+  `say(member)`, and a new term of jargon is a `Term` with a phrase it
+  matches and one it must not (`tests/test_glossary.py`).
+  `tests/test_prose_standard.py` fails a sentence a surface says twice and a
+  retired word; run `prose-auditor` on every surface a PR touches.
 - **Line length 80**, target `py311`.
 - **Docstrings required** (`pydocstyle`/`D`) on modules, classes, and public functions.
 - **Type annotations required** (`ANN`) on all new code; keep `mypy` clean.
@@ -679,9 +689,9 @@ The rules:
 - **"Under N" is strict; an outer line reached is past.** Expiry, delta and
   gamma edges in `hedge_triggers` read the same in the reasons and the action
   list.
-- **A Do-this item with no date says "Due now."** (`by` stays `None`), and a run
-  that began after the last weekly snapshot is "new since the last weekly
-  email".
+- **A Do-this item with no date says "Do now."** (a decision, "Decide now.";
+  `by` stays `None`), and a run that began after the last weekly snapshot is
+  "new since the last weekly digest".
 - **`/health` names a fault by its exception type only** (the log has the text),
   and says `NOTHING CACHED` for an empty feed series: not the alarm's word.
 - **The stored worst-roll word is one per reason** ("no positions", "all legs

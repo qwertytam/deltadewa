@@ -43,6 +43,7 @@ from deltadewa.analysis.crash_repricing import (
     hedge_value,
 )
 from deltadewa.analysis.hedge_triggers import (
+    DELTA_TRIGGER_LABEL,
     HedgeTriggerReason,
     HedgeTriggerResult,
     HedgeTriggerSet,
@@ -2473,7 +2474,7 @@ class TestMarketEnvironmentPanel:
 
         assert "Market timing:" in text
         assert "Entry timing (how to buy, from the market alone):" in text
-        assert "Price of protection now: CHEAP" in text
+        assert "Protection to buy now: CHEAP" in text
 
     def test_static_data_says_so_rather_than_fabricating_a_verdict(
         self,
@@ -2823,6 +2824,19 @@ class TestDeltaDriftPanel:
         text = _collect_text(self._panel(app)).lower()
 
         assert "at least one option position" in text
+
+    def test_the_note_names_the_trigger_by_the_triggers_panels_name(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """#673: "Net delta vs target", not a second name for the row."""
+        app = _app_with_ips(tmp_path)
+        _add_starter_position(app.program_state)
+
+        text = _collect_text(self._panel(app))
+
+        assert f'"{DELTA_TRIGGER_LABEL}"' in text
+        assert "Delta ratio deviation" not in text
 
     def test_drift_is_negative_for_a_protective_put(
         self,

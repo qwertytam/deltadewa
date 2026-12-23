@@ -182,7 +182,7 @@ class TestTheBufferLegKeepsItsDate:
         )
         value, note = _next_roll(monkeypatch, records, as_of=_TODAY)
         assert value == f"{(opens - _TODAY).days:,} days"
-        assert note == f"roll by {format_date(opens)}"
+        assert note == f"by {format_date(opens)}"
 
 
 class TestTheBreachItemPointsToTheRollPlan:
@@ -264,7 +264,7 @@ class TestTheNextRollDate:
         value, _note = _next_roll(monkeypatch, records, as_of=_TODAY)
 
         opens = roll_window_opens(record)
-        assert value != "due now"
+        assert value != "now"
         assert opens == months_before(
             record.position.option.maturity_date.date(),
             _MONTHS,

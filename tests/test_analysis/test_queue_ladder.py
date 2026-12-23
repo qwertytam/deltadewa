@@ -141,7 +141,7 @@ class TestDecisionNeeded:
         assert [choice.label for choice in item.choices] == [
             "Act",
             "Amend a band",
-            "Accept until the next quarterly review",
+            "Accept until the next review is overdue",
         ]
         assert "vega.sufficiency_min_pct" in item.choices[1].detail
         assert item.default
@@ -175,7 +175,7 @@ class TestAnAcceptedBreach:
         item = _item(queue, breach_key(VEGA))
         assert item.level is Level.NOTHING
         assert item.what == (
-            "Vega sufficiency outside its band, accepted 1 Jul 2026; review "
+            "Vega sufficiency outside policy, accepted 1 Jul 2026; review "
             "quarterly"
         )
         assert queue.asking() == ()
@@ -247,7 +247,7 @@ class TestAnAcceptedBreach:
 
         item = _item(queue, breach_key(CARRY))
         assert item.level is Level.DO
-        assert f"{VEGA} is also outside its band" in item.why
+        assert f"{VEGA} is also outside policy" in item.why
 
 
 class TestActingAndAmending:
@@ -276,7 +276,7 @@ class TestActingAndAmending:
         )
 
         assert queue.headline() == (
-            "DO THIS: Vega sufficiency still outside its band: act, as you "
+            "DO THIS: Vega sufficiency still outside policy: act, as you "
             "decided by 1 Sep 2026"
         )
 

@@ -19,7 +19,11 @@ from dataclasses import replace
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Final
 
-from deltadewa.analysis.breach_escalation import BreachState, Lapse
+from deltadewa.analysis.breach_escalation import (
+    OUTSIDE_POLICY_WORD,
+    BreachState,
+    Lapse,
+)
 from deltadewa.analysis.breach_text import (
     CONVEXITY_FLOOR_KEY,
     breach_line,
@@ -62,6 +66,7 @@ from deltadewa.analysis.runs import (
     describe_weeks,
     roll_key,
 )
+from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import say
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
@@ -160,7 +165,7 @@ def next_roll_words(next_roll: NextRoll | None) -> str:
         return " (no roll is scheduled yet)"
     label = " / ".join(describe_leg(leg) for leg in next_roll.legs)
     if next_roll.due_now or next_roll.by is None:
-        return f" ({label}, due now)"
+        return f" ({label}, now)"
     return f" ({label}, by {format_date(next_roll.by)})"
 
 
@@ -711,7 +716,7 @@ def _ladder_notes(
                 f"{row.metric}: {say(BreachState.ACT_OVERDUE)}. You decided "
                 f"on {decided} to act by "
                 f"{format_date(standing.decision.act_by)}, and it is still "
-                "outside its band",
+                f"{OUTSIDE_POLICY_WORD}",
             )
         elif standing.lapse is not None:
             notes.append(
@@ -803,7 +808,7 @@ def _amend_choice(rows: Sequence[IpsComplianceRow]) -> Choice:
 def _accept_choice() -> Choice:
     """Return the choice to live with a breach until the next review."""
     return Choice(
-        f"{say(BreachChoice.ACCEPT)} until the next quarterly review",
+        f"{say(BreachChoice.ACCEPT)} until the next review is overdue",
         "Nothing to pay now. The row still reads "
         f"{say(ComplianceStanding.FAIL)}, marked "
         f"{say(BreachState.ACCEPTED)}.",
@@ -965,7 +970,7 @@ def _held_item(
     """Return the item for a row that follows a recorded decision.
 
     Accepted: one quiet line, which asks nothing and still says the row is
-    outside its band. Acting or amending: still Do this, ranked below what
+    outside policy. Acting or amending: still Do this, ranked below what
     has not been decided.
     """
     recorded = standing.decision
@@ -986,24 +991,32 @@ def _held_item(
     if standing.state is BreachState.ACCEPTED:
         level = Level.NOTHING
         what = (
-            f"{row.metric} outside its band, {say(BreachState.ACCEPTED)} "
+            f"{row.metric} {OUTSIDE_POLICY_WORD}, {say(BreachState.ACCEPTED)} "
             f"{decided}; review "
             "quarterly"
         )
+        accepted = sentence(
+            "review.accepted_until",
+            context=Context.CARD,
+            date=recorded.review_by,
+        )
         how = (
-            f"{say(Level.NOTHING)} before then: this holds until "
-            f"{format_date(recorded.review_by)}, the next review's due date "
-            "plus its grace period. Each Monday's digest checks whether it "
-            "has got worse."
+            f"{say(Level.NOTHING)} before then. {accepted} The next review is "
+            "overdue that day. Each Monday's digest checks whether it has "
+            "got worse."
         )
     elif standing.state is BreachState.ACTING:
         level, by = Level.DO, recorded.act_by
-        what = f"{row.metric} still outside its band: {say(BreachState.ACTING)}"
+        what = (
+            f"{row.metric} still {OUTSIDE_POLICY_WORD}: "
+            f"{say(BreachState.ACTING)}"
+        )
         how = _sized(_how(row.direction, decision, plan, next_roll), [row])
     else:
         level = Level.DO
         what = (
-            f"{row.metric} still outside its band: {say(BreachState.AMENDING)}"
+            f"{row.metric} still {OUTSIDE_POLICY_WORD}: "
+            f"{say(BreachState.AMENDING)}"
         )
         how = (
             f"Change {row.band_key} in ips.yaml with a written rationale, "
@@ -1212,7 +1225,7 @@ def combine_verdict(
     ]
     voting = [row for row in sided if row not in held]
     beside = tuple(
-        f"{row.metric} is also outside its band, with a decision recorded"
+        f"{row.metric} is also {OUTSIDE_POLICY_WORD}, with a decision recorded"
         for row in held
     )
     directions = {row.direction for row in voting if row.direction is not None}

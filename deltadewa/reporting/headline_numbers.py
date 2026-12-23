@@ -219,7 +219,7 @@ def _next_roll(
 ) -> tuple[str, str | None]:
     """Days to the next roll date among the legs the plan acts on.
 
-    "Due now" for a leg at ROLL NOW, or expired and unsettled; otherwise the
+    "Now" for a leg at ROLL NOW, or expired and unsettled; otherwise the
     days to the earliest long put's roll window. A due leg is said even with
     another lot unpriced; "none due" and a count never are, since the
     unpriced one might be sooner.
@@ -229,7 +229,7 @@ def _next_roll(
     # roll", so the countdown and the act-by help name one date.
     found = find_next_roll(records, ips_triggers=ips_config.triggers)
     if found is not None and found.due_now:
-        return "due now", found.why
+        return "now", found.why
     count = len(state.portfolio.unpriced_legs)
     if count:
         return _unmeasured(lots_not_priced(count))
@@ -242,10 +242,10 @@ def _next_roll(
         return "none due", "no long put has a roll date"
     first = found.opens
     # The queue's own deadline: the session before a window that opens on a
-    # closed day, so the countdown and "Due by" are one date.
+    # closed day, so the countdown and the queue's "By" are one date.
     due = found.by
     days = max((due - as_of).days, 0)
-    note = f"roll by {format_date(due)}"
+    note = f"by {format_date(due)}"
     if due != first:
         note += (
             f"; the window's opening day, {format_date(first)}, is a closed day"

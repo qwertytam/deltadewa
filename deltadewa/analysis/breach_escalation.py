@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ACCEPTED_WORD",
+    "OUTSIDE_POLICY_WORD",
     "BreachStanding",
     "BreachState",
     "Lapse",
@@ -57,6 +58,11 @@ __all__ = [
 #: ``BreachState.ACCEPTED``; it is defined here because the registry imports
 #: the modules that word a breach, so they cannot import it back.
 ACCEPTED_WORD: Final = "accepted"
+
+#: What a row that has breached is called, wherever a breach is named: the
+#: one word for a reading outside its band (#658). Defined here for the same
+#: reason as :data:`ACCEPTED_WORD`.
+OUTSIDE_POLICY_WORD: Final = "outside policy"
 
 
 class BreachState(StrEnum):

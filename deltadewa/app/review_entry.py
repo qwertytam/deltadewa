@@ -29,6 +29,7 @@ from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_reading, breach_values
 from deltadewa.analysis.queue_items import ActionQueue
 from deltadewa.analysis.queue_sources import LAPSED_WORDS, next_roll_words
+from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
     format_band_edge,
@@ -114,8 +115,12 @@ class BreachRow:
                 f"reviewed again by {format_date(held.review_by)}."
             )
         said = (
-            f"It holds until {format_date(held.review_by)} unless a review "
-            "renews it"
+            sentence(
+                "review.accepted_until",
+                context=Context.DETAIL,
+                date=held.review_by,
+            ).removesuffix(".")
+            + ", unless a review renews it"
         )
         review = self.review
         if (
@@ -123,10 +128,10 @@ class BreachRow:
             or review.due is None
             or review.overdue_after != held.review_by
         ):
-            return f"{said}: a review's due date plus its grace period."
+            return f"{said}. That is the review's due date plus its grace."
         grace = format_days((held.review_by - review.due).days)
         return (
-            f"{said}: the next review is due {format_date(review.due)}, and "
+            f"{said}. The next review is due {format_date(review.due)}; "
             f"the grace period of {grace} follows it."
         )
 
@@ -170,6 +175,9 @@ class ReviewView:
         next_roll: Which roll "at the next roll" means, in the queue's own
             words, as the act-by help says it; empty when no roll is
             scheduled, so the form says that instead.
+        next_roll_due_now: ``True`` when that roll is due now (or has no
+            date), so the form asks for an act-by date from today rather
+            than reading the roll's.
 
     """
 
@@ -179,6 +187,7 @@ class ReviewView:
     overrides: tuple[OverrideRow, ...]
     breaches: tuple[BreachRow, ...]
     next_roll: str = ""
+    next_roll_due_now: bool = False
 
 
 def _title(queue: ActionQueue) -> str:
@@ -186,8 +195,8 @@ def _title(queue: ActionQueue) -> str:
     if status is None:
         return "Quarterly review (the record cannot be read)"
     if status.due is None:
-        return "Quarterly review (none recorded: due now)"
-    return f"Quarterly review (due {format_date(status.due)})"
+        return sentence("review.none", context=Context.CARD)
+    return sentence("review.due", context=Context.CARD, date=status.due)
 
 
 def _overrides(
@@ -280,6 +289,10 @@ def build_review_view(
         breaches=_breaches(queue),
         next_roll=(
             "" if queue.next_roll is None else next_roll_words(queue.next_roll)
+        ),
+        next_roll_due_now=(
+            queue.next_roll is not None
+            and (queue.next_roll.due_now or queue.next_roll.by is None)
         ),
     )
 

@@ -107,7 +107,7 @@ class TestEveryDirectionPair:
             "Act on one band",
             "Restructure the hedge",
             "Amend a band",
-            "Accept until the next quarterly review",
+            "Accept until the next review is overdue",
         ]
         assert item.default
 

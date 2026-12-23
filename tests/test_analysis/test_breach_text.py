@@ -135,12 +135,12 @@ class TestTheAnswerAPageGives:
         queue = _queue(_item("a", Level.LOOK), _item("b", Level.LOOK))
 
         assert (
-            queue.summary() == "No: nothing needs you; 2 things worth a look."
+            queue.summary() == "No: Nothing needs you; 2 things worth a look."
         )
 
     def test_an_accepted_line_asks_nothing(self) -> None:
         assert _queue(_item("a", Level.NOTHING)).summary() == (
-            "No: nothing needs you."
+            "No: Nothing needs you."
         )
 
     def test_an_unbuilt_queue_never_answers_no(self) -> None:

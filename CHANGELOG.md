@@ -17,7 +17,46 @@ history for that record instead.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **A style guide, and a registry for sentences (12a.1).**
+  `docs/style-guide.md` holds the eight rules every page and the digest
+  follow. `analysis/sentences.py` registers a sentence as a template whose
+  blanks are typed (a status word, a sum of money, a date), so its length and
+  its verdict-first order are tested without rendering a page, and a figure
+  rounds by its kind and where it is read, never at the call site.
+  `tests/test_prose_standard.py` counts the sentences each surface says
+  twice, over the four cold-read states, and can only fall.
+
+### Changed
+
+**Not breaking:** words only. No grade, verdict, figure or file moves.
+
+- **One glossary (#658).** The pages' word key and the digest's footer read
+  one table, `TERMS`. "Days and sessions", "Delta" and "Mid" no longer match
+  ordinary prose. New glosses: tenor, tranche, rung, gross, pp, net loss,
+  vol shock, crash-skew basis, payoff-vs-premium multiple, GBM, VaR, CVaR,
+  VIXCLS and DGS1 (#670), and "new this week" (#658).
+- **One word for one thing (#658).** "outside policy" for a breach;
+  "By <date>" for a date an item is due; "covering count"; "weekly digest";
+  "Nothing needs you" in one spelling; "not measured" for a protection
+  verdict nothing could read; "may be longer than shown". An undated Do-this
+  item says "Decide now." (a decision) or "Do now." (a task), not "Due now.",
+  which also named a leg at ROLL NOW and a review never held. A next roll
+  that is due now (a leg at ROLL NOW, or an expired lot to settle) reads
+  "now". The review form no longer reads the rendered string
+  to decide whether a roll is due.
+- **"Protection to buy now"** replaces "Price of protection now", and FAIR,
+  CHEAP and EXPENSIVE say what they mean.
+- **One date for an acceptance (#665).** An accepted breach is "accepted
+  until <date>": the day the next review is overdue. The checklist, the word
+  key and the review form say it the same way.
+- **Runway measures the nearest long put (#673)**, as the cliff panel does,
+  and the Delta drift note names the trigger "Net delta vs target", as its
+  row does.
+- **LIVE, CACHED, STALE and STATIC say what they grade (#664):** a market
+  reading. A priced chain's origin is Fetched or Last good. RUNBOOK section
+  12 says the two can differ for one price.
 
 ## [5.1.0] - 2026-12-18
 

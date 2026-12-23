@@ -735,7 +735,7 @@ class TestTheNextRoll:
             rows=[row(CARRY, False, REDUCE)],
         )
 
-        assert "due now" in _by_key(queue)[breach_key(CARRY)].how
+        assert ", now)" in _by_key(queue)[breach_key(CARRY)].how
 
     def test_an_add_names_the_roll_too(self) -> None:
         record = _roll_record(RollVerdict.REVIEW, days_to_maturity=200)
@@ -1068,7 +1068,7 @@ class TestTheHeadline:
         # Each row says its own run where they differ, oldest first.
         assert [r.run for r in item.readings] == [
             "10th week",
-            "new since the last weekly email",
+            "new since the last weekly digest",
         ]
 
     def test_rows_that_differ_name_the_oldest_in_the_item(self) -> None:
@@ -1172,34 +1172,39 @@ class TestTheHeadline:
 
 
 class TestEveryDoThisItemSaysWhen:
-    """An undated Do-this item reads "Due now."; a dated one its date (#644)."""
+    """An undated Do-this item says what is owed now; a dated one its date."""
 
-    def test_an_undated_do_this_item_says_due_now(self) -> None:
-        facts = item_facts(_item("decision", Level.DO), None)
+    def test_an_undated_decision_says_decide_now(self) -> None:
+        item = replace(_item("decision", Level.DO), needs_decision=True)
 
-        assert facts[0] == "Due now."
+        assert item_facts(item, None)[0] == "Decide now."
+
+    def test_an_undated_task_says_do_now(self) -> None:
+        facts = item_facts(_item("task", Level.DO), None)
+
+        assert facts[0] == "Do now."
 
     def test_a_dated_item_says_its_date_and_not_due_now(self) -> None:
         by = AS_OF + timedelta(days=9)
         facts = item_facts(_item("roll", Level.DO, by=by), None)
 
-        assert facts[0] == f"Due by {format_date(by)}."
-        assert "Due now." not in facts
+        assert facts[0] == f"By {format_date(by)}."
+        assert "Decide now." not in facts
 
     def test_a_lower_level_with_no_date_says_nothing_of_when(self) -> None:
         facts = item_facts(_item("look", Level.LOOK), None)
 
-        assert "Due now." not in facts
+        assert not {"Decide now.", "Do now."} & set(facts)
 
-    def test_the_feed_item_says_due_now(self) -> None:
+    def test_the_feed_item_says_do_now(self) -> None:
         queue = _q(ledger_=ledger(alarm=feed_down(5)))
 
         item = _by_key(queue)[FEED_DOWN_KEY]
         assert item.level is Level.DO
         assert item.by is None
-        assert item_facts(item, None)[0] == "Due now."
+        assert item_facts(item, None)[0] == "Do now."
 
-    def test_an_unrecorded_review_says_due_now(self) -> None:
+    def test_an_unrecorded_review_says_decide_or_do_now(self) -> None:
         status = ReviewStatus(
             last=None,
             due=None,
@@ -1210,7 +1215,7 @@ class TestEveryDoThisItemSaysWhen:
         (item,) = review_items(status, None)
 
         assert item.by is None
-        assert item_facts(item, None)[0] == "Due now."
+        assert item_facts(item, None)[0] == "Do now."
 
 
 class TestAQueueThatCouldNotBeBuilt:

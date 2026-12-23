@@ -40,7 +40,7 @@ on.
 ### 3. Read "Does anything need doing?" (4 min)
 
 On `/monitor#action-queue`. The first line counts what is below it. Note each
-**Do this** item, and its date: **Due by** a date, or **Due now**. Each says
+**Do this** item, and its date: **By** a date, or **Do now** (**Decide now** for a decision). Each says
 why, and what doing it looks like. A breach is a small table: the reading now, the
 limit, and whether it needs more hedge or less. **Standing since** a date,
 **(3rd week)**, means it has now been there three weeks running; **new since
@@ -98,7 +98,8 @@ with what each costs, and says what happens if you choose none:
   written reason. This needs the operator, or someone who can deploy. It stays
   under **Do this** until the new limit is live, and asks again if the figure
   is outside that too.
-- **Accept**: record that you live with it until the next review.
+- **Accept**: record that you live with it until the next review is
+  overdue.
 
 Choose **Decide later** if you cannot yet: the item stays.
 
@@ -143,8 +144,8 @@ recorded as confirmed.
 
 ## What happens after
 
-- An **accepted** breach is listed quietly. The form shows the date it holds
-  until: the last day the next review can be done on time. It asks again if
+- An **accepted** breach is listed quietly. The form shows the date it is
+  accepted until: the day the next review turns overdue. It asks again if
   that day passes with no review, and sooner if the limit is changed, the
   figure breaks the other edge, or it gets materially worse. The program
   checks the last two once a week, with the Monday email.

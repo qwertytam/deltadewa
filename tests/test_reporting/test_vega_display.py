@@ -129,7 +129,7 @@ class TestTheEdgesAreGradedAndDisplayed:
         text = _all_text(panel)
 
         assert f"moves {shown} of total portfolio value" in text, name
-        verdict = "within band" if grade is _WITHIN else "outside band"
+        verdict = "inside policy" if grade is _WITHIN else "outside policy"
         assert f"({verdict})" in text, name
         # The bar's marker label is the same figure, not a second rounding.
         assert text.count(shown) >= 2, name

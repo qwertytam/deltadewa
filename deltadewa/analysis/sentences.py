@@ -1,0 +1,366 @@
+"""The sentences the program says, as templates with typed slots (12a.1).
+
+:func:`~deltadewa.analysis.vocabulary.say` prints one status word. This
+module does the same for a sentence: a template whose blanks each have a kind
+(a status word, a sum of money, a date) and are formatted by that kind, so a
+template can be checked **without rendering a page**:
+
+* every slot in the text is declared, and every declared slot is in the text;
+* the longest rendering the slots allow is no more than
+  :data:`MAX_WORDS` words (style rule 2);
+* a template that carries a verdict puts it in its first
+  :data:`VERDICT_WITHIN` words (rule 1).
+
+``tests/test_sentences.py`` runs those checks over :data:`SENTENCES`.
+
+Rounding follows the slot's kind and the :class:`Context`: a card shows what
+a decision needs, a detail shows the figure (rule 4). No call site chooses
+places.
+
+**Opt in, a template at a time.** A sentence is registered by the PR that
+writes it; what is not registered yet is held to the prose standard by the
+render ratchets in ``tests/test_prose_standard.py``. Nothing here is a
+status word: those stay in :mod:`~deltadewa.analysis.vocabulary`.
+
+It sits beside ``vocabulary`` and imports it, so a module that
+``vocabulary`` itself imports (``queue_items``, for one) cannot use it.
+"""
+
+# ruff: file-ignore[missing-f-string-syntax]  # a template's {blank} is not an f-string
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from enum import StrEnum
+from typing import TYPE_CHECKING, Final
+
+from deltadewa.analysis.vocabulary import VOCABULARY, say
+from deltadewa.formatters.values import (
+    EDGE_MAX_PLACES,
+    format_count,
+    format_date,
+    format_money,
+    format_multiple,
+    format_pct,
+    format_pp,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+__all__ = [
+    "DATE",
+    "MAX_WORDS",
+    "MONEY",
+    "MULTIPLE",
+    "PCT",
+    "PP",
+    "SENTENCES",
+    "SPAN",
+    "VERDICT_WITHIN",
+    "Context",
+    "Edged",
+    "Sentence",
+    "Slot",
+    "SlotSpec",
+    "count",
+    "fill",
+    "longest_rendering",
+    "phrase",
+    "sentence",
+    "slots_in",
+    "verdict_position",
+    "word",
+]
+
+#: The most words any registered template may take (rule 2: aim for 20; over
+#: 30 is a FAIL in ``prose-auditor``).
+MAX_WORDS: Final = 30
+#: A verdict slot must start within this many words (rule 1).
+VERDICT_WITHIN: Final = 3
+
+#: A day count from which a card says "about N months".
+_ABOUT_MONTHS_FROM: Final = 60
+#: Display rounding only: a span said as months on a card is never a window
+#: (a roll window is calendar months from the leg's own expiry).
+_DAYS_PER_MONTH: Final = 365.25 / 12
+
+_SLOT = re.compile(r"\{(\w+)\}")
+
+
+class Slot(StrEnum):
+    """What a blank holds, and so what formats it."""
+
+    WORD = "word"
+    MONEY = "money"
+    PCT = "pct"
+    PP = "pp"
+    MULTIPLE = "multiple"
+    DATE = "date"
+    SPAN = "span"
+    COUNT = "count"
+    PHRASE = "phrase"
+
+
+class Context(StrEnum):
+    """Where a figure is read: a card or line, or a table and a full report."""
+
+    CARD = "card"
+    DETAIL = "detail"
+
+
+@dataclass(frozen=True)
+class SlotSpec:
+    """One blank: its kind, and what the kind needs to be checked.
+
+    Attributes:
+        kind: What the blank holds.
+        enum: For a ``WORD``, the status enum whose member fills it.
+        noun: For a ``COUNT``, the singular noun counted.
+        words: For a ``PHRASE``, the most words it may hold.
+
+    """
+
+    kind: Slot
+    enum: type[StrEnum] | None = None
+    noun: str | None = None
+    words: int | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a spec that lacks what its kind needs."""
+        needs = {
+            Slot.WORD: self.enum,
+            Slot.COUNT: self.noun,
+            Slot.PHRASE: self.words,
+        }
+        if self.kind in needs and needs[self.kind] is None:
+            msg = f"a {self.kind.value} slot needs its own detail"
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class Edged:
+    """A percentage graded against a band edge, shown without crossing it.
+
+    A card rounds to whole percent, except that a reading is never rounded
+    across the edge it is graded against: 9.96 against a floor of 10 shows
+    as 9.96, not 10 (#436).
+
+    Attributes:
+        value: The reading, as a percent number.
+        edge: The band edge it is graded against.
+
+    """
+
+    value: float
+    edge: float
+
+
+def word(enum: type[StrEnum]) -> SlotSpec:
+    """Declare a status-word blank, filled by a member of *enum*."""
+    return SlotSpec(Slot.WORD, enum=enum)
+
+
+def phrase(words: int) -> SlotSpec:
+    """Declare a phrase blank of at most *words* words."""
+    return SlotSpec(Slot.PHRASE, words=words)
+
+
+def count(noun: str) -> SlotSpec:
+    """Declare a count blank of *noun*."""
+    return SlotSpec(Slot.COUNT, noun=noun)
+
+
+MONEY: Final = SlotSpec(Slot.MONEY)
+PCT: Final = SlotSpec(Slot.PCT)
+PP: Final = SlotSpec(Slot.PP)
+MULTIPLE: Final = SlotSpec(Slot.MULTIPLE)
+DATE: Final = SlotSpec(Slot.DATE)
+SPAN: Final = SlotSpec(Slot.SPAN)
+
+
+@dataclass(frozen=True)
+class Sentence:
+    """One template.
+
+    Attributes:
+        key: Where it is said, as ``surface.thing``.
+        text: The words, with ``{name}`` for each blank.
+        slots: Each blank's spec.
+
+    """
+
+    key: str
+    text: str
+    slots: Mapping[str, SlotSpec] = field(default_factory=dict)
+
+
+def slots_in(text: str) -> tuple[str, ...]:
+    """Return the blanks *text* names, in order."""
+    return tuple(_SLOT.findall(text))
+
+
+def _edged(value: Edged) -> str:
+    """Round to the fewest places that keep the reading off the edge."""
+    for places in range(EDGE_MAX_PLACES + 1):
+        shown = round(value.value, places)
+        if (shown >= value.edge) == (value.value >= value.edge) and (
+            shown != value.edge or value.value == value.edge
+        ):
+            return format_pct(value.value, of=None, places=places)
+    return format_pct(value.value, of=None, places=EDGE_MAX_PLACES)
+
+
+def _span(days: float, context: Context) -> str:
+    if context is Context.CARD and days >= _ABOUT_MONTHS_FROM:
+        return f"about {format_count(round(days / _DAYS_PER_MONTH), 'month')}"
+    return format_count(days, "day")
+
+
+def _text_slot(spec: SlotSpec, value: object) -> str:
+    """Return a WORD, PHRASE or DATE blank, or refuse the value."""
+    if spec.kind is Slot.WORD:
+        enum = spec.enum
+        if enum is None or not isinstance(value, enum):
+            msg = f"a status word of {enum}, got {value!r}"
+            raise TypeError(msg)
+        return say(value)
+    if spec.kind is Slot.PHRASE:
+        text = str(value)
+        if spec.words is not None and len(text.split()) > spec.words:
+            msg = f"a phrase of at most {spec.words} words, got {text!r}"
+            raise ValueError(msg)
+        return text
+    if not isinstance(value, date):
+        msg = f"a date, got {value!r}"
+        raise TypeError(msg)
+    return format_date(value)
+
+
+def _number_slot(spec: SlotSpec, value: object, context: Context) -> str:
+    """Return a MONEY, PCT, PP, MULTIPLE, SPAN or COUNT blank."""
+    card = context is Context.CARD
+    kind = spec.kind
+    if kind is Slot.PCT and isinstance(value, Edged) and card:
+        return _edged(value)
+    number = _number(value)
+    if kind is Slot.MONEY:
+        return format_money(number, compact=card)
+    if kind is Slot.PCT:
+        return format_pct(number, of=None, places=0 if card else 1)
+    if kind is Slot.PP:
+        return format_pp(number, places=0 if card else 1)
+    if kind is Slot.MULTIPLE:
+        return format_multiple(number, places=1 if card else 2)
+    if kind is Slot.SPAN:
+        return _span(number, context)
+    return format_count(number, spec.noun or "")
+
+
+def fill(spec: SlotSpec, value: object, context: Context) -> str:
+    """Return *value* as *spec*'s kind says it, for *context*.
+
+    Raises:
+        TypeError: If *value* is not what the kind holds.
+        ValueError: If a phrase is longer than its declared maximum.
+
+    """
+    if spec.kind in {Slot.WORD, Slot.PHRASE, Slot.DATE}:
+        return _text_slot(spec, value)
+    return _number_slot(spec, value, context)
+
+
+def _number(value: object) -> float:
+    """Return *value* as a number, or refuse it."""
+    if isinstance(value, Edged):
+        return value.value
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        msg = f"a number, got {value!r}"
+        raise TypeError(msg)
+    return float(value)
+
+
+def sentence(key: str, /, *, context: Context, **values: object) -> str:
+    """Say the registered sentence *key*, each blank filled by its kind.
+
+    Raises:
+        KeyError: If *key* is not registered.
+        TypeError: If a blank holds a value of the wrong kind.
+        ValueError: If a blank is missing or extra, or a phrase is too long.
+
+    """
+    entry = SENTENCES[key]
+    if set(values) != set(entry.slots):
+        msg = f"{key}: blanks {sorted(entry.slots)}, got {sorted(values)}"
+        raise ValueError(msg)
+    return _SLOT.sub(
+        lambda found: fill(
+            entry.slots[found.group(1)],
+            values[found.group(1)],
+            context,
+        ),
+        entry.text,
+    )
+
+
+def _words(text: str) -> int:
+    """Count the words in *text*: a lone mark of punctuation is not one."""
+    return sum(any(ch.isalnum() for ch in token) for token in text.split())
+
+
+def _longest_word(spec: SlotSpec) -> int:
+    """Return the most words the blank *spec* can print."""
+    kind = spec.kind
+    if kind is Slot.WORD and spec.enum is not None:
+        return max(_words(w.text) for w in VOCABULARY[spec.enum].values())
+    if kind is Slot.PHRASE:
+        return spec.words or 0
+    return {
+        Slot.DATE: 3,
+        Slot.SPAN: 3,
+        Slot.COUNT: 2,
+        Slot.PP: 2,
+    }.get(kind, 1)
+
+
+def longest_rendering(entry: Sentence) -> int:
+    """Return the most words *entry* can print, every blank at its longest."""
+    fixed = _words(_SLOT.sub(" ", entry.text))
+    return fixed + sum(_longest_word(spec) for spec in entry.slots.values())
+
+
+def verdict_position(entry: Sentence) -> int | None:
+    """Return the word a verdict first appears at, or ``None`` if none does.
+
+    A verdict is a ``WORD`` blank whose enum carries a level (it asks
+    something of the reader). Counted from 0, by the words before it.
+    """
+    for found in _SLOT.finditer(entry.text):
+        spec = entry.slots[found.group(1)]
+        if spec.kind is not Slot.WORD or spec.enum is None:
+            continue
+        if any(w.level is not None for w in VOCABULARY[spec.enum].values()):
+            return _words(entry.text[: found.start()])
+    return None
+
+
+#: Every registered sentence, by key. A PR that writes a sentence adds it.
+_REGISTERED: Final[tuple[Sentence, ...]] = (
+    Sentence("queue.by", "By {date}.", {"date": DATE}),
+    Sentence("queue.decide_now", "Decide now."),
+    Sentence("queue.do_now", "Do now."),
+    Sentence(
+        "review.accepted_until",
+        "Accepted until {date}.",
+        {"date": DATE},
+    ),
+    Sentence(
+        "review.due",
+        "Quarterly review (due {date})",
+        {"date": DATE},
+    ),
+    Sentence("review.none", "Quarterly review (no review recorded yet)"),
+)
+
+SENTENCES: Final[dict[str, Sentence]] = {s.key: s for s in _REGISTERED}

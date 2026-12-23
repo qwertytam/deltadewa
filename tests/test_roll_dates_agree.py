@@ -127,12 +127,12 @@ def test_every_surface_names_one_date_and_the_same_legs(
     numbers = build_headline_numbers(app.program_state, ips, as_of=today)
     (headline,) = [n for n in numbers if n.key == "next-roll"]
     if found.due_now:
-        assert headline.value == "due now"
+        assert headline.value == "now"
     else:
         assert found.by is not None
         assert headline.value.split()[0] == f"{(found.by - today).days:,}"
         assert headline.note is not None
-        assert headline.note.startswith(f"roll by {format_date(found.by)}")
+        assert headline.note.startswith(f"by {format_date(found.by)}")
 
     # The Roll plan dates a ROLL BY leg by the day its window opens, and the
     # next roll is that day, for every leg that opens on it.
