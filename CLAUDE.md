@@ -689,9 +689,9 @@ The rules:
 - **"Under N" is strict; an outer line reached is past.** Expiry, delta and
   gamma edges in `hedge_triggers` read the same in the reasons and the action
   list.
-- **A Do-this item with no date says "Due now."** (`by` stays `None`), and a run
-  that began after the last weekly snapshot is "new since the last weekly
-  email".
+- **A Do-this item with no date says "Do now."** (a decision, "Decide now.";
+  `by` stays `None`), and a run that began after the last weekly snapshot is
+  "new since the last weekly digest".
 - **`/health` names a fault by its exception type only** (the log has the text),
   and says `NOTHING CACHED` for an empty feed series: not the alarm's word.
 - **The stored worst-roll word is one per reason** ("no positions", "all legs
