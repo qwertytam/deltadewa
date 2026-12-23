@@ -133,3 +133,44 @@ class TestRunwayIsTheNearestPut:
 
         assert "nearest long put" in runway.gloss
         assert "longest" not in runway.gloss
+
+
+#: ``(term, what its gloss must say)``: each term of #670, pinned to its
+#: meaning so a rewrite that loses the point fails.
+_MEANINGS = (
+    ("Tenor", "time left until a contract expires"),
+    ("Tranche", "lots bought together"),
+    ("Rung", "one put in a ladder"),
+    ("Gross", "before the premium paid is taken off"),
+    ("Net loss", "once the hedge has paid"),
+    ("Vol shock", "implied volatility"),
+    ("Crash-skew basis", "skew steepened at the crash"),
+    ("GBM", "geometric Brownian motion"),
+    ("VaR", "value at risk"),
+    ("CVaR", "worse than the VaR line"),
+    ("VIXCLS", "daily close"),
+    ("DGS1", "one-year Treasury"),
+)
+
+
+class TestEachGlossSaysWhatItMeans:
+    """#670: a term is registered with its meaning, not just its name."""
+
+    @pytest.mark.parametrize(("word", "meaning"), _MEANINGS)
+    def test_the_gloss_says_it(self, word: str, meaning: str) -> None:
+        (term,) = [t for t in TERMS if t.word == word]
+
+        assert meaning in term.gloss
+
+    @pytest.mark.parametrize("member", ["LIVE", "STALE", "STATIC"])
+    def test_a_data_state_names_a_reading(self, member: str) -> None:
+        """#664: LIVE, STALE and STATIC each say they describe a reading."""
+        glosses = [
+            word.gloss
+            for table in vocabulary.VOCABULARY.values()
+            for key, word in table.items()
+            if key.name == member
+        ]
+
+        assert glosses
+        assert all("reading" in gloss for gloss in glosses)

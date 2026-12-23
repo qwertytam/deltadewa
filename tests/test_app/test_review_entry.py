@@ -6,7 +6,7 @@ The book and the chain are invented.
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -14,6 +14,7 @@ import pytest
 from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.analysis.queue_items import QueueUnavailable
+from deltadewa.analysis.roll_planner import NextRoll
 from deltadewa.app.pages.design.review_form import (
     _CHOICE_HELP,
     _YIELD_SOURCE,
@@ -34,7 +35,6 @@ from tests.feed_fixtures import DIVIDEND, make_provider
 from tests.review_helpers import review_state
 
 if TYPE_CHECKING:
-    from datetime import date
     from pathlib import Path
 
     from deltadewa.state import ProgramState
@@ -68,9 +68,13 @@ def _today() -> date:
 
 
 def _view(state: ProgramState) -> ReviewView:
+    return build_review_view(state.record, _queue(state))
+
+
+def _queue(state: ProgramState) -> Any:
     ips = state.ips_config
     assert ips is not None
-    queue = assemble_queue(
+    return assemble_queue(
         state,
         ips,
         market_env=lambda: assess_market_environment(
@@ -81,7 +85,6 @@ def _view(state: ProgramState) -> ReviewView:
         now=program_now(ips.program.timezone),
         history=(),
     )
-    return build_review_view(state.record, queue)
 
 
 def _raw(view: ReviewView, **breach: str) -> dict[str, Any]:
@@ -147,6 +150,29 @@ class TestTheView:
 
         assert "The next roll (an invented leg, now)" in text
         assert "give an act-by date from today" in text
+
+    @pytest.mark.parametrize(
+        ("due_now", "by", "expected"),
+        [
+            (True, None, True),
+            (False, None, True),
+            (False, date(2027, 4, 1), False),
+        ],
+    )
+    def test_the_view_reads_whether_the_roll_is_now_from_the_queue(
+        self,
+        state: ProgramState,
+        due_now: bool,
+        by: date | None,
+        expected: bool,
+    ) -> None:
+        """A roll due now, or with no date, is now: said from the queue."""
+        queue = _queue(state)
+        roll = NextRoll(legs=(), opens=None, by=by, due_now=due_now)
+
+        view = build_review_view(state.record, replace(queue, next_roll=roll))
+
+        assert view.next_roll_due_now is expected
 
     def test_no_queue_means_no_form(self, state: ProgramState) -> None:
         with pytest.raises(ReviewEntryError, match="could not be built"):
