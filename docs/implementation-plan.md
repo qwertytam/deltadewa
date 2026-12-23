@@ -4002,7 +4002,7 @@ example, in a test table.
   STALE) are `/health`'s alone. They leave the pages' word key and are
   glossed in RUNBOOK §12, beside `origin`, as different conditions: where
   the price came from, and how old the cache file is.
-- **FAIR and PASS/FAIL.** The Tier-2 slot reads "Protection to buy now:
+- **FAIR and PASS/FAIL.** The Tier-2 slot reads "Price of protection now:
   FAIR". FAIR's gloss says the reading is neither cheap nor expensive
   against the skew window. The carry budget keeps PASS/FAIL for what the
   book costs to hold.
@@ -4308,7 +4308,7 @@ snapshot key is added; new keys are 12e.
 | VIX regime | `vix`, `regime_label` | "<LABEL>, was <LABEL>" |
 | Skew percentile | `skew_percentile` | "was <nth>" |
 | Forward vol | none | "no prior reading" |
-| Protection to buy now | `hedge_cost_verdict` | "was <word>" |
+| Price of protection now | `hedge_cost_verdict` | "was <word>" |
 | Timing verdict | `decision_verdict` | "was <word>" |
 
 "No prior reading" is said once, as a footnote naming the readings it

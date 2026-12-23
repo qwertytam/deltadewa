@@ -46,8 +46,8 @@ history for that record instead.
   that is due now (a leg at ROLL NOW, or an expired lot to settle) reads
   "now". The review form no longer reads the rendered string
   to decide whether a roll is due.
-- **"Protection to buy now"** replaces "Price of protection now", and FAIR,
-  CHEAP and EXPENSIVE say what they mean.
+- **FAIR, CHEAP and EXPENSIVE say what they mean** beside "Price of
+  protection now" (12a.1; the row's label settled in 12a.2, below).
 - **One date for an acceptance (#665).** An accepted breach is "accepted
   until <date>": the day the next review is overdue. The checklist, the word
   key and the review form say it the same way.
@@ -72,6 +72,10 @@ history for that record instead.
   windows are calendar days to expiry, said so in the header.
 - **One plural phrase (#631).** `plural_phrase` writes "1 lot", "2 lots" at
   every site that used "lot(s)". The format guard's storage list is two files.
+- **"Price of protection now" keeps its name.** 12a.1 had renamed the
+  row "Protection to buy now", which reads as an instruction beside
+  "Market timing: BUY". The row says what protection costs; Market timing is
+  the only answer to whether to buy. The old spelling is a retired word.
 - **Format leftovers (#660):** an unmeasured carry share reads "not
   measured", not "0.00%"; the carry budget names its period; the skew window says "of 252 sessions".
 

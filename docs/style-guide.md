@@ -147,7 +147,7 @@ Decided in #658. The registry (`analysis/vocabulary.py`) holds the words.
 | accepted until 6 Dec 2026 | holds until |
 | Decide now / Do now (an undated item) | Due now |
 | now (the next roll, when a leg is at ROLL NOW or a lot has expired unsettled) | due now |
-| Protection to buy now | Price of protection now |
+| Price of protection now | Protection to buy now (it reads as an instruction beside Market timing) |
 
 ## Glossary
 

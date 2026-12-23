@@ -2487,7 +2487,7 @@ class TestMarketEnvironmentPanel:
 
         assert "Market timing:" in text
         assert "Entry timing (how to buy, from the market alone):" in text
-        assert "Protection to buy now: CHEAP" in text
+        assert "Price of protection now: CHEAP" in text
 
     def test_static_data_says_so_rather_than_fabricating_a_verdict(
         self,
