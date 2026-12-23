@@ -28,6 +28,7 @@ from deltadewa.analysis.roll_status import rally_from_entry_pct
 from deltadewa.clock import days_between
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
+    format_count,
     format_days,
     format_pct,
     format_pct_band,
@@ -82,6 +83,8 @@ THETA_LABEL: Final = "Theta cost"
 
 #: What the net-delta trigger is called wherever it is named (#673): its row
 #: on the Hedge triggers panel and the Delta drift note beside it.
+#: What the net-delta target is a share of, said beside it.
+_DELTA_BASIS: Final = "the shares held"
 DELTA_TRIGGER_LABEL: Final = "Net delta vs target"
 
 
@@ -750,13 +753,11 @@ def _build_action_list(
 
     # Urgent
     if near_expiry_positions:
+        expiring = format_count(len(near_expiry_positions), "expiring position")
         actions.append(
             (
                 "🔴 URGENT",
-                (
-                    f"Roll {len(near_expiry_positions)} "
-                    "expiring position(s) → Use the roll planner"
-                ),
+                (f"Roll {expiring} → Use the roll planner"),
             ),
         )
     if (
@@ -765,12 +766,18 @@ def _build_action_list(
     ):
         shares = _shares_to_target(stats, t)
         side = "buy" if shares > 0 else "sell"
+        target = format_pct(
+            t.target_delta_ratio_pct,
+            of=_DELTA_BASIS,
+            places=None,
+        )
         actions.append(
             (
                 "🔴 URGENT",
                 (
-                    f"Rebalance delta ({side} {abs(shares):.0f} shares) to "
-                    f"restore the {t.target_delta_ratio_pct:.0f}% target ratio"
+                    f"Rebalance delta ({side} "
+                    f"{format_count(round(abs(shares)), 'share')}) to restore "
+                    f"the net-delta target of {target}"
                 ),
             ),
         )
@@ -797,7 +804,8 @@ def _build_action_list(
                 "🟡 SOON",
                 (
                     "Monitor net delta vs target "
-                    f"({delta_ratio_deviation_pct:+.1f}pp from target) → "
+                    f"({format_pp(delta_ratio_deviation_pct, signed=True)} "
+                    "from target) → "
                     "May need adjustment"
                 ),
             ),

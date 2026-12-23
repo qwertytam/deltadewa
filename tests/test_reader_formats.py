@@ -191,7 +191,6 @@ _DATE_FIELDS: Final[dict[_Key, str]] = {
 #: Numeric format specs outside the formatters, per file. Lower it, never
 #: raise it: a new figure goes through ``formatters/values.py``.
 _NUMERIC_SPECS: Final[dict[str, int]] = {
-    "analysis/hedge_triggers.py": 3,
     "app/pages/design/planning/ladder_composer.py": 1,
     "portfolio/core.py": 1,
     "reporting/console.py": 1,
@@ -207,12 +206,7 @@ _UNIT_MODULES: Final[dict[str, str]] = {
 }
 
 #: A unit beside a number in one function, by (file, function), with why.
-_UNIT_LITERALS: Final[dict[_Key, str]] = {
-    ("analysis/hedge_triggers.py", "_build_action_list"): (
-        "the action list's own sentences; #628 routes them through the "
-        "formatters, and this entry goes with it"
-    ),
-}
+_UNIT_LITERALS: Final[dict[_Key, str]] = {}
 
 
 def _modules() -> list[tuple[str, ast.Module]]:

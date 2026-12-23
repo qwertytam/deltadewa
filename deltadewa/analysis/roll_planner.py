@@ -50,7 +50,6 @@ from deltadewa.analysis.convexity_band import (
     CONVEXITY_BASIS,
     COULD_NOT_BE_MEASURED,
     ConvexityGrade,
-    display_matching,
     matching_places,
 )
 from deltadewa.analysis.roll_status import (
@@ -82,10 +81,10 @@ from deltadewa.clock import months_between
 from deltadewa.constants import OptionType
 from deltadewa.formatters.values import (
     edge_places,
-    format_band_edge,
     format_count,
     format_date,
     format_index,
+    format_months,
     format_pct,
     format_pp,
 )
@@ -766,16 +765,18 @@ def _delay_rationale(
         signed=False,
     )
     window = ips_triggers.roll_at_months_remaining
-    months = display_matching(
-        months_to_maturity,
-        lambda value: value > window,
+    months = format_months(
+        round(
+            months_to_maturity,
+            matching_places(months_to_maturity, lambda value: value > window),
+        ),
     )
     return (
         f"Roll warranted ({record.time_trigger.verdict.value}) but deferring:"
         f" the put has moved {nearer} nearer the money"
         " since entry, so it is gaining gamma;"
-        f" {months} months to expiry is still outside the"
-        f" {format_band_edge(window)}-month roll window;"
+        f" {months} to expiry is still outside the"
+        f" roll window of {format_months(window)};"
         " and crash convexity"
         f" {record.convexity.display(of=CONVEXITY_BASIS)} is inside the"
         f" {record.convexity.band_display(of=None, sep='-')} IPS target band."

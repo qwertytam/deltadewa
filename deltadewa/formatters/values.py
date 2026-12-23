@@ -407,6 +407,36 @@ def format_multiple(value: float, *, places: int = 1) -> str:
     return f"{format_number(value, places=places)}\u00d7"
 
 
+def format_multiple_band(
+    low: float,
+    high: float,
+    *,
+    sep: str = "\u2013",
+) -> str:
+    """Return a band of ratios: ``3\u20136\u00d7``, ``3.25\u20136\u00d7``.
+
+    Each edge keeps every decimal it has (:func:`format_band_edge`), so a
+    policy edge of 3.25 is never read as 3.2.
+    """
+    return f"{format_band_edge(low)}{sep}{format_band_edge(high)}\u00d7"
+
+
+def format_vix_band(low: float, high: float, *, sep: str = "-") -> str:
+    """Return a band of VIX levels: ``15-25 VIX points``.
+
+    Each edge keeps every decimal it has (:func:`format_band_edge`).
+    """
+    return f"{format_band_edge(low)}{sep}{format_band_edge(high)} VIX points"
+
+
+def format_percentile_band(low: float, high: float, *, sep: str = "-") -> str:
+    """Return a band of percentile ranks: ``30-70 percentile``.
+
+    Each edge keeps every decimal it has (:func:`format_band_edge`).
+    """
+    return f"{format_band_edge(low)}{sep}{format_band_edge(high)} percentile"
+
+
 def format_ordinal(n: int) -> str:
     """Render a whole number as an English ordinal: ``1st``, ``12th``, ``22nd``.
 

@@ -31,7 +31,6 @@ from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa.analysis.pricing_resolution import OverrideKind
 from deltadewa.formatters.values import (
-    format_band_edge,
     format_index,
     format_pct,
     format_vol_points,
@@ -214,10 +213,11 @@ def parse_entry(raw: Mapping[str, Any], state: ProgramState) -> InputEntry:
     pct = _number(raw.get("value"), "your IV (in %)")
     if pct < _MIN_IV_PCT or pct > _MAX_IV_PCT:
         raise InputEntryError(
-            f"An IV is entered in percent, between "
-            f"{format_band_edge(_MIN_IV_PCT)} and "
-            f"{format_band_edge(_MAX_IV_PCT)} (27.5 for 27.5%); "
-            f"{format_band_edge(pct)} is not one.",
+            "An IV is entered in percent, between "
+            f"{format_pct(_MIN_IV_PCT, of=None, places=None)} and "
+            f"{format_pct(_MAX_IV_PCT, of=None, places=None)} "
+            "(27.5 for 27.5%); "
+            f"{format_pct(pct, of=None, places=None)} is not one.",
         )
     return InputEntry(
         EntryKind.OVERRIDE_IV,
@@ -307,7 +307,10 @@ def _review_override_spot(
     warnings: list[str] = []
     if fed is not None and fed > 0.0:
         gap = (value - fed) / fed * 100.0
-        lines.insert(0, f"The feed says {format_index(fed, places=2)}.")
+        lines.insert(
+            0,
+            f"The feed says SPX is {format_index(fed, places=2)}.",
+        )
         threshold = (
             ips.market_environment.index_spot_divergence_warn_pct
             if ips is not None

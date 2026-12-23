@@ -439,7 +439,7 @@ class TestEvaluateDeltaDriftTrigger:
         text = _action_text(result.actions)
         assert "🔴 URGENT" in {label for label, _ in result.actions}
         assert "Rebalance delta (sell 15 shares)" in text
-        assert "target ratio" in text
+        assert "net-delta target of 90% of the shares held" in text
         assert "Section 7" not in text
 
     def test_over_hedged_bands_on_magnitude(self) -> None:

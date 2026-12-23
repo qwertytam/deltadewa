@@ -123,6 +123,7 @@ from deltadewa.formatters.values import (
     format_index,
     format_money,
     format_multiple,
+    format_multiple_band,
     format_number,
     format_pct,
     format_strike,
@@ -464,10 +465,12 @@ def _efficiency_sentence(
         )
 
     verdict_word = say(efficiency.verdict).lower()
-    band = (
-        f"{format_band_edge(efficiency.band_min_ratio)}-"
-        f"{format_band_edge(efficiency.band_max_ratio)}\u00d7 band"
+    edges = format_multiple_band(
+        efficiency.band_min_ratio,
+        efficiency.band_max_ratio,
+        sep="-",
     )
+    band = f"{edges} band"
     if efficiency.verdict is EfficiencyVerdict.POOR:
         position_clause = f"{verdict_word}, below the IPS {band}"
     elif efficiency.verdict is EfficiencyVerdict.ACCEPTABLE:

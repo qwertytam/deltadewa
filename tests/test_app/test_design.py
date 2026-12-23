@@ -85,13 +85,17 @@ from deltadewa.app.pages.design.planning.market_env import (
     _forward_variance_row,
 )
 from deltadewa.app.queue_block import build_queue
-from deltadewa.constants import ExerciseStyle, OptionType
+from deltadewa.constants import (
+    MEAN_DAYS_PER_MONTH,
+    ExerciseStyle,
+    OptionType,
+)
 from deltadewa.formatters.values import (
     format_band_edge,
     format_date,
+    format_day_range,
+    format_days,
     format_money,
-    format_months,
-    format_multiple,
 )
 from deltadewa.marketdata import StaticProvider
 from deltadewa.persistence import PortfolioSerializer
@@ -2002,12 +2006,16 @@ class TestPositionAgingPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert f"under {windows.urgent_days} days" in text
-        assert f"{format_months(windows.roll_months)} to " in text
-        assert (
-            f"over {format_multiple(windows.review_buffer)} the roll window"
-            in text
+        roll_days = round(windows.roll_months * MEAN_DAYS_PER_MONTH)
+        review_days = round(
+            windows.roll_months * MEAN_DAYS_PER_MONTH * windows.review_buffer,
         )
+        assert f"under {windows.urgent_days} days to expiry" in text
+        # One unit down the column: calendar days, "about" for a mean month.
+        assert f"about {format_day_range(windows.soon_days, roll_days)}" in text
+        assert f"about {format_day_range(roll_days + 1, review_days)}" in text
+        assert f"over about {format_days(review_days)}" in text
+        assert "calendar days to expiry" in text
 
     def test_collapsed_window_reads_as_unreachable_not_inverted(self) -> None:
         """A degenerate-but-legal IPS must not print an inverted range.
