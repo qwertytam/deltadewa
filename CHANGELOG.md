@@ -58,6 +58,31 @@ history for that record instead.
   reading. A priced chain's origin is Fetched or Last good. RUNBOOK section
   12 says the two can differ for one price.
 
+### Changed (12a.2, formats)
+
+**Not breaking:** wording and chart text only. No grade, verdict or file moves.
+
+- **Chart ticks and hovers say their figures in words (#630).** Axes and
+  hovers on the crash, distribution and stress charts read "$1.2M", "12%" and
+  "3.0x", built server-side from the same formatters as the pages
+  (`formatters/chart_text.py`); no chart carries a d3 `tickformat`.
+- **Units come from the formatters (#628).** Trigger actions, the roll
+  window, the VIX and percentile bands, the IV bounds, the position-aging
+  windows and "net gain" no longer type a unit beside a number. The aging
+  windows are calendar days to expiry, said so in the header.
+- **One plural phrase (#631).** `plural_phrase` writes "1 lot", "2 lots" at
+  every site that used "lot(s)". The format guard's storage list is two files.
+- **Format leftovers (#660):** an unmeasured carry share reads "not
+  measured", not "0.00%"; a partial annual carry says "priced lots only"; the
+  carry budget names its period; the skew window says "of 252 sessions".
+
+### Removed (12a.2)
+
+- **Console code with no product caller (#629, #448).** `SummaryMixin`,
+  `OptionPortfolio.summary`, `evaluate_hedge_triggers`, `reporting/audit.py`,
+  `PortfolioAction` and the unused colour and dataframe helpers. See
+  `docs/part-x-coverage.md`.
+
 ## [5.1.0] - 2026-12-18
 
 ### Added
