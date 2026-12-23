@@ -187,7 +187,7 @@ class TestOneLotOlderThanTheRestIsItsOwnFlag:
             ),
         )
 
-        assert "past the limit of 3" in text
+        assert "past the limit of 3 sessions" in text
         assert "the whole feed is" not in text
 
 

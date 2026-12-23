@@ -292,6 +292,15 @@ def format_index(value: float, *, places: int = 0) -> str:
     return format_number(value, places=places)
 
 
+def format_vix_level(value: float, *, places: int = 2) -> str:
+    """Return a VIX level: ``18.45``.
+
+    Said beside "VIX", which is its unit (index points); a move in it is
+    ``format_vol_points``.
+    """
+    return format_number(value, places=places)
+
+
 def format_strike(value: float) -> str:
     """Return a contract's strike exactly: ``4,150``, ``450.50``."""
     return format_number(value, places=0 if float(value).is_integer() else 2)

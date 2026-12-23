@@ -302,14 +302,13 @@ def _position_aging_panel_view(aging: PositionAging) -> Component:
     return html.Div(
         [
             html.P(
-                "Every window comes from ips.yaml — expiry_urgent_days, "
+                "Every window comes from ips.yaml: expiry_urgent_days, "
                 "expiry_soon_days, and the roll window "
-                "(roll_at_months_remaining x roll_review_buffer). The two roll "
-                "buckets are the same window the roll status table "
-                "uses, so the two panels cannot disagree. Every figure is "
-                "calendar days to expiry; the roll window is set in months "
-                "before each leg's own expiry, so its day ranges are "
-                "approximate.",
+                "(roll_at_months_remaining x roll_review_buffer). "
+                "The two roll buckets use the roll status table's own "
+                "window. Every figure is calendar days to expiry. "
+                "The roll window is set in months before each leg's expiry, "
+                "so its day ranges are approximate.",
                 className="plain-language",
             ),
             html.P(

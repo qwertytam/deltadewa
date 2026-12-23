@@ -842,7 +842,7 @@ class TestDigestNamesTheLegAndReason:
 
         details = {c.label: c.detail for c in current.diff.crossings}
         assert details["Worst leg's plan action"] == "ROLL NOW → no plan action"
-        assert "0 → 1" in details["Expired legs"]
+        assert "0 legs → 1 leg" in details["Expired legs"]
 
 
 class TestBuildWeeklyDigest:

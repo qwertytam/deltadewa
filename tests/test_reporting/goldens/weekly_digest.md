@@ -40,7 +40,7 @@ Compared against the snapshot from 29 Jul 2026.
 **Threshold crossings:**
 
 - **Worst leg's plan action:** HOLD → ROLL NOW (PUT 4,150, 28d to maturity — inside the 180d roll window)
-- **Expired legs:** 0 → 1 leg past maturity
+- **Expired legs:** 0 legs → 1 leg past maturity
 - **Carry budget:** PASS → FAIL
 - **IPS compliance (overall):** all pass → a metric failing
 - **IPS compliance: Annual carry cost:** pass → fail

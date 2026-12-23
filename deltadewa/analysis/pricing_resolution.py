@@ -212,7 +212,7 @@ def describe_flags(
         elif sessions_old is not None and limit is not None:
             reasons[MatchFlag.STALE_QUOTE] = (
                 f"quote {format_sessions(sessions_old, old=True)}, "
-                f"past the limit of {limit}"
+                f"past the limit of {format_count(limit, 'session')}"
             )
     return ", ".join(reasons.values())
 
@@ -735,7 +735,7 @@ class OldQuotes:
         )
         return (
             f"{count} priced on {self._source} {self._age}, past the limit "
-            f"of {self.limit}. See Market data."
+            f"of {format_count(self.limit, 'session')}. See Market data."
         )
 
 

@@ -46,6 +46,7 @@ from deltadewa.formatters.values import (
     format_pct,
     format_percentile_band,
     format_vix_band,
+    format_vix_level,
     format_vol_points,
 )
 from deltadewa.reporting.program_report import MARKET_TIMING_SCOPE
@@ -152,7 +153,7 @@ def _vol_regime_row(
         label="Vol regime",
         headline=(
             f"{say(market_env.regime_label)} — VIX "
-            f"{format_number(market_env.vix, places=1)}"
+            f"{format_vix_level(market_env.vix, places=1)}"
         ),
         detail=(f"IPS band {format_vix_band(low_vix, high_vix)}{position}"),
         bar=band_bar(
@@ -260,7 +261,7 @@ def _verdict_word(token: str) -> str:
 
 
 def _vix_step_value(value: float | str, _env: MarketEnvironment) -> str:
-    return format_number(float(value), places=1)
+    return format_vix_level(float(value), places=1)
 
 
 def _skew_step_value(value: float | str, env: MarketEnvironment) -> str:

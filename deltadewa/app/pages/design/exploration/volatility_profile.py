@@ -63,7 +63,9 @@ def _iv_text(volatility: float) -> str:
 
 def _iv_band_text(low: float, high: float) -> str:
     """Say a range of implied volatility, held as fractions, as percentages."""
-    return format_pct_band(low * 100, high * 100, of=None, min_places=2)
+    return format_pct_band(
+        round(low * 100, 2), round(high * 100, 2), of=None, min_places=2
+    )
 
 
 def _pp_text(width: float) -> str:

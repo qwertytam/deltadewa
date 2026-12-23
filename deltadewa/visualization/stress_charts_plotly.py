@@ -354,7 +354,8 @@ def _spot_row_label(spot: float, original_spot: float) -> str:
     """Format one spot-axis row label with its % move from today."""
     pct = (spot - original_spot) / original_spot
     if abs(pct) < 0.001:
-        return f"{format_index(spot)} (~0%)"
+        flat = format_pct(0.0, of=None, places=0)
+        return f"{format_index(spot)} (~{flat})"
     move = format_pct(pct * 100, of=None, places=0, signed=True)
     return f"{format_index(spot)} ({move})"
 
