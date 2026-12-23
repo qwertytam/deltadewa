@@ -82,6 +82,10 @@ history for that record instead.
   `OptionPortfolio.summary`, `evaluate_hedge_triggers`, `reporting/audit.py`,
   `PortfolioAction` and the unused colour and dataframe helpers. See
   `docs/part-x-coverage.md`.
+- **The Monte Carlo cache (#448).** `OptionPortfolio.monte_carlo_results`,
+  its three staleness fields and `run_monte_carlo_simulation`'s
+  `persist_cache` parameter had no reader. A run returns its result and
+  stores nothing. A Python API change; no saved file or page moves.
 
 ## [5.1.0] - 2026-12-18
 

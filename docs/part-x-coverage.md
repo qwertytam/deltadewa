@@ -1228,12 +1228,13 @@ logic, so harmless), and `formatters/dataframes.py`'s remaining helpers
 (`prepare_dataframe_display`, `apply_format_dict`, `highlight_*`,
 `to_excel_styled`) still have no product caller, as they did before.
 
-**Recorded, not acted on** (#448). With `pnl_charts.py` gone, **nothing reads
-`OptionPortfolio.monte_carlo_results` back**; `reporting/audit.py` only marks
-it stale. `run_monte_carlo_simulation`'s `persist_cache` contract, and the
-`/design` panel's `persist_cache=False` containment, therefore protect a cache
-with no reader. Removing it changes the engine's behaviour, which this
-deletion is not allowed to do, so it is left as a decision for its own issue.
+**Decided and deleted** (#448 item 1, 12a.2). With `pnl_charts.py` gone,
+nothing read `OptionPortfolio.monte_carlo_results` back, and `reporting/audit.py`,
+its one reader, went in #629. The cache, its three staleness fields
+(`monte_carlo_stale`, `_timestamp`, `_last_modified`) and
+`run_monte_carlo_simulation`'s `persist_cache` parameter are removed: a run
+returns its result and stores nothing, which is what the `/design` panel
+always asked for. No saved file held the cache, so nothing is converted.
 
 **Dependencies.** `matplotlib`, `pillow` and their transitives (`contourpy`,
 `cycler`, `fonttools`, `kiwisolver`, `pyparsing`) left `poetry.lock`: 78 → 71

@@ -3624,9 +3624,9 @@ class TestVegaTermPanel:
 
 
 class TestMonteCarloContainment:
-    """The MC panel never touches the shared cache or autosave (B0 F6)."""
+    """The MC panel never dirties state or autosaves (B0 F6)."""
 
-    def test_exercising_dials_leaves_state_and_cache_untouched(
+    def test_exercising_dials_leaves_state_untouched(
         self,
         tmp_path: Path,
     ) -> None:
@@ -3637,7 +3637,6 @@ class TestMonteCarloContainment:
 
         before_dirty = state.dirty
         before_files = set(tmp_path.iterdir())
-        before_cached = portfolio.monte_carlo_results
 
         for paths, horizon, expected_return, seed in (
             (1_000, None, None, 42),
@@ -3654,7 +3653,6 @@ class TestMonteCarloContainment:
 
         assert state.dirty == before_dirty
         assert set(tmp_path.iterdir()) == before_files
-        assert portfolio.monte_carlo_results == before_cached
 
 
 class TestScenarioCacheReuse:

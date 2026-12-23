@@ -149,12 +149,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
         # Where each held lot's price came from, by position id. Set with the
         # prices; empty for a book built by hand.
         self.leg_origins: Mapping[str, InputOrigin] = {}
-        self._monte_carlo_results: dict[str, Any] | None = None
-
-        # Monte Carlo staleness tracking
-        self.monte_carlo_stale: bool = False
-        self.monte_carlo_timestamp: dt | None = None
-        self.monte_carlo_last_modified: dt | None = None
 
     def add_position(  # pylint: disable=too-many-arguments
         self,
@@ -288,27 +282,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
     def get_symbol(self) -> str:
         """Get the symbol of the portfolio."""
         return self.symbol
-
-    @property
-    def monte_carlo_results(self) -> dict[str, Any] | None:
-        """Monte Carlo simulation results if available.
-
-        Returns:
-            Dictionary containing Monte Carlo analysis results, or None if not
-            yet computed.
-
-        """
-        return self._monte_carlo_results
-
-    @monte_carlo_results.setter
-    def monte_carlo_results(self, results: dict[str, Any] | None) -> None:
-        """Set Monte Carlo simulation results.
-
-        Args:
-            results: dictionary containing Monte Carlo analysis results
-
-        """
-        self._monte_carlo_results = results
 
     def total_value(self) -> float:
         """Calculate total portfolio value."""

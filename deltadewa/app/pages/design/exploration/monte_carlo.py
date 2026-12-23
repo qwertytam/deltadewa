@@ -173,10 +173,8 @@ def _render_mc_panel_logic(
 ) -> Component:
     """Run a scenario-local Monte Carlo simulation and render it.
 
-    Always passes ``persist_cache=False`` — this is a what-if panel, and
-    it must not overwrite the shared book-level cache
-    (``portfolio.monte_carlo_results``; B0's containment, F6). No reader of
-    that cache remains since #279 and #312, but the containment is kept.
+    A what-if panel: the run is returned and rendered, never stored on the
+    portfolio (#448 removed the cache nothing read).
     ``horizon_days``/``expected_return_pct``/``seed`` blank map to
     the engine's own ``None`` defaults (nearest maturity, risk-neutral
     drift, true randomness), not to a fabricated zero.
@@ -208,7 +206,6 @@ def _render_mc_panel_logic(
                 else None
             ),
             random_seed=int(seed) if seed is not None else None,
-            persist_cache=False,
         )
         pnls_clean = np.asarray(results["simulated_pnls"], dtype=float)
         histogram = compute_pnl_histogram(

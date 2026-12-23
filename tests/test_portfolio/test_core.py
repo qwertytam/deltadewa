@@ -538,19 +538,6 @@ class TestOptionPortfolioBase:
         portfolio.symbol = "TEST"
         assert portfolio.get_symbol() == "TEST"
 
-    def test_monte_carlo_results_property(self) -> None:
-        """Test monte_carlo_results property."""
-        portfolio = FlatVolPortfolioBase(
-            default_exercise_style=ExerciseStyle.AMERICAN,
-        )
-
-        assert portfolio.monte_carlo_results is None
-
-        results = {"prob_profit": 0.6, "expected_pnl": 100.0}
-        portfolio.monte_carlo_results = results
-
-        assert portfolio.monte_carlo_results == results
-
     def test_repr(self) -> None:
         """Test __repr__ method."""
         portfolio = FlatVolPortfolioBase(

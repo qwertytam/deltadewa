@@ -66,7 +66,6 @@ def _simulate(book: OptionPortfolio, **kwargs: object) -> dict:
         num_simulations=_PATHS,
         days_to_expiry=_HORIZON_DAYS,
         random_seed=7,
-        persist_cache=False,
         **kwargs,  # type: ignore[arg-type]
     )
 
