@@ -15,6 +15,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from deltadewa.colours import DEFAULT_PALETTE
+from deltadewa.formatters.chart_text import (
+    fraction_ticks,
+    hover_template,
+    money_ticks,
+)
 from deltadewa.formatters.values import (
     format_money,
     format_ordinal_percentile,
@@ -50,6 +55,22 @@ _PDF_ANNOTATION_YSHIFT_STEP = -22
 # of that text while staying below the curve, which is what "bottom"
 # is for.
 _CDF_ANNOTATION_YSHIFT = 55
+
+#: The CDF line carries every simulated path, so its hover rides on this
+#: many evenly spaced points instead: a hover string per path would be
+#: megabytes of JSON for a label no one can aim at.
+_CDF_HOVER_POINTS = 101
+
+
+def _evenly_spaced(count: int) -> list[int]:
+    """Return up to :data:`_CDF_HOVER_POINTS` indices across the sample."""
+    if count <= _CDF_HOVER_POINTS:
+        return list(range(count))
+    last = count - 1
+    return [
+        round(i * last / (_CDF_HOVER_POINTS - 1))
+        for i in range(_CDF_HOVER_POINTS)
+    ]
 
 
 def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
@@ -137,6 +158,21 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
             marker_color=colors,
             name="P&L density",
             showlegend=False,
+            customdata=[
+                [
+                    format_money(center),
+                    format_pct(density * histogram.bin_width * 100, of=None),
+                ]
+                for center, density in zip(
+                    histogram.bin_centers,
+                    histogram.density,
+                    strict=True,
+                )
+            ],
+            hovertemplate=hover_template(
+                ("P&L near", 0),
+                ("Share of simulations", 1),
+            ),
         ),
         row=1,
         col=1,
@@ -216,6 +252,31 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
             line={"color": _CDF_LINE_COLOR, "width": 2.5},
             name="Empirical CDF",
             showlegend=False,
+            hoverinfo="skip",
+        ),
+        row=1,
+        col=2,
+    )
+    hover_at = _evenly_spaced(len(empirical_cdf.sorted_pnls))
+    fig.add_trace(
+        go.Scatter(
+            x=[empirical_cdf.sorted_pnls[i] for i in hover_at],
+            y=[empirical_cdf.cdf[i] for i in hover_at],
+            mode="markers",
+            marker={"opacity": 0, "size": 12},
+            showlegend=False,
+            name="Empirical CDF hover",
+            customdata=[
+                [
+                    format_money(empirical_cdf.sorted_pnls[i]),
+                    format_pct(empirical_cdf.cdf[i] * 100, of=None),
+                ]
+                for i in hover_at
+            ],
+            hovertemplate=hover_template(
+                ("P&L", 0),
+                ("Simulations at or below", 1),
+            ),
         ),
         row=1,
         col=2,
@@ -268,12 +329,36 @@ def plot_pnl_distribution(  # pylint: disable=too-many-arguments,too-many-locals
         col=2,
     )
 
-    fig.update_xaxes(title_text="P&L ($)", tickformat="$,.0f", row=1, col=1)
-    fig.update_yaxes(title_text="Probability density", row=1, col=1)
-    fig.update_xaxes(title_text="P&L ($)", tickformat="$,.0f", row=1, col=2)
+    money_vals, money_text = money_ticks(
+        [
+            *histogram.bin_centers,
+            *empirical_cdf.sorted_pnls[[0, -1]],
+            expected_pnl,
+            var_95,
+            max_loss,
+        ],
+    )
+    prob_vals, prob_text = fraction_ticks([0.0, 1.0])
+    for col in (1, 2):
+        fig.update_xaxes(
+            title_text="P&L ($)",
+            tickmode="array",
+            tickvals=money_vals,
+            ticktext=money_text,
+            row=1,
+            col=col,
+        )
+    fig.update_yaxes(
+        title_text="Probability density",
+        showticklabels=False,
+        row=1,
+        col=1,
+    )
     fig.update_yaxes(
         title_text="Cumulative probability, of simulations",
-        tickformat=".0%",
+        tickmode="array",
+        tickvals=prob_vals,
+        ticktext=prob_text,
         row=1,
         col=2,
     )

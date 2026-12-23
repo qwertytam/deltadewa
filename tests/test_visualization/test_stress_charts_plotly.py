@@ -283,3 +283,93 @@ class TestStressMetricLabelsStateComposition:
         """Guards the wording this fix is matching, not just copying."""
         assert "options only" in STRESS_METRICS["delta"].label
         assert "incl. underlying" in STRESS_METRICS["net_delta"].label
+
+
+def _spot_vol_fig() -> go.Figure:
+    return plot_spot_vol_heatmap(
+        _spot_vol_df(),
+        spot_scenarios=_SPOT_SCENARIOS,
+        vol_scenarios=_VOL_SCENARIOS,
+        original_spot=_ORIGINAL_SPOT,
+        avg_vol=_AVG_VOL,
+        metric="pnl",
+    )
+
+
+def _time_price_fig() -> go.Figure:
+    return plot_time_price_heatmap(
+        _time_price_df(),
+        original_spot=_ORIGINAL_SPOT,
+        original_date=datetime(2027, 3, 10, tzinfo=UTC),
+        metric="pnl",
+    )
+
+
+class TestTicksAndHoverAreWords:
+    """#630: no d3 spec on a tick, a contour or a colourbar; hovers in words."""
+
+    def test_the_vol_axis_ticks_in_percent_words(self) -> None:
+        axis = _spot_vol_fig().layout.yaxis
+
+        assert not axis.tickformat
+        assert list(axis.ticktext) == ["15%", "20%", "25%", "30%", "35%"]
+
+    def test_the_spot_axis_ticks_in_index_words(self) -> None:
+        axis = _spot_vol_fig().layout.xaxis
+
+        assert list(axis.ticktext) == [
+            "4,000",
+            "4,500",
+            "5,000",
+            "5,500",
+            "6,000",
+        ]
+
+    def test_vols_that_differ_by_a_half_point_are_not_both_rounded(
+        self,
+    ) -> None:
+        fig = plot_spot_vol_heatmap(
+            _spot_vol_df(),
+            spot_scenarios=_SPOT_SCENARIOS,
+            vol_scenarios=np.array([0.175, 0.185, 0.25, 0.30, 0.35]),
+            original_spot=_ORIGINAL_SPOT,
+            avg_vol=_AVG_VOL,
+            metric="pnl",
+        )
+
+        text = list(fig.layout.yaxis.ticktext)
+        assert len(set(text)) == len(text)
+
+    def test_the_colourbar_says_a_value_as_the_cells_do(self) -> None:
+        for fig in (_spot_vol_fig(), _time_price_fig()):
+            bar = fig.data[0].colorbar
+            assert len(bar.tickvals) == len(bar.ticktext) > 1
+            assert all("$" in text for text in bar.ticktext)
+
+    def test_contour_lines_carry_no_float_labels(self) -> None:
+        assert _spot_vol_fig().data[1].contours.showlabels is False
+
+    def test_a_cell_hovers_with_its_level_vol_and_value(self) -> None:
+        heat = _spot_vol_fig().data[0]
+
+        assert heat.hoverinfo == "text"
+        first = heat.hovertext[0][0]
+        assert first.startswith("SPX 4,000<br>Average vol 15%<br>")
+        assert "$" in first
+
+    def test_the_current_position_marker_hovers_in_words(self) -> None:
+        marker = _spot_vol_fig().data[2]
+
+        assert "%{x" not in marker.hovertemplate
+        assert list(marker.customdata[0]) == ["5,000", "25%"]
+
+    def test_a_time_price_cell_hovers_with_its_row_column_and_value(
+        self,
+    ) -> None:
+        heat = _time_price_fig().data[0]
+
+        assert heat.hoverinfo == "text"
+        cell = heat.hovertext[0][0]
+        assert "Today" in cell
+        assert "<br>" in cell
+        assert "$" in cell

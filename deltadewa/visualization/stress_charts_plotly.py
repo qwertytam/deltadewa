@@ -14,8 +14,14 @@ from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
+import numpy as np
 import plotly.graph_objects as go
 
+from deltadewa.formatters.chart_text import (
+    fraction_text,
+    hover_template,
+    nice_ticks,
+)
 from deltadewa.formatters.values import (
     GAMMA_UNIT,
     PER_DAY,
@@ -32,7 +38,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
-    import numpy as np
     import pandas as pd
 
 # CVD-safe (ColorBrewer) diverging scale -- replaces the matplotlib
@@ -148,6 +153,24 @@ def _centered_diverging_kwargs(center: float = 0.0) -> dict[str, Any]:
     return {"colorscale": _DIVERGING_COLORSCALE, "zmid": center}
 
 
+def _colorbar(
+    spec: StressMetricSpec, matrix: np.ndarray[Any, Any]
+) -> dict[str, Any]:
+    """Build a colourbar whose ticks say the metric as its cells do."""
+    finite = matrix[np.isfinite(matrix)]
+    vals = (
+        nice_ticks(float(finite.min()), float(finite.max()))
+        if finite.size
+        else []
+    )
+    return {
+        "title": spec.label,
+        "tickmode": "array",
+        "tickvals": vals,
+        "ticktext": [spec.show(v) for v in vals],
+    }
+
+
 def _empty_stress_figure(title: str) -> go.Figure:
     """Build an informative empty-state figure for a stress heatmap."""
     fig = go.Figure()
@@ -217,14 +240,18 @@ def plot_spot_vol_heatmap(
     if result_df.empty:
         return _empty_stress_figure(title)
 
-    matrix = (
-        result_df.pivot(
-            index="volatility",
-            columns="spot_price",
-            values="value",
-        )
-        .sort_index(ascending=True)
-        .to_numpy()
+    pivot = result_df.pivot(
+        index="volatility",
+        columns="spot_price",
+        values="value",
+    ).sort_index(ascending=True)
+    matrix = pivot.to_numpy()
+    vol_text = dict(
+        zip(
+            vol_scenarios,
+            fraction_text([float(v) for v in vol_scenarios]),
+            strict=True,
+        ),
     )
 
     fig = go.Figure()
@@ -233,7 +260,21 @@ def plot_spot_vol_heatmap(
             x=spot_scenarios,
             y=vol_scenarios,
             z=matrix,
-            colorbar={"title": spec.label},
+            colorbar=_colorbar(spec, matrix),
+            hovertext=[
+                [
+                    f"SPX {format_index(spot)}<br>"
+                    f"Average vol {vol_text.get(vol, '')}<br>"
+                    f"{spec.label}: {spec.show(value)}"
+                    for spot, value in zip(
+                        spot_scenarios,
+                        row,
+                        strict=False,
+                    )
+                ]
+                for vol, row in zip(vol_scenarios, matrix, strict=False)
+            ],
+            hoverinfo="text",
             **_centered_diverging_kwargs(),
         ),
     )
@@ -243,7 +284,9 @@ def plot_spot_vol_heatmap(
             y=vol_scenarios,
             z=matrix,
             showscale=False,
-            contours={"coloring": "lines", "showlabels": True},
+            # A contour label is a d3-formatted float; the colourbar and the
+            # hover say each level in words instead (#630).
+            contours={"coloring": "lines", "showlabels": False},
             line={"width": 0.5, "color": "rgba(0, 0, 0, 0.4)"},
             hoverinfo="skip",
             name="Contours",
@@ -263,13 +306,28 @@ def plot_spot_vol_heatmap(
                 "color": "white",
                 "line": {"color": "black", "width": 2},
             },
+            customdata=[
+                [
+                    format_index(original_spot),
+                    fraction_text([avg_vol])[0],
+                ],
+            ],
+            hovertemplate=hover_template(
+                ("SPX", 0),
+                ("Average vol", 1),
+            ),
         ),
     )
     fig.update_layout(
         title=title,
         xaxis_title="SPX level",
         yaxis_title="Average implied vol (absolute level)",
-        yaxis_tickformat=".0%",
+        xaxis_tickmode="array",
+        xaxis_tickvals=[float(v) for v in spot_scenarios],
+        xaxis_ticktext=[format_index(float(v)) for v in spot_scenarios],
+        yaxis_tickmode="array",
+        yaxis_tickvals=[float(v) for v in vol_scenarios],
+        yaxis_ticktext=fraction_text([float(v) for v in vol_scenarios]),
         # #331: 90 deg rather than Plotly's 45 deg default, matching
         # plot_time_price_heatmap so the EXPLORATION zone's two heatmaps
         # read consistently.
@@ -358,7 +416,16 @@ def plot_time_price_heatmap(
             y=y_labels,
             text=text,
             texttemplate="%{text}",
-            colorbar={"title": spec.label},
+            colorbar=_colorbar(spec, matrix),
+            hovertext=[
+                [
+                    f"{y_label}<br>{x_label.replace('<br>', ', ')}<br>"
+                    f"{spec.label}: {cell}"
+                    for x_label, cell in zip(x_labels, row, strict=True)
+                ]
+                for y_label, row in zip(y_labels, text, strict=True)
+            ],
+            hoverinfo="text",
             **_centered_diverging_kwargs(),
         ),
     )
