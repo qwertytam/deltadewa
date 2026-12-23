@@ -1652,3 +1652,24 @@ Left alone on purpose: the warning text of `ClosedFormAccuracyWarning`
 product caller with `summary.py` but carry no format specs; they are filed as
 a follow-up, not swept here.
 
+## Orphans after #312 — swept (12a.2, #448)
+
+Each traced import-path-qualified first. **Do not re-add:**
+
+- `colours.Palette` keeps only what a chart reads (`negative`, `call`,
+  `orange`, `very_light_grey`, `medium_grey`, `medium_background`,
+  `dark_background`); the other twelve fields and their constants had no
+  reader.
+- `formatters/dataframes.py` keeps `display_dataframe_summary` and the
+  `IPYTHON_AVAILABLE` fallback (tested; CLAUDE.md says keep). The six helpers
+  with no caller and no test went, `to_excel_styled` among them: it read
+  `openpyxl`, which is not installed, and fell back to CSV.
+- `PortfolioLogger`: see the section above. No export ever carried
+  `session_changelog`.
+- The `_plotly` suffix on the three chart modules stays: a rename touches six
+  imports and three test files to disambiguate nothing now. The comments in
+  `stress_charts_plotly.py` that name the retired matplotlib charts are
+  provenance, and stay.
+
+The Monte Carlo cache (item 1) is a decision, recorded below once made.
+

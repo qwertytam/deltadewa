@@ -14,7 +14,7 @@ charts in #312.
 Re-exports have been removed — import from submodules directly, for example:
 
     from deltadewa.formatters.values import format_money
-    from deltadewa.formatters.dataframes import format_risk_metrics_dataframe
+    from deltadewa.formatters.dataframes import display_dataframe_summary
 
 This file intentionally contains no re-exported symbols.
 """

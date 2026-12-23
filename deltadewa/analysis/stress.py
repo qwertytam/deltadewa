@@ -1,7 +1,7 @@
 """Stress-panel compute: grid orchestration and Monte Carlo statistics.
 
-Extracted from ``dashboard.stress.StressDashboard`` (M2.1) so both are
-callable from a future Dash callback with no notebook/widget dependency.
+Written for the Dash callbacks (M2.1), with no notebook or widget
+dependency.
 :func:`build_spot_vol_grid_spec` and :func:`days_to_max_maturity` read
 *portfolio* but never assign to it; every other function takes plain arrays
 and has no portfolio dependency at all.
