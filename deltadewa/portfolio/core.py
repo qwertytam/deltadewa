@@ -405,34 +405,6 @@ class OptionPortfolioBase:  # pylint: disable=too-many-public-methods  # the pri
 
         return stats
 
-    def summary(self: "_PortfolioProtocol") -> str:
-        """Return a human-readable summary of the portfolio."""
-        stats = self.summary_stats()
-        parts = [f"Positions: {stats['total_positions']}"]
-        parts.append(f"Value: ${stats['total_value']:,.2f}")
-
-        if "net_delta" in stats:
-            parts.append(f"Net Delta: {stats['net_delta']:,.2f}")
-        if "total_gamma" in stats:
-            parts.append(f"Gamma: {stats['total_gamma']:.4f}")
-        if "total_vega" in stats:
-            parts.append(f"Vega: {stats['total_vega']:.2f}")
-        if "total_theta" in stats:
-            parts.append(f"Theta: {stats['total_theta']:.2f}")
-
-        return ", ".join(parts)
-
-    def summary_market(self) -> str:
-        """Return a summary of the market conditions."""
-        return (
-            f"Symbol: {self.symbol}, "
-            f"Underlying Quantity: {self.underlying_quantity:,.0f} shares, "
-            f"Spot Price: ${self.spot_price:,.2f}, "
-            f"Risk-free Rate: {self.risk_free_rate:.2%}, "
-            f"Dividend Yield: {self.dividend_yield:.2%}, "
-            f"Valuation Date: {self.valuation_date.date()}"
-        )
-
     def get_positions(self) -> list[dict[str, Any]]:
         """Return positions as plain dicts, suitable for a UI layer.
 

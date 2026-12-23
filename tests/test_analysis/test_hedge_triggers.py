@@ -8,10 +8,10 @@ from unittest.mock import Mock
 import pytest
 
 from deltadewa.analysis.hedge_triggers import (
+    HedgeTriggerResult,
     HedgeTriggerThresholds,
     TriggerStatus,
     evaluate_hedge_trigger_set,
-    evaluate_hedge_triggers,
     rally_reason,
     worst_rally_from_entry,
 )
@@ -55,15 +55,12 @@ def _mock_portfolio(
     return portfolio
 
 
-def _reporter_text(reporter: Mock) -> str:
-    """Join the text of every success/warning/error call on a Mock reporter."""
-    lines = [
-        str(call.args[0])
-        for method in ("success", "warning", "error")
-        for call in getattr(reporter, method).call_args_list
-        if call.args
-    ]
-    return " ".join(lines)
+def _metrics(
+    portfolio: OptionPortfolio | Mock,
+    thresholds: HedgeTriggerThresholds,
+) -> HedgeTriggerResult:
+    """Evaluate the trigger set and return its structured metrics."""
+    return evaluate_hedge_trigger_set(portfolio, thresholds).metrics
 
 
 def _action_text(result_actions: list[tuple[str, str]]) -> str:
@@ -126,25 +123,19 @@ class TestValuationDateDrivesExpiry:
 
     def test_far_valuation_date_is_not_urgent(self) -> None:
         """100 days out -> nearest expiry 100 days, nothing near-expiry."""
-        result = evaluate_hedge_triggers(
-            self._portfolio_asof(100), Mock(), hedge_thresholds()
-        )
+        result = _metrics(self._portfolio_asof(100), hedge_thresholds())
         assert result.days_to_nearest_expiry == 100
         assert result.near_expiry_count == 0
 
     def test_soon_window_exercises_the_dataframe_dte_path(self) -> None:
         """15 days out (soon-but-not-urgent) uses the valuation-date DTE."""
-        result = evaluate_hedge_triggers(
-            self._portfolio_asof(15), Mock(), hedge_thresholds()
-        )
+        result = _metrics(self._portfolio_asof(15), hedge_thresholds())
         assert result.days_to_nearest_expiry == 15
         assert result.near_expiry_count == 0
 
     def test_near_valuation_date_is_urgent(self) -> None:
         """5 days out (< 7-day urgent window) counts as near-expiry."""
-        result = evaluate_hedge_triggers(
-            self._portfolio_asof(5), Mock(), hedge_thresholds()
-        )
+        result = _metrics(self._portfolio_asof(5), hedge_thresholds())
         assert result.days_to_nearest_expiry == 5
         assert result.near_expiry_count == 1
 
@@ -233,14 +224,12 @@ class TestIpsThresholdsMoveTriggers:
         """A wider soon window turns a 25-DTE book into a SOON action."""
         portfolio = _asof_portfolio(days_before_maturity=25)
 
-        narrow = evaluate_hedge_triggers(
+        narrow = _metrics(
             portfolio,
-            Mock(),
             hedge_thresholds(expiry_soon_days=21),
         )
-        wide = evaluate_hedge_triggers(
+        wide = _metrics(
             portfolio,
-            Mock(),
             hedge_thresholds(expiry_soon_days=30),
         )
 
@@ -252,14 +241,12 @@ class TestIpsThresholdsMoveTriggers:
         """The urgent window decides whether a 5-DTE leg is near-expiry."""
         portfolio = _asof_portfolio(days_before_maturity=5)
 
-        narrow = evaluate_hedge_triggers(
+        narrow = _metrics(
             portfolio,
-            Mock(),
             hedge_thresholds(expiry_urgent_days=3),
         )
-        wide = evaluate_hedge_triggers(
+        wide = _metrics(
             portfolio,
-            Mock(),
             hedge_thresholds(expiry_urgent_days=7),
         )
 
@@ -284,16 +271,14 @@ class TestGammaDriftTrigger:
             underlying_qty=100.0,
             total_gamma=1.0,
         )
-        reporter = Mock()
 
-        result = evaluate_hedge_triggers(
-            portfolio, reporter, hedge_thresholds()
-        )
+        triggers = evaluate_hedge_trigger_set(portfolio, hedge_thresholds())
+        result = triggers.metrics
 
         assert result.gamma_drift_pct == pytest.approx(
             1.0, rel=1e-4
         )  # 1.0 * 100 / 100
-        assert "LOW RISK" in _reporter_text(reporter)
+        assert triggers.gamma.status is TriggerStatus.OK
         assert not self._gamma_action_present(result)
 
     def test_high_gamma_drift_fires(self) -> None:
@@ -307,14 +292,12 @@ class TestGammaDriftTrigger:
             underlying_qty=100.0,
             total_gamma=6.0,
         )
-        reporter = Mock()
 
-        result = evaluate_hedge_triggers(
-            portfolio, reporter, hedge_thresholds()
-        )
+        triggers = evaluate_hedge_trigger_set(portfolio, hedge_thresholds())
+        result = triggers.metrics
 
         assert result.gamma_drift_pct == pytest.approx(6.0, rel=1e-7)
-        assert "HIGH RISK" in _reporter_text(reporter)
+        assert triggers.gamma.status is TriggerStatus.ACTION
         assert self._gamma_action_present(result)
 
     def test_bands_move_the_classification(self) -> None:
@@ -325,27 +308,23 @@ class TestGammaDriftTrigger:
             total_gamma=3.0,
         )
 
-        wide = Mock()
-        evaluate_hedge_triggers(
+        wide = evaluate_hedge_trigger_set(
             portfolio,
-            wide,
             hedge_thresholds(
                 gamma_drift_moderate_pct=2.0,
                 gamma_drift_high_pct=5.0,
             ),
         )
-        narrow = Mock()
-        evaluate_hedge_triggers(
+        narrow = evaluate_hedge_trigger_set(
             portfolio,
-            narrow,
             hedge_thresholds(
                 gamma_drift_moderate_pct=1.0,
                 gamma_drift_high_pct=2.5,
             ),
         )
 
-        assert "MODERATE" in _reporter_text(wide)
-        assert "HIGH RISK" in _reporter_text(narrow)
+        assert wide.gamma.status is TriggerStatus.MONITOR
+        assert narrow.gamma.status is TriggerStatus.ACTION
 
     def test_unavailable_without_underlying(self) -> None:
         """No equity position -> gamma drift is None and reads unavailable."""
@@ -354,14 +333,11 @@ class TestGammaDriftTrigger:
             underlying_qty=0.0,
             total_gamma=6.0,
         )
-        reporter = Mock()
 
-        result = evaluate_hedge_triggers(
-            portfolio, reporter, hedge_thresholds()
-        )
+        triggers = evaluate_hedge_trigger_set(portfolio, hedge_thresholds())
 
-        assert result.gamma_drift_pct is None
-        assert "Gamma drift: unavailable" in _reporter_text(reporter)
+        assert triggers.metrics.gamma_drift_pct is None
+        assert triggers.gamma.status is TriggerStatus.UNAVAILABLE
 
 
 class TestThetaHasNoBand:
@@ -396,9 +372,8 @@ class TestThetaHasNoBand:
             total_theta=-10_000.0,
         )
 
-        result = evaluate_hedge_triggers(
+        result = _metrics(
             portfolio,
-            Mock(),
             hedge_thresholds(),
         )
         triggers = evaluate_hedge_trigger_set(portfolio, hedge_thresholds())
@@ -417,9 +392,8 @@ class TestEvaluateDeltaDriftTrigger:
 
     def test_at_target_holds(self) -> None:
         """A book at target reads 0.0 drift and triggers no delta action."""
-        result = evaluate_hedge_triggers(
+        result = _metrics(
             _mock_portfolio(net_delta=90.0, underlying_qty=100.0),
-            Mock(),
             self._thresholds(),
         )
 
@@ -428,9 +402,8 @@ class TestEvaluateDeltaDriftTrigger:
 
     def test_within_warn_holds(self) -> None:
         """Drift below the warn band raises no delta action."""
-        result = evaluate_hedge_triggers(
+        result = _metrics(
             _mock_portfolio(net_delta=93.0, underlying_qty=100.0),
-            Mock(),
             self._thresholds(),
         )
 
@@ -439,9 +412,8 @@ class TestEvaluateDeltaDriftTrigger:
 
     def test_monitor_band_raises_soon(self) -> None:
         """Drift in (warn, action] raises a SOON monitor action."""
-        result = evaluate_hedge_triggers(
+        result = _metrics(
             _mock_portfolio(net_delta=97.0, underlying_qty=100.0),
-            Mock(),
             self._thresholds(),
         )
 
@@ -458,9 +430,8 @@ class TestEvaluateDeltaDriftTrigger:
         The share count restores the target ratio (target_net_delta - net_delta
         = 90 - 105 = -15), not full neutrality, and cites no "Section 7".
         """
-        result = evaluate_hedge_triggers(
+        result = _metrics(
             _mock_portfolio(net_delta=105.0, underlying_qty=100.0),
-            Mock(),
             self._thresholds(),
         )
 
@@ -473,9 +444,8 @@ class TestEvaluateDeltaDriftTrigger:
 
     def test_over_hedged_bands_on_magnitude(self) -> None:
         """Negative drift beyond the action band still fires (abs banding)."""
-        result = evaluate_hedge_triggers(
+        result = _metrics(
             _mock_portfolio(net_delta=78.0, underlying_qty=100.0),
-            Mock(),
             self._thresholds(),
         )
 
@@ -486,30 +456,24 @@ class TestEvaluateDeltaDriftTrigger:
 
     def test_unset_underlying_is_unavailable(self) -> None:
         """No equity position -> None drift, no verdict, no delta action."""
-        reporter = Mock()
-        result = evaluate_hedge_triggers(
+        triggers = evaluate_hedge_trigger_set(
             _mock_portfolio(net_delta=0.0, underlying_qty=0.0),
-            reporter,
             self._thresholds(),
         )
+        result = triggers.metrics
 
         assert result.delta_ratio_deviation_pct is None
         assert "delta" not in _action_text(result.actions).lower()
-        warned = " ".join(
-            str(call.args[0]) for call in reporter.warning.call_args_list
-        )
-        assert "unavailable" in warned
+        assert triggers.delta.status is TriggerStatus.UNAVAILABLE
 
     def test_target_change_moves_verdict(self) -> None:
         """The same book flips MONITOR->ACTION as the target tightens."""
-        monitor = evaluate_hedge_triggers(
+        monitor = _metrics(
             _mock_portfolio(net_delta=97.0, underlying_qty=100.0),
-            Mock(),
             self._thresholds(target=90.0),
         )
-        action = evaluate_hedge_triggers(
+        action = _metrics(
             _mock_portfolio(net_delta=97.0, underlying_qty=100.0),
-            Mock(),
             self._thresholds(target=85.0),
         )
 
@@ -657,21 +621,6 @@ class TestEvaluateHedgeTriggerSet:
             f"{ips.triggers.target_delta_ratio_pct:.0f}% delta-ratio target"
             in triggers.delta.reason
         )
-
-    def test_console_form_returns_the_same_metrics(self) -> None:
-        """The printer is a wrapper, not a second evaluation."""
-        portfolio = _mock_portfolio(
-            net_delta=97.0,
-            underlying_qty=100.0,
-            total_theta=-1.0,
-            total_gamma=3.0,
-        )
-        thresholds = self._thresholds()
-
-        printed = evaluate_hedge_triggers(portfolio, Mock(), thresholds)
-        structured = evaluate_hedge_trigger_set(portfolio, thresholds)
-
-        assert printed == structured.metrics
 
 
 class TestBookLevelRallyTrigger:

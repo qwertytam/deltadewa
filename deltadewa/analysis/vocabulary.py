@@ -549,7 +549,6 @@ NOT_STATUS: Final[dict[str, str]] = {
     "NoticeKind": "internal: how a notice is styled",
     "OptionType": "a contract's terms",
     "OverrideKind": "internal: which input an override replaces",
-    "PortfolioAction": "internal: the change log's verbs",
     "PremiumBasis": "internal: which premium a figure used",
     "RealizedStatus": "internal: printed as sentences",
     "Slot": "internal: what a sentence template's blank holds",

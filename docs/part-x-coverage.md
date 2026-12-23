@@ -1623,3 +1623,32 @@ moves by up to about four days against 4.x; `roll_review_buffer` is still a
 multiple of that window in days. With no `ips.yaml` there is no stand-in
 policy: `assess_market_environment` reads and grades nothing, and the refresh
 job exits (code 4) before any fetch.
+
+## Console code with no product caller — deleted (12a.2, #629, #448)
+
+Found by `format-auditor` in 9e.4 and traced import-path-qualified by
+`consumer-tracer` before any deletion. None had a caller in the app, the
+digest or `/health`; each had its own format specs, a second house style a
+future caller could have picked up. **Do not re-add any of it**; a figure a
+reader sees goes through `formatters/values.py`.
+
+- `analysis/summary.py` whole (`format_risk_summary`,
+  `format_risk_reward_summary`, `print_risk_reward_summary`,
+  `generate_insights`, `SummaryMixin`), with its tests.
+- `OptionPortfolio.summary` and `summary_market`.
+- `evaluate_hedge_triggers` and its five `_print_*` helpers. The product
+  function is `evaluate_hedge_trigger_set`; `_build_action_list` stays, as the
+  trigger set carries its actions.
+- `reporting/audit.py` whole (`PortfolioLogger`, `PortfolioChangeTracker`) and
+  `constants.PortfolioAction`. The log had no writer, and no export carried
+  `session_changelog` any more (the key is named only in older notes above).
+  The durable record is the position history (#313).
+
+Left alone on purpose: the warning text of `ClosedFormAccuracyWarning`
+(`valuation.py`, `batch_pricer.py`) never reaches a page, the digest or
+`/health`, and `app/import_portfolio.py`'s `!r` on `written_by` and
+`loaded_at` prints an identifier the operator compares byte for byte.
+`risk_reward_analysis` and `analyze_risk_concentration` lost their last
+product caller with `summary.py` but carry no format specs; they are filed as
+a follow-up, not swept here.
+

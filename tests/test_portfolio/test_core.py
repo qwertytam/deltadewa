@@ -457,36 +457,6 @@ class TestOptionPortfolioBase:
         # They would be present in the composed OptionPortfolio
         # but not in OptionPortfolioBase
 
-    def test_summary(self) -> None:
-        """Test summary string generation."""
-        portfolio = FlatVolPortfolio(
-            symbol="TEST", default_exercise_style=ExerciseStyle.AMERICAN
-        )
-
-        portfolio.add_position(
-            strike_price=100.0,
-            maturity_date=datetime.now(tz=UTC) + timedelta(days=30),
-            quantity=1,
-            option_type=OptionType.CALL,
-        )
-
-        summary = portfolio.summary()
-        assert isinstance(summary, str)
-        assert "Positions" in summary
-        assert "Value" in summary
-
-    def test_summary_market(self) -> None:
-        """Test summary_market string generation."""
-        portfolio = FlatVolPortfolioBase(
-            symbol="TEST",
-            default_exercise_style=ExerciseStyle.AMERICAN,
-        )
-
-        summary = portfolio.summary_market()
-        assert isinstance(summary, str)
-        assert "Spot Price" in summary
-        assert "TEST" in summary
-
     def test_update_market_conditions(self) -> None:
         """Test updating market conditions."""
         portfolio = FlatVolPortfolioBase(

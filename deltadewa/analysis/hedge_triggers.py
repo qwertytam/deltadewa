@@ -1,31 +1,20 @@
 """Hedge decision triggers for the deltadewa options dashboard.
 
-Two entry points over one evaluation:
+:func:`evaluate_hedge_trigger_set` reads a portfolio and returns each
+trigger's status and the plain-language reason for it, with no output of
+any kind. This is what a page and the digest render. (A console report of
+the same name family printed the result; it had no product caller and
+went in 12a.2, #629.)
 
-- :func:`evaluate_hedge_trigger_set` is the pure core — it reads a
-  portfolio and returns each trigger's status and the plain-language
-  reason for it, with no output of any kind. This is what a UI renders.
-- :func:`evaluate_hedge_triggers` is the console report the notebook
-  cell this module came from used. It calls the core and prints; its
-  return value and its printed output are both unchanged.
-
-The split exists because until M2.7 only the printing form existed, so
-the delta, expiry, theta and gamma triggers — which M1.3 and M1.4 did
-substantial correctness work on — could not be shown on either Dash page
-and were live nowhere in the product.
-
-The module is side-effect-free with respect to its inputs: neither
-function mutates any object it receives.
+The module is side-effect-free with respect to its inputs: it does not
+mutate any object it receives.
 """
 
 from __future__ import annotations
 
-import datetime
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
-
-import pandas as pd
 
 import deltadewa.constants as const
 from deltadewa.analysis.convexity_band import (
@@ -53,7 +42,6 @@ if TYPE_CHECKING:
     from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.position import OptionPosition
-    from deltadewa.reporting import ConsoleReporter
 
 
 def gamma_drift_from_spot(
@@ -282,7 +270,7 @@ class HedgeTriggerSet:
 
 @dataclass
 class HedgeTriggerResult:
-    """Structured result of ``evaluate_hedge_triggers``.
+    """Structured metrics of one :func:`evaluate_hedge_trigger_set` call.
 
     Attributes
     ----------
@@ -623,10 +611,8 @@ def evaluate_hedge_trigger_set(
 ) -> HedgeTriggerSet:
     """Evaluate every hedge rebalance trigger for *portfolio*.
 
-    The pure counterpart of :func:`evaluate_hedge_triggers`: same metrics,
-    same thresholds, same firing points — but returned as structured
-    statuses and reasons instead of printed. This is what a dashboard
-    renders.
+    Returns structured statuses and reasons, never printed text. This is
+    what a dashboard renders.
 
     Args:
         portfolio: Live ``OptionPortfolio``. Never mutated.
@@ -730,86 +716,8 @@ def evaluate_hedge_trigger_set(
     )
 
 
-def evaluate_hedge_triggers(
-    portfolio: OptionPortfolio,
-    reporter: ConsoleReporter,
-    thresholds: HedgeTriggerThresholds,
-) -> HedgeTriggerResult:
-    """Evaluate hedge decision triggers and print a formatted alert report.
-
-    Reproduces the four-section "Hedge Decision Triggers" notebook cell:
-
-    1. **Delta hedge effectiveness** — drift vs the target hedge ratio
-    2. **Position expiration status** — nearest expiry and urgent positions
-    3. **Gamma exposure** — portfolio-level gamma risk
-    4. **Recommended actions** — priority-ordered action list
-
-    Parameters
-    ----------
-    portfolio:
-        Live ``OptionPortfolio`` instance.
-    reporter:
-        ``ConsoleReporter`` for headers, status messages, and dividers.
-    thresholds:
-        Every threshold, as :class:`HedgeTriggerThresholds`. There is no
-        default.
-
-    Returns
-    -------
-    HedgeTriggerResult
-        Structured result for programmatic use or testing.
-        The function also prints the full formatted report as a side-effect.
-
-    """
-    t = thresholds
-    triggers = evaluate_hedge_trigger_set(portfolio, t)
-    metrics = triggers.metrics
-    now = portfolio.valuation_date
-    stats = portfolio.summary_stats()
-
-    # Only the console form needs the positions themselves (it names each
-    # one); the structured form carries the count.
-    near_expiry_positions = [
-        pos
-        for pos in portfolio.positions
-        if days_between(now, pos.option.maturity_date) < t.expiry_urgent_days
-    ]
-    reporter.header("  HEDGE DECISION TRIGGERS")
-    print()
-
-    unpriced = len(portfolio.unpriced_legs)
-    _print_delta_trigger(
-        stats,
-        metrics.delta_ratio_deviation_pct,
-        triggers.delta.status,
-        reporter,
-        t,
-        unpriced,
-    )
-    _print_expiry_trigger(
-        portfolio,
-        near_expiry_positions,
-        metrics.days_to_nearest_expiry,
-        triggers.expiry.status,
-        reporter,
-        t,
-        now,
-    )
-    _print_gamma_trigger(
-        metrics.total_gamma,
-        metrics.gamma_drift_pct,
-        triggers.gamma.status,
-        reporter,
-        unpriced,
-    )
-    _print_rally_trigger(triggers.rally, reporter)
-    _print_action_summary(metrics.actions, reporter, t)
-
-    return metrics
-
-
 # ---------------------------------------------------------------------------
-# Private section printers
+# The action list
 # ---------------------------------------------------------------------------
 
 
@@ -827,217 +735,6 @@ def _shares_to_target(
         t.target_delta_ratio_pct / 100.0 * stats["underlying_quantity"]
     )
     return float(target_net_delta - stats["net_delta"])
-
-
-def _missing(unpriced: int) -> str:
-    """Say why a console reading is unavailable."""
-    return (
-        lots_not_priced(unpriced) if unpriced else "no underlying_quantity set"
-    )
-
-
-def _print_delta_trigger(  # pylint: disable=too-many-arguments  # a printer over one already-banded trigger; every argument is a distinct print input
-    stats: dict[str, Any],
-    delta_ratio_deviation_pct: float | None,
-    status: TriggerStatus,
-    reporter: ConsoleReporter,
-    t: HedgeTriggerThresholds,
-    unpriced: int,
-) -> None:
-    print("1️⃣  DELTA HEDGE EFFECTIVENESS:")
-    reporter.divider()
-    if delta_ratio_deviation_pct is None or status is TriggerStatus.UNAVAILABLE:
-        reporter.warning(
-            f"    Net delta vs target: unavailable - {_missing(unpriced)}",
-        )
-        if not unpriced:
-            print("     → Set the equity position to measure the hedge ratio")
-        print()
-        return
-
-    deviation_label = (
-        f"    Net delta vs target: {delta_ratio_deviation_pct:+.1f}pp from "
-        f"{t.target_delta_ratio_pct:.0f}% target"
-    )
-    if status is TriggerStatus.OK:
-        reporter.success(f"{deviation_label} - ON TARGET")
-        print("     → Hedge ratio is at target, no action needed")
-    elif status is TriggerStatus.MONITOR:
-        direction = (
-            "under-hedged" if delta_ratio_deviation_pct > 0 else "over-hedged"
-        )
-        reporter.warning(f"{deviation_label} - MONITOR")
-        print(
-            f"     → {direction}; rebalance if deviation exceeds "
-            f"{t.delta_ratio_deviation_action_pct:.0f}pp",
-        )
-        print(
-            f"     → Current net delta: {stats['net_delta']:.0f} "
-            f"vs {stats['underlying_quantity']:.0f} equity",
-        )
-    else:
-        direction = (
-            "under-hedged" if delta_ratio_deviation_pct > 0 else "over-hedged"
-        )
-        shares = _shares_to_target(stats, t)
-        verb = "Buy" if shares > 0 else "Sell"
-        reporter.error(f"{deviation_label} - ACTION REQUIRED")
-        print(f"     → Hedge is {direction} vs target!")
-        print(
-            f"     → {verb} {abs(shares):.0f} shares to restore the "
-            f"{t.target_delta_ratio_pct:.0f}% target ratio",
-        )
-        print(
-            f"     → Or adjust option delta by ~{abs(shares):.0f} to target",
-        )
-    print()
-
-
-def _print_expiry_trigger(  # pylint: disable=too-many-arguments  # a printer over one already-banded trigger; every argument is a distinct print input
-    portfolio: OptionPortfolio,
-    near_expiry_positions: list[Any],
-    days_to_nearest_expiry: int,
-    status: TriggerStatus,
-    reporter: ConsoleReporter,
-    t: HedgeTriggerThresholds,
-    now: datetime.datetime,
-) -> None:
-    print("2️⃣  POSITION EXPIRATION STATUS:")
-    reporter.divider()
-    if status is TriggerStatus.OK:
-        reporter.success(
-            f"    Nearest expiry: {days_to_nearest_expiry} days - NO URGENCY",
-        )
-    elif status is TriggerStatus.MONITOR:
-        reporter.warning(
-            f"    Nearest expiry: {days_to_nearest_expiry} days - "
-            f"PLAN ROLLS WITHIN {t.expiry_soon_days} DAYS",
-        )
-
-        # Per-position details inside the soon-but-not-urgent window. The
-        # maturity column is a date string; `days_between` compares calendar
-        # dates, so the tz-stripping dance this used to need is gone and the
-        # count matches the scalar triggers above exactly (#182).
-        df_positions = portfolio.to_dataframe()
-        if (
-            not df_positions.empty
-            and "days_to_expiry" not in df_positions.columns
-        ):
-            df_positions["days_to_expiry"] = df_positions["maturity"].apply(
-                lambda x: days_between(now, pd.to_datetime(x)),
-            )
-        urgent_theta = (
-            df_positions[df_positions["days_to_expiry"] < t.expiry_urgent_days][
-                "position_theta"
-            ].sum()
-            if not df_positions.empty
-            else 0.0
-        )
-        soon_theta = (
-            df_positions[
-                (df_positions["days_to_expiry"] >= t.expiry_urgent_days)
-                & (df_positions["days_to_expiry"] < t.expiry_soon_days)
-            ]["position_theta"].sum()
-            if not df_positions.empty
-            else 0.0
-        )
-        print(
-            f"  • Urgent positions (<{t.expiry_urgent_days}d): "
-            f"Burning ${abs(urgent_theta):.2f}/day",
-        )
-        print(
-            f"  • Near-term positions ({t.expiry_urgent_days}-"
-            f"{t.expiry_soon_days}d): "
-            f"Burning ${abs(soon_theta):.2f}/day",
-        )
-        print("  • Recommendation: Focus rolls on urgent positions first")
-    else:
-        reporter.error(
-            f"    {len(near_expiry_positions)} position(s) expiring in "
-            f"<{t.expiry_urgent_days} days - IMMEDIATE ACTION REQUIRED",
-        )
-        for pos in near_expiry_positions:
-            days_left = days_between(now, pos.option.maturity_date)
-            reporter.warning(
-                f"    {pos.option.option_type.upper()} "
-                f"${pos.option.strike_price:.0f} expires in {days_left}d",
-            )
-        print("     → IMMEDIATE ACTION:  Roll or close these positions")
-    reporter.divider()
-    print()
-
-
-def _print_rally_trigger(
-    rally: HedgeTriggerReason,
-    reporter: ConsoleReporter,
-) -> None:
-    """Print the handbook Rule 2 rally reading (#297).
-
-    A fifth section. Until #297 this module printed four, because the IPS
-    key for this trigger was validated and read by nothing; the printed
-    output is deliberately no longer identical to M2.7's, and this is the
-    only reason it changed.
-
-    Takes the already-banded ``HedgeTriggerReason`` rather than a metric
-    plus thresholds: ``_rally_reason`` names the band and its recommended
-    action in the reason itself, so re-deriving anything here would be a
-    second opinion on a settled reading.
-    """
-    print("4️⃣  RALLY SINCE ENTRY (BOOK — WORST LEG):")
-    reporter.divider()
-    label = f"    {rally.reason}"
-    if rally.status is TriggerStatus.UNAVAILABLE:
-        reporter.warning("    Rally since entry: unavailable")
-        print("     → Record entry_spot on the long puts to measure it")
-    elif rally.status is TriggerStatus.OK:
-        reporter.success(f"{label} - IN RANGE")
-    elif rally.status is TriggerStatus.MONITOR:
-        reporter.warning(f"{label} - MONITOR")
-        print("     → Recompute crash convexity at current spot")
-    else:
-        reporter.error(f"{label} - ACTION REQUIRED")
-        print("     → Roll the ladder closer to current spot")
-    print()
-
-
-def _print_gamma_trigger(
-    total_gamma: float,
-    gamma_drift_pct: float | None,
-    status: TriggerStatus,
-    reporter: ConsoleReporter,
-    unpriced: int,
-) -> None:
-    # No ``thresholds`` argument, unlike the other three printers: once the
-    # banding moved to _gamma_reason this printer stopped naming any
-    # threshold in its output, so carrying one would be decoration.
-    print("3️⃣  GAMMA EXPOSURE:")
-    reporter.divider()
-    if gamma_drift_pct is None or status is TriggerStatus.UNAVAILABLE:
-        reporter.warning(
-            f"    Gamma drift: unavailable - {_missing(unpriced)}",
-        )
-        if not unpriced:
-            print("     → Set the equity position to measure gamma drift")
-        print()
-        return
-
-    label = (
-        f"    Gamma drift: {gamma_drift_pct:.2f}% of equity per 1% move "
-        f"(gamma {total_gamma:.2f})"
-    )
-    if status is TriggerStatus.OK:
-        reporter.success(f"{label} - LOW RISK")
-        print("     → Delta will be stable as spot moves")
-    elif status is TriggerStatus.MONITOR:
-        reporter.warning(f"{label} - MODERATE")
-        print("     → Delta will change moderately with spot price moves")
-        print("     → May need intraday rebalancing on large moves")
-    else:
-        reporter.error(f"{label} - HIGH RISK")
-        print("     → Delta is highly sensitive to spot price changes")
-        print("     → Expect frequent rebalancing needs")
-        print("     → Consider spreading strikes to reduce gamma concentration")
-    print()
 
 
 def _build_action_list(
@@ -1118,30 +815,3 @@ def _build_action_list(
         )
 
     return actions
-
-
-def _print_action_summary(
-    actions: list[tuple[str, str]],
-    reporter: ConsoleReporter,
-    t: HedgeTriggerThresholds,
-) -> None:
-    reporter.header("📌 RECOMMENDED ACTIONS (Priority Order)")
-    if not actions:
-        reporter.success(
-            " No immediate actions required - portfolio is well-managed",
-        )
-        print("\n  Continue monitoring:")
-        print(
-            f"    • Net delta vs target (rebalance if "
-            f">{t.delta_ratio_deviation_action_pct:.0f}pp from target)",
-        )
-        print(
-            f"    • Approaching expirations (roll before "
-            f"<{t.expiry_urgent_days} days)",
-        )
-        print("    • Theta bleed relative to protection value")
-    else:
-        for i, (priority, action) in enumerate(actions, 1):
-            print(f"\n{i}. {priority}:  {action}")
-    print()
-    reporter.divider()

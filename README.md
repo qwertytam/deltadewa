@@ -252,7 +252,7 @@ deltadewa/
 │   ├── app/               # the Dash app: factory.py, chrome.py, pages/{monitor.py,design/}
 │   ├── marketdata/        # CboeFredProvider, StaticProvider, provider interface
 │   ├── portfolio/         # domain model: position.py, core.py, Monte Carlo, risk, factory
-│   ├── reporting/         # weekly digest, program report, ConsoleReporter, PortfolioLogger
+│   ├── reporting/         # weekly digest, program report, ConsoleReporter
 │   ├── visualization/     # chart builders
 │   ├── constants.py       # ExerciseStyle enum and shared constants
 │   ├── ips_config.py      # IPS policy schema and loader

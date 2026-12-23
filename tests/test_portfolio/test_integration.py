@@ -188,16 +188,6 @@ class TestPortfolioIntegration:
         """Test summary generation methods."""
         portfolio = create_demo_portfolio()
 
-        # Test summary
-        summary = portfolio.summary()
-        assert isinstance(summary, str)
-        assert len(summary) > 0
-
-        # Test summary_market
-        summary_market = portfolio.summary_market()
-        assert isinstance(summary_market, str)
-        assert len(summary_market) > 0
-
         # Test summary_stats
         stats = portfolio.summary_stats()
         assert isinstance(stats, dict)

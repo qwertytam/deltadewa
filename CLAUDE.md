@@ -269,8 +269,8 @@ convexity÷carry ratio, which existed nowhere in the codebase — is a new
 `analysis/hedge_efficiency.py` surfaced in `/monitor`'s cost panel. M2.7 also
 gave `analysis/hedge_triggers.py` its first product consumer, by extracting a
 pure `evaluate_hedge_trigger_set` from the console-printing
-`evaluate_hedge_triggers` (whose signature and output are unchanged) and
-adding a `/design` panel for it.
+`evaluate_hedge_triggers` and adding a `/design` panel for it (12a.2 then
+deleted the console function: no product caller).
 
 Two new IPS sections came out of that: `convexity.efficiency_min_ratio` /
 `_max_ratio` (the handbook's 3/6 hedge-efficiency band) and a `vega:` section
@@ -556,8 +556,7 @@ The rules:
 The audit that motivated it also found that `ProgramState`'s change log was
 never written: no mutator called `log_portfolio_change`, which corrects #262's
 premise: **#262 is built** on the history (a `/design` Book changes panel,
-`analysis/book_changes.py`), not on that logger, which is still there and
-still empty. **9d.1 (#446) built the `/design` trade forms**: Close, Settle
+`analysis/book_changes.py`), not on that logger, which 12a.2 deleted. **9d.1 (#446) built the `/design` trade forms**: Close, Settle
 and Roll (review, then confirm; a spread rolls as one atomic action, two linked
 fills per leg), the unsettled-expiry prompt, and fees on Add (premium and fees
 both required; `0` is a recorded zero, blank is refused). The logic is

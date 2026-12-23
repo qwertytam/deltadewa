@@ -133,12 +133,6 @@ _DATE_CALLS: Final[dict[_Key, str]] = {
     ("portfolio/history.py", "BookMark.to_json"): (
         "stored: the history's JSON"
     ),
-    ("reporting/audit.py", "PortfolioChangeTracker.track"): (
-        "console: the audit log's own lines"
-    ),
-    ("reporting/audit.py", "PortfolioChangeTracker._describe_position"): (
-        "console: the audit log's own lines"
-    ),
     ("reporting/weekly_report.py", "_write_snapshot"): (
         "filename: snapshot-<date>.json"
     ),
@@ -155,9 +149,6 @@ _DATE_CALLS: Final[dict[_Key, str]] = {
 #: A date-named value in a spec-less f-string that is not a bare date, by
 #: (file, function).
 _DATE_FIELDS: Final[dict[_Key, str]] = {
-    ("analysis/hedge_triggers.py", "_print_expiry_trigger"): (
-        "console: a day count, printed by the console reporter"
-    ),
     ("analysis/roll_target.py", "_figures"): (
         "already words: `session` is built with format_date above"
     ),
@@ -200,11 +191,9 @@ _DATE_FIELDS: Final[dict[_Key, str]] = {
 #: Numeric format specs outside the formatters, per file. Lower it, never
 #: raise it: a new figure goes through ``formatters/values.py``.
 _NUMERIC_SPECS: Final[dict[str, int]] = {
-    "analysis/hedge_triggers.py": 17,
-    "analysis/summary.py": 26,
+    "analysis/hedge_triggers.py": 3,
     "app/pages/design/planning/ladder_composer.py": 1,
-    "portfolio/core.py": 10,
-    "reporting/audit.py": 1,
+    "portfolio/core.py": 1,
     "reporting/console.py": 1,
     "valuation.py": 9,
 }
@@ -213,27 +202,16 @@ _NUMERIC_SPECS: Final[dict[str, int]] = {
 #: Whole files where a unit beside a number is not for a reader, with why.
 _UNIT_MODULES: Final[dict[str, str]] = {
     "app/bands.py": "CSS left and width offsets in percent, not text",
-    "analysis/summary.py": (
-        "console text with no product caller (9e.4 left it on purpose)"
-    ),
     "reporting/console.py": "the console progress bar, not a report",
     "valuation.py": "the engine's own warning text, logged, not a panel",
 }
 
-_CONSOLE_PRINTER = (
-    "the console printers of evaluate_hedge_triggers, which have no product "
-    "caller (9e.4 left them on purpose)"
-)
 #: A unit beside a number in one function, by (file, function), with why.
 _UNIT_LITERALS: Final[dict[_Key, str]] = {
-    ("analysis/hedge_triggers.py", fn): _CONSOLE_PRINTER
-    for fn in (
-        "_print_delta_trigger",
-        "_print_expiry_trigger",
-        "_print_gamma_trigger",
-        "_print_action_summary",
-        "_build_action_list",
-    )
+    ("analysis/hedge_triggers.py", "_build_action_list"): (
+        "the action list's own sentences; #628 routes them through the "
+        "formatters, and this entry goes with it"
+    ),
 }
 
 

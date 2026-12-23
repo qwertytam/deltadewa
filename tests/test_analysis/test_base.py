@@ -49,8 +49,6 @@ class TestPortfolioAnalyzerBase:
         assert hasattr(analyzer, "calculate_hedge_actions")
         assert hasattr(analyzer, "scenario_grid")
         assert hasattr(analyzer, "scenario_grid_spot_vol")
-        assert hasattr(analyzer, "format_risk_summary")
-        assert hasattr(analyzer, "generate_insights")
 
     def test_empty_portfolio(self) -> None:
         """Test analyzer with empty portfolio."""

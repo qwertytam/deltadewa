@@ -1,6 +1,5 @@
 """Reporting package for DeltaDewa."""
 
-from deltadewa.reporting.audit import PortfolioChangeTracker, PortfolioLogger
 from deltadewa.reporting.console import ConsoleReporter
 from deltadewa.reporting.program_report import (
     HTML_STYLE,
@@ -21,8 +20,6 @@ __all__ = [
     "HTML_STYLE",
     "ConsoleReporter",
     "CostSection",
-    "PortfolioChangeTracker",
-    "PortfolioLogger",
     "ProgramReport",
     "ProtectionSection",
     "build_cost_section",

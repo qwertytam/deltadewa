@@ -9,8 +9,8 @@ image — see the M2.6 close-out) and is only needed by
 into that method, guarded the way ``formatters.dataframes`` guards its
 IPython import, so the rest of ``ConsoleReporter`` — and everything that
 transitively imports this module via ``deltadewa.reporting``'s package
-``__init__``, including production code that only wants
-``PortfolioLogger`` — stays importable without it.
+``__init__``, including production code that only wants the digest —
+stays importable without it.
 """
 
 from typing import Any
