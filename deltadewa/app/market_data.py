@@ -42,6 +42,7 @@ from deltadewa.formatters.values import (
     format_price,
     format_sessions,
 )
+from deltadewa.marketdata.chain import MatchFlag
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
     rate_sessions_behind,
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
 
     from dash.development.base_component import Component
 
+    from deltadewa.analysis.chain_quotes import ChainReading
     from deltadewa.analysis.liquidity import QuotedLiquidity
     from deltadewa.analysis.pricing_resolution import (
         FeedAlarm,
@@ -229,6 +231,27 @@ def lot_name(leg: LegRecord) -> str:
     return name
 
 
+def _flags_at(
+    reading: ChainReading,
+    resolution: ResolvedInputs,
+    *,
+    now: datetime,
+) -> frozenset[MatchFlag]:
+    """Return a reading's flags as they stand at *now*, not at the start.
+
+    The resolver sets ``STALE_QUOTE`` once, when the app reads the feed. A
+    quote that crosses the limit afterwards is counted in the header,
+    ``/health`` and the digest at render time, so the row says it too, from
+    the same age against the same limit (#657).
+    """
+    limit = resolution.feed_down_after_sessions
+    if limit is None:
+        return reading.flags
+    if chain_sessions_behind(reading.session_date, now=now) <= limit:
+        return reading.flags
+    return reading.flags | {MatchFlag.STALE_QUOTE}
+
+
 def _lot_row(
     leg: LegRecord,
     resolution: ResolvedInputs,
@@ -245,7 +268,7 @@ def _lot_row(
         ""
         if reading is None
         else describe_flags(
-            reading.flags,
+            _flags_at(reading, resolution, now=now),
             sessions_old=chain_sessions_behind(reading.session_date, now=now),
             limit=resolution.feed_down_after_sessions,
             whole_feed_sessions=(

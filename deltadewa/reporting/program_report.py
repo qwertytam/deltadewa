@@ -1152,8 +1152,9 @@ def _priced_close_line(
     behind = chain_sessions_behind(session, now=priced_at)
     if behind:
         return (
-            f"{plain} It is {format_sessions(behind, old=True)}, behind the "
-            "newest close the source had released: check the refresh log."
+            f"{plain} That close is {format_sessions(behind, old=True)}, "
+            "behind the newest close the source had released: check the "
+            "refresh log."
         )
     run_day = priced_at.astimezone(zone).date()
     last_session = previous_trading_day(run_day)
