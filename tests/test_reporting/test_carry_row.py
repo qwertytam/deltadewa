@@ -160,11 +160,11 @@ class TestTheRemedyNamesTheLotsItReaches:
         )
 
         assert row.remedy is not None
-        assert "That is 14 of 20 contracts in the long lot A" in row.remedy
-        assert "4 of 5 contracts in the short lot B." in row.remedy
+        assert "Trim 14 of 20 contracts: long lot A." in row.remedy
+        assert "Trim 4 of 5 contracts: short lot B." in row.remedy
 
     def test_no_lots_says_no_count(self) -> None:
         row, _ = _row(-30_000.0)
 
         assert row.remedy is not None
-        assert "That is" not in row.remedy
+        assert "Trim " not in row.remedy

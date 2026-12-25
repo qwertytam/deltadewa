@@ -326,8 +326,8 @@ class TestCarryTrim:
         said = trim.sentence()
         # 38% of 100 is 38; 38% of 10 is 3.8, which rounds up to 4.
         assert (
-            "That is 38 of 100 contracts in the long lot A, "
-            "4 of 10 contracts in the short lot B." in said
+            "Trim 38 of 100 contracts: long lot A. "
+            "Trim 4 of 10 contracts: short lot B." in said
         )
 
     def test_a_long_list_of_lots_says_how_many_more(self) -> None:
@@ -343,4 +343,4 @@ class TestCarryTrim:
         said = trim.sentence()
         assert "long put 3" in said
         assert "long put 4" not in said
-        assert "2 other lots" in said
+        assert "Trim the 2 other lots alike." in said

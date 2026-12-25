@@ -225,14 +225,14 @@ class CarryTrim:
         if not self.lots:
             return ""
         named = [
-            f"{math.ceil(self.cut_pct / 100.0 * contracts - 1e-9)} of "
-            f"{format_count(contracts, 'contract')} in the {name}"
+            f"Trim {math.ceil(self.cut_pct / 100.0 * contracts - 1e-9)} of "
+            f"{format_count(contracts, 'contract')}: {name}."
             for name, contracts in self.lots[:_LOTS_NAMED]
         ]
         more = len(self.lots) - _LOTS_NAMED
         if more > 0:
-            named.append(f"{format_count(more, 'other lot')}")
-        return f" That is {', '.join(named)}."
+            named.append(f"Trim the {format_count(more, 'other lot')} alike.")
+        return " " + " ".join(named)
 
 
 def carry_trim(
