@@ -156,12 +156,12 @@ class TestTheRemedyNamesTheLotsItReaches:
     def test_each_lot_and_its_cut_is_said(self) -> None:
         row, _ = _row(
             -30_000.0,
-            lots=(("long put 4,000 1 Jan 2030", 20), ("short put 3,000", 5)),
+            lots=(("long lot A", 20), ("short lot B", 5)),
         )
 
         assert row.remedy is not None
-        assert "That is 14 of 20 contracts in the long put 4,000" in row.remedy
-        assert "4 of 5 contracts in the short put 3,000." in row.remedy
+        assert "That is 14 of 20 contracts in the long lot A" in row.remedy
+        assert "4 of 5 contracts in the short lot B." in row.remedy
 
     def test_no_lots_says_no_count(self) -> None:
         row, _ = _row(-30_000.0)

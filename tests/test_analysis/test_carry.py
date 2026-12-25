@@ -317,8 +317,8 @@ class TestCarryTrim:
             book_notional=10_000_000.0,
             budget_annual_pct=1.0,
             lots=(
-                ("long put 4,000 1 Jan 2030", 100),
-                ("short put 3,000 1 Jan 2030", 10),
+                ("long lot A", 100),
+                ("short lot B", 10),
             ),
         )
 
@@ -326,8 +326,8 @@ class TestCarryTrim:
         said = trim.sentence()
         # 38% of 100 is 38; 38% of 10 is 3.8, which rounds up to 4.
         assert (
-            "That is 38 of 100 contracts in the long put 4,000 1 Jan 2030, "
-            "4 of 10 contracts in the short put 3,000 1 Jan 2030." in said
+            "That is 38 of 100 contracts in the long lot A, "
+            "4 of 10 contracts in the short lot B." in said
         )
 
     def test_a_long_list_of_lots_says_how_many_more(self) -> None:

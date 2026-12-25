@@ -1,6 +1,7 @@
 """Carry and theta analysis mixin for portfolio analysis."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
@@ -18,8 +19,6 @@ from deltadewa.formatters.values import (
 from deltadewa.utils import abs_sum
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from deltadewa.analysis._protocols import _AnalyzerProtocol
     from deltadewa.analysis.maturity import MaturityBuckets
 
