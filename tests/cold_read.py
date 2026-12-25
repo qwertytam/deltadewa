@@ -432,6 +432,9 @@ def _next_roll_day(state: ProgramState) -> date:
 #: What the invented operator types for every breach.
 _REASON: Final = "an invented reason"
 _REVISIT: Final = "something invented"
+#: Starts the brief's line for each price override, which the form asks
+#: Keep or Clear and which no page shows chosen (#667).
+_OVERRIDE_HEAD: Final = "Override decision:"
 
 
 def _review(page: Page, out: Path, act_by: date) -> None:
@@ -444,8 +447,14 @@ def _review(page: Page, out: Path, act_by: date) -> None:
     are the operator's own words, which no page holds.
     """
     form = page.locator(_REVIEW_FORM)
+    overrides = []
     for clear in form.locator("input[type=radio][value=clear]").all():
         clear.check()
+        sentence = clear.locator("xpath=ancestor::div[./p][1]/p").inner_text()
+        choice = clear.evaluate("e => e.closest('label').textContent").strip()
+        overrides.append(
+            f"{_OVERRIDE_HEAD} {sentence.strip()} Chosen: {choice}.",
+        )
     breaches = form.locator(".review-breach").all()
     brief = [
         (
@@ -466,6 +475,7 @@ def _review(page: Page, out: Path, act_by: date) -> None:
             boxes.nth(2).fill(act_by.isoformat())
             line += f" Act by: {format_date(act_by)}."
         brief.append(line)
+    brief.extend(overrides or [f"{_OVERRIDE_HEAD} none was active."])
     (out / "operator-brief.txt").write_text(
         "\n".join(brief) + "\n",
         encoding="utf-8",
