@@ -22,6 +22,7 @@ from deltadewa.app.chrome import (
     build_page_nav,
     nav_items,
 )
+from deltadewa.app.market_data import heading_answer
 from deltadewa.portfolio.book_record import (
     BookRecord,
     DividendYield,
@@ -119,7 +120,8 @@ class TestTheOneBanner:
         cls, text = _lines(chrome)[0]
         assert cls == "chrome-banner chrome-banner--stale"
         assert text.startswith("PRICING FEED DOWN: prices from")
-        assert "Verdicts on it say how old it is." in text
+        assert "The policy allows 3 sessions." in text
+        assert "restart the app (docs/RUNBOOK.md §9)" in text
 
     def test_nothing_priced_is_the_unavailable_banner(self) -> None:
         chrome = _chrome(_ledger(_HEALTHY, _resolution(priced=False)))
@@ -262,3 +264,22 @@ class TestBuildPageNav:
         )
 
         assert "panel-notice" not in str(nav)
+
+
+class TestTheLimitIsOnThePage:
+    """#663: a reader can tell when the feed counts as down, from the pages."""
+
+    def test_the_market_data_answer_says_when_prices_count_as_old(self) -> None:
+        ledger = _ledger(_HEALTHY)
+
+        assert ledger.feed_down_after_sessions is not None
+        assert "Prices count as old after 3 sessions." in heading_answer(ledger)
+
+    def test_the_alarm_says_the_limit_and_what_to_do_once(self) -> None:
+        ledger = _ledger(_HEALTHY, now=_A_WEEK_ON)
+
+        said = heading_answer(ledger)
+
+        assert said.count("The policy allows 3 sessions.") == 1
+        assert "Prices count as old" not in said
+        assert said.count("restart the app") == 1

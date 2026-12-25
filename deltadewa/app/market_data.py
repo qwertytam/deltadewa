@@ -34,6 +34,7 @@ from deltadewa.analysis.pricing_resolution import (
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
     PER_YEAR,
+    format_count,
     format_date,
     format_index,
     format_number,
@@ -98,9 +99,13 @@ def heading_answer(ledger: ProvenanceLedger) -> str:
             "Nothing yet: there is no spot or no rate from the feed or its "
             "history."
         )
+    said = ledger.freshness_sentence
+    if ledger.alarm is None and ledger.feed_down_after_sessions is not None:
+        limit = format_count(ledger.feed_down_after_sessions, "session")
+        said += f" Prices count as old after {limit}."
     if ledger.overrides:
-        return f"{ledger.freshness_sentence} An override of yours is active."
-    return ledger.freshness_sentence
+        return f"{said} An override of yours is active."
+    return said
 
 
 def origin_words(value: ResolvedValue, *, now: datetime) -> str:
