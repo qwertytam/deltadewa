@@ -348,3 +348,29 @@ class TestRollTotals:
         )
 
         assert roll_totals(history) == ()
+
+    def test_a_late_fill_dated_before_the_mark_is_inside_it(self) -> None:
+        """#656: its cash is in the figure, so it is not counted as after.
+
+        Recorded after the mark was taken, but trade-dated before the mark's
+        day: ``realized_carry`` puts it in the period that ends at the mark,
+        and this count reads the same rule.
+        """
+        history = PositionHistory(
+            recorded_fills=(
+                fill(
+                    FillKind.OPEN,
+                    "a",
+                    1,
+                    1.0,
+                    day=D0,
+                    recorded_at=at(D2),
+                ),
+            ),
+            marks=(mark(D0, is_opening=True), mark(D1)),
+        )
+
+        log = build_book_change_log(history)
+
+        assert log.since_last_mark == 0
+        assert [row.since_last_mark for row in log.rows] == [False]

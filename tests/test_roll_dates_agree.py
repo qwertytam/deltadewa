@@ -28,6 +28,7 @@ from deltadewa.analysis.roll_planner import (
 from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.app import queue_block
 from deltadewa.app.factory import create_app
+from deltadewa.app.pages.design.planning.roll_plan import _roll_plan_row
 from deltadewa.app.review_entry import build_review_view
 from deltadewa.clock import program_trading_date
 from deltadewa.constants import ExerciseStyle, OptionType
@@ -42,6 +43,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from deltadewa.app.factory import ProgramDashApp
+
+
+def _texts(node: object) -> list[str]:
+    """Return every string a Dash component shows."""
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, list | tuple):
+        return [t for child in node for t in _texts(child)]
+    return _texts(getattr(node, "children", None)) if node is not None else []
 
 
 @dataclass(frozen=True)
@@ -153,6 +163,47 @@ def test_every_surface_names_one_date_and_the_same_legs(
         assert dated == {} or all(
             opens > today for opens in dated.values() if opens is not None
         )
+
+
+#: One leg far from its window: HOLD, dated by its forecast (#656).
+_HOLD_ONLY = _Book(
+    legs=((500, 4_500.0),),
+    named=frozenset({4_500.0}),
+    due_now=False,
+)
+
+
+def test_a_hold_only_book_names_one_forecast_date_everywhere(
+    tmp_path: Path,
+) -> None:
+    """#656: the headline, the queue and the Roll plan say one date."""
+    app = _app(tmp_path, _HOLD_ONLY)
+    ips = app.ips_config
+    assert ips is not None
+    portfolio = app.program_state.portfolio
+    found = find_next_roll(
+        evaluate_roll_status(portfolio, ips),
+        ips_triggers=ips.triggers,
+    )
+    assert found is not None
+    assert not found.due_now
+    assert found.by is not None
+
+    (record,) = build_roll_plan(portfolio, ips)
+    assert record.action is RollAction.HOLD
+    assert record.forecast_by == found.by
+    assert record.window_opens is None
+    row_text = " ".join(_texts(_roll_plan_row(record)))
+    assert f"Forecast: roll by {format_date(found.by)}." in row_text
+
+    outcome = queue_block.build_queue(app, ips)
+    assert isinstance(outcome, ActionQueue)
+    assert format_date(found.by) in next_roll_words(outcome.next_roll)
+    today = program_trading_date(ips.program.timezone).date()
+    numbers = build_headline_numbers(app.program_state, ips, as_of=today)
+    (headline,) = [n for n in numbers if n.key == "next-roll"]
+    assert headline.note is not None
+    assert headline.note.startswith(f"by {format_date(found.by)}")
 
 
 def test_a_leg_with_no_window_gives_no_date() -> None:

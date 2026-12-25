@@ -377,6 +377,7 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
         "The roll on {date} has no total: a price or a fee was not captured.",
         {"date": DATE},
     ),
+    Sentence("roll.forecast_by", "Forecast: roll by {date}.", {"date": DATE}),
     Sentence("queue.by", "By {date}.", {"date": DATE}),
     Sentence("queue.decide_now", "Decide now."),
     Sentence(

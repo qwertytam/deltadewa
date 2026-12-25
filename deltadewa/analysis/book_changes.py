@@ -41,6 +41,7 @@ from deltadewa.portfolio.history import (
     CloseReason,
     Fill,
     FillKind,
+    is_after_mark,
 )
 
 if TYPE_CHECKING:
@@ -181,8 +182,13 @@ def build_book_change_log(
     last_mark = history.marks[-1] if history.marks else None
     superseded = {f.supersedes for f in history.recorded_fills if f.supersedes}
 
-    def _since(recorded_at: datetime) -> bool:
-        return last_mark is not None and recorded_at > last_mark.marked_at
+    def _since(day: date, booked_at: datetime) -> bool:
+        """Say whether a record falls after the mark, as realized carry does."""
+        return last_mark is not None and is_after_mark(
+            day,
+            booked_at,
+            last_mark,
+        )
 
     changes: list[BookChange] = [
         BookChange(
@@ -196,7 +202,10 @@ def build_book_change_log(
             written_by=fill.written_by,
             superseded=fill.event_id in superseded,
             correction=fill.supersedes is not None,
-            since_last_mark=_since(fill.recorded_at),
+            since_last_mark=_since(
+                fill.trade_date,
+                history.booked_at(fill),
+            ),
         )
         for fill in history.recorded_fills
     ]
@@ -212,7 +221,7 @@ def build_book_change_log(
             written_by=edit.written_by,
             superseded=False,
             correction=False,
-            since_last_mark=_since(edit.recorded_at),
+            since_last_mark=_since(edit.effective_date, edit.recorded_at),
         )
         for edit in history.edits
     )
@@ -304,8 +313,10 @@ def roll_totals(history: PositionHistory) -> tuple[RollTotal, ...]:
                     if measured
                     else None
                 ),
-                since_last_mark=(
-                    last_mark is not None and recorded_at > last_mark.marked_at
+                since_last_mark=last_mark is not None
+                and any(
+                    is_after_mark(f.trade_date, history.booked_at(f), last_mark)
+                    for f in fills
                 ),
             ),
         )
