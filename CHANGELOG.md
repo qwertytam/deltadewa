@@ -160,6 +160,13 @@ moves; no `ips.yaml` key changes.
   says "no expiry to read" instead of a 999-day runway, and Position aging
   says "none" for the roll window only when no calendar month could fill it
   (#660).
+- **One count of legs, in the roll plan and the ladder note (#635).** A
+  structure's group header and its "Rolls as one structure with N other
+  legs" now count the same legs (live, priced or not); the header left out a
+  leg the chain cannot price. The ladder composer's "legs not live long puts"
+  note counts the live book alone, not the larger of it and a ladder read
+  earlier. `ProposedLadder.excluded_leg_count`, which only fed that
+  comparison, is deleted.
 - **Roll status carries no per-leg roll cost.** `estimated_roll_up_cost` and
   `roll_cost_gap` were computed for every leg and shown nowhere; the plan's
   target line is the one roll cost. The convexity column stays. #633 and #634

@@ -107,7 +107,7 @@ class TestComposer:
             volatility=0.30,
         )
 
-        notes = ladder_composer._comparability_notes(book, _ladder())
+        notes = ladder_composer._comparability_notes(book)
 
         assert any(
             "rungs are priced from the fetched chain" in n for n in notes

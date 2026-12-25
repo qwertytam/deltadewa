@@ -19,6 +19,7 @@ from deltadewa.analysis.ladder import (
     book_convexity_by_depth,
     ladder_depth_profile,
     ladder_from_book,
+    legs_outside_ladder,
     materialize_ladder,
     profile_depths,
     size_ladder,
@@ -173,7 +174,8 @@ class TestLadderFromBook:
     """The held book, read as a fixed-size ladder."""
 
     def test_long_puts_become_fixed_size_rungs(self) -> None:
-        ladder = ladder_from_book(_held_book())
+        book = _held_book()
+        ladder = ladder_from_book(book)
 
         assert ladder is not None
         assert ladder.source is LadderSource.BOOK
@@ -190,7 +192,7 @@ class TestLadderFromBook:
             r.maturity_years == pytest.approx(_TENOR, abs=0.01)
             for r in ladder.rungs
         )
-        assert ladder.excluded_leg_count == 0
+        assert legs_outside_ladder(book) == 0
 
     def test_legs_sharing_strike_and_expiry_are_one_rung(self) -> None:
         book = _held_book()
@@ -235,7 +237,7 @@ class TestLadderFromBook:
         ladder = ladder_from_book(book)
 
         assert ladder is not None
-        assert ladder.excluded_leg_count == 3
+        assert legs_outside_ladder(book) == 3
         # The short put did not subtract from, nor join, any rung.
         assert sum(r.contracts or 0 for r in ladder.rungs) == 23 + 26 + 16
 

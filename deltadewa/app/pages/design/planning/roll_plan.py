@@ -297,6 +297,16 @@ def _group_plan_records(
     return [(legs[0].structure_id, legs) for legs in grouped.values()]
 
 
+def _header_count(legs: list[RollPlanRecord], note: str | None) -> int:
+    """Count the legs a group header names (#635).
+
+    The legs that roll together, priced or not, which is the set the plan's
+    "N other legs" reasoning counts. With a leg to settle first the header
+    does not say they roll together, and names the tag's own rows.
+    """
+    return len(legs) if note else legs[0].structure_legs
+
+
 def _plan_group_header_row(
     structure_id: str,
     legs: list[RollPlanRecord],
@@ -320,7 +330,8 @@ def _plan_group_header_row(
                 [
                     (
                         f"{structure_id} — "
-                        f"{format_count(len(legs), 'leg')}{together}. "
+                        f"{format_count(_header_count(legs, note), 'leg')}"
+                        f"{together}. "
                         f"{target_line(target)}"
                     ),
                     html.Div(_detail(target), className="field-hint"),
@@ -345,7 +356,8 @@ def _plan_group_header_row(
         assumed = "; ".join(_restruck(r) for r in legs)
         strike = format_index(priced.target_strike)
         text = (
-            f"{structure_id} — {format_count(len(legs), 'leg')}{together} "
+            f"{structure_id} — "
+            f"{format_count(_header_count(legs, note), 'leg')}{together} "
             f"(if rolled today: target {strike}; the "
             f"structure, netted: {cost_text}). Each leg re-struck at its held "
             f"expiry with the same contracts: {assumed}. "

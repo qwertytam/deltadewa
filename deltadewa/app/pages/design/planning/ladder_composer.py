@@ -769,10 +769,7 @@ def _depth_table(
     )
 
 
-def _comparability_notes(
-    portfolio: OptionPortfolio,
-    ladder: ProposedLadder,
-) -> list[str]:
+def _comparability_notes(portfolio: OptionPortfolio) -> list[str]:
     """Say where "Current book" and "This ladder" are not like-for-like.
 
     The ladder column is the ladder *in place of* the book's option legs:
@@ -781,7 +778,9 @@ def _comparability_notes(
     to read two columns as one measuring stick.
     """
     notes: list[str] = []
-    outside = max(legs_outside_ladder(portfolio), ladder.excluded_leg_count)
+    # One count, the live book's. A ladder read from the book earlier carried
+    # its own, which could be stale and larger (#635).
+    outside = legs_outside_ladder(portfolio)
     if outside:
         notes.append(
             f"{format_count(outside, 'leg')} of the current book "
@@ -976,7 +975,7 @@ def _composer_view(
         _depth_table(sized, portfolio, shadow, baseline, proposal),
         html.P(_DEPTH_FOOTNOTE, className="plain-language"),
     ]
-    for note in reversed(_comparability_notes(portfolio, ladder)):
+    for note in reversed(_comparability_notes(portfolio)):
         children.insert(0, html.P(note, className="unsolvable-note"))
     if basis.required_crash_offset <= 0.0:
         children.insert(
