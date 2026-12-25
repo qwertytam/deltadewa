@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from deltadewa.analysis.delta_ratio_text import delta_ratio_sentence
 from deltadewa.analysis.hedge_triggers import (
     HedgeTriggerResult,
     HedgeTriggerThresholds,
@@ -15,6 +16,9 @@ from deltadewa.analysis.hedge_triggers import (
     rally_reason,
     worst_rally_from_entry,
 )
+from deltadewa.analysis.queue_sources import trigger_items
+from deltadewa.analysis.sentences import Context, sentence
+from deltadewa.analysis.vocabulary import TERMS
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsTriggers, load_ips_config
 from deltadewa.portfolio.core import OptionPortfolio
@@ -603,9 +607,7 @@ class TestEvaluateHedgeTriggerSet:
             self._thresholds(),
         )
 
-        assert (
-            "+7.0 pp from the 90% delta-ratio target" in triggers.delta.reason
-        )
+        assert "the deviation is +7.0 pp from target" in triggers.delta.reason
         assert "inner line 5 pp, outer line 10 pp" in triggers.delta.reason
         assert "inner line 2%" in triggers.gamma.reason
 
@@ -618,7 +620,7 @@ class TestEvaluateHedgeTriggerSet:
         )
 
         assert (
-            f"{ips.triggers.target_delta_ratio_pct:.0f}% delta-ratio target"
+            f"the target keeps {ips.triggers.target_delta_ratio_pct:.1f}%"
             in triggers.delta.reason
         )
 
@@ -730,3 +732,66 @@ class TestBookLevelRallyTrigger:
         assert thresholds.rally_action_pct == pytest.approx(17.5)
         assert hedge_thresholds().rally_monitor_pct != pytest.approx(6.5)
         assert hedge_thresholds().rally_action_pct != pytest.approx(17.5)
+
+
+class TestTheDeltaRatioTargetMeansOneThing:
+    """#661: one sentence says what the target means, wherever it is read.
+
+    The trigger measures net delta (options and shares together) against the
+    equity's delta. The sentence says both ways round, and the trigger row,
+    the queue item and the digest all print the trigger's reason, so they
+    cannot read two ways.
+    """
+
+    def test_net_delta_at_the_target_share_is_no_deviation(self) -> None:
+        thresholds = hedge_thresholds()
+        target = thresholds.target_delta_ratio_pct
+        portfolio = _mock_portfolio(net_delta=target, underlying_qty=100.0)
+
+        triggers = evaluate_hedge_trigger_set(portfolio, thresholds)
+
+        assert triggers.metrics.delta_ratio_deviation_pct == pytest.approx(0.0)
+
+    def test_the_reason_opens_with_the_one_sentence(self) -> None:
+        thresholds = hedge_thresholds()
+        target = thresholds.target_delta_ratio_pct
+        portfolio = _mock_portfolio(net_delta=target - 4.0, underlying_qty=100)
+
+        reason = evaluate_hedge_trigger_set(portfolio, thresholds).delta.reason
+
+        assert reason.startswith(
+            delta_ratio_sentence(net_pct=target - 4.0, target_pct=target),
+        )
+
+    def test_the_registered_sentence_is_the_same_text(self) -> None:
+        said = sentence(
+            "triggers.delta_ratio",
+            context=Context.DETAIL,
+            net=86.0,
+            gross=14.0,
+            target=90.0,
+            pp=-4.0,
+        )
+
+        assert said == delta_ratio_sentence(net_pct=86.0, target_pct=90.0)
+
+    def test_the_queue_item_reads_the_same_reason(self) -> None:
+        thresholds = hedge_thresholds()
+        target = thresholds.target_delta_ratio_pct
+        far = thresholds.delta_ratio_deviation_action_pct + 1.0
+        portfolio = _mock_portfolio(net_delta=target - far, underlying_qty=100)
+        triggers = evaluate_hedge_trigger_set(portfolio, thresholds)
+
+        (item,) = [
+            i
+            for i in trigger_items(triggers, stale=False)
+            if i.key == "trigger:delta"
+        ]
+
+        assert item.why == triggers.delta.reason
+
+    def test_the_word_key_says_both_ways_round(self) -> None:
+        (term,) = [t for t in TERMS if t.word == "Delta-ratio target"]
+
+        assert "keeps after the hedge" in term.gloss
+        assert "the hedge offsets the rest" in term.gloss

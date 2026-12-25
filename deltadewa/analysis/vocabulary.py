@@ -646,8 +646,8 @@ TERMS: Final[tuple[Term, ...]] = (
     ),
     _term(
         "Delta-ratio target",
-        "the share of the portfolio's equity delta the policy says the "
-        "hedge should offset",
+        "the share of the equity's delta the book keeps after the hedge; "
+        "the hedge offsets the rest",
         r"\bdelta[- ]ratio\b",
     ),
     _term(

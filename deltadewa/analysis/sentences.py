@@ -35,6 +35,7 @@ from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.delta_ratio_text import DELTA_RATIO_TEMPLATE
 from deltadewa.analysis.vocabulary import VOCABULARY, say
 from deltadewa.formatters.values import (
     EDGE_MAX_PLACES,
@@ -371,6 +372,11 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
         {"date": DATE},
     ),
     Sentence("review.none", "Quarterly review (no review recorded yet)"),
+    Sentence(
+        "triggers.delta_ratio",
+        DELTA_RATIO_TEMPLATE,
+        {"net": PCT, "gross": PCT, "target": PCT, "pp": PP},
+    ),
 )
 
 SENTENCES: Final[dict[str, Sentence]] = {s.key: s for s in _REGISTERED}
