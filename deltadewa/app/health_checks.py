@@ -362,6 +362,8 @@ def check_cache_dir_writable(cache_dir: Path) -> CheckResult:
 def check_cache_manifest_matches(
     cache_dir: Path,
     zone: tzinfo,
+    *,
+    resolved_at: datetime | None = None,
 ) -> CheckResult:
     """#377/#378: confirm the refresh job's manifest matches this resolution.
 
@@ -379,6 +381,11 @@ def check_cache_manifest_matches(
     ``compose.yaml`` hardcodes both literals identically today, so a
     mismatch is not a live failure mode — this is a detector for future
     drift (#378 is scoped P2), not evidence of one happening now.
+
+    It grades the file and where it is, never the prices (#675): a manifest
+    written *after* the app read its prices (*resolved_at*) is said so, in
+    words, and does not fail the check, since the pages already ask for the
+    restart.
     """
     manifest = read_cache_manifest(cache_dir)
     if manifest is None:
@@ -405,6 +412,7 @@ def check_cache_manifest_matches(
             "refresh manifest matches this app's resolved cache_dir "
             f"(written {_said_stamp(manifest.written_at, zone)}"
             f"{_age_suffix(manifest.written_at)})"
+            f"{_after_start(manifest.written_at, resolved_at)}"
         )
     else:
         # Quoted literally, not via !r: repr() of a Windows path doubles
@@ -429,6 +437,30 @@ def check_cache_manifest_matches(
             "resolved_cache_dir": str(cache_dir),
         },
     )
+
+
+#: Said beside a manifest the refresh wrote after the app read its prices.
+WRITTEN_AFTER_START: Final = (
+    "; written after the app started: restart to price on it"
+)
+
+
+def _after_start(written_at: str, resolved_at: datetime | None) -> str:
+    """Return :data:`WRITTEN_AFTER_START` when the manifest is newer, or ``""``.
+
+    The prices are read once, at start (RUNBOOK §9), so a manifest written
+    since is a refresh the app has not priced on. A stamp that will not
+    parse says nothing.
+    """
+    if resolved_at is None:
+        return ""
+    try:
+        parsed = datetime.fromisoformat(written_at)
+    except ValueError:
+        return ""
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return WRITTEN_AFTER_START if parsed > resolved_at else ""
 
 
 def _said_stamp(written_at: str, zone: tzinfo) -> str:
@@ -490,8 +522,34 @@ def run_checks(
         check_state_persisted(state),
         check_state_file_undisturbed(state),
         check_cache_dir_writable(cache_dir),
-        check_cache_manifest_matches(cache_dir, state.program_timezone),
+        check_cache_manifest_matches(
+            cache_dir,
+            state.program_timezone,
+            resolved_at=state.resolution.resolved_at,
+        ),
     )
+
+
+#: What each top-level ``/health`` object grades, in one line (#675).
+#: ``/health`` grades files, ages and wiring: it is the dead-man's switch's
+#: reader. What the book is priced on is graded by the one feed alarm
+#: (``freshness_reason``), never by a second check here.
+GRADES: Final[dict[str, str]] = {
+    "market_data": (
+        "the age of the cached market readings and feed series; "
+        "not the prices the book started on"
+    ),
+    "pricing": (
+        "what the book was priced on at start, and its age; "
+        "the feed alarm grades it"
+    ),
+    "state": "who last wrote the saved book; not what it holds",
+    "boot_wiring": "that the app is wired as booted; not any price",
+    "history": (
+        "that the history's records are whole; "
+        "not the prices a mark was taken on"
+    ),
+}
 
 
 def summarize(
