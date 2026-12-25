@@ -169,9 +169,10 @@ class IpsMarketEnvironment:
         index level, the spot the book is priced on, before ``/health``'s
         cross-check flags it (9c.3, A2). A check only; the index close
         never feeds a calculation.
-        ``vix_label_low_pct``/``vix_label_high_pct`` cut the VIX's position
-        inside ``vol_regime_low``..``vol_regime_high`` (0-100) into the LOW,
-        NORMAL and HIGH labels (#474).
+        ``vix_label_low_pct``/``vix_label_high_pct`` are read by nothing
+        since #429 (the VIX is read against ``vol_regime_low`` and
+        ``vol_regime_high`` themselves). They stay required until 12e
+        deletes them.
     """
 
     vol_regime_low: float

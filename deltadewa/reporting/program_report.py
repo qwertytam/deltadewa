@@ -294,8 +294,9 @@ class MarketContextSection:
 
     Attributes:
         vix: Current VIX level in vol points, or ``None``.
-        regime_label: ``"LOW"``, ``"NORMAL"``, or ``"HIGH"``; ``None``
-            when data quality is UNAVAILABLE.
+        regime_label: Where VIX stands against the IPS band, as the word
+            ``say(VixBand)`` prints; ``None`` when data quality is
+            UNAVAILABLE.
         skew_percentile: SKEW percentile rank as a 0-1 fraction, or
             ``None``.
         skew_lookback_days: The session window ``skew_percentile`` was

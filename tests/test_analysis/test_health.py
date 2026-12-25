@@ -22,12 +22,7 @@ import pytest
 
 from deltadewa import constants as const
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.health import (
-    VolRegimeBasis,
-    compute_vol_regime,
-)
 from deltadewa.constants import OptionType
-from tests.ips_sections import MARKET_ENVIRONMENT
 
 
 def _analyzer(**stats_overrides: float) -> PortfolioAnalyzer:
@@ -512,94 +507,6 @@ class TestCalculateNetCarryPct:
         )
         result = analyzer.calculate_net_carry_pct()
         assert result is None
-
-
-class TestComputeVolRegimeBoundaries:
-    """Vol regime clamp/window edges not covered by test_vol_regime.py."""
-
-    def test_normalized_clamp_at_low_boundary(self) -> None:
-        """current_vol <= MARKET_ENVIRONMENT.vol_regime_low → exactly 0.0."""
-        result = compute_vol_regime(
-            0.15,
-            vix_history=None,
-            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
-            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
-        )
-        assert result.value == pytest.approx(0.0, rel=1e-8)
-        assert result.basis == VolRegimeBasis.NORMALIZED
-
-    def test_normalized_clamp_at_high_boundary(self) -> None:
-        """current_vol >= MARKET_ENVIRONMENT.vol_regime_high → exactly 100.0."""
-        result = compute_vol_regime(
-            0.35,
-            vix_history=None,
-            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
-            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
-        )
-        assert result.value == pytest.approx(100.0, rel=1e-5)
-        assert result.basis == VolRegimeBasis.NORMALIZED
-
-    def test_normalized_below_low_boundary(self) -> None:
-        """current_vol < low → clamped to 0.0."""
-        result = compute_vol_regime(
-            0.10,
-            vix_history=None,
-            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
-            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
-        )
-        assert result.value == pytest.approx(0.0, rel=1e-8)
-        assert result.basis == VolRegimeBasis.NORMALIZED
-
-    def test_normalized_above_high_boundary(self) -> None:
-        """current_vol > high → clamped to 100.0."""
-        result = compute_vol_regime(
-            0.50,
-            vix_history=None,
-            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
-            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
-        )
-        assert result.value == pytest.approx(100.0, rel=1e-5)
-        assert result.basis == VolRegimeBasis.NORMALIZED
-
-    def test_vix_history_none_selects_normalized(self) -> None:
-        """vix_history=None selects normalized fallback."""
-        result = compute_vol_regime(
-            0.25,
-            vix_history=None,
-            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
-            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
-        )
-        assert result.basis == VolRegimeBasis.NORMALIZED
-        assert result.lookback_days is None
-        assert result.sample_size is None
-
-    def test_vix_history_empty_selects_normalized(self) -> None:
-        """vix_history=[] (empty) selects normalized fallback."""
-        result = compute_vol_regime(
-            0.25,
-            vix_history=[],
-            normalized_low=MARKET_ENVIRONMENT.vol_regime_low,
-            normalized_high=MARKET_ENVIRONMENT.vol_regime_high,
-        )
-        assert result.basis == VolRegimeBasis.NORMALIZED
-
-    def test_percentile_lookback_window_truncation(self) -> None:
-        """History longer than lookback_days only ranks the trailing slice."""
-        # History: 100 levels spanning 2 years; rank against last 252 days.
-        long_history = [10.0 + i * 0.1 for i in range(600)]
-        current_vol = 20.0  # 20 points = 0.20 decimal
-
-        result = compute_vol_regime(
-            current_vol / 100.0,
-            vix_history=long_history,
-            lookback_days=252,
-            normalized_low=0.15,
-            normalized_high=0.35,
-        )
-
-        assert result.basis == VolRegimeBasis.PERCENTILE
-        assert result.lookback_days == 252
-        assert result.sample_size == 252  # Not 600
 
 
 def _score_metric(

@@ -178,7 +178,7 @@ FAIL: outside policy; once accepted, listed quietly
 FAIR: neither cheap nor expensive: the readings do not all agree
 HOLD: no trigger has fired; one that cannot be measured does not fire
 MAINTAIN: market timing: keep what is held
-NORMAL: VIX mid-way up the band
+NORMAL: skew percentile inside its band
 PASS: inside policy
 ROLL: a trigger is past its roll line
 ROLL NOW: replace the leg now

@@ -46,6 +46,7 @@ from deltadewa.analysis.market_environment import (
     HedgeCostVerdict,
     RegimeLabel,
     TermShape,
+    VixBand,
 )
 from deltadewa.analysis.pricing_resolution import (
     FEED_DOWN_WORD,
@@ -362,9 +363,18 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         ),
     },
     RegimeLabel: {
-        RegimeLabel.LOW: Word("LOW", None, "VIX low in, or under, the band"),
-        RegimeLabel.NORMAL: Word("NORMAL", None, "VIX mid-way up the band"),
-        RegimeLabel.HIGH: Word("HIGH", None, "VIX high in, or over, the band"),
+        RegimeLabel.LOW: Word("LOW", None, "skew percentile under its band"),
+        RegimeLabel.NORMAL: Word(
+            "NORMAL", None, "skew percentile inside its band"
+        ),
+        RegimeLabel.HIGH: Word("HIGH", None, "skew percentile over its band"),
+    },
+    VixBand: {
+        VixBand.BELOW: Word("below the band", None, "VIX under the IPS band"),
+        VixBand.INSIDE: Word(
+            "inside the band", None, "VIX inside the IPS band"
+        ),
+        VixBand.ABOVE: Word("above the band", None, "VIX over the IPS band"),
     },
     TermShape: {
         TermShape.CONTANGO: Word(
@@ -553,7 +563,6 @@ NOT_STATUS: Final[dict[str, str]] = {
     "RealizedStatus": "internal: printed as sentences",
     "Slot": "internal: what a sentence template's blank holds",
     "VolOrigin": "internal: printed as prose by vol_source",
-    "VolRegimeBasis": "internal: which regime measure was used",
 }
 
 

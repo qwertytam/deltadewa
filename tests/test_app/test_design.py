@@ -53,8 +53,8 @@ from deltadewa.analysis.market_environment import (
     DataQuality,
     HedgeCostVerdict,
     MarketEnvironment,
-    RegimeLabel,
     TermShape,
+    VixBand,
 )
 from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.analysis.position_aging import (
@@ -2334,7 +2334,7 @@ def _make_market_env(**overrides: Any) -> MarketEnvironment:
     defaults: dict[str, Any] = {
         "vix": 14.0,
         "regime_band_position_pct": 12.0,
-        "regime_label": RegimeLabel.LOW,
+        "regime_label": VixBand.BELOW,
         "skew_index": 128.0,
         "skew_percentile": 0.22,
         "term_structure": {"VIX": 14.0, "VIX3M": 17.0, "VIX6M": 18.0},

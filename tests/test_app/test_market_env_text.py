@@ -19,8 +19,8 @@ from deltadewa.analysis.market_environment import (
     DataQuality,
     HedgeCostVerdict,
     MarketEnvironment,
-    RegimeLabel,
     TermShape,
+    VixBand,
     classify_vix_regime,
 )
 from deltadewa.app.pages.design.planning.market_env import (
@@ -46,7 +46,7 @@ def _env(**overrides: Any) -> MarketEnvironment:
     defaults: dict[str, Any] = {
         "vix": 18.0,
         "regime_band_position_pct": 15.0,
-        "regime_label": RegimeLabel.NORMAL,
+        "regime_label": VixBand.INSIDE,
         "skew_index": 140.0,
         "skew_percentile": 0.5,
         "term_structure": {"VIX": 18.0, "VIX3M": 20.0, "VIX6M": 21.0},
@@ -145,13 +145,7 @@ class TestVolRegimeBandPosition:
 
     @staticmethod
     def _detail(vix: float) -> str:
-        position, label = classify_vix_regime(
-            vix,
-            low=0.15,
-            high=0.35,
-            label_low_pct=25.0,
-            label_high_pct=75.0,
-        )
+        position, label = classify_vix_regime(vix, low=0.15, high=0.35)
         row = _vol_regime_row(
             _env(
                 vix=vix, regime_band_position_pct=position, regime_label=label

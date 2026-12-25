@@ -33,11 +33,27 @@ if TYPE_CHECKING:
 
 
 class RegimeLabel(StrEnum):
-    """Classification of a percentile into a low/normal/high regime."""
+    """Classification of the skew percentile against its IPS band.
+
+    Only the skew reading is labelled this way. The VIX is read against its
+    band as a :class:`VixBand` (#429).
+    """
 
     LOW = "LOW"
     NORMAL = "NORMAL"
     HIGH = "HIGH"
+
+
+class VixBand(StrEnum):
+    """Where the VIX stands against the IPS band (#429).
+
+    Below, inside or above ``vol_regime_low`` to ``vol_regime_high``. It names
+    no cut the IPS does not state. A level on either edge is inside.
+    """
+
+    BELOW = "BELOW"
+    INSIDE = "INSIDE"
+    ABOVE = "ABOVE"
 
 
 class TermShape(StrEnum):
@@ -144,8 +160,10 @@ class MarketEnvironment:
             (8c, N5): the old name, rendered on ``/design`` as "regime
             percentile 53" on a day VIX ranked 95th over the trailing
             year, was #175's mislabel on a path #175's fix never reached
-            (``health.compute_vol_regime`` is the true-rank figure).
-        regime_label: VIX regime label, from ``classify_vix_regime``.
+            (the true-rank figure, ``health.compute_vol_regime``, was deleted in
+            #429: nothing called it).
+        regime_label: Where VIX stands against the IPS band (below, inside
+            or above), from ``classify_vix_regime`` (#429).
         skew_index: Current CBOE SKEW index level.
         skew_percentile: SKEW index's percentile rank, as a 0-1 fraction
             (the same units as ``MarketDataProvider.get_skew_percentile``).
@@ -190,7 +208,7 @@ class MarketEnvironment:
 
     vix: float | None
     regime_band_position_pct: float | None
-    regime_label: RegimeLabel | None
+    regime_label: VixBand | None
     skew_index: float | None
     skew_percentile: float | None
     term_structure: dict[str, float] | None
@@ -303,35 +321,33 @@ def classify_vix_regime(
     vix: float,
     low: float,
     high: float,
-    *,
-    label_low_pct: float,
-    label_high_pct: float,
-) -> tuple[float, RegimeLabel]:
-    """Classify a VIX level by its position inside the IPS band, plus a label.
+) -> tuple[float, VixBand]:
+    """Read a VIX level against the IPS band: its place, and below/inside/above.
 
-    Linear interpolation of VIX between the IPS *low*/*high* band, clamped
-    to 0-100 — a **band position**, not a percentile: nothing is ranked
-    against history (8c, N5; the same mislabel #175 fixed for
-    ``health.compute_vol_regime``, which does rank against VIX history).
+    The place is a linear interpolation of VIX between the IPS *low* and
+    *high*, clamped to 0-100 — a **band position**, not a percentile:
+    nothing is ranked against history (8c, N5; the same mislabel #175 fixed
+    for a path that has since been deleted, #429). The band read says only
+    which side of the policy's own edges the level is on.
     *vix* is in vol points (e.g. 18.0 for 18%) and is converted to
     decimal before comparing against the decimal *low*/*high* band.
-
-    The label cuts the band position at the IPS's two label percentiles.
 
     Args:
         vix: Current VIX level, in vol points.
         low: The IPS ``market_environment.vol_regime_low``, decimal.
         high: The IPS ``market_environment.vol_regime_high``, decimal.
-        label_low_pct: The IPS ``market_environment.vix_label_low_pct``.
-        label_high_pct: The IPS ``market_environment.vix_label_high_pct``.
 
     Returns:
-        Tuple of (regime_band_position_pct, regime_label).
+        Tuple of (regime_band_position_pct, vix_band).
 
     """
-    band_position = _interpolate_band_position(vix / 100, low, high)
-    label = _classify_band(band_position, label_low_pct, label_high_pct)
-    return band_position, label
+    level = vix / 100
+    band_position = _interpolate_band_position(level, low, high)
+    if level < low:
+        return band_position, VixBand.BELOW
+    if level > high:
+        return band_position, VixBand.ABOVE
+    return band_position, VixBand.INSIDE
 
 
 def term_structure_shape(
@@ -396,19 +412,19 @@ def forward_vol(term: dict[str, float]) -> float | None:
 
 
 def _hedge_cost_verdict(
-    vix_label: RegimeLabel,
+    vix_band: VixBand,
     skew_label: RegimeLabel,
     term_shape: TermShape,
 ) -> HedgeCostVerdict:
-    """Combine VIX/skew labels and term shape into an overall verdict."""
+    """Combine the VIX band, skew label and term shape into a verdict."""
     if (
-        vix_label is RegimeLabel.LOW
+        vix_band is VixBand.BELOW
         and skew_label is RegimeLabel.LOW
         and term_shape is TermShape.CONTANGO
     ):
         return HedgeCostVerdict.CHEAP
     if (
-        vix_label is RegimeLabel.HIGH
+        vix_band is VixBand.ABOVE
         and skew_label is RegimeLabel.HIGH
         and term_shape is TermShape.BACKWARDATION
     ):
@@ -515,8 +531,6 @@ def assess_market_environment(
     regime_band_position_pct, regime_label = classify_vix_regime(
         vix,
         *regime_bands,
-        label_low_pct=policy.vix_label_low_pct,
-        label_high_pct=policy.vix_label_high_pct,
     )
     skew_label = _classify_band(skew_percentile, *skew_bands)
     term_shape = term_structure_shape(term, term_tolerance)
