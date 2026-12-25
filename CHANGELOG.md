@@ -90,6 +90,42 @@ history for that record instead.
   `persist_cache` parameter had no reader. A run returns its result and
   stores nothing. A Python API change; no saved file or page moves.
 
+### Changed (12r.1, verdict moves)
+
+**Not breaking:** no file, key or required name moves. **Two verdicts move**
+(below), and each is said before it is built.
+
+- **The VIX is read against the IPS band (#429).** "LOW / NORMAL / HIGH" cut
+  the band at its quarters (VIX 20 and 30 on a 15-35 band), a cut neither the
+  IPS nor the handbook states. The VIX now reads below, inside or above
+  `vol_regime_low` to `vol_regime_high` themselves. **Two verdicts move:** the
+  price of protection reads CHEAP only with the VIX below the band and
+  EXPENSIVE only above it, so it reads FAIR more often (a VIX from 15 to 20 or
+  from 30 to 35 on a 15-35 band moves); and the monetization vol-spike note
+  fires only above the band. A snapshot written before this holds the old
+  word, so the week that crosses it shows one crossing. The skew percentile
+  keeps its own 30/70 cut.
+- **The expired-leg note names every lot convexity leaves out (#635).** It
+  named expired long puts only, though convexity prices the whole book, so an
+  expired short put or call was out of the figure and out of the note.
+- **Two readings that said a falsehood at an edge.** A book with no option lot
+  says "no expiry to read" instead of a 999-day runway, and Position aging
+  says "none" for the roll window only when no calendar month could fill it
+  (#660).
+- **Roll status carries no per-leg roll cost.** `estimated_roll_up_cost` and
+  `roll_cost_gap` were computed for every leg and shown nowhere; the plan's
+  target line is the one roll cost. The convexity column stays. #633 and #634
+  were built in 5.0.0 and are pinned: a rally REVIEW over the convexity
+  ceiling asks no roll, and a leg's verdict (and the snapshot's worst roll)
+  is its time and rally triggers only.
+
+### Removed (12r.1)
+
+- `health.compute_vol_regime`, `VolRegime`, `VolRegimeBasis` and
+  `VOL_REGIME_LOOKBACK_DAYS`: nothing called them. There is one VIX reading.
+  `market_environment.vix_label_low_pct` and `_high_pct` stay required and are
+  read by nothing until 12e deletes them.
+
 ## [5.1.0] - 2026-12-18
 
 ### Added
