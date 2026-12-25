@@ -2038,6 +2038,27 @@ class TestPositionAgingPanel:
 
         assert text == "none (IPS windows meet)"
 
+    def test_a_window_a_long_month_reaches_is_not_called_empty(self) -> None:
+        """#660: "none" is said only if no calendar month could fill it.
+
+        A mean month puts 0.68 months at 20.7 days, under the 21-day soon
+        window, but a leg whose months run 31 days has a 21.1-day window.
+        """
+        windows = ExpiryWindows(
+            urgent_days=7,
+            soon_days=21,
+            roll_months=0.68,
+            review_buffer=1.0,
+        )
+
+        text = design._expiry_window_text(ExpiryBucketLabel.ROLL_DUE, windows)
+
+        assert text.startswith("about ")
+        assert design._expiry_window_text(
+            ExpiryBucketLabel.ROLL_DUE,
+            replace(windows, roll_months=0.5),
+        ) == ("none (IPS windows meet)")
+
     def test_calendar_groups_legs_sharing_an_expiry(
         self,
         tmp_path: Path,

@@ -282,7 +282,9 @@ class HedgeTriggerResult:
         (0 = at target), or ``None`` when ``underlying_quantity`` is unset and
         the metric is unavailable.
     days_to_nearest_expiry:
-        Calendar days to the nearest position's expiry.
+        Calendar days to the nearest position's expiry, or ``None`` when
+        the book holds no option lot (there is no expiry to read, which is
+        not a long runway, #660).
     near_expiry_count:
         Number of positions within ``thresholds.expiry_urgent_days``.
     theta_cost_pct:
@@ -301,7 +303,7 @@ class HedgeTriggerResult:
     """
 
     delta_ratio_deviation_pct: float | None
-    days_to_nearest_expiry: int
+    days_to_nearest_expiry: int | None
     near_expiry_count: int
     theta_cost_pct: float | None
     total_gamma: float
@@ -376,11 +378,17 @@ def _delta_reason(
 
 
 def _expiry_reason(
-    days_to_nearest_expiry: int,
+    days_to_nearest_expiry: int | None,
     t: HedgeTriggerThresholds,
 ) -> HedgeTriggerReason:
     """Band the nearest expiry against the URGENT / SOON windows."""
     label = "Expiry"
+    if days_to_nearest_expiry is None:
+        return HedgeTriggerReason(
+            label,
+            TriggerStatus.UNAVAILABLE,
+            "the book holds no option lot, so there is no expiry to read",
+        )
     reason = (
         f"{format_days(days_to_nearest_expiry)} to the nearest expiry; "
         f"urgent under {format_days(t.expiry_urgent_days)}, "
@@ -652,7 +660,7 @@ def evaluate_hedge_trigger_set(
     ]
     days_to_nearest_expiry = min(
         (days_between(now, maturity) for maturity in maturities),
-        default=999,
+        default=None,
     )
     near_expiry = [
         maturity
@@ -744,7 +752,7 @@ def _build_action_list(
     stats: dict[str, Any],
     delta_ratio_deviation_pct: float | None,
     near_expiry_positions: list[Any],
-    days_to_nearest_expiry: int,
+    days_to_nearest_expiry: int | None,
     gamma_drift_pct: float | None,
     t: HedgeTriggerThresholds,
 ) -> list[tuple[str, str]]:
@@ -784,7 +792,8 @@ def _build_action_list(
 
     # Important but not urgent
     if (
-        days_to_nearest_expiry < t.expiry_soon_days
+        days_to_nearest_expiry is not None
+        and days_to_nearest_expiry < t.expiry_soon_days
         and not near_expiry_positions
     ):
         actions.append(

@@ -112,13 +112,14 @@ DEFAULT_MATURITY_BUCKETS: Final[MaturityBuckets] = MaturityBuckets(
 )
 """Tail-hedge-shaped edges: 1M / 3M / 6M / 1Y / 2Y / 2Y+.
 
-The fallback for call sites that do not render a term structure and so have
-no opinion on the edges (``analysis/summary.py``'s carry roll-up, for
-instance). Those pass this constant **explicitly** — the parameter is
-required everywhere, with no default anywhere, so a rendering surface cannot
-silently fall back to it while claiming to show the operator's policy. That
-silent-fallback shape is #295, and it is what this constant is arranged to
-avoid rather than reintroduce.
+Stated for the three analysis paths that reach no page, the digest or
+``/health`` (``quick_carry_analysis``, ``analyze_risk_concentration`` and the
+carry summary table), which have no opinion on the edges. Each passes it
+**explicitly** — the parameter is required everywhere, with no default
+anywhere. A surface a reader meets takes the IPS's own
+``maturity_buckets`` (#305), and ``tests/test_analysis/test_maturity.py``
+fails a module under ``app/`` or ``reporting/`` that names this constant
+(#660, #295's silent-fallback shape).
 """
 
 
