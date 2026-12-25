@@ -351,6 +351,11 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
     Sentence("queue.decide_now", "Decide now."),
     Sentence("queue.do_now", "Do now."),
     Sentence(
+        "queue.first_digest_day",
+        "{date}, the first weekly digest on record",
+        {"date": DATE},
+    ),
+    Sentence(
         "review.accepted_until",
         "Accepted until {date}.",
         {"date": DATE},

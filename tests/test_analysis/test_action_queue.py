@@ -1088,8 +1088,8 @@ class TestTheHeadline:
         facts = item_facts(item, None)
         since = format_date(_weeks_ago(3))
         assert (
-            f"The oldest, {CONVEXITY}, has stood since {since} (4th week)."
-            in (facts)
+            f"The oldest, {CONVEXITY}, has stood since {since}, "
+            "the first weekly digest on record (4th week)." in facts
         )
         assert not any(f.startswith("Standing since") for f in facts)
 
@@ -1107,9 +1107,10 @@ class TestTheHeadline:
 
         (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
         since = format_date(_weeks_ago(2))
-        assert f"Both readings have stood since {since} (3rd week)." in (
-            item_facts(item, None)
-        )
+        assert (
+            f"Both readings have stood since {since}, the first weekly "
+            "digest on record (3rd week)."
+        ) in item_facts(item, None)
         assert all(r.run == "" for r in item.readings)
 
     def test_one_reading_keeps_the_plain_line(self) -> None:
@@ -1131,7 +1132,10 @@ class TestTheHeadline:
         assert item.since == _weeks_ago(3)
         facts = item_facts(item, None)
         since = format_date(_weeks_ago(3))
-        assert f"Standing since {since} (4th week, 1 not recorded)." in facts
+        assert (
+            f"Standing since {since}, the first weekly digest "
+            "on record (4th week, 1 not recorded)."
+        ) in facts
 
     def test_a_grouped_breach_says_its_longest_runs_missing_weeks(
         self,

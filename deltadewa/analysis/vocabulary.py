@@ -551,6 +551,7 @@ NOT_STATUS: Final[dict[str, str]] = {
     "OverrideKind": "internal: which input an override replaces",
     "PremiumBasis": "internal: which premium a figure used",
     "RealizedStatus": "internal: printed as sentences",
+    "RunStart": "internal: worded by describe_weeks and the queue's run line",
     "Slot": "internal: what a sentence template's blank holds",
     "VolOrigin": "internal: printed as prose by vol_source",
     "VolRegimeBasis": "internal: which regime measure was used",
@@ -735,7 +736,7 @@ TERMS: Final[tuple[Term, ...]] = (
         'how many weekly digests in a row have shown an item; "new" '
         "marks its first",
         r"\(\d+(?:st|nd|rd|th) week\)|new this week|new since the last weekly "
-        r"digest",
+        r"digest|new, no weekly digest yet",
     ),
     _term(
         "Tenor",

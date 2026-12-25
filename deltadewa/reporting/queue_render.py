@@ -17,7 +17,7 @@ from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_line, needs_word
 from deltadewa.analysis.queue_items import ActionQueue, Level, Where
 from deltadewa.analysis.roll_planner import RollAction
-from deltadewa.analysis.runs import describe_weeks
+from deltadewa.analysis.runs import RunStart, describe_weeks
 from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
@@ -128,11 +128,19 @@ def _run_fact(item: ActionItem) -> str | None:
     """
     if item.weeks is None or item.since is None:
         return None
-    stood = format_date(item.since)
+    stood = (
+        sentence(
+            "queue.first_digest_day",
+            context=Context.DETAIL,
+            date=item.since,
+        )
+        if item.start is RunStart.FIRST_DIGEST
+        else format_date(item.since)
+    )
     weeks = describe_weeks(
         item.weeks,
         item.unrecorded_weeks,
-        since_last_email=item.since_last_email,
+        start=item.start,
     )
     rows = item.readings
     if len(rows) < 2:
