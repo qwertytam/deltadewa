@@ -207,6 +207,7 @@ def _realized_cost(
         changes_after_mark=(
             build_book_change_log(history, limit=0).since_last_mark or 0
         ),
+        history=history,
     )
     return lines.figure, lines.note, lines.detail
 

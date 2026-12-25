@@ -58,6 +58,54 @@ history for that record instead.
   reading. A priced chain's origin is Fetched or Last good. RUNBOOK section
   12 says the two can differ for one price.
 
+### Changed (12r.2, readings that mean one thing)
+
+**Not breaking:** words and one added `/health` key. No grade, verdict or file
+moves; no `ips.yaml` key changes.
+
+- **The delta-ratio target means one thing (#661).** One registered sentence
+  says the share of the equity's delta the book keeps and the share the hedge
+  offsets, and the deviation from target; the trigger reason, the queue and the
+  glossary read it.
+- **An outer line is not a policy limit (#671).** The trigger word's gloss,
+  the panel and the queue item say a line reached is worth reviewing a
+  rebalance, not a breach.
+- **A decision says when to act (#677).** "Decide now; act by <date>." and a
+  How line that is conditional on the choice, so no line reads as an order.
+  The forecast roll date of a book that only holds is the same date on the
+  Roll plan, the queue and the digest (#656).
+- **Each breach row gives its start (#666, #678).** "since <date>, <Nth>
+  week"; "new since the last weekly digest" or "new, no weekly digest yet"
+  where that is what it is; "the first weekly digest on record" where the
+  start is the oldest digest.
+- **The pages state the feed-down limit (#663)**, and the Market data answer
+  says when prices count as old. A market reading is stamped by its close
+  (#669).
+- **Act names the lots it trims (#662).** The trim lists each option lot and
+  the contracts that come off it, and says the page does not work out its
+  effect on convexity, vega or the net loss. A restructure says it cannot be
+  costed when the chain prices no candidate.
+- **The review shows what clearing an override does before Confirm (#674):**
+  carry and convexity before and after, on a book priced without the override
+  by the one grader, or that Confirm leaves the book unpriced. After Confirm
+  the status no longer says the feed prices the book when it cannot.
+- **Realized carry against model theta (#672):** where both marks are priced
+  on one close and nothing was traded, the note says they should agree and why.
+- **A roll's cash is totalled (#668):** paid, received and fees, and whether
+  it was a cost; an uncaptured fee makes the total unmeasured. Shown in the
+  cost lines, the digest's notes and the Book changes panel.
+- **Referee tests (#657):** the digest's priced-close line and the feed alarm
+  name their own ages; a lot's old-quote flag is read at render time with the
+  same limit the count uses (a lot that crossed the limit after start now
+  shows it); the page and the digest print one valuation-day line.
+- **`/health` says what it grades (#675).** Each object carries a one-line
+  `grades` string (`boot_wiring`'s is the sibling `boot_wiring_grades`, since
+  that object is keyed by check name). The cache manifest says when it was
+  written after the app started and a restart is needed to price on it. Nothing
+  in the repo reads `/health` beyond `ok`, the status code and the `state` keys.
+- **The cold-read brief records the override decision (#667)**, so the
+  later reading checks can see which override was cleared.
+
 ### Changed (12a.2, formats)
 
 **Not breaking:** wording and chart text only. No grade, verdict or file moves.

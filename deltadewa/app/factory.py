@@ -38,7 +38,7 @@ from deltadewa.app.chrome import (
     build_page_nav,
     nav_items,
 )
-from deltadewa.app.health_checks import run_checks, summarize
+from deltadewa.app.health_checks import GRADES, run_checks, summarize
 from deltadewa.app.pages import design, monitor
 from deltadewa.app.pages.design.book import BOOK_VERSION_STORE
 from deltadewa.app.panel_guard import safe_chrome, safe_page
@@ -82,6 +82,7 @@ _NAV_ITEMS: Final[tuple[NavItem, ...]] = (
 def _history_payload(health: HistoryHealth) -> dict[str, Any]:
     """Return the position history's findings as ``/health`` reports them."""
     return {
+        "grades": GRADES["history"],
         "degraded": health.degraded,
         "findings": [
             {
@@ -228,10 +229,11 @@ def _pricing_payload(
             "newer_cached_session": _iso(newer),
             "error": resolution.error,
             "surface_error": resolution.surface_error,
+            "grades": GRADES["pricing"],
         }
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("/health: describing the pricing failed")
-        return {"error": type(exc).__name__}
+        return {"error": type(exc).__name__, "grades": GRADES["pricing"]}
 
 
 def _iso(value: date | None) -> str | None:
@@ -577,6 +579,7 @@ def create_app(
             provenance_error = type(exc).__name__
         else:
             market_data_payload = _market_data_payload(environment)
+            market_data_payload["grades"] = GRADES["market_data"]
             market_data_payload["feed"] = _feed_payload(
                 market_data,
                 ips_config,
@@ -689,11 +692,15 @@ def create_app(
                     "external_write_detected": (
                         state.external_write_detected()
                     ),
+                    "grades": GRADES["state"],
                 },
                 # #309: a small, explicit set of post-boot assertions on
                 # the objects the real boot path constructed — see
                 # health_checks.py for which six and why.
                 "boot_wiring": boot_wiring,
+                # A sibling, not a key inside: boot_wiring is keyed by check
+                # name, so a string there would read as a check (#675).
+                "boot_wiring_grades": GRADES["boot_wiring"],
                 # #395: null unless run_checks()/summarize() itself raised,
                 # in which case boot_wiring above is null and this names
                 # the fault — the same shape provenance_error carries for

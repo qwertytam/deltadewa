@@ -91,7 +91,6 @@ from deltadewa.constants import (
     OptionType,
 )
 from deltadewa.formatters.values import (
-    format_band_edge,
     format_date,
     format_day_range,
     format_days,
@@ -2725,10 +2724,8 @@ class TestHedgeTriggersPanel:
 
         text = _collect_text(self._panel(app))
 
-        assert (
-            f"{format_band_edge(ips_config.triggers.target_delta_ratio_pct)}"
-            "% delta-ratio target"
-        ) in text
+        assert "of the equity's delta (the hedge offsets" in text
+        assert "the target keeps" in text
         assert "of the book a year" in text
         # Theta has no band of its own here: one check, one place.
         assert "checked once, against the carry budget" in text

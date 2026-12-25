@@ -144,6 +144,6 @@ def test_the_banner_prints_the_date_health_reports_for_the_oldest_series(
 
     wanted = format_date(reported)
     assert reported == dated.replace(day=dated.day - 1)
-    assert f"Market readings as of {wanted} (" in banner
+    assert f"Market readings from the {wanted} close (" in banner
     assert "19:00" not in banner
     assert "20:00" not in banner

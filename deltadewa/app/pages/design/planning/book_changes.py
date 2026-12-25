@@ -26,6 +26,8 @@ from deltadewa.analysis.book_changes import (
     BookChange,
     BookChangeLog,
     build_book_change_log,
+    describe_roll,
+    roll_totals,
 )
 from deltadewa.analysis.realized_carry import reconcile_book
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -216,6 +218,10 @@ def _book_changes_view(app: ProgramDashApp) -> Component:
         question_line("What has changed in the book?", _headline(log)),
         *body,
         html.P(_history_note(log), className="plain-language"),
+        *(
+            html.P(describe_roll(total), className="plain-language")
+            for total in roll_totals(history)[:_RECENT_LIMIT]
+        ),
         html.Table(
             [
                 html.Thead(html.Tr([html.Th(label) for label in header])),

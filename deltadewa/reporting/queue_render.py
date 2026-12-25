@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_line, needs_word
 from deltadewa.analysis.queue_items import ActionQueue, Level, Where
+from deltadewa.analysis.queue_sources import stood_day
 from deltadewa.analysis.roll_planner import RollAction
 from deltadewa.analysis.runs import describe_weeks
 from deltadewa.analysis.sentences import Context, sentence
@@ -128,19 +129,17 @@ def _run_fact(item: ActionItem) -> str | None:
     """
     if item.weeks is None or item.since is None:
         return None
-    stood = format_date(item.since)
+    stood = stood_day(item.since, item.start)
     weeks = describe_weeks(
         item.weeks,
         item.unrecorded_weeks,
-        since_last_email=item.since_last_email,
+        start=item.start,
     )
     rows = item.readings
     if len(rows) < 2:
         return f"Standing since {stood} ({weeks})."
     if any(reading.run for reading in rows):
-        return (
-            f"The oldest, {rows[0].metric}, has stood since {stood} ({weeks})."
-        )
+        return None
     which = "Both" if len(rows) == 2 else f"All {len(rows)}"
     return f"{which} readings have stood since {stood} ({weeks})."
 
@@ -159,12 +158,21 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     elif item.level is Level.DO:
         # "Due now" also named a roll at ROLL NOW and a review never held;
         # an undated item owes its decision, or its task, now (#658).
-        key = "queue.decide_now" if item.needs_decision else "queue.do_now"
-        facts.append(sentence(key, context=Context.CARD))
+        if item.needs_decision and item.act_by is not None:
+            facts.append(
+                sentence(
+                    "queue.decide_now_act_by",
+                    context=Context.CARD,
+                    date=item.act_by,
+                ),
+            )
+        else:
+            key = "queue.decide_now" if item.needs_decision else "queue.do_now"
+            facts.append(sentence(key, context=Context.CARD))
     run = _run_fact(item)
     if run is not None:
         facts.append(run)
-    elif item.since is not None:
+    elif item.since is not None and not any(r.run for r in item.readings):
         facts.append(f"Since {format_date(item.since)}.")
     if item.how:
         facts.append(f"How: {item.how}")

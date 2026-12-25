@@ -65,6 +65,7 @@ from deltadewa.analysis.realized_carry import (
     hedged_return,
     latest_period,
 )
+from deltadewa.analysis.roll_planner import leg_name
 from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.formatters.values import (
@@ -200,6 +201,8 @@ class CostSection:
         unpriced_lots: How many held lots nothing prices. While it is not
             zero the dollar figures leave them out, and
             :func:`build_ips_compliance` reads every row as unmeasured.
+        lots: Each priced option lot and its contract count, which a trim of
+            every lot names (#662).
 
     """
 
@@ -212,6 +215,7 @@ class CostSection:
     earned_pct_of_notional: float
     long_theta_annual: float
     short_theta_annual: float
+    lots: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -463,6 +467,7 @@ def build_realized_carry_section(
             changes_after_mark=(
                 build_book_change_log(history, limit=0).since_last_mark or 0
             ),
+            history=history,
         ),
         inception_return=(
             hedged_return(
@@ -807,6 +812,7 @@ def build_program_report(  # pylint: disable=too-many-arguments
         book_notional=book_notional,
         budget_annual_pct=ips_config.budget.annual_carry_pct,
         unpriced_lots=len(portfolio.unpriced_legs),
+        lots=option_lots(portfolio),
     )
     protection = build_protection_section(crash_result)
     vega = build_vega_section(
@@ -950,6 +956,7 @@ def build_cost_section(
     book_notional: float,
     budget_annual_pct: float,
     unpriced_lots: int,
+    lots: tuple[tuple[str, int], ...] = (),
 ) -> CostSection:
     """Build the CostSection from carry metrics and notional.
 
@@ -973,6 +980,26 @@ def build_cost_section(
         earned_pct_of_notional=status.earned_pct_of_notional,
         long_theta_annual=carry_metrics.get("long_theta_annual", 0.0),
         short_theta_annual=carry_metrics.get("short_theta_annual", 0.0),
+        lots=lots,
+    )
+
+
+def option_lots(portfolio: OptionPortfolio) -> tuple[tuple[str, int], ...]:
+    """Name each priced option lot and its contract count, long and short.
+
+    What a trim of every option lot reaches (#662), in book order.
+    """
+    return tuple(
+        (
+            leg_name(
+                p.quantity,
+                p.option.option_type,
+                p.option.strike_price,
+                p.option.maturity_date,
+            ),
+            abs(p.quantity),
+        )
+        for p in portfolio.positions
     )
 
 
@@ -1152,8 +1179,9 @@ def _priced_close_line(
     behind = chain_sessions_behind(session, now=priced_at)
     if behind:
         return (
-            f"{plain} It is {format_sessions(behind, old=True)}, behind the "
-            "newest close the source had released: check the refresh log."
+            f"{plain} That close is {format_sessions(behind, old=True)}, "
+            "behind the newest close the source had released: check the "
+            "refresh log."
         )
     run_day = priced_at.astimezone(zone).date()
     last_session = previous_trading_day(run_day)
@@ -1252,6 +1280,7 @@ def build_ips_compliance(
             theta_annual=cost.total_theta_annual,
             book_notional=cost.book_notional,
             budget_annual_pct=cost.budget_annual_pct,
+            lots=cost.lots,
         )
         if cost.within_budget is False
         else None
@@ -1575,9 +1604,30 @@ def _budget_text(cost: CostSection) -> str:
 _REALIZED_VS_THETA_NOTE: Final = (
     "Realized carry is measured from recorded fills and marks; theta "
     "carry is a forward model estimate of the current book. They answer "
-    "different questions and will not agree. A positive realized carry is "
-    "a cost; a negative one means the hedge paid."
+    "different questions and will not agree."
 )
+_REALIZED_SIGN_NOTE: Final = (
+    "A positive realized carry is a cost; a negative one means the hedge paid."
+)
+
+
+def _realized_vs_theta_note(latest: RealizedCarry | None) -> str:
+    """Say how realized carry and theta carry relate, for this period.
+
+    Over a period whose two marks were priced on one close with nothing
+    traded, only time moved, so the two figures are the same quantity said
+    two ways and should agree (#672). The note says so, not "will not agree".
+    """
+    if latest is None or latest.shared_close is None:
+        return f"{_REALIZED_VS_THETA_NOTE} {_REALIZED_SIGN_NOTE}"
+    return (
+        "Realized carry is measured from recorded fills and marks; theta "
+        "carry is a forward model estimate of the current book. They "
+        f"should agree for {format_date(latest.start)} to "
+        f"{format_date(latest.end)}: both marks are priced on the "
+        f"{format_date(latest.shared_close)} close and nothing was traded, "
+        f"so only time moved. {_REALIZED_SIGN_NOTE}"
+    )
 
 
 def _figure_cell(figure: str, annualised: str | None) -> str:
@@ -1818,7 +1868,7 @@ def _measured_rows(
         ),
     ]
     notes = [
-        _REALIZED_VS_THETA_NOTE,
+        _realized_vs_theta_note(section.latest or inception),
         *([lines.budget] if lines.budget else []),
         *_basis_notes(section),
         # The ends of every period shown, the latest one's start included.
@@ -1826,6 +1876,7 @@ def _measured_rows(
             [p for p in (inception, section.latest) if p is not None],
             limit_sessions=section.feed_down_after_sessions,
         ),
+        *lines.rolls,
         *_repricing_notes(lines),
         *_inside_notes(lines),
         *_break_notes(inception),

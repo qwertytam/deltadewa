@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import CONVEXITY_FLOOR_KEY, breach_line
+from deltadewa.analysis.runs import RunStart
 from deltadewa.formatters.values import format_count, format_date
 
 if TYPE_CHECKING:
@@ -161,8 +162,10 @@ class ActionItem:
         unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded,
             bridged because the snapshots on both sides held the condition
             (9d.3, #548). Said beside the count; ``0`` when none were.
-        since_last_email: A first week that began after the latest weekly
-            digest, said "new since the last weekly digest" (#646).
+        start: Where the run's first week sits against the weekly digests
+            (#646, #678): after the latest, before any, or at the first.
+        act_by: For a decision, the day its action is due (the next roll's);
+            the decision itself is due now (#677).
         how: What doing it looks like, one sentence; empty when the item
             offers :attr:`choices` instead.
         source: Where it comes from.
@@ -194,7 +197,8 @@ class ActionItem:
     needs_decision: bool = False
     deferred: bool = False
     unrecorded_weeks: int = 0
-    since_last_email: bool = False
+    start: RunStart = RunStart.COUNTED
+    act_by: date | None = None
     readings: tuple[BreachReading, ...] = ()
     choices: tuple[Choice, ...] = ()
     default: str = ""
@@ -229,6 +233,10 @@ class QueueInputs:
             (#585); ``None`` when the plan could not be built.
         regrouped: The latest day each lot was tagged or untagged, by id
             (#571).
+        candidates_priced: Whether the chain can price a candidate (the
+            book has a volatility source for strikes it does not hold). A
+            restructure is costed on candidates, so with ``False`` its choice
+            says it cannot be (#662).
 
     """
 
@@ -245,6 +253,7 @@ class QueueInputs:
     history_health: HistoryHealth | None = None
     roll_targets: Mapping[str, RollTarget] | None = field(default_factory=dict)
     regrouped: Mapping[str, date] = field(default_factory=dict)
+    candidates_priced: bool = True
 
 
 @dataclass(frozen=True)

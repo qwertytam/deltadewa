@@ -42,6 +42,8 @@ from deltadewa.analysis.queue_items import (
 from deltadewa.analysis.queue_sources import (
     CONFLICT_KEY,
     FEED_DOWN_KEY,
+    NOT_WORKED_OUT,
+    _act_choice,
     describe_leg,
     review_items,
     roll_members_by_item,
@@ -332,7 +334,8 @@ class TestEachSource:
 
         assert item.level is Level.LOOK
         assert item.how.startswith("If you rebalance, ")
-        assert item.how.endswith("This can wait.")
+        assert item.how.endswith("so this can wait.")
+        assert "not a policy limit" in item.how
 
     def test_theta_expiry_and_rally_are_never_queued(self) -> None:
         """They repeat carry and roll, which the queue already says."""
@@ -697,6 +700,39 @@ class TestTheSizeOfATrim:
         assert item.how == ""
         assert self._SIZE.rstrip(".") in item.choices[0].detail
 
+    def test_a_restructure_is_costed_only_on_priced_candidates(self) -> None:
+        """With no candidate priced the choice says so (#662)."""
+        rows = [self._carry(), row(CONVEXITY, False, ADD)]
+
+        priced = _by_key(_q(rows=rows))[CONFLICT_KEY].choices
+        unpriced = _by_key(_q(rows=rows, candidates_priced=False))[
+            CONFLICT_KEY
+        ].choices
+
+        assert "Cannot be costed" not in priced[-3].detail
+        restructure = next(
+            c for c in unpriced if c.label == "Restructure the hedge"
+        )
+        assert restructure.detail.startswith(
+            "Cannot be costed: the candidates are not priced.",
+        )
+
+    def test_a_row_with_no_size_names_what_it_does_not_work_out(self) -> None:
+        """The three readings are named, never "the other readings" (#662)."""
+        act = _act_choice(
+            "Act",
+            "Move it",
+            [row(CONVEXITY, False, ADD)],
+            "Trading cost now: nothing",
+        )
+
+        assert NOT_WORKED_OUT in act.detail
+        assert "other readings" not in act.detail
+        assert NOT_WORKED_OUT == (
+            "This page does not work out its effect on convexity, vega or "
+            "the net loss"
+        )
+
     def test_a_decision_says_what_choosing_nothing_does(self) -> None:
         queue = _q(rows=[self._carry(), row(CONVEXITY, False, ADD)])
 
@@ -709,8 +745,8 @@ class TestTheSizeOfATrim:
         item = _by_key(_q(rows=[row(CARRY, False, REDUCE)]))[breach_key(CARRY)]
 
         assert item.how == (
-            "Trim at the next roll (no roll is scheduled yet) rather than "
-            "sell now."
+            "If you trim, do it at the next roll (no roll is scheduled yet), "
+            "not now."
         )
 
 
@@ -744,7 +780,7 @@ class TestTheNextRoll:
 
         how = _by_key(queue)[breach_key(CONVEXITY)].how
         assert describe_leg(record.position) in how
-        assert how.startswith("Add to the hedge at the next roll (")
+        assert how.startswith("If you add, do it at the next roll (")
 
     def test_no_roll_says_none_is_scheduled(self) -> None:
         queue = _q(rows=[row(CONVEXITY, False, ADD)])
@@ -1064,10 +1100,14 @@ class TestTheHeadline:
 
         (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
         assert item.weeks == 10
-        assert "10th week" in " ".join(item_facts(item, None))
-        # Each row says its own run where they differ, oldest first.
+        # Each row says its own start and run where they differ, and the
+        # item says nothing of its own (#666).
+        assert not any("week" in f for f in item_facts(item, None))
         assert [r.run for r in item.readings] == [
-            "10th week",
+            (
+                f"since {format_date(_weeks_ago(9))}, "
+                "the first weekly digest on record, 10th week"
+            ),
             "new since the last weekly digest",
         ]
 
@@ -1088,10 +1128,10 @@ class TestTheHeadline:
         facts = item_facts(item, None)
         since = format_date(_weeks_ago(3))
         assert (
-            f"The oldest, {CONVEXITY}, has stood since {since} (4th week)."
-            in (facts)
+            f"since {since}, the first weekly digest on record, 4th week"
+            in [r.run for r in item.readings]
         )
-        assert not any(f.startswith("Standing since") for f in facts)
+        assert not any("since" in f.lower() for f in facts)
 
     def test_rows_that_agree_say_so_for_all_of_them(self) -> None:
         rows = [row(CONVEXITY, False, REDUCE), row(CARRY, False, REDUCE)]
@@ -1107,9 +1147,10 @@ class TestTheHeadline:
 
         (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
         since = format_date(_weeks_ago(2))
-        assert f"Both readings have stood since {since} (3rd week)." in (
-            item_facts(item, None)
-        )
+        assert (
+            f"Both readings have stood since {since}, the first weekly "
+            "digest on record (3rd week)."
+        ) in item_facts(item, None)
         assert all(r.run == "" for r in item.readings)
 
     def test_one_reading_keeps_the_plain_line(self) -> None:
@@ -1131,7 +1172,10 @@ class TestTheHeadline:
         assert item.since == _weeks_ago(3)
         facts = item_facts(item, None)
         since = format_date(_weeks_ago(3))
-        assert f"Standing since {since} (4th week, 1 not recorded)." in facts
+        assert (
+            f"Standing since {since}, the first weekly digest "
+            "on record (4th week, 1 not recorded)."
+        ) in facts
 
     def test_a_grouped_breach_says_its_longest_runs_missing_weeks(
         self,
@@ -1149,7 +1193,10 @@ class TestTheHeadline:
 
         (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
         assert (item.weeks, item.unrecorded_weeks) == (5, 1)
-        assert "5th week, 1 not recorded" in [r.run for r in item.readings]
+        assert (
+            "the first weekly digest on record, 5th week, 1 not recorded"
+            in item.readings[0].run
+        )
 
     def test_two_expiries_at_one_strike_keep_separate_runs(self) -> None:
         """The 9c.1 reduction: a label (type, strike) named both lots."""
@@ -1178,6 +1225,19 @@ class TestEveryDoThisItemSaysWhen:
         item = replace(_item("decision", Level.DO), needs_decision=True)
 
         assert item_facts(item, None)[0] == "Decide now."
+
+    def test_a_decision_whose_act_waits_says_when_the_act_is_due(self) -> None:
+        """#677: the decision is due now and the action by the roll's date."""
+        by = AS_OF + timedelta(days=9)
+        item = replace(
+            _item("decision", Level.DO),
+            needs_decision=True,
+            act_by=by,
+        )
+
+        assert item_facts(item, None)[0] == (
+            f"Decide now; act by {format_date(by)}."
+        )
 
     def test_an_undated_task_says_do_now(self) -> None:
         facts = item_facts(_item("task", Level.DO), None)

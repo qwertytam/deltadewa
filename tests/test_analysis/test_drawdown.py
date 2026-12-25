@@ -213,7 +213,7 @@ class TestItVotesByDirectionAndEscalatesBySide:
         queue = queue_of(_ips(), rows=[_floor_row(), _row(0)])
 
         (item,) = (i for i in queue.items if i.key.startswith("breach"))
-        assert "Add to the hedge" in item.how
+        assert "If you add" in item.how
         assert "Decision needed" not in item.what
 
     def test_a_loss_grown_materially_asks_again(self) -> None:

@@ -9,7 +9,7 @@ materialized assertions ``/health`` composes, not the route itself (see
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import UTC, date, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -27,6 +27,7 @@ from deltadewa.app.health_checks import (
     run_checks,
     summarize,
 )
+from deltadewa.clock import program_now
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.marketdata import write_cache_manifest
 from deltadewa.state import ProgramState
@@ -222,6 +223,32 @@ class TestCheckCacheManifestMatches:
         assert result.value is not None
         assert result.value["recorded_cache_dir"] == str(cache_dir)
         assert result.value["resolved_cache_dir"] == str(cache_dir)
+
+    def test_a_manifest_written_after_the_app_started_says_to_restart(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """The pages say to restart; /health says the same, in words (#675)."""
+        cache_dir = tmp_path / "cache"
+        write_cache_manifest(cache_dir, {})
+        started = program_now(UTC) - timedelta(hours=3)
+
+        after = check_cache_manifest_matches(
+            cache_dir,
+            _NEW_YORK,
+            resolved_at=started,
+        )
+        before = check_cache_manifest_matches(
+            cache_dir,
+            _NEW_YORK,
+            resolved_at=program_now(UTC) + timedelta(hours=1),
+        )
+
+        assert after.ok is True  # a refresh is not a fault
+        assert "written after the app started: restart to price on it" in (
+            after.detail
+        )
+        assert "restart" not in before.detail
 
     def test_not_ok_when_manifest_recorded_a_different_path(
         self,

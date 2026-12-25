@@ -34,6 +34,7 @@ from deltadewa.analysis.pricing_resolution import (
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
     PER_YEAR,
+    format_count,
     format_date,
     format_index,
     format_number,
@@ -41,6 +42,7 @@ from deltadewa.formatters.values import (
     format_price,
     format_sessions,
 )
+from deltadewa.marketdata.chain import MatchFlag
 from deltadewa.marketdata.releases import (
     chain_sessions_behind,
     rate_sessions_behind,
@@ -52,6 +54,7 @@ if TYPE_CHECKING:
 
     from dash.development.base_component import Component
 
+    from deltadewa.analysis.chain_quotes import ChainReading
     from deltadewa.analysis.liquidity import QuotedLiquidity
     from deltadewa.analysis.pricing_resolution import (
         FeedAlarm,
@@ -98,9 +101,13 @@ def heading_answer(ledger: ProvenanceLedger) -> str:
             "Nothing yet: there is no spot or no rate from the feed or its "
             "history."
         )
+    said = ledger.freshness_sentence
+    if ledger.alarm is None and ledger.feed_down_after_sessions is not None:
+        limit = format_count(ledger.feed_down_after_sessions, "session")
+        said += f" Prices count as old after {limit}."
     if ledger.overrides:
-        return f"{ledger.freshness_sentence} An override of yours is active."
-    return ledger.freshness_sentence
+        return f"{said} An override of yours is active."
+    return said
 
 
 def origin_words(value: ResolvedValue, *, now: datetime) -> str:
@@ -224,6 +231,27 @@ def lot_name(leg: LegRecord) -> str:
     return name
 
 
+def _flags_at(
+    reading: ChainReading,
+    resolution: ResolvedInputs,
+    *,
+    now: datetime,
+) -> frozenset[MatchFlag]:
+    """Return a reading's flags as they stand at *now*, not at the start.
+
+    The resolver sets ``STALE_QUOTE`` once, when the app reads the feed. A
+    quote that crosses the limit afterwards is counted in the header,
+    ``/health`` and the digest at render time, so the row says it too, from
+    the same age against the same limit (#657).
+    """
+    limit = resolution.feed_down_after_sessions
+    if limit is None:
+        return reading.flags
+    if chain_sessions_behind(reading.session_date, now=now) <= limit:
+        return reading.flags
+    return reading.flags | {MatchFlag.STALE_QUOTE}
+
+
 def _lot_row(
     leg: LegRecord,
     resolution: ResolvedInputs,
@@ -240,7 +268,7 @@ def _lot_row(
         ""
         if reading is None
         else describe_flags(
-            reading.flags,
+            _flags_at(reading, resolution, now=now),
             sessions_old=chain_sessions_behind(reading.session_date, now=now),
             limit=resolution.feed_down_after_sessions,
             whole_feed_sessions=(

@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from deltadewa.analysis.history_health import HistoryHealth
+from deltadewa.app.factory import create_app
+from deltadewa.app.pages import monitor
 from deltadewa.clock import program_trading_date
 from deltadewa.reporting import headline_numbers as module
 from deltadewa.reporting.headline_numbers import (
@@ -24,6 +26,7 @@ from deltadewa.reporting.program_report import (
     build_realized_carry_section,
     realized_framing_rows,
 )
+from deltadewa.reporting.weekly_report import build_and_render
 from tests.feed_fixtures import (
     STRIKES,
     book_record,
@@ -33,6 +36,7 @@ from tests.feed_fixtures import (
     write_book,
 )
 from tests.history_builders import leg, mark
+from tests.layout_helpers import collect_text
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -268,3 +272,32 @@ class TestTheRealizedCostIsOneFigureEverywhere:
         _mark_twice(state)
 
         assert _numbers_in_full(state)["realized-cost"].value == "$2,000"
+
+
+class TestThePageAndTheDigestNameOneValuationDay:
+    """#657: one book at one instant, one close and one day counted from."""
+
+    def test_the_two_surfaces_print_the_same_line(self, tmp_path: Path) -> None:
+        state = _state(tmp_path)
+        ips = state.ips_config
+        assert ips is not None
+        today = program_trading_date(ips.program.timezone).date()
+        expected = valuation_day_line(state.resolution.priced_session, today)
+        assert expected is not None
+
+        app = create_app(
+            state=state,
+            market_data=make_provider(),
+            ips_config=ips,
+        )
+        page = collect_text(monitor.render(app))
+        digest = build_and_render(
+            state=state,
+            ips_config=ips,
+            as_of=today,
+            period_label="week",
+            export_dir=tmp_path,
+        ).markdown
+
+        assert expected in page
+        assert expected in digest

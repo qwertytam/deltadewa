@@ -259,6 +259,7 @@ def build_action_queue(
             stale=stale,
             standings=standings,
             next_roll=next_roll,
+            candidates_priced=inputs.candidates_priced,
         ),
         *roll_items(
             inputs.roll_records,

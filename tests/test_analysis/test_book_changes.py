@@ -14,7 +14,10 @@ import pytest
 from deltadewa.analysis.book_changes import (
     DEFAULT_LIMIT,
     build_book_change_log,
+    describe_roll,
+    roll_totals,
 )
+from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.history import (
     CloseReason,
     EditKind,
@@ -266,3 +269,108 @@ class TestSinceLastMark:
         log = build_book_change_log(history)
         assert log.since_last_mark is None
         assert not log.rows[0].since_last_mark
+
+
+class TestRollTotals:
+    """#668: a roll's linked fills, totalled and said as cost or credit."""
+
+    DAY = date(2026, 11, 14)
+
+    def _roll(
+        self,
+        *,
+        sold: float,
+        bought: float,
+        fees: float | None = 1.0,
+    ) -> PositionHistory:
+        """Close 10 at *sold* and open 10 at *bought*, as one roll."""
+        return PositionHistory(
+            recorded_fills=(
+                fill(
+                    FillKind.CLOSE,
+                    "a",
+                    -10,
+                    sold,
+                    day=self.DAY,
+                    fees=fees,
+                    reason=CloseReason.ROUTINE,
+                    roll_id="r1",
+                ),
+                fill(
+                    FillKind.OPEN,
+                    "b",
+                    10,
+                    bought,
+                    day=self.DAY,
+                    fees=fees,
+                    roll_id="r1",
+                ),
+            ),
+        )
+
+    def test_a_roll_that_costs_says_so_with_its_parts(self) -> None:
+        (total,) = roll_totals(self._roll(sold=40.0, bought=45.0))
+
+        # Sold 10 x 100 x 40 = 40,000; bought 45,000; fees 2: a cost.
+        assert total.net == pytest.approx(-5_002.0)
+        assert (total.paid, total.received) == (45_000.0, 40_000.0)
+        said = describe_roll(total)
+        assert said.startswith(f"The roll on {format_date(self.DAY)} cost ")
+        assert "paid $45,000" in said
+        assert "received $40,000" in said
+
+    def test_a_roll_that_brings_in_cash_says_so(self) -> None:
+        (total,) = roll_totals(self._roll(sold=50.0, bought=45.0))
+
+        assert total.net == pytest.approx(4_998.0)
+        assert "brought in" in describe_roll(total)
+
+    def test_an_uncaptured_fee_makes_the_total_unmeasured_never_zero(
+        self,
+    ) -> None:
+        (total,) = roll_totals(self._roll(sold=40.0, bought=45.0, fees=None))
+
+        assert total.net is None
+        assert "has no total" in describe_roll(total)
+
+    def test_a_lone_close_is_no_roll(self) -> None:
+        history = PositionHistory(
+            recorded_fills=(
+                fill(
+                    FillKind.CLOSE,
+                    "a",
+                    -10,
+                    40.0,
+                    day=self.DAY,
+                    reason=CloseReason.ROUTINE,
+                ),
+            ),
+        )
+
+        assert roll_totals(history) == ()
+
+    def test_a_late_fill_dated_before_the_mark_is_inside_it(self) -> None:
+        """#656: its cash is in the figure, so it is not counted as after.
+
+        Recorded after the mark was taken, but trade-dated before the mark's
+        day: ``realized_carry`` puts it in the period that ends at the mark,
+        and this count reads the same rule.
+        """
+        history = PositionHistory(
+            recorded_fills=(
+                fill(
+                    FillKind.OPEN,
+                    "a",
+                    1,
+                    1.0,
+                    day=D0,
+                    recorded_at=at(D2),
+                ),
+            ),
+            marks=(mark(D0, is_opening=True), mark(D1)),
+        )
+
+        log = build_book_change_log(history)
+
+        assert log.since_last_mark == 0
+        assert [row.since_last_mark for row in log.rows] == [False]

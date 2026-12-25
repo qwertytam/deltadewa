@@ -197,7 +197,7 @@ _DATE_FIELDS: Final[dict[_Key, str]] = {
     ("reporting/program_cost.py", "_since"): (
         "already words: since and to are built with format_date above"
     ),
-    ("reporting/program_cost.py", "cost_lines"): (
+    ("reporting/program_cost.py", "_cost_lines"): (
         "already words: since is built with format_date above"
     ),
     ("reporting/program_report.py", "_measured_rows"): (

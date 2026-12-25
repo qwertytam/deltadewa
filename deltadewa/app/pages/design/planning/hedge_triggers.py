@@ -149,8 +149,10 @@ def _hedge_triggers_panel_view(
                 "Book-level rebalance triggers — distinct from the roll "
                 "panels above, which judge each tranche separately. These "
                 "ask whether the book as a whole is still hedged the way "
-                "the IPS says. The action queue alone says what to do and "
-                "how soon; days to expiry are the roll panels'.",
+                "the IPS says. Past an outer line is worth reviewing a "
+                "rebalance; it is not a policy limit. The action queue "
+                "alone says what to do and how soon; days to expiry are "
+                "the roll panels'.",
                 className="plain-language",
             ),
             html.Table(

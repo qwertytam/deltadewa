@@ -310,7 +310,8 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         TriggerStatus.ACTION: Word(
             "past its outer line",
             None,
-            "past the further of the trigger's two lines",
+            "past the further of the trigger's two lines: worth reviewing a "
+            "rebalance; not a policy limit",
         ),
         TriggerStatus.UNAVAILABLE: Word(
             NOT_MEASURED,
@@ -561,6 +562,7 @@ NOT_STATUS: Final[dict[str, str]] = {
     "OverrideKind": "internal: which input an override replaces",
     "PremiumBasis": "internal: which premium a figure used",
     "RealizedStatus": "internal: printed as sentences",
+    "RunStart": "internal: worded by describe_weeks and the queue's run line",
     "Slot": "internal: what a sentence template's blank holds",
     "VolOrigin": "internal: printed as prose by vol_source",
 }
@@ -654,8 +656,8 @@ TERMS: Final[tuple[Term, ...]] = (
     ),
     _term(
         "Delta-ratio target",
-        "the share of the portfolio's equity delta the policy says the "
-        "hedge should offset",
+        "the share of the equity's delta the book keeps after the hedge; "
+        "the hedge offsets the rest",
         r"\bdelta[- ]ratio\b",
     ),
     _term(
@@ -744,7 +746,7 @@ TERMS: Final[tuple[Term, ...]] = (
         'how many weekly digests in a row have shown an item; "new" '
         "marks its first",
         r"\(\d+(?:st|nd|rd|th) week\)|new this week|new since the last weekly "
-        r"digest",
+        r"digest|new, no weekly digest yet",
     ),
     _term(
         "Tenor",

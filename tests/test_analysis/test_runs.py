@@ -13,6 +13,7 @@ import pytest
 from deltadewa.analysis.runs import (
     MAY_BE_LONGER_NOTE,
     RollMembers,
+    RunStart,
     SkippedSnapshot,
     breach_key,
     breach_runs,
@@ -533,8 +534,12 @@ class TestAMissingWeekIsBridgedAndNamed:
     def test_a_first_week_says_where_it_began(self) -> None:
         assert describe_weeks(1, 0) == "new this week"
         assert (
-            describe_weeks(1, 0, since_last_email=True)
+            describe_weeks(1, 0, start=RunStart.AFTER_DIGEST)
             == "new since the last weekly digest"
+        )
+        assert (
+            describe_weeks(1, 0, start=RunStart.NO_DIGEST_YET)
+            == "new, no weekly digest yet"
         )
 
     def test_a_breach_the_latest_email_passed_is_new_since_it(self) -> None:
@@ -545,7 +550,7 @@ class TestAMissingWeekIsBridgedAndNamed:
         ]
 
         assert run.weeks == 1
-        assert run.since_last_email
+        assert run.start is RunStart.AFTER_DIGEST
 
     def test_a_breach_the_latest_email_showed_is_new_this_week(self) -> None:
         # A snapshot under a week old is this week's own reading.
@@ -556,12 +561,39 @@ class TestAMissingWeekIsBridgedAndNamed:
         ]
 
         assert run.weeks == 1
-        assert not run.since_last_email
+        assert run.start is RunStart.COUNTED
 
-    def test_no_email_yet_is_new_this_week(self) -> None:
+    def test_no_digest_yet_says_so(self) -> None:
+        """#656: a first-week run with no digest never says "this week"."""
         run = breach_runs([], [(_CARRY, False)], today=_DAY)[breach_key(_CARRY)]
 
-        assert not run.since_last_email
+        assert run.start is RunStart.NO_DIGEST_YET
+
+    def test_a_run_back_to_the_first_digest_says_so(self) -> None:
+        """#678: a start that is only where the record begins is told."""
+        history = [
+            _Snap(_DAY - timedelta(days=14), ((_CARRY, False),)),
+            _Snap(_DAY - timedelta(days=7), ((_CARRY, False),)),
+        ]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert run.weeks == 3
+        assert run.start is RunStart.FIRST_DIGEST
+
+    def test_a_run_a_pass_ended_is_not_the_first_digest(self) -> None:
+        history = [
+            _Snap(_DAY - timedelta(days=14), ((_CARRY, True),)),
+            _Snap(_DAY - timedelta(days=7), ((_CARRY, False),)),
+        ]
+
+        run = breach_runs(history, [(_CARRY, False)], today=_DAY)[
+            breach_key(_CARRY)
+        ]
+
+        assert run.start is RunStart.COUNTED
 
 
 class TestSayingWhatCouldNotBeRead:

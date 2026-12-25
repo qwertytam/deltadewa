@@ -174,3 +174,15 @@ class TestEachGlossSaysWhatItMeans:
 
         assert glosses
         assert all("reading" in gloss for gloss in glosses)
+
+
+class TestAnOuterLineIsNotALimit:
+    """#671: a reader is told why a trigger past its line can wait."""
+
+    def test_the_word_says_so(self) -> None:
+        from deltadewa.analysis.hedge_triggers import TriggerStatus
+        from deltadewa.analysis.vocabulary import VOCABULARY
+
+        gloss = VOCABULARY[TriggerStatus][TriggerStatus.ACTION].gloss
+
+        assert "not a policy limit" in gloss

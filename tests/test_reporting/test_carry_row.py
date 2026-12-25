@@ -36,6 +36,7 @@ def _row(
     notional: float = _NOTIONAL,
     long_theta: float | None = None,
     short_theta: float = 0.0,
+    lots: tuple[tuple[str, int], ...] = (),
 ) -> tuple[IpsComplianceRow, IpsComplianceSection]:
     cost = build_cost_section(
         carry_metrics={
@@ -46,6 +47,7 @@ def _row(
         book_notional=notional,
         budget_annual_pct=_BUDGET,
         unpriced_lots=0,
+        lots=lots,
     )
     book = _book(_put(days=400))
     book.underlying_quantity = 500
@@ -146,3 +148,23 @@ class TestTheDragLineAgreesWithTheRow:
         text = _drag_text(ReturnFramingSection(carry_drag_annual_pct=1.15))
 
         assert text == f"{chr(0x2212)}1.15% of notional a year"
+
+
+class TestTheRemedyNamesTheLotsItReaches:
+    """Act says which lots come down, and by how many contracts (#662)."""
+
+    def test_each_lot_and_its_cut_is_said(self) -> None:
+        row, _ = _row(
+            -30_000.0,
+            lots=(("long lot A", 20), ("short lot B", 5)),
+        )
+
+        assert row.remedy is not None
+        assert "Trim 14 of 20 contracts: long lot A." in row.remedy
+        assert "Trim 4 of 5 contracts: short lot B." in row.remedy
+
+    def test_no_lots_says_no_count(self) -> None:
+        row, _ = _row(-30_000.0)
+
+        assert row.remedy is not None
+        assert "Trim " not in row.remedy
