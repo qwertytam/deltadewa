@@ -98,14 +98,14 @@ class CrashConvexityResult:
         premium_basis: Whether *premium_paid* came from ``entry_premium``
             fields or the current mark.
         ips_convexity: The ``IpsConvexity`` target used, or ``None``.
-        excluded_expired: Long put legs excluded from *curve* and
-            *scenario_rows* because they were already expired as of the
-            portfolio's valuation date (#362/#375) — hedge-only, exactly
-            the legs this figure dropped. A short leg or call that
-            happens to be expired was never in this number and never
-            appears here; see :func:`_long_puts`. Empty ``()`` when
-            nothing was excluded — the common case, and every existing
-            caller's default.
+        excluded_expired: Every option lot dropped because it was already
+            expired as of the portfolio's valuation date (#362/#375, #635):
+            the set the convexity figure beside it leaves out, which prices
+            the whole book, so an expired short put or call is named as
+            well as a long put. (The payoff *curve* and *scenario_rows*
+            price the long puts alone; an expired long put is in both
+            sets.) Empty ``()`` when nothing was excluded — the common
+            case, and every existing caller's default.
 
     """
 
@@ -432,8 +432,8 @@ def compute_crash_convexity(
     Returns:
         ``CrashConvexityResult`` with curve, scenario_rows,
         payoff_vs_premium, premium_paid, premium_basis, ips_convexity, and
-        excluded_expired (#375) — the long puts, if any, dropped from
-        *curve*/*scenario_rows* because they were already expired.
+        excluded_expired (#375, #635) — every option lot, if any, left out of
+        the convexity figure because it was already expired.
 
     """
     premium_paid, premium_basis = _premium_with_basis(portfolio)
@@ -441,11 +441,17 @@ def compute_crash_convexity(
     # result (#375). Pricing behaviour is unchanged: crash_hedge_value and
     # crash_intrinsic_floor already partition internally, so passing only
     # the live half here is a no-op for the numbers, not a second filter.
-    live_puts, excluded_expired = partition_expired_legs(
+    live_puts, _ = partition_expired_legs(
         _long_puts(portfolio),
         valuation_date=portfolio.valuation_date,
     )
     long_puts = list(live_puts)
+    # The caveat sits beside the convexity figure, which prices every lot, so
+    # it names every expired lot, not only the long puts (#635).
+    _, excluded_expired = partition_expired_legs(
+        portfolio.positions,
+        valuation_date=portfolio.valuation_date,
+    )
 
     # Fine grid (rounded to avoid float-key mismatches).
     lo, hi = shock_range
