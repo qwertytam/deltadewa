@@ -42,6 +42,8 @@ from deltadewa.analysis.queue_items import (
 from deltadewa.analysis.queue_sources import (
     CONFLICT_KEY,
     FEED_DOWN_KEY,
+    NOT_WORKED_OUT,
+    _act_choice,
     describe_leg,
     review_items,
     roll_members_by_item,
@@ -697,6 +699,39 @@ class TestTheSizeOfATrim:
         # Under the choice it sizes, and nowhere else (#593).
         assert item.how == ""
         assert self._SIZE.rstrip(".") in item.choices[0].detail
+
+    def test_a_restructure_is_costed_only_on_priced_candidates(self) -> None:
+        """With no candidate priced the choice says so (#662)."""
+        rows = [self._carry(), row(CONVEXITY, False, ADD)]
+
+        priced = _by_key(_q(rows=rows))[CONFLICT_KEY].choices
+        unpriced = _by_key(_q(rows=rows, candidates_priced=False))[
+            CONFLICT_KEY
+        ].choices
+
+        assert "Cannot be costed" not in priced[-3].detail
+        restructure = next(
+            c for c in unpriced if c.label == "Restructure the hedge"
+        )
+        assert restructure.detail.startswith(
+            "Cannot be costed: the candidates are not priced.",
+        )
+
+    def test_a_row_with_no_size_names_what_it_does_not_work_out(self) -> None:
+        """The three readings are named, never "the other readings" (#662)."""
+        act = _act_choice(
+            "Act",
+            "Move it",
+            [row(CONVEXITY, False, ADD)],
+            "Trading cost now: nothing",
+        )
+
+        assert NOT_WORKED_OUT in act.detail
+        assert "other readings" not in act.detail
+        assert NOT_WORKED_OUT == (
+            "This page does not work out its effect on convexity, vega or "
+            "the net loss"
+        )
 
     def test_a_decision_says_what_choosing_nothing_does(self) -> None:
         queue = _q(rows=[self._carry(), row(CONVEXITY, False, ADD)])

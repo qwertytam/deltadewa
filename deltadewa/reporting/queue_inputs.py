@@ -181,6 +181,7 @@ def _inputs(
         roll_records=evaluate_roll_status(portfolio, ips_config),
         roll_targets=_roll_targets(portfolio, ips_config),
         regrouped=_regrouped(state),
+        candidates_priced=portfolio.vol_source is not None,
         triggers=evaluate_hedge_trigger_set(
             portfolio,
             HedgeTriggerThresholds.from_ips(ips_config.triggers),

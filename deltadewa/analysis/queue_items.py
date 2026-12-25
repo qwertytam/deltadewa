@@ -233,6 +233,10 @@ class QueueInputs:
             (#585); ``None`` when the plan could not be built.
         regrouped: The latest day each lot was tagged or untagged, by id
             (#571).
+        candidates_priced: Whether the chain can price a candidate (the
+            book has a volatility source for strikes it does not hold). A
+            restructure is costed on candidates, so with ``False`` its choice
+            says it cannot be (#662).
 
     """
 
@@ -249,6 +253,7 @@ class QueueInputs:
     history_health: HistoryHealth | None = None
     roll_targets: Mapping[str, RollTarget] | None = field(default_factory=dict)
     regrouped: Mapping[str, date] = field(default_factory=dict)
+    candidates_priced: bool = True
 
 
 @dataclass(frozen=True)

@@ -65,6 +65,7 @@ from deltadewa.analysis.realized_carry import (
     hedged_return,
     latest_period,
 )
+from deltadewa.analysis.roll_planner import leg_name
 from deltadewa.analysis.timing_answer import timing_answer
 from deltadewa.analysis.vocabulary import NO_WORD, say
 from deltadewa.formatters.values import (
@@ -200,6 +201,8 @@ class CostSection:
         unpriced_lots: How many held lots nothing prices. While it is not
             zero the dollar figures leave them out, and
             :func:`build_ips_compliance` reads every row as unmeasured.
+        lots: Each priced option lot and its contract count, which a trim of
+            every lot names (#662).
 
     """
 
@@ -212,6 +215,7 @@ class CostSection:
     earned_pct_of_notional: float
     long_theta_annual: float
     short_theta_annual: float
+    lots: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -807,6 +811,7 @@ def build_program_report(  # pylint: disable=too-many-arguments
         book_notional=book_notional,
         budget_annual_pct=ips_config.budget.annual_carry_pct,
         unpriced_lots=len(portfolio.unpriced_legs),
+        lots=option_lots(portfolio),
     )
     protection = build_protection_section(crash_result)
     vega = build_vega_section(
@@ -950,6 +955,7 @@ def build_cost_section(
     book_notional: float,
     budget_annual_pct: float,
     unpriced_lots: int,
+    lots: tuple[tuple[str, int], ...] = (),
 ) -> CostSection:
     """Build the CostSection from carry metrics and notional.
 
@@ -973,6 +979,26 @@ def build_cost_section(
         earned_pct_of_notional=status.earned_pct_of_notional,
         long_theta_annual=carry_metrics.get("long_theta_annual", 0.0),
         short_theta_annual=carry_metrics.get("short_theta_annual", 0.0),
+        lots=lots,
+    )
+
+
+def option_lots(portfolio: OptionPortfolio) -> tuple[tuple[str, int], ...]:
+    """Name each priced option lot and its contract count, long and short.
+
+    What a trim of every option lot reaches (#662), in book order.
+    """
+    return tuple(
+        (
+            leg_name(
+                p.quantity,
+                p.option.option_type,
+                p.option.strike_price,
+                p.option.maturity_date,
+            ),
+            abs(p.quantity),
+        )
+        for p in portfolio.positions
     )
 
 
@@ -1253,6 +1279,7 @@ def build_ips_compliance(
             theta_annual=cost.total_theta_annual,
             book_notional=cost.book_notional,
             budget_annual_pct=cost.budget_annual_pct,
+            lots=cost.lots,
         )
         if cost.within_budget is False
         else None

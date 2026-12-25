@@ -28,6 +28,7 @@ from deltadewa.reporting.program_report import (
     build_cost_section,
     build_protection_section,
     build_vega_section,
+    option_lots,
 )
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ def compliance_sections_at_ips_anchor(
         ),
         budget_annual_pct=ips_config.budget.annual_carry_pct,
         unpriced_lots=len(portfolio.unpriced_legs),
+        lots=option_lots(portfolio),
     )
     protection_section = build_protection_section(crash_result)
     vega_section = build_vega_section(

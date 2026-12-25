@@ -305,4 +305,42 @@ class TestCarryTrim:
         said = trim.sentence()
         assert "$60,000 a year less theta" in said
         assert "at least 38% off every option lot, short ones too" in said
-        assert "convexity, vega and the net loss is not worked out" in said
+        assert (
+            "This page does not work out its effect on convexity, vega or "
+            "the net loss." in said
+        )
+
+    def test_the_sentence_names_each_lot_and_what_comes_off_it(self) -> None:
+        """Act says which lots and how many contracts, not "every lot"."""
+        trim = carry_trim(
+            theta_annual=-160_000.0,
+            book_notional=10_000_000.0,
+            budget_annual_pct=1.0,
+            lots=(
+                ("long put 4,000 1 Jan 2030", 100),
+                ("short put 3,000 1 Jan 2030", 10),
+            ),
+        )
+
+        assert trim is not None
+        said = trim.sentence()
+        # 38% of 100 is 38; 38% of 10 is 3.8, which rounds up to 4.
+        assert (
+            "That is 38 of 100 contracts in the long put 4,000 1 Jan 2030, "
+            "4 of 10 contracts in the short put 3,000 1 Jan 2030." in said
+        )
+
+    def test_a_long_list_of_lots_says_how_many_more(self) -> None:
+        lots = tuple((f"long put {n}", 10) for n in range(6))
+        trim = carry_trim(
+            theta_annual=-160_000.0,
+            book_notional=10_000_000.0,
+            budget_annual_pct=1.0,
+            lots=lots,
+        )
+
+        assert trim is not None
+        said = trim.sentence()
+        assert "long put 3" in said
+        assert "long put 4" not in said
+        assert "2 other lots" in said

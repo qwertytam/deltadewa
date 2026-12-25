@@ -788,17 +788,39 @@ def _needs_decision(
     )
 
 
+#: What Act says of its effect on every reading it has no figure for (#662):
+#: it names the three, never "the other readings".
+NOT_WORKED_OUT: Final = (
+    "This page does not work out its effect on convexity, vega or the net loss"
+)
+
 #: What a decision item says happens when nothing is chosen.
 NOTHING_CHOSEN: Final = (
     "If you choose nothing, the book does not change, and this stays under "
     f"{say(Level.DO)} with its week count growing."
 )
 
-_RESTRUCTURE: Final = Choice(
-    "Restructure the hedge",
-    "Not costed here; the Ladder composer prices a structure against the "
-    "same bands. Record it in the review as Act.",
-)
+_RESTRUCTURE_LABEL: Final = "Restructure the hedge"
+
+
+def _restructure_choice(*, candidates_priced: bool) -> Choice:
+    """Return the choice to change the structure, and whether it can be costed.
+
+    The Ladder composer prices a structure against the same bands, on
+    candidates the chain supplies. With none priced, the choice says it
+    cannot be costed (#662) rather than point at a tool that has no figure.
+    """
+    if not candidates_priced:
+        return Choice(
+            _RESTRUCTURE_LABEL,
+            "Cannot be costed: the candidates are not priced. Record it in "
+            "the review as Act.",
+        )
+    return Choice(
+        _RESTRUCTURE_LABEL,
+        "Not costed here; the Ladder composer prices a structure against the "
+        "same bands. Record it in the review as Act.",
+    )
 
 
 def _act_cost(
@@ -835,12 +857,12 @@ def _act_choice(
     if short:
         parts.append(ROLL_PLAN_NOTE)
     if not remedies:
-        parts.append("What it does to the other readings is not worked out")
+        parts.append(NOT_WORKED_OUT)
     elif short:
         # A row's remedy speaks for its own trade, not for a roll.
         parts.append(
-            "What a roll for convexity does to the other readings is not "
-            "worked out",
+            "This page does not work out what a roll for convexity does to "
+            "the other readings",
         )
     return Choice(label, _sentences(parts))
 
@@ -956,6 +978,7 @@ def _conflict_item(
     stale: bool,
     standings: Mapping[str, BreachStanding],
     beside: Sequence[str],
+    candidates_priced: bool = True,
 ) -> ActionItem:
     """Return the one decision-needed item for rows pulling opposite ways.
 
@@ -1001,7 +1024,7 @@ def _conflict_item(
                 rows,
                 _act_cost(None, None),
             ),
-            _RESTRUCTURE,
+            _restructure_choice(candidates_priced=candidates_priced),
             _amend_choice(rows),
             _accept_choice(),
         ),
@@ -1209,6 +1232,7 @@ def combine_verdict(
     stale: bool = False,
     standings: Mapping[str, BreachStanding] | None = None,
     next_roll: NextRoll | None = None,
+    candidates_priced: bool = True,
 ) -> tuple[ActionItem, ...]:
     """Read every compliance row and the market verdict as one answer (B2).
 
@@ -1245,6 +1269,8 @@ def combine_verdict(
         stale: Whether the prices are past the feed limit.
         standings: Each breached row's place on the ladder, by metric.
         next_roll: The roll "at the next roll" means, so an act text names it.
+        candidates_priced: Whether the chain prices a candidate, so a
+            restructure can be costed (#662).
 
     Returns:
         The items, in no particular order.
@@ -1290,6 +1316,7 @@ def combine_verdict(
                 stale=stale,
                 standings=standings,
                 beside=beside,
+                candidates_priced=candidates_priced,
             ),
         )
     elif directions:
