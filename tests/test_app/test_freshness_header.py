@@ -91,7 +91,7 @@ class TestAHealthyProgramIsQuiet:
         ]
         assert lines[0][1] == "Prices from the 16 Nov 2026 close."
         assert "does not update them" in lines[1][1]
-        assert lines[2][1].startswith("Market readings as of ")
+        assert lines[2][1].startswith("Market readings from the ")
 
     def test_the_market_stamp_says_origin_and_age_not_a_quality_word(
         self,
@@ -194,7 +194,7 @@ class TestWhatMustNotHide:
 
         classes = [cls for cls, _ in lines]
         assert "chrome-notice chrome-notice--market" in classes
-        assert not any("Market readings as of" in text for _, text in lines)
+        assert not any("Market readings from the" in text for _, text in lines)
         assert classes[0] == "chrome-stamp"  # no feed banner
 
     def test_a_due_dividend_is_said(self) -> None:
@@ -283,3 +283,12 @@ class TestTheLimitIsOnThePage:
         assert said.count("The policy allows 3 sessions.") == 1
         assert "Prices count as old" not in said
         assert said.count("restart the app") == 1
+
+
+def test_a_reading_is_stamped_by_the_close_it_is_never_a_midnight() -> None:
+    """#669: no reader meets "00:00" beside a price's "close"."""
+    lines = _lines(_chrome(_ledger(_HEALTHY)))
+
+    stamp = lines[2][1]
+    assert "close" in stamp
+    assert "00:00" not in stamp
