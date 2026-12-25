@@ -462,6 +462,7 @@ def build_realized_carry_section(
             changes_after_mark=(
                 build_book_change_log(history, limit=0).since_last_mark or 0
             ),
+            history=history,
         ),
         inception_return=(
             hedged_return(
@@ -1846,6 +1847,7 @@ def _measured_rows(
             [p for p in (inception, section.latest) if p is not None],
             limit_sessions=section.feed_down_after_sessions,
         ),
+        *lines.rolls,
         *_repricing_notes(lines),
         *_inside_notes(lines),
         *_break_notes(inception),

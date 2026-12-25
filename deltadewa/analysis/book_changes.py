@@ -30,6 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.formatters.values import (
     format_count,
     format_money,
@@ -236,4 +237,96 @@ def build_book_change_log(
         ),
         last_mark_date=last_mark.mark_date if last_mark is not None else None,
         history_start=history.history_start,
+    )
+
+
+@dataclass(frozen=True)
+class RollTotal:
+    """What one roll's linked fills came to, in cash (#668).
+
+    Attributes:
+        roll_id: The id its close and open share.
+        when: The latest trade date among its fills.
+        recorded_at: When the last of them was entered.
+        paid: Cash paid for what the roll bought, before fees.
+        received: Cash received for what it sold, before fees.
+        fees: The fees on every fill.
+        net: Cash into the account, ``+`` brought in and ``-`` a cost, or
+            ``None`` when a price or a fee was not captured: unknown is
+            never zero.
+        since_last_mark: Recorded after the latest weekly mark, so the
+            realized cost does not hold it yet.
+
+    """
+
+    roll_id: str
+    when: date
+    recorded_at: datetime
+    paid: float
+    received: float
+    fees: float
+    net: float | None
+    since_last_mark: bool
+
+
+def roll_totals(history: PositionHistory) -> tuple[RollTotal, ...]:
+    """Return each roll's cash total, newest first.
+
+    A roll is two or more fills that share a ``roll_id``. Only the fills in
+    force count, so a corrected fill is counted once, as corrected.
+    """
+    last_mark = history.marks[-1] if history.marks else None
+    groups: dict[str, list[Fill]] = {}
+    for fill in history.fills:
+        if fill.roll_id is not None:
+            groups.setdefault(fill.roll_id, []).append(fill)
+    totals: list[RollTotal] = []
+    for roll_id, fills in groups.items():
+        measured = all(
+            f.price_per_share is not None and f.fees is not None for f in fills
+        )
+        trades = [
+            -f.quantity * f.price_per_share * f.terms.contract_size
+            for f in fills
+            if f.price_per_share is not None
+        ]
+        recorded_at = max(f.recorded_at for f in fills)
+        totals.append(
+            RollTotal(
+                roll_id=roll_id,
+                when=max(f.trade_date for f in fills),
+                recorded_at=recorded_at,
+                paid=-sum(t for t in trades if t < 0),
+                received=sum(t for t in trades if t > 0),
+                fees=sum(f.fees for f in fills if f.fees is not None),
+                net=(
+                    sum(f.cash_flow() or 0.0 for f in fills)
+                    if measured
+                    else None
+                ),
+                since_last_mark=(
+                    last_mark is not None and recorded_at > last_mark.marked_at
+                ),
+            ),
+        )
+    return tuple(sorted(totals, key=lambda t: t.recorded_at, reverse=True))
+
+
+def describe_roll(total: RollTotal) -> str:
+    """Say what a roll came to, and whether it is a cost, in one sentence."""
+    if total.net is None:
+        return sentence(
+            "history.roll_unmeasured",
+            context=Context.DETAIL,
+            date=total.when,
+        )
+    key = "history.roll_cost" if total.net <= 0 else "history.roll_credit"
+    return sentence(
+        key,
+        context=Context.DETAIL,
+        date=total.when,
+        net=abs(total.net),
+        paid=total.paid,
+        received=total.received,
+        fees=total.fees,
     )

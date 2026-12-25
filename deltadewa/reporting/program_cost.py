@@ -13,9 +13,10 @@ unpriced *now* does not unmeasure it. A lot a *mark* could not price does.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.book_changes import describe_roll, roll_totals
 from deltadewa.analysis.carry import carry_phrase
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.realized_carry import BreakKind, CostStatus
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
         RealizedCarry,
         Repricing,
     )
+    from deltadewa.portfolio.history import PositionHistory
 
 __all__ = [
     "BUDGET_PERIOD_DAYS",
@@ -105,6 +107,7 @@ class CostLines:
     measured: bool
     inside: str | None = None
     ages: tuple[str, ...] = ()
+    rolls: tuple[str, ...] = ()
 
     @property
     def detail(self) -> tuple[str, ...]:
@@ -115,7 +118,7 @@ class CostLines:
             else ()
         )
         gauge = (self.budget,) if self.budget else ()
-        return (*gauge, *self.ages, *listed)
+        return (*gauge, *self.ages, *self.rolls, *listed)
 
 
 def repricing_lead(count: int) -> str:
@@ -354,6 +357,31 @@ def _budget_sentence(
 def cost_lines(
     cost: ProgramCost,
     *,
+    budget_pct: float | None,
+    limit_sessions: int | None,
+    changes_after_mark: int,
+    history: PositionHistory | None = None,
+) -> CostLines:
+    """Word the cost since inception, and the rolls it does not hold yet.
+
+    A roll recorded after the span's last mark is not in the figure. Its cash
+    is totalled and said beside it, by the one function that totals a roll
+    (:func:`~deltadewa.analysis.book_changes.roll_totals`), when *history*
+    is given (#668).
+    """
+    lines = _cost_lines(cost, budget_pct, limit_sessions, changes_after_mark)
+    if history is None:
+        return lines
+    rolls = tuple(
+        describe_roll(total)
+        for total in roll_totals(history)
+        if total.since_last_mark
+    )
+    return replace(lines, rolls=rolls)
+
+
+def _cost_lines(
+    cost: ProgramCost,
     budget_pct: float | None,
     limit_sessions: int | None,
     changes_after_mark: int,

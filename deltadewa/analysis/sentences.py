@@ -348,6 +348,35 @@ def verdict_position(entry: Sentence) -> int | None:
 
 #: Every registered sentence, by key. A PR that writes a sentence adds it.
 _REGISTERED: Final[tuple[Sentence, ...]] = (
+    Sentence(
+        "history.roll_cost",
+        "The roll on {date} cost {net} net (paid {paid}, received "
+        "{received}, fees {fees}).",
+        {
+            "date": DATE,
+            "net": MONEY,
+            "paid": MONEY,
+            "received": MONEY,
+            "fees": MONEY,
+        },
+    ),
+    Sentence(
+        "history.roll_credit",
+        "The roll on {date} brought in {net} net (paid {paid}, received "
+        "{received}, fees {fees}).",
+        {
+            "date": DATE,
+            "net": MONEY,
+            "paid": MONEY,
+            "received": MONEY,
+            "fees": MONEY,
+        },
+    ),
+    Sentence(
+        "history.roll_unmeasured",
+        "The roll on {date} has no total: a price or a fee was not captured.",
+        {"date": DATE},
+    ),
     Sentence("queue.by", "By {date}.", {"date": DATE}),
     Sentence("queue.decide_now", "Decide now."),
     Sentence(
