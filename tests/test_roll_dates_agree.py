@@ -194,7 +194,7 @@ def test_a_hold_only_book_names_one_forecast_date_everywhere(
     assert record.forecast_by == found.by
     assert record.window_opens is None
     row_text = " ".join(_texts(_roll_plan_row(record)))
-    assert f"Forecast: roll by {format_date(found.by)}." in row_text
+    assert f"Forecast: by {format_date(found.by)}." in row_text
 
     outcome = queue_block.build_queue(app, ips)
     assert isinstance(outcome, ActionQueue)
