@@ -41,7 +41,6 @@ def _make_record(
             grade=ConvexityGrade.WITHIN,
         ),
         verdict=verdict,
-        estimated_roll_up_cost=None,
         time_trigger=TriggerReason(time_verdict, reason="time reason"),
         convexity_trigger=TriggerReason(
             convexity_verdict,

@@ -35,6 +35,7 @@ from deltadewa.ips_config import (
 from deltadewa.portfolio.core import OptionPortfolio
 from deltadewa.portfolio.position import OptionPosition
 from deltadewa.portfolio.vol_quote import ChainGapError, VolQuote
+from deltadewa.reporting.weekly_report import _worst_roll_record
 from deltadewa.valuation import OptionValuation
 from tests.book_helpers import FlatVolPortfolio
 from tests.clock_helpers import days_from_today
@@ -357,7 +358,6 @@ class TestEvaluateRollStatus:
         records = evaluate_roll_status(portfolio, ips, current_spot=100.0)
 
         assert records[0].verdict == RollVerdict.HOLD
-        assert records[0].estimated_roll_up_cost is None
         assert records[0].time_trigger.verdict == RollVerdict.HOLD
         assert records[0].convexity_trigger.verdict == RollVerdict.HOLD
         assert records[0].rally_trigger.verdict == RollVerdict.HOLD
@@ -375,15 +375,16 @@ class TestEvaluateRollStatus:
         records = evaluate_roll_status(portfolio, ips, current_spot=100.0)
 
         assert records[0].verdict == RollVerdict.ROLL
-        assert records[0].estimated_roll_up_cost is not None
 
     def test_a_strike_the_chain_cannot_price_leaves_the_cost_unmeasured(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """No stand-in: both roll builders carry the reason, not a figure."""
-        # The status table re-strikes at the held expiry; the plan moves this
-        # time roll out, and says why neither has a figure.
+        """No stand-in: the plan carries the reason, not a figure.
+
+        The status table has no roll cost of its own (12r.1): the plan's
+        target line is the one cost, and it says why it has no figure.
+        """
         self._patch_convexity(monkeypatch, 20.0)
         position = _make_position(days_to_maturity=10, entry_spot=100.0)
         portfolio = self._portfolio_with(position)
@@ -405,8 +406,6 @@ class TestEvaluateRollStatus:
 
         reason = "the chain has no usable quotes at the new strike"
         assert record.verdict == RollVerdict.ROLL
-        assert record.estimated_roll_up_cost is None
-        assert record.roll_cost_gap == reason
         assert planned.roll_up_cost is None
         assert planned.time_target is not None
         assert planned.time_target.net_cost is None
@@ -458,6 +457,10 @@ class TestEvaluateRollStatus:
 
         assert records[0].verdict == RollVerdict.HOLD
         assert records[0].convexity_trigger.verdict == RollVerdict.ROLL
+        # The snapshot's worst roll verdict reads the same record (#634).
+        worst = _worst_roll_record(records)
+        assert worst is not None
+        assert worst.verdict == RollVerdict.HOLD
 
     def test_convexity_above_max_alone_does_not_grade_the_leg(
         self,
@@ -488,7 +491,6 @@ class TestEvaluateRollStatus:
 
         assert records[0].moneyness.entry_otm_pct is None
         assert records[0].verdict == RollVerdict.HOLD
-        assert records[0].estimated_roll_up_cost is None
 
 
 def _expiring_position(
@@ -683,7 +685,6 @@ class TestExpiredLegVerdict:
 
         record = evaluate_roll_status(portfolio, ips, current_spot=100.0)[0]
 
-        assert record.estimated_roll_up_cost is None
         for trigger in (
             record.time_trigger,
             record.convexity_trigger,
