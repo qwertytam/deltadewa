@@ -1574,9 +1574,30 @@ def _budget_text(cost: CostSection) -> str:
 _REALIZED_VS_THETA_NOTE: Final = (
     "Realized carry is measured from recorded fills and marks; theta "
     "carry is a forward model estimate of the current book. They answer "
-    "different questions and will not agree. A positive realized carry is "
-    "a cost; a negative one means the hedge paid."
+    "different questions and will not agree."
 )
+_REALIZED_SIGN_NOTE: Final = (
+    "A positive realized carry is a cost; a negative one means the hedge paid."
+)
+
+
+def _realized_vs_theta_note(latest: RealizedCarry | None) -> str:
+    """Say how realized carry and theta carry relate, for this period.
+
+    Over a period whose two marks were priced on one close with nothing
+    traded, only time moved, so the two figures are the same quantity said
+    two ways and should agree (#672). The note says so, not "will not agree".
+    """
+    if latest is None or latest.shared_close is None:
+        return f"{_REALIZED_VS_THETA_NOTE} {_REALIZED_SIGN_NOTE}"
+    return (
+        "Realized carry is measured from recorded fills and marks; theta "
+        "carry is a forward model estimate of the current book. They "
+        f"should agree for {format_date(latest.start)} to "
+        f"{format_date(latest.end)}: both marks are priced on the "
+        f"{format_date(latest.shared_close)} close and nothing was traded, "
+        f"so only time moved. {_REALIZED_SIGN_NOTE}"
+    )
 
 
 def _figure_cell(figure: str, annualised: str | None) -> str:
@@ -1817,7 +1838,7 @@ def _measured_rows(
         ),
     ]
     notes = [
-        _REALIZED_VS_THETA_NOTE,
+        _realized_vs_theta_note(section.latest or inception),
         *([lines.budget] if lines.budget else []),
         *_basis_notes(section),
         # The ends of every period shown, the latest one's start included.
