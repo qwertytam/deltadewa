@@ -1819,7 +1819,8 @@ def trigger_items(
             how=(
                 "If you rebalance, bring the hedge back inside its band; "
                 "the Hedge triggers panel shows the reading and its "
-                "threshold. This can wait."
+                "threshold. The outer line is not a policy limit, so this "
+                "can wait."
             ),
             source=ItemSource.TRIGGER,
             where=Where.HEDGE_TRIGGERS,

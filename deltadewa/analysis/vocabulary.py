@@ -309,7 +309,8 @@ VOCABULARY: Final[dict[type[StrEnum], dict[StrEnum, Word]]] = {
         TriggerStatus.ACTION: Word(
             "past its outer line",
             None,
-            "past the further of the trigger's two lines",
+            "past the further of the trigger's two lines: worth reviewing a "
+            "rebalance; not a policy limit",
         ),
         TriggerStatus.UNAVAILABLE: Word(
             NOT_MEASURED,

@@ -332,7 +332,8 @@ class TestEachSource:
 
         assert item.level is Level.LOOK
         assert item.how.startswith("If you rebalance, ")
-        assert item.how.endswith("This can wait.")
+        assert item.how.endswith("so this can wait.")
+        assert "not a policy limit" in item.how
 
     def test_theta_expiry_and_rally_are_never_queued(self) -> None:
         """They repeat carry and roll, which the queue already says."""
