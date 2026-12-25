@@ -349,6 +349,11 @@ def verdict_position(entry: Sentence) -> int | None:
 _REGISTERED: Final[tuple[Sentence, ...]] = (
     Sentence("queue.by", "By {date}.", {"date": DATE}),
     Sentence("queue.decide_now", "Decide now."),
+    Sentence(
+        "queue.decide_now_act_by",
+        "Decide now; act by {date}.",
+        {"date": DATE},
+    ),
     Sentence("queue.do_now", "Do now."),
     Sentence(
         "queue.first_digest_day",

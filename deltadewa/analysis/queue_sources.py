@@ -537,24 +537,55 @@ def _how(
     decision: DecisionResult | None,
     plan: MonetizationPlan | None,
     next_roll: NextRoll | None = None,
+    *,
+    chosen: bool = False,
 ) -> str:
-    """Return how to act on a direction, the market verdict supplying it."""
+    """Return how to act on a direction, the market verdict supplying it.
+
+    Under a choice (*chosen*, the Act text) it is what Act does. On the
+    item itself it is conditional, so a line beside "Do now." never reads as
+    an order to trade now when the act waits for a roll or for cheaper
+    protection (#677).
+    """
     verdict = None if decision is None else decision.verdict
+    roll = next_roll_words(next_roll)
     if direction is HedgeDirection.REDUCE:
         if verdict is DecisionVerdict.MONETIZE:
             return _monetize_how(plan)
-        return (
-            f"Trim at the next roll{next_roll_words(next_roll)} rather than "
-            "sell now."
-        )
+        if chosen:
+            return f"Trim at the next roll{roll} rather than sell now."
+        return f"If you trim, do it at the next roll{roll}, not now."
     if verdict is DecisionVerdict.AVOID:
-        return "Wait for cheaper protection, then add."
+        if chosen:
+            return "Wait for cheaper protection, then add."
+        return "If you wait for cheaper protection, add the hedge then."
     if verdict is DecisionVerdict.BUY:
         return "Add to the hedge now: protection is not expensive."
-    return (
-        f"Add to the hedge at the next roll{next_roll_words(next_roll)}, or "
-        "sooner."
-    )
+    if chosen:
+        return f"Add to the hedge at the next roll{roll}, or sooner."
+    return f"If you add, do it at the next roll{roll}, or sooner."
+
+
+def _act_by(
+    direction: HedgeDirection,
+    decision: DecisionResult | None,
+    next_roll: NextRoll | None,
+) -> date | None:
+    """Return the day an Act is due: the next roll's, when Act waits for it.
+
+    The one date the headline's countdown reads (:func:`find_next_roll`), so
+    a decision is due now and its action by this day, never two dates for
+    one thing (#677). Taking gains, waiting for cheaper protection and
+    adding now are not timed by a roll, so they have none.
+    """
+    verdict = None if decision is None else decision.verdict
+    if direction is HedgeDirection.REDUCE:
+        timed = verdict is not DecisionVerdict.MONETIZE
+    else:
+        timed = verdict not in {DecisionVerdict.AVOID, DecisionVerdict.BUY}
+    if not timed or next_roll is None or next_roll.due_now:
+        return None
+    return next_roll.by
 
 
 def _sized(act: str, rows: Sequence[IpsComplianceRow]) -> str:
@@ -867,7 +898,7 @@ def _group_item(  # pylint: disable=too-many-arguments  # one keyword each, all 
         if direction is HedgeDirection.ADD
         else f"Reduce the hedge: it {phrase}"
     )
-    act = _how(direction, decision, plan, next_roll)
+    act = _how(direction, decision, plan, next_roll, chosen=True)
     return ActionItem(
         key=(
             keys[0]
@@ -889,7 +920,12 @@ def _group_item(  # pylint: disable=too-many-arguments  # one keyword each, all 
         weeks=None if longest is None else longest.weeks,
         unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
         start=(RunStart.COUNTED if longest is None else longest.start),
-        how="" if needed else _sized(act, rows),
+        how=(
+            ""
+            if needed
+            else _sized(_how(direction, decision, plan, next_roll), rows)
+        ),
+        act_by=_act_by(direction, decision, next_roll) if needed else None,
         source=ItemSource.BREACH,
         where=Where.REVIEW if needed else Where.COMPLIANCE,
         stale=stale,

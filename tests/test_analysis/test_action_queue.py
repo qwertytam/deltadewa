@@ -709,8 +709,8 @@ class TestTheSizeOfATrim:
         item = _by_key(_q(rows=[row(CARRY, False, REDUCE)]))[breach_key(CARRY)]
 
         assert item.how == (
-            "Trim at the next roll (no roll is scheduled yet) rather than "
-            "sell now."
+            "If you trim, do it at the next roll (no roll is scheduled yet), "
+            "not now."
         )
 
 
@@ -744,7 +744,7 @@ class TestTheNextRoll:
 
         how = _by_key(queue)[breach_key(CONVEXITY)].how
         assert describe_leg(record.position) in how
-        assert how.startswith("Add to the hedge at the next roll (")
+        assert how.startswith("If you add, do it at the next roll (")
 
     def test_no_roll_says_none_is_scheduled(self) -> None:
         queue = _q(rows=[row(CONVEXITY, False, ADD)])
@@ -1189,6 +1189,19 @@ class TestEveryDoThisItemSaysWhen:
         item = replace(_item("decision", Level.DO), needs_decision=True)
 
         assert item_facts(item, None)[0] == "Decide now."
+
+    def test_a_decision_whose_act_waits_says_when_the_act_is_due(self) -> None:
+        """#677: the decision is due now and the action by the roll's date."""
+        by = AS_OF + timedelta(days=9)
+        item = replace(
+            _item("decision", Level.DO),
+            needs_decision=True,
+            act_by=by,
+        )
+
+        assert item_facts(item, None)[0] == (
+            f"Decide now; act by {format_date(by)}."
+        )
 
     def test_an_undated_task_says_do_now(self) -> None:
         facts = item_facts(_item("task", Level.DO), None)

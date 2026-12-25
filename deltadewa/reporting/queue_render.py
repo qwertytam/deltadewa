@@ -158,8 +158,17 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     elif item.level is Level.DO:
         # "Due now" also named a roll at ROLL NOW and a review never held;
         # an undated item owes its decision, or its task, now (#658).
-        key = "queue.decide_now" if item.needs_decision else "queue.do_now"
-        facts.append(sentence(key, context=Context.CARD))
+        if item.needs_decision and item.act_by is not None:
+            facts.append(
+                sentence(
+                    "queue.decide_now_act_by",
+                    context=Context.CARD,
+                    date=item.act_by,
+                ),
+            )
+        else:
+            key = "queue.decide_now" if item.needs_decision else "queue.do_now"
+            facts.append(sentence(key, context=Context.CARD))
     run = _run_fact(item)
     if run is not None:
         facts.append(run)

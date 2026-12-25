@@ -164,6 +164,8 @@ class ActionItem:
             (9d.3, #548). Said beside the count; ``0`` when none were.
         start: Where the run's first week sits against the weekly digests
             (#646, #678): after the latest, before any, or at the first.
+        act_by: For a decision, the day its action is due (the next roll's);
+            the decision itself is due now (#677).
         how: What doing it looks like, one sentence; empty when the item
             offers :attr:`choices` instead.
         source: Where it comes from.
@@ -196,6 +198,7 @@ class ActionItem:
     deferred: bool = False
     unrecorded_weeks: int = 0
     start: RunStart = RunStart.COUNTED
+    act_by: date | None = None
     readings: tuple[BreachReading, ...] = ()
     choices: tuple[Choice, ...] = ()
     default: str = ""
