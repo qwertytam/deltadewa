@@ -629,6 +629,33 @@ def _breach_why(
     return _sentences(notes)
 
 
+def stood_day(since: date, start: RunStart) -> str:
+    """Say the day a run began: the date, or the first digest on record.
+
+    A run counts weekly digests, so a start that is only the oldest digest
+    says so (#678): it may have begun earlier.
+    """
+    if start is RunStart.FIRST_DIGEST:
+        return sentence(
+            "queue.first_digest_day",
+            context=Context.DETAIL,
+            date=since,
+        )
+    return format_date(since)
+
+
+def _row_run(run: Run) -> str:
+    """Say one row's run: its start and week, or "new" where it only began.
+
+    A run in its first week began this week, and says how it is new; every
+    longer one says the day it began (#666).
+    """
+    weeks = describe_weeks(run.weeks, run.unrecorded_weeks, start=run.start)
+    if run.weeks == 1:
+        return weeks
+    return f"since {stood_day(run.since, run.start)}, {weeks}"
+
+
 def _item_readings(
     rows: Sequence[IpsComplianceRow],
     runs: Mapping[str, Run],
@@ -642,15 +669,7 @@ def _item_readings(
     return tuple(
         breach_reading(
             row,
-            run=(
-                describe_weeks(
-                    run.weeks,
-                    run.unrecorded_weeks,
-                    start=run.start,
-                )
-                if differ and run is not None
-                else ""
-            ),
+            run=(_row_run(run) if differ and run is not None else ""),
         )
         for row, run in zip(rows, found, strict=True)
     )

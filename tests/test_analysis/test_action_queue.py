@@ -1064,10 +1064,14 @@ class TestTheHeadline:
 
         (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
         assert item.weeks == 10
-        assert "10th week" in " ".join(item_facts(item, None))
-        # Each row says its own run where they differ, oldest first.
+        # Each row says its own start and run where they differ, and the
+        # item says nothing of its own (#666).
+        assert not any("week" in f for f in item_facts(item, None))
         assert [r.run for r in item.readings] == [
-            "10th week",
+            (
+                f"since {format_date(_weeks_ago(9))}, "
+                "the first weekly digest on record, 10th week"
+            ),
             "new since the last weekly digest",
         ]
 
@@ -1088,10 +1092,10 @@ class TestTheHeadline:
         facts = item_facts(item, None)
         since = format_date(_weeks_ago(3))
         assert (
-            f"The oldest, {CONVEXITY}, has stood since {since}, "
-            "the first weekly digest on record (4th week)." in facts
+            f"since {since}, the first weekly digest on record, 4th week"
+            in [r.run for r in item.readings]
         )
-        assert not any(f.startswith("Standing since") for f in facts)
+        assert not any("since" in f.lower() for f in facts)
 
     def test_rows_that_agree_say_so_for_all_of_them(self) -> None:
         rows = [row(CONVEXITY, False, REDUCE), row(CARRY, False, REDUCE)]
@@ -1153,7 +1157,10 @@ class TestTheHeadline:
 
         (item,) = [i for i in queue.items if i.source is ItemSource.BREACH]
         assert (item.weeks, item.unrecorded_weeks) == (5, 1)
-        assert "5th week, 1 not recorded" in [r.run for r in item.readings]
+        assert (
+            "the first weekly digest on record, 5th week, 1 not recorded"
+            in item.readings[0].run
+        )
 
     def test_two_expiries_at_one_strike_keep_separate_runs(self) -> None:
         """The 9c.1 reduction: a label (type, strike) named both lots."""

@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_line, needs_word
 from deltadewa.analysis.queue_items import ActionQueue, Level, Where
+from deltadewa.analysis.queue_sources import stood_day
 from deltadewa.analysis.roll_planner import RollAction
-from deltadewa.analysis.runs import RunStart, describe_weeks
+from deltadewa.analysis.runs import describe_weeks
 from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import say
 from deltadewa.formatters.values import (
@@ -128,15 +129,7 @@ def _run_fact(item: ActionItem) -> str | None:
     """
     if item.weeks is None or item.since is None:
         return None
-    stood = (
-        sentence(
-            "queue.first_digest_day",
-            context=Context.DETAIL,
-            date=item.since,
-        )
-        if item.start is RunStart.FIRST_DIGEST
-        else format_date(item.since)
-    )
+    stood = stood_day(item.since, item.start)
     weeks = describe_weeks(
         item.weeks,
         item.unrecorded_weeks,
@@ -146,9 +139,7 @@ def _run_fact(item: ActionItem) -> str | None:
     if len(rows) < 2:
         return f"Standing since {stood} ({weeks})."
     if any(reading.run for reading in rows):
-        return (
-            f"The oldest, {rows[0].metric}, has stood since {stood} ({weeks})."
-        )
+        return None
     which = "Both" if len(rows) == 2 else f"All {len(rows)}"
     return f"{which} readings have stood since {stood} ({weeks})."
 
@@ -172,7 +163,7 @@ def item_facts(item: ActionItem, stale_mark: str | None) -> list[str]:
     run = _run_fact(item)
     if run is not None:
         facts.append(run)
-    elif item.since is not None:
+    elif item.since is not None and not any(r.run for r in item.readings):
         facts.append(f"Since {format_date(item.since)}.")
     if item.how:
         facts.append(f"How: {item.how}")
