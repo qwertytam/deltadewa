@@ -977,7 +977,24 @@ class ProgramState:  # pylint: disable=too-many-public-methods
         and :attr:`resolution` says why.
         """
         with self._lock:
-            record = self._record
+            self._resolution, self._view = self._price_record(self._record)
+
+    def _price_record(
+        self,
+        record: BookRecord,
+    ) -> tuple[ResolvedInputs, OptionPortfolio | None]:
+        """Price *record* on the feed read at start. Never raises.
+
+        The one route from a record to a priced book: :meth:`_rebuild_view`
+        keeps the result, and :meth:`priced_after_review` shows it to a
+        reader before Confirm without keeping it (#674).
+
+        Returns:
+            What the record resolves to, and the priced book, or ``None``
+            when nothing prices it.
+
+        """
+        with self._lock:
             policy = (
                 self._ips_config.pricing_feed
                 if self._ips_config is not None
@@ -1035,8 +1052,31 @@ class ProgramState:  # pylint: disable=too-many-public-methods
                         resolution,
                         surface_error=surface_error,
                     )
-            self._resolution = resolution
-            self._view = view
+            return resolution, view
+
+    def priced_after_review(
+        self,
+        submission: ReviewSubmission,
+    ) -> OptionPortfolio | None:
+        """Price the book as confirming *submission* would leave it (#674).
+
+        A shadow: the saved record, the priced book and the resolution are
+        untouched, and nothing is journaled. It is the same record
+        :meth:`record_review` would write, priced by the same route.
+
+        Returns:
+            The book Confirm would price, or ``None`` when nothing could
+            price it (the feed cannot supply what the override stood in
+            for).
+
+        """
+        with self._lock:
+            shadow = self._reviewed(
+                self._record,
+                submission,
+                program_now(self._timezone()),
+            )
+            return self._price_record(shadow)[1]
 
     def _candidate_vol_source(
         self,

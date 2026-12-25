@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from deltadewa.analysis.pricing_resolution import OverrideKind
+from deltadewa.app.review_entry import clearing_line
 from deltadewa.clock import program_now
 from deltadewa.history_store import HistoryCorruptError, HistoryStore
 from deltadewa.portfolio.decisions import (
@@ -249,3 +250,67 @@ class TestTheFile:
 
         with pytest.raises(HistoryCorruptError, match="schema"):
             store.load_reviews()
+
+
+class TestThePricingBeforeConfirm:
+    """Confirm shows what clearing an override does; it keeps nothing."""
+
+    def _overridden(self, state: ProgramState) -> ReviewSubmission:
+        state.set_input_override(
+            OverrideKind.SPOT,
+            2500.0,
+            confirm=True,
+            reason="an invented reason",
+        )
+        return _submission(clear_overrides=frozenset({"book.spot"}))
+
+    def test_the_shadow_is_priced_on_the_feed_and_nothing_is_kept(
+        self,
+        state: ProgramState,
+    ) -> None:
+        submission = self._overridden(state)
+        held = state.portfolio
+        spot_with_override = held.spot_price
+
+        shadow = state.priced_after_review(submission)
+
+        assert shadow is not None
+        assert shadow.spot_price != pytest.approx(spot_with_override)
+        assert state.portfolio is held
+        assert state.record.spot_override is not None
+        assert state.history is not None
+        assert not state.history.decisions_path.exists()
+
+    def test_the_line_gives_both_readings_before_confirm(
+        self,
+        state: ProgramState,
+    ) -> None:
+        submission = self._overridden(state)
+        ips = state.ips_config
+        assert ips is not None
+
+        said = clearing_line(
+            state.portfolio,
+            state.priced_after_review(submission),
+            ips,
+        )
+
+        assert said.startswith(
+            "Clearing the override reprices the book: carry "
+        )
+        assert " to " in said
+        assert " Convexity " in said
+
+    def test_with_nothing_to_price_it_the_line_says_unpriced(
+        self,
+        state: ProgramState,
+    ) -> None:
+        ips = state.ips_config
+        assert ips is not None
+
+        said = clearing_line(state.portfolio, None, ips)
+
+        assert said == (
+            "Clearing the override leaves the book unpriced: the feed cannot "
+            "price what it stands in for."
+        )

@@ -42,6 +42,10 @@ from deltadewa.portfolio.decisions import (
     DecisionDraft,
     ReviewSubmission,
 )
+from deltadewa.reporting.compliance_sections import (
+    compliance_sections_at_ips_anchor,
+)
+from deltadewa.reporting.program_report import build_ips_compliance
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -50,7 +54,9 @@ if TYPE_CHECKING:
     from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.analysis.quarterly_review import ReviewStatus
     from deltadewa.analysis.queue_items import QueueOutcome
+    from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.book_record import BookRecord
+    from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.portfolio.decisions import BreachDecision
 
 __all__ = [
@@ -61,6 +67,7 @@ __all__ = [
     "ReviewEntryError",
     "ReviewView",
     "build_review_view",
+    "clearing_line",
     "parse_review",
 ]
 
@@ -395,6 +402,67 @@ def _draft(
         f"{breach.metric}: {verb.lower()} '{say(choice)}'{by}. "
         f"Reason: {reason}. Revisit if: {revisit}."
     )
+
+
+def clearing_line(
+    before: OptionPortfolio,
+    after: OptionPortfolio | None,
+    ips_config: IpsConfig,
+) -> str:
+    """Say what clearing an override does to carry and convexity (#674).
+
+    Both books are graded by the one grader
+    (:func:`~deltadewa.reporting.compliance_sections.
+    compliance_sections_at_ips_anchor`), so the figures are the rows' own
+    ``actual`` words. *after* is the book as Confirm would price it, or
+    ``None`` when nothing prices it: Confirm then leaves the book unpriced.
+
+    Args:
+        before: The priced book the decision is made on.
+        after: The shadow book without the cleared overrides.
+        ips_config: The policy both are graded against.
+
+    Returns:
+        One sentence.
+
+    """
+    if after is None:
+        return sentence("review.clearing_unprices", context=Context.DETAIL)
+    was = _readings(before, ips_config)
+    now = _readings(after, ips_config)
+    return " ".join(
+        [
+            sentence(
+                "review.clearing_reprices_carry",
+                context=Context.DETAIL,
+                was=was[0],
+                now=now[0],
+            ),
+            sentence(
+                "review.clearing_reprices_convexity",
+                context=Context.DETAIL,
+                was=was[1],
+                now=now[1],
+            ),
+        ],
+    )
+
+
+def _readings(book: OptionPortfolio, ips_config: IpsConfig) -> tuple[str, str]:
+    """Read the carry row's and the convexity row's own words for *book*.
+
+    The convexity row's metric carries its shock depth, so it is matched by
+    its leading words.
+    """
+    sections = compliance_sections_at_ips_anchor(book, ips_config)
+    rows = build_ips_compliance(*sections).rows
+    carry = next(r.actual for r in rows if r.metric == _CARRY)
+    convexity = next(r.actual for r in rows if r.metric.startswith(_CONVEXITY))
+    return carry, convexity
+
+
+_CARRY: Final = "Annual carry cost"
+_CONVEXITY: Final = "Crash convexity"
 
 
 def parse_review(

@@ -379,6 +379,21 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
     ),
     Sentence("roll.forecast_by", "Forecast: by {date}.", {"date": DATE}),
     Sentence("queue.by", "By {date}.", {"date": DATE}),
+    Sentence(
+        "review.clearing_reprices_carry",
+        "Clearing the override reprices the book: carry {was} to {now}.",
+        {"was": phrase(10), "now": phrase(10)},
+    ),
+    Sentence(
+        "review.clearing_reprices_convexity",
+        "Convexity {was} to {now}.",
+        {"was": phrase(10), "now": phrase(10)},
+    ),
+    Sentence(
+        "review.clearing_unprices",
+        "Clearing the override leaves the book unpriced: the feed cannot "
+        "price what it stands in for.",
+    ),
     Sentence("queue.decide_now", "Decide now."),
     Sentence(
         "queue.decide_now_act_by",
