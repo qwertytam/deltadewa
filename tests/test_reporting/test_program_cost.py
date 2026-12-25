@@ -503,3 +503,54 @@ class TestTheRepricingCaveat:
         lead = next(d for d in lines.detail if "re-pricing in this span" in d)
         assert "Part of the figure is that, not carry" in lead
         assert "not a break in the reconciliation" in lead
+
+
+class TestARollAfterTheLastMark:
+    """#668: its cash is totalled beside a figure that does not hold it."""
+
+    @staticmethod
+    def _history(*, roll_day: date) -> PositionHistory:
+        return PositionHistory(
+            recorded_fills=(
+                fill(
+                    FillKind.CLOSE,
+                    "a",
+                    -10,
+                    40.0,
+                    day=roll_day,
+                    reason=CloseReason.ROUTINE,
+                    roll_id="r1",
+                ),
+                fill(FillKind.OPEN, "b", 10, 45.0, day=roll_day, roll_id="r1"),
+            ),
+            marks=(
+                mark(D0, (leg("a", 10, 10.0),), is_opening=True),
+                mark(D1, (leg("a", 10, 9.5),)),
+            ),
+        )
+
+    def test_the_roll_is_said_beside_the_figure(self) -> None:
+        history = self._history(roll_day=D2)
+        lines = cost_lines(
+            cost_since_inception(history),
+            budget_pct=1.0,
+            limit_sessions=3,
+            changes_after_mark=2,
+            history=history,
+        )
+
+        (said,) = lines.rolls
+        assert said.startswith(f"The roll on {format_date(D2)} cost ")
+        assert said in lines.detail
+
+    def test_a_roll_the_span_holds_is_not_said_again(self) -> None:
+        history = self._history(roll_day=D1 - timedelta(days=3))
+        lines = cost_lines(
+            cost_since_inception(history),
+            budget_pct=1.0,
+            limit_sessions=3,
+            changes_after_mark=0,
+            history=history,
+        )
+
+        assert lines.rolls == ()

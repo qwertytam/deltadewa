@@ -1,6 +1,7 @@
 """Carry and theta analysis mixin for portfolio analysis."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
@@ -9,7 +10,12 @@ import pandas as pd
 from deltadewa import constants as const
 from deltadewa.analysis.convexity_band import NOT_MEASURED, matching_places
 from deltadewa.analysis.maturity import DEFAULT_MATURITY_BUCKETS
-from deltadewa.formatters.values import PER_YEAR, format_money, format_pct
+from deltadewa.formatters.values import (
+    PER_YEAR,
+    format_count,
+    format_money,
+    format_pct,
+)
 from deltadewa.utils import abs_sum
 
 if TYPE_CHECKING:
@@ -173,6 +179,10 @@ def _side_phrase(theta_annual: float, side: str) -> str:
     return f"{side} legs cost {format_money(-theta_annual, per=PER_YEAR)}"
 
 
+#: How many lots a trim names before it says how many more there are.
+_LOTS_NAMED: Final = 4
+
+
 @dataclass(frozen=True)
 class CarryTrim:
     """How much has to go to bring annual carry back inside budget (#556).
@@ -181,23 +191,48 @@ class CarryTrim:
         over_dollars: Theta a year above the budget, in dollars.
         cut_pct: The share taken off every option lot alike, rounded up,
             that would clear it.
+        lots: Each option lot the trim reaches, as ``(name, contracts)``:
+            every one, long and short, since the same share comes off all of
+            them (#662).
 
     """
 
     over_dollars: float
     cut_pct: int
+    lots: tuple[tuple[str, int], ...] = ()
 
     def sentence(self) -> str:
-        """Say the size of the trim, and what is not worked out."""
-        return (
+        """Say the size of the trim, which lots it reaches, and what is not.
+
+        The lots and their counts come from the same percentage, rounded up
+        to whole contracts, so Act never says "every option lot" and leaves
+        the reader to find them.
+        """
+        head = (
             "To get inside budget takes about "
             f"{format_money(math.ceil(self.over_dollars), per=PER_YEAR)} "
             "less theta: at least "
             f"{format_pct(self.cut_pct, of=None, places=0)} off every option "
-            "lot, short ones too, before rounding to whole contracts. What "
-            "that does to convexity, vega and the net loss is not worked out "
-            "here."
+            "lot, short ones too."
         )
+        return (
+            f"{head}{self._lots_sentence()} This page does not work out its "
+            "effect on convexity, vega or the net loss."
+        )
+
+    def _lots_sentence(self) -> str:
+        """Name the lots and what comes off each, or nothing without lots."""
+        if not self.lots:
+            return ""
+        named = [
+            f"Trim {math.ceil(self.cut_pct / 100.0 * contracts - 1e-9)} of "
+            f"{format_count(contracts, 'contract')}: {name}."
+            for name, contracts in self.lots[:_LOTS_NAMED]
+        ]
+        more = len(self.lots) - _LOTS_NAMED
+        if more > 0:
+            named.append(f"Trim the {format_count(more, 'other lot')} alike.")
+        return " " + " ".join(named)
 
 
 def carry_trim(
@@ -205,6 +240,7 @@ def carry_trim(
     theta_annual: float,
     book_notional: float,
     budget_annual_pct: float,
+    lots: Sequence[tuple[str, int]] = (),
 ) -> CarryTrim | None:
     """Size the trim that would bring carry inside budget.
 
@@ -217,6 +253,7 @@ def carry_trim(
             cost).
         book_notional: Protected book notional in dollars.
         budget_annual_pct: IPS carry budget, in percent of notional.
+        lots: Each option lot as ``(name, contracts)``, said beside the trim.
 
     Returns:
         The trim, or ``None`` when carry is within budget or cannot be
@@ -236,6 +273,7 @@ def carry_trim(
     return CarryTrim(
         over_dollars=over,
         cut_pct=max(math.ceil(share_pct - 1e-9), 1),
+        lots=tuple(lots),
     )
 
 

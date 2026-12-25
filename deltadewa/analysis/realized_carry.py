@@ -178,6 +178,10 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
         repricings: Each lot whose IV source at the end mark differs from
             the last mark up to the start that priced it. Not a break: see
             :class:`Repricing`.
+        shared_close: The close both marks were priced on, when it is one
+            close and nothing was traded between them (#672). Only time
+            moved, so realized carry is the book's time decay and the
+            model's theta carry should match it; otherwise ``None``.
 
     """
 
@@ -203,6 +207,7 @@ class RealizedCarry:  # pylint: disable=too-many-instance-attributes  # the iden
     #: here is over part of the book.
     leaves_out_lots: bool = False
     repricings: tuple[Repricing, ...] = ()
+    shared_close: date | None = None
 
     @property
     def reconcilable(self) -> bool:
@@ -595,6 +600,11 @@ def realized_carry(
         breaks=tuple(breaks),
         leaves_out_lots=bool(unpriced),
         repricings=tuple(repricings),
+        shared_close=(
+            start.priced_session
+            if not fills and start.priced_session == end.priced_session
+            else None
+        ),
     )
 
 
@@ -767,7 +777,14 @@ def _whole_span(
         breaks=breaks,
         leaves_out_lots=bool(first.unpriced_legs or last.unpriced_legs),
         repricings=tuple(r for p in periods for r in p.repricings),
+        shared_close=_one_close(periods),
     )
+
+
+def _one_close(periods: Sequence[RealizedCarry]) -> date | None:
+    """Return the close every period's marks share, or ``None``."""
+    closes = {p.shared_close for p in periods}
+    return closes.pop() if len(closes) == 1 else None
 
 
 def cost_since_inception(history: PositionHistory) -> ProgramCost:

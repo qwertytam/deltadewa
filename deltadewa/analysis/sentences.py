@@ -35,6 +35,7 @@ from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.delta_ratio_text import DELTA_RATIO_TEMPLATE
 from deltadewa.analysis.vocabulary import VOCABULARY, say
 from deltadewa.formatters.values import (
     EDGE_MAX_PLACES,
@@ -347,9 +348,64 @@ def verdict_position(entry: Sentence) -> int | None:
 
 #: Every registered sentence, by key. A PR that writes a sentence adds it.
 _REGISTERED: Final[tuple[Sentence, ...]] = (
+    Sentence(
+        "history.roll_cost",
+        "The roll on {date} cost {net} net (paid {paid}, received "
+        "{received}, fees {fees}).",
+        {
+            "date": DATE,
+            "net": MONEY,
+            "paid": MONEY,
+            "received": MONEY,
+            "fees": MONEY,
+        },
+    ),
+    Sentence(
+        "history.roll_credit",
+        "The roll on {date} brought in {net} net (paid {paid}, received "
+        "{received}, fees {fees}).",
+        {
+            "date": DATE,
+            "net": MONEY,
+            "paid": MONEY,
+            "received": MONEY,
+            "fees": MONEY,
+        },
+    ),
+    Sentence(
+        "history.roll_unmeasured",
+        "The roll on {date} has no total: a price or a fee was not captured.",
+        {"date": DATE},
+    ),
+    Sentence("roll.forecast_by", "Forecast: by {date}.", {"date": DATE}),
     Sentence("queue.by", "By {date}.", {"date": DATE}),
+    Sentence(
+        "review.clearing_reprices_carry",
+        "Clearing the override reprices the book: carry {was} to {now}.",
+        {"was": phrase(10), "now": phrase(10)},
+    ),
+    Sentence(
+        "review.clearing_reprices_convexity",
+        "Convexity {was} to {now}.",
+        {"was": phrase(10), "now": phrase(10)},
+    ),
+    Sentence(
+        "review.clearing_unprices",
+        "Clearing the override leaves the book unpriced: the feed cannot "
+        "price what it stands in for.",
+    ),
     Sentence("queue.decide_now", "Decide now."),
+    Sentence(
+        "queue.decide_now_act_by",
+        "Decide now; act by {date}.",
+        {"date": DATE},
+    ),
     Sentence("queue.do_now", "Do now."),
+    Sentence(
+        "queue.first_digest_day",
+        "{date}, the first weekly digest on record",
+        {"date": DATE},
+    ),
     Sentence(
         "review.accepted_until",
         "Accepted until {date}.",
@@ -361,6 +417,11 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
         {"date": DATE},
     ),
     Sentence("review.none", "Quarterly review (no review recorded yet)"),
+    Sentence(
+        "triggers.delta_ratio",
+        DELTA_RATIO_TEMPLATE,
+        {"net": PCT, "gross": PCT, "target": PCT, "pp": PP},
+    ),
 )
 
 SENTENCES: Final[dict[str, Sentence]] = {s.key: s for s in _REGISTERED}

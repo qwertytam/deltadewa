@@ -22,6 +22,7 @@ from deltadewa.app.review_entry import (
     LATER,
     ReviewEntryError,
     build_review_view,
+    clearing_line,
     parse_review,
 )
 from deltadewa.app.section_nav import SectionSpec
@@ -437,7 +438,17 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
         said: list[str] = []
 
         def _check() -> None:
-            said.extend(_parse(app, ips_config, raw)[1])
+            submission, lines = _parse(app, ips_config, raw)
+            said.extend(lines)
+            if submission.clear_overrides and app.program_state.priced:
+                state = app.program_state
+                said.append(
+                    clearing_line(
+                        state.portfolio,
+                        state.priced_after_review(submission),
+                        ips_config,
+                    ),
+                )
 
         error = _guarded_mutation(_check)
         if error is not None:
@@ -493,6 +504,9 @@ def register(app: ProgramDashApp, *, ips_config: IpsConfig) -> None:
                     *(
                         "Override cleared: the book is priced on the feed "
                         "again."
+                        if state.priced
+                        else "Override cleared: the feed cannot price the "
+                        "book, so it is unpriced."
                         for _ in cleared
                     ),
                 ],

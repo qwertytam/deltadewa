@@ -15,9 +15,11 @@ from deltadewa.analysis.breach_escalation import BreachStanding, BreachState
 from deltadewa.analysis.breach_text import needs_word
 from deltadewa.analysis.compliance import HedgeDirection
 from deltadewa.analysis.decision_matrix import DecisionResult, DecisionVerdict
-from deltadewa.analysis.queue_items import ItemSource, Level
+from deltadewa.analysis.queue_items import ActionItem, ItemSource, Level
 from deltadewa.analysis.queue_sources import CONFLICT_KEY, combine_verdict
+from deltadewa.analysis.roll_planner import NextRoll
 from deltadewa.analysis.runs import BREACH_MAY_BE_LONGER_NOTE, Run, breach_key
+from deltadewa.formatters.values import format_date
 from tests.queue_helpers import CARRY, CONVEXITY, VEGA, row
 
 ADD = HedgeDirection.ADD
@@ -25,6 +27,7 @@ REDUCE = HedgeDirection.REDUCE
 _NO_RUNS: dict[str, Run] = {}
 _SINCE_OLD = date(2026, 5, 27)
 _SINCE_NEW = date(2026, 8, 5)
+_NEXT_ROLL = NextRoll(legs=(), opens=date(2026, 9, 1), by=date(2026, 9, 20))
 
 
 def _decision(verdict: DecisionVerdict) -> DecisionResult:
@@ -139,8 +142,8 @@ class TestTheNamedCases:
         assert {r.metric for r in item.readings} == {CONVEXITY, CARRY}
         assert {needs_word(r) for r in item.readings} == {"less hedge"}
         assert item.how == (
-            "Trim at the next roll (no roll is scheduled yet) rather than "
-            "sell now."
+            "If you trim, do it at the next roll (no roll is scheduled yet), "
+            "not now."
         )
 
     def test_the_market_verdict_supplies_the_how_for_selling(self) -> None:
@@ -182,9 +185,9 @@ class TestTheNamedCases:
     @pytest.mark.parametrize(
         ("verdict", "expected"),
         [
-            (DecisionVerdict.AVOID, "Wait for cheaper protection"),
+            (DecisionVerdict.AVOID, "If you wait for cheaper protection"),
             (DecisionVerdict.BUY, "Add to the hedge now"),
-            (DecisionVerdict.MAINTAIN, "Add to the hedge at the next roll"),
+            (DecisionVerdict.MAINTAIN, "If you add, do it at the next roll"),
         ],
     )
     def test_the_verdict_says_how_to_add(
@@ -328,7 +331,7 @@ class TestWeeks:
             assert item.weeks == 10
             assert item.since == _SINCE_OLD
             assert [r.run for r in item.readings] == [
-                "10th week",
+                f"since {format_date(_SINCE_OLD)}, 10th week",
                 "new this week",
             ]
 
@@ -344,7 +347,9 @@ class TestWeeks:
         )
 
         assert item.weeks == 6
-        assert "6th week" in [r.run for r in item.readings]
+        assert f"since {format_date(_SINCE_OLD)}, 6th week" in [
+            r.run for r in item.readings
+        ]
 
 
 class TestStale:
@@ -438,3 +443,42 @@ class TestTheActChoiceLeadsWithItsCost:
         assert item.choices[0].detail.startswith(
             "Trading cost now: it depends on the band",
         )
+
+
+class TestADecisionsActDate:
+    """#677: a decision is due now; its action has the next roll's date."""
+
+    @staticmethod
+    def _decision(
+        direction: HedgeDirection,
+        verdict: DecisionVerdict,
+    ) -> ActionItem:
+        metric = CARRY if direction is REDUCE else VEGA
+        standing = BreachStanding(metric, BreachState.DECISION_NEEDED)
+        (item,) = _combine(
+            [row(metric, False, direction)],
+            verdict,
+            standings={metric: standing},
+            next_roll=_NEXT_ROLL,
+        )
+        return item
+
+    def test_a_trim_waits_for_the_roll_the_headline_names(self) -> None:
+        item = self._decision(REDUCE, DecisionVerdict.MAINTAIN)
+
+        assert item.act_by == _NEXT_ROLL.by
+
+    @pytest.mark.parametrize(
+        ("direction", "verdict"),
+        [
+            (REDUCE, DecisionVerdict.MONETIZE),
+            (ADD, DecisionVerdict.AVOID),
+            (ADD, DecisionVerdict.BUY),
+        ],
+    )
+    def test_an_act_no_roll_times_has_no_date(
+        self,
+        direction: HedgeDirection,
+        verdict: DecisionVerdict,
+    ) -> None:
+        assert self._decision(direction, verdict).act_by is None

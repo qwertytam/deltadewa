@@ -32,6 +32,7 @@ policy, or grading logic lives here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import time
 from typing import TYPE_CHECKING, Final
 
 from dash import dcc, html
@@ -155,6 +156,19 @@ def newer_close_notice(session: date) -> str:
     )
 
 
+def _observation_day(stamp: datetime, zone: tzinfo) -> date:
+    """Return the day a reading is the close of (#669).
+
+    A series' stamp is its observation day at midnight, in whatever zone the
+    feed wrote it: that midnight names the day, and showing it as "00:00"
+    beside a price's "close" made two readings of one kind. A stamp with a
+    time of day is a real instant, read in the program's zone.
+    """
+    if stamp.tzinfo is None or stamp.time() == time.min:
+        return stamp.date()
+    return stamp.astimezone(zone).date()
+
+
 def _market_stamp(ledger: ProvenanceLedger, zone: tzinfo) -> str | None:
     """Return the market readings' quiet as-of line, while they are current."""
     if ledger.market_readings_note is not None:
@@ -166,8 +180,9 @@ def _market_stamp(ledger: ProvenanceLedger, zone: tzinfo) -> str | None:
     # rather than assumed (#182). The header says where the readings are
     # from and how old, not a grade: the quality word is /health's.
     line = (
-        "Market readings as of "
-        f"{describe_stamp(ledger.market_data_as_of, zone)}"
+        "Market readings from the "
+        f"{format_date(_observation_day(ledger.market_data_as_of, zone))} "
+        "close"
     )
     # #368: as_of is the *oldest* series' observation date. Naming when the
     # pipeline last ran, and which series lags, tells a normal lag apart

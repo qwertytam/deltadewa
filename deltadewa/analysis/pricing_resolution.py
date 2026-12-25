@@ -555,6 +555,8 @@ class FeedAlarm:
         session: The close the prices are from, if any.
         rate_session: The rate's observation date when it, not the close, is
             what is *sessions* old; else ``None``.
+        limit: ``pricing_feed.feed_down_after_sessions``, which the sentence
+            states so a reader knows what "down" is counted against (#663).
 
     """
 
@@ -562,6 +564,7 @@ class FeedAlarm:
     sessions: int | None
     session: date | None
     rate_session: date | None = None
+    limit: int | None = None
 
     @property
     def headline(self) -> str:
@@ -613,7 +616,15 @@ class FeedAlarm:
                 "and quotes are "
                 f"from the {format_date(self.session)} close"
             )
-        return f"{FEED_DOWN_WORD}: {cause}. Verdicts on it say how old it is."
+        allows = (
+            ""
+            if self.limit is None
+            else f" The policy allows {format_count(self.limit, 'session')}."
+        )
+        return (
+            f"{FEED_DOWN_WORD}: {cause}.{allows} Run the refresh and "
+            "restart the app (docs/RUNBOOK.md §9)."
+        )
 
 
 def feed_alarm(
@@ -632,7 +643,12 @@ def feed_alarm(
     if resolution.priced_session is None:
         # Only an override spot prices a book with no chain: no age to
         # grade, and nothing from the feed to be inside the limit.
-        return FeedAlarm(priced=True, sessions=None, session=None)
+        return FeedAlarm(
+            priced=True,
+            sessions=None,
+            session=None,
+            limit=resolution.feed_down_after_sessions,
+        )
     behind = sessions_behind(resolution, now=now)
     limit = resolution.feed_down_after_sessions
     if behind is None or limit is None or behind <= limit:
@@ -642,6 +658,7 @@ def feed_alarm(
         sessions=behind,
         session=resolution.priced_session,
         rate_session=lagging_rate(resolution, now=now),
+        limit=limit,
     )
 
 

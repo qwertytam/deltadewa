@@ -22,6 +22,7 @@ from deltadewa.analysis.convexity_band import (
     matching_places,
 )
 from deltadewa.analysis.crash_repricing import is_expired
+from deltadewa.analysis.delta_ratio_text import delta_ratio_sentence
 from deltadewa.analysis.health import delta_deviation_from_target
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.roll_status import rally_from_entry_pct
@@ -355,7 +356,6 @@ def _delta_reason(
             ),
         )
 
-    target = format_pct(t.target_delta_ratio_pct, of=None, places=None)
     inner = format_pp(
         t.delta_ratio_deviation_warn_pct, signed=False, places=None
     )
@@ -363,9 +363,11 @@ def _delta_reason(
         t.delta_ratio_deviation_action_pct, signed=False, places=None
     )
     reason = (
-        f"{format_pp(delta_ratio_deviation_pct)} from the "
-        f"{target} delta-ratio target; "
-        f"inner line {inner}, outer line {outer}"
+        delta_ratio_sentence(
+            net_pct=t.target_delta_ratio_pct + delta_ratio_deviation_pct,
+            target_pct=t.target_delta_ratio_pct,
+        )
+        + f"; inner line {inner}, outer line {outer}."
     )
     drift = abs(delta_ratio_deviation_pct)
     if drift < t.delta_ratio_deviation_warn_pct:

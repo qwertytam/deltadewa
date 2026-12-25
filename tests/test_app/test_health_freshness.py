@@ -23,6 +23,7 @@ from deltadewa.analysis.pricing_resolution import (
     newer_cached_session,
 )
 from deltadewa.app.factory import create_app
+from deltadewa.app.health_checks import GRADES
 from deltadewa.clock import program_now
 from deltadewa.marketdata import Source, default_cache_dir, write_cache_manifest
 from deltadewa.portfolio.book_record import DividendYield
@@ -327,6 +328,7 @@ class TestFaultsAreNamedNeverA500:
 
         assert payload["pricing"] == {
             "error": "RuntimeError",
+            "grades": GRADES["pricing"],
         }
 
 
@@ -348,3 +350,32 @@ class TestStatusStaysTwoValued:
         assert payload["status"] == "degraded"
         assert payload["freshness_reason"] is None
         assert payload["boot_wiring"]["ips_loaded"]["ok"] is False
+
+
+class TestEachObjectSaysWhatItGrades:
+    """No reader takes /health's "fine" for a verdict on prices (#675)."""
+
+    def test_every_top_level_object_carries_its_one_line(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        payload = _health(_app(tmp_path, make_provider()))
+
+        for name in ("market_data", "pricing", "state", "history"):
+            assert payload[name]["grades"] == GRADES[name]
+        assert payload["boot_wiring_grades"] == GRADES["boot_wiring"]
+        assert "grades" not in payload["boot_wiring"]
+
+    def test_the_table_has_one_line_for_each_and_none_grades_prices(
+        self,
+    ) -> None:
+        assert set(GRADES) == {
+            "market_data",
+            "pricing",
+            "state",
+            "boot_wiring",
+            "history",
+        }
+        assert all("." not in line.rstrip(".") for line in GRADES.values())
+        # The history says it checks records, not the prices a mark used.
+        assert "not the prices a mark was taken on" in GRADES["history"]

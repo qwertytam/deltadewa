@@ -28,6 +28,7 @@ from deltadewa.analysis.roll_planner import (
 )
 from deltadewa.analysis.roll_status import RollVerdict, convexity_unchecked
 from deltadewa.analysis.roll_target import target_detail, target_line
+from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import NO_WORD, PARTLY_UNMEASURED, say
 from deltadewa.app.basis_chip import basis_chip
 from deltadewa.app.panel_guard import safe_render as _safe_render
@@ -160,6 +161,27 @@ def _cost_cell(
     return [cost, *notes]
 
 
+def _forecast(record: RollPlanRecord) -> list[Component]:
+    """Name the date a held leg is forecast to be rolled by (#656).
+
+    The headline's countdown, the queue's "at the next roll" and the digest
+    already date a leg whose action is HOLD at its forecast window. The plan
+    says the same date, labelled as a forecast, so every surface names one.
+    """
+    if record.forecast_by is None:
+        return []
+    return [
+        html.Div(
+            sentence(
+                "roll.forecast_by",
+                context=Context.CARD,
+                date=record.forecast_by,
+            ),
+            className="field-hint",
+        ),
+    ]
+
+
 def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
     """One long put's recommended action, proposal, and reasoning.
 
@@ -213,7 +235,12 @@ def _roll_plan_row(record: RollPlanRecord, *, grouped: bool = False) -> html.Tr:
     )
     return html.Tr(
         [
-            html.Td(html.Span(action_text, className=action_class)),
+            html.Td(
+                [
+                    html.Span(action_text, className=action_class),
+                    *_forecast(record),
+                ],
+            ),
             html.Td(_plan_leg_text(record, show_structure_suffix=not grouped)),
             html.Td(strike_text),
             html.Td(_cost_cell(record, grouped=grouped)),

@@ -12,6 +12,7 @@ and is not on today's chain.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -28,6 +29,7 @@ from deltadewa.clock import program_now, program_trading_date
 from deltadewa.constants import OptionType
 from deltadewa.marketdata import default_cache_dir, write_cache_manifest
 from deltadewa.marketdata.chain_history import HeldContract, append_daily_record
+from deltadewa.marketdata.releases import chain_sessions_behind
 from deltadewa.reporting.program_report import MARKET_TIMING_TITLE
 from deltadewa.reporting.weekly_report import build_and_render
 from tests.clock_helpers import days_from_today
@@ -189,6 +191,69 @@ class TestOneLotOlderThanTheRestIsItsOwnFlag:
 
         assert "past the limit of 3 sessions" in text
         assert "the whole feed is" not in text
+
+
+class TestARowFlagAgreesWithTheCountAtRenderTime:
+    """#657: a lot that crosses the limit after start is flagged and counted.
+
+    The resolver set the flag once, at start. A page that is not restarted
+    counted the lot in the header and ``/health`` and left its row blank.
+    """
+
+    @staticmethod
+    def _fresh_lot_state(
+        tmp_path: Path,
+    ) -> tuple[ProgramState, FedProvider]:
+        """A book whose second lot was quoted two sessions ago: not old yet."""
+        expiry = leg_expiry().date()
+        for back in range(1, 10):
+            day = days_from_today(-back)
+            if chain_sessions_behind(day.date(), now=program_now()) == 2:
+                break
+        append_daily_record(
+            fed_chain(expiry, STRIKES, program_day=day),
+            [HeldContract(expiry, OptionType.PUT, k) for k in STRIKES],
+            tmp_path / "chain-history",
+        )
+        provider = FedProvider(
+            chains={"SPX": fed_chain(expiry, STRIKES[:1])},
+            rates={"DGS1": FRED_PCT},
+        )
+        write_book(tmp_path, book_record(STRIKES))
+        return load_state(tmp_path, feed_ips(tmp_path), provider), provider
+
+    def test_the_row_is_flagged_when_the_count_counts_it(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        state, _ = self._fresh_lot_state(tmp_path)
+        ips = state.ips_config
+        assert ips is not None
+        now = program_now(ips.program.timezone)
+        assert old_quotes(state.resolution, now=now) is None
+        later = now + timedelta(days=14)
+        counted = old_quotes(state.resolution, now=later)
+        assert counted is not None
+
+        ledger = build_provenance_ledger(
+            assess_market_environment(make_provider(), ips.market_environment),
+            state.record,
+            ips.review,
+            resolution=state.resolution,
+            as_of=program_trading_date(ips.program.timezone).date(),
+            now=later,
+        )
+        text = collect_text(
+            build_market_data(
+                state.record,
+                state.resolution,
+                ledger,
+                ips,
+                now=later,
+            ),
+        )
+
+        assert text.count("past the limit of 3 sessions") >= counted.lots
 
 
 class TestNothingOld:

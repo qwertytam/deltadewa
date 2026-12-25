@@ -394,4 +394,4 @@ def test_acting_on_a_conflict_says_a_roll_is_not_worked_out() -> None:
     act = item.choices[0].detail
 
     assert "Trim an invented amount" in act
-    assert "What a roll for convexity does to the other readings" in act
+    assert "does not work out what a roll for convexity does" in act

@@ -62,6 +62,7 @@ from deltadewa.analysis.runs import (
     BREACH_MAY_BE_LONGER_NOTE,
     MAY_BE_LONGER_NOTE,
     RollMembers,
+    RunStart,
     breach_key,
     describe_weeks,
     roll_key,
@@ -536,24 +537,55 @@ def _how(
     decision: DecisionResult | None,
     plan: MonetizationPlan | None,
     next_roll: NextRoll | None = None,
+    *,
+    chosen: bool = False,
 ) -> str:
-    """Return how to act on a direction, the market verdict supplying it."""
+    """Return how to act on a direction, the market verdict supplying it.
+
+    Under a choice (*chosen*, the Act text) it is what Act does. On the
+    item itself it is conditional, so a line beside "Do now." never reads as
+    an order to trade now when the act waits for a roll or for cheaper
+    protection (#677).
+    """
     verdict = None if decision is None else decision.verdict
+    roll = next_roll_words(next_roll)
     if direction is HedgeDirection.REDUCE:
         if verdict is DecisionVerdict.MONETIZE:
             return _monetize_how(plan)
-        return (
-            f"Trim at the next roll{next_roll_words(next_roll)} rather than "
-            "sell now."
-        )
+        if chosen:
+            return f"Trim at the next roll{roll} rather than sell now."
+        return f"If you trim, do it at the next roll{roll}, not now."
     if verdict is DecisionVerdict.AVOID:
-        return "Wait for cheaper protection, then add."
+        if chosen:
+            return "Wait for cheaper protection, then add."
+        return "If you wait for cheaper protection, add the hedge then."
     if verdict is DecisionVerdict.BUY:
         return "Add to the hedge now: protection is not expensive."
-    return (
-        f"Add to the hedge at the next roll{next_roll_words(next_roll)}, or "
-        "sooner."
-    )
+    if chosen:
+        return f"Add to the hedge at the next roll{roll}, or sooner."
+    return f"If you add, do it at the next roll{roll}, or sooner."
+
+
+def _act_by(
+    direction: HedgeDirection,
+    decision: DecisionResult | None,
+    next_roll: NextRoll | None,
+) -> date | None:
+    """Return the day an Act is due: the next roll's, when Act waits for it.
+
+    The one date the headline's countdown reads (:func:`find_next_roll`), so
+    a decision is due now and its action by this day, never two dates for
+    one thing (#677). Taking gains, waiting for cheaper protection and
+    adding now are not timed by a roll, so they have none.
+    """
+    verdict = None if decision is None else decision.verdict
+    if direction is HedgeDirection.REDUCE:
+        timed = verdict is not DecisionVerdict.MONETIZE
+    else:
+        timed = verdict not in {DecisionVerdict.AVOID, DecisionVerdict.BUY}
+    if not timed or next_roll is None or next_roll.due_now:
+        return None
+    return next_roll.by
 
 
 def _sized(act: str, rows: Sequence[IpsComplianceRow]) -> str:
@@ -628,6 +660,33 @@ def _breach_why(
     return _sentences(notes)
 
 
+def stood_day(since: date, start: RunStart) -> str:
+    """Say the day a run began: the date, or the first digest on record.
+
+    A run counts weekly digests, so a start that is only the oldest digest
+    says so (#678): it may have begun earlier.
+    """
+    if start is RunStart.FIRST_DIGEST:
+        return sentence(
+            "queue.first_digest_day",
+            context=Context.DETAIL,
+            date=since,
+        )
+    return format_date(since)
+
+
+def _row_run(run: Run) -> str:
+    """Say one row's run: its start and week, or "new" where it only began.
+
+    A run in its first week began this week, and says how it is new; every
+    longer one says the day it began (#666).
+    """
+    weeks = describe_weeks(run.weeks, run.unrecorded_weeks, start=run.start)
+    if run.weeks == 1:
+        return weeks
+    return f"since {stood_day(run.since, run.start)}, {weeks}"
+
+
 def _item_readings(
     rows: Sequence[IpsComplianceRow],
     runs: Mapping[str, Run],
@@ -641,15 +700,7 @@ def _item_readings(
     return tuple(
         breach_reading(
             row,
-            run=(
-                describe_weeks(
-                    run.weeks,
-                    run.unrecorded_weeks,
-                    since_last_email=run.since_last_email,
-                )
-                if differ and run is not None
-                else ""
-            ),
+            run=(_row_run(run) if differ and run is not None else ""),
         )
         for row, run in zip(rows, found, strict=True)
     )
@@ -737,17 +788,39 @@ def _needs_decision(
     )
 
 
+#: What Act says of its effect on every reading it has no figure for (#662):
+#: it names the three, never "the other readings".
+NOT_WORKED_OUT: Final = (
+    "This page does not work out its effect on convexity, vega or the net loss"
+)
+
 #: What a decision item says happens when nothing is chosen.
 NOTHING_CHOSEN: Final = (
     "If you choose nothing, the book does not change, and this stays under "
     f"{say(Level.DO)} with its week count growing."
 )
 
-_RESTRUCTURE: Final = Choice(
-    "Restructure the hedge",
-    "Not costed here; the Ladder composer prices a structure against the "
-    "same bands. Record it in the review as Act.",
-)
+_RESTRUCTURE_LABEL: Final = "Restructure the hedge"
+
+
+def _restructure_choice(*, candidates_priced: bool) -> Choice:
+    """Return the choice to change the structure, and whether it can be costed.
+
+    The Ladder composer prices a structure against the same bands, on
+    candidates the chain supplies. With none priced, the choice says it
+    cannot be costed (#662) rather than point at a tool that has no figure.
+    """
+    if not candidates_priced:
+        return Choice(
+            _RESTRUCTURE_LABEL,
+            "Cannot be costed: the candidates are not priced. Record it in "
+            "the review as Act.",
+        )
+    return Choice(
+        _RESTRUCTURE_LABEL,
+        "Not costed here; the Ladder composer prices a structure against the "
+        "same bands. Record it in the review as Act.",
+    )
 
 
 def _act_cost(
@@ -784,12 +857,12 @@ def _act_choice(
     if short:
         parts.append(ROLL_PLAN_NOTE)
     if not remedies:
-        parts.append("What it does to the other readings is not worked out")
+        parts.append(NOT_WORKED_OUT)
     elif short:
         # A row's remedy speaks for its own trade, not for a roll.
         parts.append(
-            "What a roll for convexity does to the other readings is not "
-            "worked out",
+            "This page does not work out what a roll for convexity does to "
+            "the other readings",
         )
     return Choice(label, _sentences(parts))
 
@@ -847,7 +920,7 @@ def _group_item(  # pylint: disable=too-many-arguments  # one keyword each, all 
         if direction is HedgeDirection.ADD
         else f"Reduce the hedge: it {phrase}"
     )
-    act = _how(direction, decision, plan, next_roll)
+    act = _how(direction, decision, plan, next_roll, chosen=True)
     return ActionItem(
         key=(
             keys[0]
@@ -868,10 +941,13 @@ def _group_item(  # pylint: disable=too-many-arguments  # one keyword each, all 
         since=None if longest is None else longest.since,
         weeks=None if longest is None else longest.weeks,
         unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
-        since_last_email=(
-            False if longest is None else longest.since_last_email
+        start=(RunStart.COUNTED if longest is None else longest.start),
+        how=(
+            ""
+            if needed
+            else _sized(_how(direction, decision, plan, next_roll), rows)
         ),
-        how="" if needed else _sized(act, rows),
+        act_by=_act_by(direction, decision, next_roll) if needed else None,
         source=ItemSource.BREACH,
         where=Where.REVIEW if needed else Where.COMPLIANCE,
         stale=stale,
@@ -902,6 +978,7 @@ def _conflict_item(
     stale: bool,
     standings: Mapping[str, BreachStanding],
     beside: Sequence[str],
+    candidates_priced: bool = True,
 ) -> ActionItem:
     """Return the one decision-needed item for rows pulling opposite ways.
 
@@ -933,9 +1010,7 @@ def _conflict_item(
         since=None if longest is None else longest.since,
         weeks=None if longest is None else longest.weeks,
         unrecorded_weeks=0 if longest is None else longest.unrecorded_weeks,
-        since_last_email=(
-            False if longest is None else longest.since_last_email
-        ),
+        start=(RunStart.COUNTED if longest is None else longest.start),
         how="",
         source=ItemSource.BREACH,
         where=Where.REVIEW,
@@ -949,7 +1024,7 @@ def _conflict_item(
                 rows,
                 _act_cost(None, None),
             ),
-            _RESTRUCTURE,
+            _restructure_choice(candidates_priced=candidates_priced),
             _amend_choice(rows),
             _accept_choice(),
         ),
@@ -1031,7 +1106,7 @@ def _held_item(
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
         unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
-        since_last_email=(False if run is None else run.since_last_email),
+        start=(RunStart.COUNTED if run is None else run.start),
         how=how,
         source=ItemSource.BREACH,
         where=Where.REVIEW,
@@ -1083,7 +1158,7 @@ def _no_direction_item(
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
         unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
-        since_last_email=(False if run is None else run.since_last_email),
+        start=(RunStart.COUNTED if run is None else run.start),
         how="Load the missing policy in ips.yaml, then restart the app.",
         source=ItemSource.BREACH,
         where=Where.COMPLIANCE,
@@ -1157,6 +1232,7 @@ def combine_verdict(
     stale: bool = False,
     standings: Mapping[str, BreachStanding] | None = None,
     next_roll: NextRoll | None = None,
+    candidates_priced: bool = True,
 ) -> tuple[ActionItem, ...]:
     """Read every compliance row and the market verdict as one answer (B2).
 
@@ -1193,6 +1269,8 @@ def combine_verdict(
         stale: Whether the prices are past the feed limit.
         standings: Each breached row's place on the ladder, by metric.
         next_roll: The roll "at the next roll" means, so an act text names it.
+        candidates_priced: Whether the chain prices a candidate, so a
+            restructure can be costed (#662).
 
     Returns:
         The items, in no particular order.
@@ -1238,6 +1316,7 @@ def combine_verdict(
                 stale=stale,
                 standings=standings,
                 beside=beside,
+                candidates_priced=candidates_priced,
             ),
         )
     elif directions:
@@ -1504,7 +1583,7 @@ def _roll_item(  # pylint: disable=too-many-locals  # one item built from the ac
         since=None if run is None else run.since,
         weeks=None if run is None else run.weeks,
         unrecorded_weeks=0 if run is None else run.unrecorded_weeks,
-        since_last_email=(False if run is None else run.since_last_email),
+        start=(RunStart.COUNTED if run is None else run.start),
         how=how,
         source=ItemSource.ROLL,
         where=Where.ROLL_PLAN,
@@ -1767,7 +1846,8 @@ def trigger_items(
             how=(
                 "If you rebalance, bring the hedge back inside its band; "
                 "the Hedge triggers panel shows the reading and its "
-                "threshold. This can wait."
+                "threshold. The outer line is not a policy limit, so this "
+                "can wait."
             ),
             source=ItemSource.TRIGGER,
             where=Where.HEDGE_TRIGGERS,

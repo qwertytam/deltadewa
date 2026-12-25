@@ -414,6 +414,9 @@ class LegAction:
         rationale: Why, naming the trigger that decided it.
         driver: That trigger, or ``None`` for ``HOLD``.
         window_opens: For ``ROLL_BY`` only: the date to roll before.
+        forecast_by: For ``HOLD`` only: the day the roll would be due by
+            when its window opens, the date the headline's countdown, the
+            queue's "at the next roll" and the digest already say (#656).
 
     """
 
@@ -421,6 +424,7 @@ class LegAction:
     rationale: str
     driver: RollTriggerName | None
     window_opens: date | None
+    forecast_by: date | None = None
 
     @property
     def label(self) -> str:
@@ -484,6 +488,8 @@ class RollPlanRecord:
             its structure's geometry (:func:`structure_target_strikes`), for
             every leg of a structure whose long put is planned; ``None``
             otherwise. The anchor's equals :attr:`target_strike`.
+        forecast_by: For ``HOLD`` only, when to roll by once its window
+            opens: a forecast, not an instruction (#656).
         own_trigger_fired: Whether the leg's time or rally trigger reads
             REVIEW or ROLL (:func:`own_trigger`).
         time_target: What the structure rolls to when its time trigger reads
@@ -512,6 +518,7 @@ class RollPlanRecord:
     rationale: str
     driver: RollTriggerName | None = None
     window_opens: date | None = None
+    forecast_by: date | None = None
     roll_cost_gap: str | None = None
     leg_target_strike: float | None = None
     own_trigger_fired: bool = False
@@ -1636,6 +1643,7 @@ def leg_action(
             ),
             driver=None,
             window_opens=None,
+            forecast_by=roll_by_day(roll_window_opens(record)),
         )
 
     # ``max`` keeps the first of equals, and ``fired`` is in precedence order.
@@ -1981,6 +1989,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             rationale=rationale,
             driver=decision.driver,
             window_opens=decision.window_opens,
+            forecast_by=decision.forecast_by,
             roll_cost_gap=cost_gap,
             leg_target_strike=leg_target,
             own_trigger_fired=own_trigger(record) is not None,

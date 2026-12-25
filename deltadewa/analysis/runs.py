@@ -44,6 +44,7 @@ own snapshot before it counts (#581).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol
 
 from deltadewa.formatters.values import (
@@ -62,6 +63,7 @@ __all__ = [
     "WEEK_DAYS",
     "RollMembers",
     "Run",
+    "RunStart",
     "SkippedSnapshot",
     "SnapshotRecord",
     "breach_key",
@@ -148,6 +150,19 @@ class RollMembers:
         return self.held_since is None or self.held_since < day
 
 
+class RunStart(StrEnum):
+    """Where a run's first counted week sits against the weekly digests.
+
+    The value is for the code: what a reader sees is worded by
+    :func:`describe_weeks` and ``queue_render``.
+    """
+
+    COUNTED = "counted"
+    AFTER_DIGEST = "after the latest weekly digest"
+    NO_DIGEST_YET = "no weekly digest has gone out"
+    FIRST_DIGEST = "the run reaches the first weekly digest"
+
+
 @dataclass(frozen=True)
 class Run:
     """How long one condition has stood, counted in snapshots.
@@ -167,9 +182,10 @@ class Run:
         unrecorded_weeks: How many of :attr:`weeks` no snapshot recorded:
             weeks bridged because the snapshots on both sides held the
             condition.
-        since_last_email: ``True`` when weekly digests have gone out and the
-            latest did not show the condition: it began after it. A run
-            the latest snapshot shows (or with no email yet) is ``False``.
+        start: Where the run's first week sits against the weekly digests:
+            after the latest (it did not show the condition), before any
+            has gone out, or at the first one (the count cannot reach back
+            further, so it starts there whenever the condition did).
 
     """
 
@@ -178,7 +194,7 @@ class Run:
     since: date
     may_be_longer: bool = False
     unrecorded_weeks: int = 0
-    since_last_email: bool = False
+    start: RunStart = RunStart.COUNTED
 
 
 @dataclass(frozen=True)
@@ -219,21 +235,40 @@ def describe_weeks(
     weeks: int,
     unrecorded: int,
     *,
-    since_last_email: bool = False,
+    start: RunStart = RunStart.COUNTED,
 ) -> str:
     """Say a run's length: ``"new this week"``, then ``"3rd week"``.
 
     A first week says where it began: ``"new since the last weekly digest"``
-    when that email did not show it, else ``"new this week"``. A run with
-    weeks no snapshot recorded says how many: ``"5th week, 1 not recorded"``.
+    when that digest did not show it, ``"new, no weekly digest yet"`` before
+    any has gone out, else ``"new this week"``. A run with weeks no snapshot
+    recorded says how many: ``"5th week, 1 not recorded"``.
     """
     if weeks != 1:
         said = f"{format_ordinal(weeks)} week"
-    elif since_last_email:
+    elif start is RunStart.AFTER_DIGEST:
         said = "new since the last weekly digest"
+    elif start is RunStart.NO_DIGEST_YET:
+        said = "new, no weekly digest yet"
     else:
         said = "new this week"
     return f"{said}, {unrecorded} not recorded" if unrecorded else said
+
+
+def _run_start(
+    *,
+    has_digest: bool,
+    in_latest: bool,
+    reached_first: bool,
+) -> RunStart:
+    """Say where a run's first week sits against the weekly digests."""
+    if not has_digest:
+        return RunStart.NO_DIGEST_YET
+    if reached_first:
+        return RunStart.FIRST_DIGEST
+    if in_latest:
+        return RunStart.COUNTED
+    return RunStart.AFTER_DIGEST
 
 
 def _unrecorded_between(later: date, earlier: date) -> int:
@@ -345,9 +380,11 @@ def breach_runs(
         since = counted_at
         may_be_longer = False
         unrecorded = 0
+        reached_first = True
         for snap in ordered:
             seen = dict(snap.ips_compliance_rows).get(metric, _ABSENT)
             if seen is not False:
+                reached_first = False
                 # A pass is a real end. Unmeasured, absent (the row was not
                 # tracked) or a lot left out cannot say the breach did not
                 # stand, so the run may be longer than counted.
@@ -364,7 +401,11 @@ def breach_runs(
             since=since,
             may_be_longer=may_be_longer,
             unrecorded_weeks=unrecorded,
-            since_last_email=bool(earlier) and not in_latest,
+            start=_run_start(
+                has_digest=bool(earlier),
+                in_latest=in_latest,
+                reached_first=reached_first and weeks > 1,
+            ),
         )
     return runs
 
@@ -455,8 +496,10 @@ def roll_runs(
         unrecorded = 0
         lots = (members or {}).get(key)
         in_latest = bool(earlier) and _was_rolling(earlier[-1], key, lots)
+        reached_first = True
         for snap in ordered:
             if not _was_rolling(snap, key, lots):
+                reached_first = False
                 may_be_longer = _hides_roll(snap) or _renamed(snap, lots)
                 break
             gap = _unrecorded_between(since, snap.as_of)
@@ -469,6 +512,10 @@ def roll_runs(
             since=since,
             may_be_longer=may_be_longer,
             unrecorded_weeks=unrecorded,
-            since_last_email=bool(earlier) and not in_latest,
+            start=_run_start(
+                has_digest=bool(earlier),
+                in_latest=in_latest,
+                reached_first=reached_first and weeks > 1,
+            ),
         )
     return runs

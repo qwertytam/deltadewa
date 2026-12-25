@@ -674,3 +674,47 @@ class TestADamagedHistory:
         _, notes = _section_notes(_two_marks(), health=health)
 
         assert any("found damage to the history files" in n for n in notes)
+
+
+class TestWhenOnlyTimeMoved:
+    """#672: two marks on one close, nothing traded, agree with the model."""
+
+    CLOSE = date(2026, 11, 6)
+
+    def _notes(self, *, second_close: date) -> list[str]:
+        history = PositionHistory(
+            marks=(
+                mark(
+                    D0,
+                    (leg("a", 10, 10.0),),
+                    is_opening=True,
+                    priced_session=self.CLOSE,
+                ),
+                mark(
+                    D1,
+                    (leg("a", 10, 9.5),),
+                    priced_session=second_close,
+                ),
+            ),
+        )
+        section = build_realized_carry_section(
+            history,
+            feed_down_after_sessions=3,
+        )
+        return realized_framing_rows(_framing(section))[1]
+
+    def test_it_says_why_the_two_are_one(self) -> None:
+        notes = self._notes(second_close=self.CLOSE)
+
+        said = " ".join(notes)
+        assert "will not agree" not in said
+        assert "They should agree" in said
+        assert f"priced on the {format_date(self.CLOSE)} close" in said
+        assert "only time moved" in said
+
+    def test_a_new_close_keeps_the_difference(self) -> None:
+        notes = self._notes(second_close=D1)
+
+        said = " ".join(notes)
+        assert "will not agree" in said
+        assert "only time moved" not in said
