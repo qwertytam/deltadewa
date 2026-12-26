@@ -90,7 +90,7 @@ def test_the_countdown_is_to_the_queues_due_date(app: ProgramDashApp) -> None:
     assert due is not None
     today = program_trading_date(ips.program.timezone).date()
 
-    numbers = build_headline_numbers(app.program_state, ips, as_of=today)
+    numbers = build_headline_numbers(queue_block.page_readings(app, ips))
     (next_roll,) = [n for n in numbers if n.key == "next-roll"]
 
     assert next_roll.value.split()[0] == f"{(due - today).days:,}"

@@ -28,12 +28,14 @@ from deltadewa.analysis.queue_items import (
     Level,
     convexity_waits_on,
 )
+from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import PARTLY_UNMEASURED
 from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.formatters.values import format_date
+from deltadewa.reporting.page_readings import PageReadings
 from deltadewa.reporting.queue_inputs import assemble_queue
 from deltadewa.reporting.queue_render import (
     CHOICES_HEADING,
@@ -63,6 +65,7 @@ __all__ = [
     "QUEUE_SECTION",
     "accepted_marks",
     "build_queue",
+    "page_readings",
     "queue_block",
     "queue_body",
     "queue_pointer",
@@ -93,13 +96,13 @@ _UNAVAILABLE_DETAIL: Final = (
 )
 
 
-def build_queue(
+def page_readings(
     app: ProgramDashApp,
     ips_config: IpsConfig,
     *,
     market_env: Callable[[], MarketEnvironment] | None = None,
-) -> QueueOutcome:
-    """Build the queue for the page's book, the way the digest does.
+) -> PageReadings:
+    """Return a load's readings: read nothing yet, each part once when asked.
 
     Args:
         app: The running app: the shared state and the market-data provider.
@@ -108,14 +111,12 @@ def build_queue(
             has one to share; else one is made.
 
     Returns:
-        The queue, or why there is none.
+        The memo a surface hands to its queue, its cards and its panels.
 
     """
-    state = app.program_state
     timezone = ips_config.program.timezone
-    snapshots = read_snapshot_history(state.state_path.parent, before=date.max)
-    return assemble_queue(
-        state,
+    return PageReadings(
+        app.program_state,
         ips_config,
         market_env=(
             market_env
@@ -127,6 +128,41 @@ def build_queue(
         ),
         as_of=program_trading_date(timezone).date(),
         now=program_now(timezone),
+    )
+
+
+def build_queue(
+    app: ProgramDashApp,
+    ips_config: IpsConfig,
+    *,
+    readings: PageReadings | None = None,
+    market_env: Callable[[], MarketEnvironment] | None = None,
+) -> QueueOutcome:
+    """Build the queue for the page's book, the way the digest does.
+
+    Args:
+        app: The running app: the shared state and the market-data provider.
+        ips_config: The program's policy.
+        readings: The page's own readings, when it holds them (``/monitor``
+            does, so its cards and its queue read one assessment). A
+            callback that has none makes its own, over *market_env*.
+        market_env: The market-environment assessment to share when making
+            them; else one is made.
+
+    Returns:
+        The queue, or why there is none.
+
+    """
+    snapshots = read_snapshot_history(
+        app.program_state.state_path.parent,
+        before=date.max,
+    )
+    return assemble_queue(
+        (
+            readings
+            if readings is not None
+            else page_readings(app, ips_config, market_env=market_env)
+        ),
         history=snapshots.snapshots,
         skipped_snapshots=snapshots.skipped,
     )
@@ -189,23 +225,106 @@ def _choices(item: ActionItem) -> list[Component]:
     ]
 
 
+#: The most words a line gives an item's subject; the card has the rest.
+_SUBJECT_WORDS: Final = 12
+
+
+def _subject(item: ActionItem) -> tuple[str, bool]:
+    """Return an item's subject for its line, and whether it was cut short."""
+    words = item.what.split()
+    if len(words) <= _SUBJECT_WORDS:
+        return item.what, False
+    return " ".join(words[:_SUBJECT_WORDS]) + "\u2026", True
+
+
+def _when(item: ActionItem) -> str | None:
+    """Say when an item is due, or ``None`` when it has no day to name.
+
+    A dated item says its day. A Do-this with none says it is owed now; a
+    decision also says the day its action is due when it has one (#677).
+    """
+    context = Context.CARD
+    if item.by is not None:
+        return sentence("queue.when_by", context=context, date=item.by)
+    if item.level is not Level.DO:
+        return None
+    if not item.needs_decision:
+        return sentence("queue.when_do_now", context=context)
+    if item.act_by is None:
+        return sentence("queue.when_decide_now", context=context)
+    return sentence(
+        "queue.when_decide_now_act_by",
+        context=context,
+        date=item.act_by,
+    )
+
+
+def _line(item: ActionItem) -> tuple[str, str, bool]:
+    """Say an item in one line, and name its link: ``(line, link, cut)``.
+
+    ``<LEVEL> \u00b7 <subject> \u00b7 <when> \u00b7 <link>``: the level's
+    word, the subject (at most twelve words), the day or "now", and where
+    it goes.
+    """
+    subject, cut = _subject(item)
+    link = link_label(item)
+    when = _when(item)
+    if when is None:
+        line = sentence(
+            "queue.line_undated",
+            context=Context.CARD,
+            level=item.level,
+            what=subject,
+            link=link,
+        )
+    else:
+        line = sentence(
+            "queue.line",
+            context=Context.CARD,
+            level=item.level,
+            what=subject,
+            when=when,
+            link=link,
+        )
+    return line, link, cut
+
+
 def _item(item: ActionItem, stale_mark: str | None) -> Component:
-    """Draw one item: title, why, readings, facts, choices and one link."""
+    """Draw one item as a line, with the whole card under it.
+
+    The line is what a reader scans; under it, closed, is everything the
+    item said before: why, the readings table, the facts, the choices and
+    what happens if nothing is chosen. A subject cut for the line is said
+    whole on the card, and only then.
+    """
     facts = item_facts(item, stale_mark)
+    line, link, cut = _line(item)
     return html.Li(
-        [
-            html.Strong(item.what),
-            *([html.P(item.why)] if item.why else []),
-            *([_readings_table(item)] if item.readings else []),
-            *([html.Ul([html.Li(fact) for fact in facts])] if facts else []),
-            *_choices(item),
-            *([html.P(item.default)] if item.default else []),
-            html.A(
-                link_label(item),
-                href=f"{_DESIGN_PATH}#{item.where}",
-                className="queue-item__link",
-            ),
-        ],
+        html.Details(
+            [
+                html.Summary(
+                    [
+                        line.removesuffix(link),
+                        html.A(
+                            link,
+                            href=f"{_DESIGN_PATH}#{item.where}",
+                            className="queue-item__link",
+                        ),
+                    ],
+                    className="queue-item__line",
+                ),
+                *([html.Strong(item.what)] if cut else []),
+                *([html.P(item.why)] if item.why else []),
+                *([_readings_table(item)] if item.readings else []),
+                *(
+                    [html.Ul([html.Li(fact) for fact in facts])]
+                    if facts
+                    else []
+                ),
+                *_choices(item),
+                *([html.P(item.default)] if item.default else []),
+            ],
+        ),
         className=f"queue-item queue-item--{item.level.name.lower()}",
         **_data_key(item),
     )

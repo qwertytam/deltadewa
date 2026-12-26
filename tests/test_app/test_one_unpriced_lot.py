@@ -400,10 +400,10 @@ class TestMonitorAndDigest:
         )
         layout = monitor.render(app)
 
-        panel = find_by_class(layout, "cost-panel")
+        panel = find_by_class(layout, "cost-block")
 
         assert panel is not None
-        assert find_by_class(panel, "band-bar") is not None
+        assert "$" in collect_text(panel)
         total = find_by_class(layout, "position-detail-total")
         assert total is not None
         assert "$" in collect_text(total)

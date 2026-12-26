@@ -17,6 +17,33 @@ history for that record instead.
 
 ## [Unreleased]
 
+### Changed
+
+- **`/monitor` is five zones (12b.1).** The action queue is one line per
+  item (verdict, subject, date or cost, link), with the full card a click
+  away. "Where the program stands" is five cards (carry, convexity, vega
+  sufficiency, efficiency, net loss), each graded by its compliance row
+  and by nothing else, and one line of market readings (VIX regime, skew,
+  forward vol, price of protection, timing). Crash scenario, Positions and
+  rolls (which holds the cost block) and Data and health (which holds the
+  word key) are closed disclosures that say their answer first. The
+  compliance strip and the five-number strip on `/monitor` are deleted;
+  `/design` keeps its compliance panel. The wording of every panel moved
+  was rewritten to `docs/style-guide.md`: long sentences are split and the
+  repeats on `/monitor` are gone. A percentage under 10 now rounds to one
+  place, so a 0.46% carry no longer reads "0%".
+  A ratio or percentage is never shown rounded onto the edge it is graded
+  against (an efficiency of 2.96 reads 2.96, not 3.0). The efficiency card
+  says which side of its band it is on, and when a high ratio comes from a
+  book short of convexity or vega it says so. "Efficiency" joins the word
+  key. "n of m inside" counts only the readings graded; the rest are named
+  as not measured.
+- **One reading per request (#549).** `reporting/page_readings.PageReadings`
+  builds the policy, compliance rows, roll records, hedge triggers,
+  monetization plan, decision and scenario once, lazily, and the queue, the
+  cards and the figures read it. `assemble_queue` and
+  `build_headline_numbers` take it; the digest builds one too.
+
 ### Added
 
 - **A style guide, and a registry for sentences (12a.1).**

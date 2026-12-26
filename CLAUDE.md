@@ -675,7 +675,16 @@ design in `docs/quarterly-operator.md`, "As built (9c.5)"). The rules:
 - **`/monitor` and `/design` start closed** below the queue and "Where the
   program stands". A browser test opens a section before reading it
   (`tests/test_app/conftest.py`'s `open_sections`).
-- **The five headline numbers** are `reporting/headline_numbers.py`'s alone.
+- **The figures behind the pages** are `reporting/headline_numbers.py`'s alone
+  (hedge gain, offset ratio, annual carry, realized cost, next roll). Since
+  12b.1 `/monitor` shows them in zones 3 and 4, not as a strip of five.
+- **`/monitor` is five zones** (12b.1): the queue, one line per item; five
+  Tier-1 cards (`reporting/readings.tier_one`, each graded by its compliance
+  row and never again) with a Tier-2 line; then Crash scenario, Positions and
+  rolls and Data and health as closed disclosures with their answer showing.
+  Every reading is read through one `reporting/page_readings.PageReadings`
+  per request (#549), which `assemble_queue` and `build_headline_numbers`
+  take; a new reading is a lazy method on it, never a second build.
 - The **Sizing workbench is gone**: one rung of the Ladder composer.
 
 **B10 close-out PR 5 (the re-read's fixes) has shipped** (#644-#655, #616).

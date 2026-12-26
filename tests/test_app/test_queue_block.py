@@ -101,7 +101,7 @@ class TestEveryPageOpensWithTheQueue:
             if isinstance(getattr(n, "id", None), str)
         ]
 
-        panel = "section-compliance" if page is monitor else "shape-notice"
+        panel = "section-standing" if page is monitor else "shape-notice"
         assert ids.index("action-queue") < ids.index(panel)
 
     def test_it_is_not_a_panel_and_the_toc_links_to_it(
@@ -248,12 +248,18 @@ class TestAnUnpricedPage:
         # The instruction is the queue's alone: the page's own notice says
         # why nothing is priced, and nothing else says "do this" (the legend
         # under the queue is the key to the word, not an instruction).
-        (legend,) = [
+        # The word key is the same kind of key: it defines the word.
+        keys = [
             n
             for n in _walk(layout)
-            if getattr(n, "className", None) == "level-legend"
+            if getattr(n, "className", None) in {"level-legend", "word-key"}
         ]
-        assert text.count("Do this") - _text(legend).count("Do this") == 1
+        outside = (
+            text.count("Do this")
+            - _text(_block(layout)).count("Do this")
+            - sum(_text(key).count("Do this") for key in keys)
+        )
+        assert outside == 0
 
 
 class TestTheDesignQueueFollowsAnEdit:

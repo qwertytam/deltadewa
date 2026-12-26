@@ -30,6 +30,7 @@ from deltadewa.app.review_entry import (
 )
 from deltadewa.clock import program_now
 from deltadewa.formatters.values import format_date
+from deltadewa.reporting.page_readings import PageReadings
 from deltadewa.reporting.queue_inputs import assemble_queue
 from tests.feed_fixtures import DIVIDEND, make_provider
 from tests.review_helpers import review_state
@@ -75,14 +76,16 @@ def _queue(state: ProgramState) -> Any:
     ips = state.ips_config
     assert ips is not None
     return assemble_queue(
-        state,
-        ips,
-        market_env=lambda: assess_market_environment(
-            make_provider(),
-            ips.market_environment,
+        PageReadings(
+            state,
+            ips,
+            market_env=lambda: assess_market_environment(
+                make_provider(),
+                ips.market_environment,
+            ),
+            as_of=_today(),
+            now=program_now(ips.program.timezone),
         ),
-        as_of=_today(),
-        now=program_now(ips.program.timezone),
         history=(),
     )
 

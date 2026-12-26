@@ -56,8 +56,8 @@ which each layout PR lowers.
 
 Whole shares. "About 9 months", not 275 days. Compact money on a card
 (`$1.2M`), full money in the detail. A percentage on a card is whole, except
-next to the band edge it is graded against: 9.96 against a floor of 10 never
-shows as 10.
+under 10 (0.46 against a ceiling of 2 is "0.5%", not "0%") and next to the band
+edge it is graded against: 9.96 against a floor of 10 never shows as 10.
 
 **Check: the formatter.** A registered template's blank is rounded by its
 kind and the context (`CARD` or `DETAIL`); a call site never picks places.
@@ -105,7 +105,7 @@ queue's tests.
 | Kind | Card | Detail |
 | --- | --- | --- |
 | Money | compact (`$1.23M`) | full dollars (`$1,234,567`) |
-| Percent | whole percent (a reading against a band edge keeps the places that stay off the edge) | one place |
+| Percent | whole percent (a reading against a band edge keeps the places that stay off the edge, and one place under 10) | one place |
 | Percentage points | whole | one place |
 | Multiple | one place | two places |
 | Span | "about 9 months" from 60 days, else days | days |

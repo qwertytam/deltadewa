@@ -20,6 +20,7 @@ from deltadewa.portfolio.decisions import (
     DecisionDraft,
     ReviewSubmission,
 )
+from deltadewa.reporting.page_readings import PageReadings
 from deltadewa.reporting.queue_inputs import assemble_queue
 from deltadewa.reporting.weekly_report import build_and_render
 from deltadewa.reporting.weekly_snapshot import (
@@ -153,14 +154,16 @@ class TestTheDigestAndALaterPageCountTheSame:
         _write(digest.snapshot)
 
         page = assemble_queue(
-            state,
-            ips,
-            market_env=lambda: assess_market_environment(
-                make_provider(),
-                ips.market_environment,
+            PageReadings(
+                state,
+                ips,
+                market_env=lambda: assess_market_environment(
+                    make_provider(),
+                    ips.market_environment,
+                ),
+                as_of=today,
+                now=program_now(ips.program.timezone),
             ),
-            as_of=today,
-            now=program_now(ips.program.timezone),
             history=load_snapshot_history(tmp_path, before=date.max),
         )
 

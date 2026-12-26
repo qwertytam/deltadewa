@@ -138,6 +138,11 @@ def test_monitor_answers_say_it_when_it_is_old(
         if getattr(node, "className", None) == "panel-question"
     }
 
-    for question in ("Do any legs need rolling?", "What is held?"):
+    for question in (
+        "Where does the program stand?",
+        "What does the hedge do in the IPS crash?",
+        "Do any legs need rolling?",
+        "What is held, and what rolls next?",
+    ):
         line = next(text for text in lines if text.startswith(question))
         assert ("sessions old" in line) is bool(days_old), line

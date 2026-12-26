@@ -32,6 +32,7 @@ _NARROW = (
     ("pp", "up 2 pp", "a ppm figure"),
     ("Tenor", "a tenor of 2 years", "a tenorless book"),
     ("Net loss", "the net loss in the crash", "a net gain"),
+    ("Efficiency", "Efficiency 4.5\u00d7", "an efficient market"),
 )
 
 

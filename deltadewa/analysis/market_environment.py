@@ -317,6 +317,33 @@ def _classify_band(value: float, low: float, high: float) -> RegimeLabel:
     return RegimeLabel.NORMAL
 
 
+def classify_skew_percentile(
+    fraction: float,
+    policy: IpsMarketEnvironment,
+) -> RegimeLabel:
+    """Read a skew percentile against the IPS band: LOW, NORMAL or HIGH.
+
+    The one place the skew percentile meets its band. The band is policy in
+    percentiles (0-100), converted once here to the 0-1 fraction
+    ``MarketDataProvider.get_skew_percentile`` returns, so
+    :func:`assess_market_environment` (for the hedge-cost verdict) and every
+    surface that names the label read it from here (12b.1).
+
+    Args:
+        fraction: The percentile as a 0-1 fraction.
+        policy: The IPS market-environment policy.
+
+    Returns:
+        The label.
+
+    """
+    return _classify_band(
+        fraction,
+        policy.skew_low_pctile / 100.0,
+        policy.skew_high_pctile / 100.0,
+    )
+
+
 def classify_vix_regime(
     vix: float,
     low: float,
@@ -508,12 +535,6 @@ def assess_market_environment(
         return _unmeasured_environment()
     policy = env_policy
     regime_bands = (policy.vol_regime_low, policy.vol_regime_high)
-    # Skew band is policy in percentiles (0-100); convert to the 0-1 fraction
-    # ``get_skew_percentile`` returns, once, here at the edge.
-    skew_bands = (
-        policy.skew_low_pctile / 100.0,
-        policy.skew_high_pctile / 100.0,
-    )
     term_tolerance = policy.term_contango_tolerance
     skew_lookback_days = policy.skew_lookback_days
     try:
@@ -532,7 +553,7 @@ def assess_market_environment(
         vix,
         *regime_bands,
     )
-    skew_label = _classify_band(skew_percentile, *skew_bands)
+    skew_label = classify_skew_percentile(skew_percentile, policy)
     term_shape = term_structure_shape(term, term_tolerance)
 
     # The snapshot is only as trustworthy — and only as fresh — as its

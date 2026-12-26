@@ -88,9 +88,8 @@ class TestMonitor:
 
         assert set(sections) == {
             "Crash scenario",
-            "Roll status",
-            "Position detail",
-            "Market data",
+            "Positions and rolls",
+            "Data and health",
         }
         assert not any(is_open for is_open, _ in sections.values())
 
@@ -100,11 +99,10 @@ class TestMonitor:
     ) -> None:
         sections = _collapsibles(monitor.render(app))
 
-        assert "It gains" in sections["Crash scenario"][1]
-        assert "Do any legs need rolling?" in sections["Roll status"][1]
-        assert "Yes:" in sections["Roll status"][1]
-        assert "1 lot." in sections["Position detail"][1]
-        assert "Prices from" in sections["Market data"][1]
+        assert "The hedge gains" in sections["Crash scenario"][1]
+        assert "1 lot in" in sections["Positions and rolls"][1]
+        assert "next roll" in sections["Positions and rolls"][1]
+        assert "Prices from" in sections["Data and health"][1]
 
 
 class TestDesign:

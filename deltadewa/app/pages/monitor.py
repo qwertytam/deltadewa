@@ -34,21 +34,11 @@ from dash.development.base_component import Component
 from dash.exceptions import PreventUpdate
 
 from deltadewa import __version__
-from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.carry import CARRY_BASIS, NO_NOTIONAL, display_carry
-from deltadewa.analysis.compliance import ComplianceStanding
-from deltadewa.analysis.convexity_band import (
-    NOT_MEASURED,
-    ConvexityGrade,
-)
-from deltadewa.analysis.crash_payoff import book_convexity_grading
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.crash_repricing import (
     gross_quantity,
     hedge_value,
 )
-from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
-from deltadewa.analysis.market_environment import assess_market_environment
-from deltadewa.analysis.monetization import build_monetization_plan
 from deltadewa.analysis.monitor_scenario import (
     build_scenario,
     build_scenario_curve,
@@ -66,18 +56,14 @@ from deltadewa.analysis.roll_planner import (
 from deltadewa.analysis.roll_status import (
     RollVerdict,
     convexity_unchecked,
-    evaluate_roll_status,
 )
-from deltadewa.analysis.vocabulary import (
-    NO_WORD,
-    say,
-)
+from deltadewa.analysis.runs import roll_key
+from deltadewa.analysis.sentences import Context, Edged, sentence
+from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.app.bands import band_bar
 from deltadewa.app.basis_chip import basis_chip
-from deltadewa.app.compliance import (
-    compliance_strip,
-    verdict_stale_mark,
-)
+from deltadewa.app.compliance import verdict_stale_mark
+from deltadewa.app.cost_block import cost_block
 from deltadewa.app.ips_notice import build_no_ips_layout
 from deltadewa.app.leg_badge import leg_badge
 from deltadewa.app.legend import word_key_block
@@ -96,9 +82,11 @@ from deltadewa.app.queue_block import (
     QUEUE_SECTION,
     accepted_marks,
     build_queue,
+    page_readings,
     queue_block,
     roll_answer,
 )
+from deltadewa.app.reading_cards import market_line, reading_cards
 from deltadewa.app.section_nav import (
     TOP_ANCHOR_ID,
     SectionGroup,
@@ -107,43 +95,40 @@ from deltadewa.app.section_nav import (
     section_wrapper,
 )
 from deltadewa.app.shape_notice import shape_notice_text
-from deltadewa.app.standing_block import five_numbers
 from deltadewa.app.unpriced import (
     book_figures_not_measured,
     build_unpriced_layout,
     name_with_days,
 )
-from deltadewa.clock import program_now, program_trading_date
 from deltadewa.formatters.values import (
-    PER_YEAR,
     format_band_edge,
-    format_carry_cost,
     format_count,
     format_date,
     format_index,
     format_money,
     format_multiple,
-    format_multiple_band,
     format_number,
     format_pct,
     format_strike,
     format_vol_points,
 )
-from deltadewa.reporting.compliance_sections import (
-    compliance_sections_at_ips_anchor,
-)
 from deltadewa.reporting.headline_numbers import (
     build_headline_numbers,
     valuation_day_line,
 )
-from deltadewa.reporting.program_report import build_ips_compliance
+from deltadewa.reporting.program_report import expired_legs_caveat
+from deltadewa.reporting.readings import (
+    standing_answer,
+    tier_one,
+    tier_two,
+)
 from deltadewa.visualization.crash_charts_plotly import plot_scenario_curve
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
-    from deltadewa.analysis.convexity_band import ConvexityGrading
+    from deltadewa.analysis.hedge_efficiency import HedgeEfficiency
     from deltadewa.analysis.monetization import MonetizationPlan
     from deltadewa.analysis.monitor_scenario import ScenarioResult
     from deltadewa.analysis.pricing_resolution import ResolvedInputs
@@ -151,10 +136,11 @@ if TYPE_CHECKING:
     from deltadewa.analysis.queue_items import QueueOutcome
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.app.factory import ProgramDashApp
-    from deltadewa.ips_config import IpsConfig, IpsTriggers
+    from deltadewa.ips_config import IpsTriggers
     from deltadewa.portfolio.book_record import LegRecord
     from deltadewa.portfolio.core import OptionPortfolio
     from deltadewa.reporting.headline_numbers import HeadlineNumber
+    from deltadewa.reporting.page_readings import PageReadings
     from deltadewa.state import ProgramState
 
 _SPOT_SLIDER_MIN = -50.0
@@ -175,10 +161,9 @@ _HEDGE_VALUE_SHOCKED_HELP: Final = (
 )
 _HEDGE_GAIN_HELP: Final = (
     "How much the hedge's own value changed under this scenario, from "
-    "where it stands today. Away from the IPS crash scenario, a hedge "
-    "losing value here is normal decay and rally erosion for a tail "
-    "hedge, not a signal on its own — the roll plan below, not this "
-    "number, decides whether to act."
+    "where it stands today. Away from the IPS crash scenario, a loss is "
+    "normal decay and rally erosion for a tail hedge. The roll plan, not "
+    "this number, decides whether to act."
 )
 _UNDERLYING_LOSS_HELP: Final = (
     "How much the underlying shares alone would lose under this "
@@ -196,39 +181,33 @@ _NET_HELP: Final = (
     "hedge and underlying together under this scenario."
 )
 
-# #357: this page's TOC entries and each panel's anchor id, in render
-# order. /monitor has no zone tier (unlike /design's BOOK/PLANNING/
-# EXPLORATION), so build_section_nav gets one flat SectionGroup below —
-# same component, no group label. The shape notice is deliberately
-# excluded: it renders empty on a conforming book, so a TOC entry to it
-# would point at nothing most of the time.
-_SECTION_COMPLIANCE: Final = SectionSpec(
-    anchor_id="section-compliance",
+# #357: this page's TOC entries and each zone's anchor id, in render order
+# (12b.1: five zones). /monitor has no zone tier above them (unlike
+# /design's BOOK/PLANNING/EXPLORATION), so build_section_nav gets one flat
+# SectionGroup below. The shape notice is a footnote inside zone 2, not a
+# section of its own: it renders empty on a conforming book.
+_SECTION_STANDING: Final = SectionSpec(
+    anchor_id="section-standing",
     title="Where the program stands",
 )
 _SECTION_CRASH_SCENARIO: Final = SectionSpec(
     anchor_id="section-crash-scenario",
     title="Crash scenario",
 )
-_SECTION_DECISIONS: Final = SectionSpec(
-    anchor_id="section-roll-status",
-    title="Roll status",
+_SECTION_POSITIONS: Final = SectionSpec(
+    anchor_id="section-positions",
+    title="Positions and rolls",
 )
-_SECTION_POSITION_DETAIL: Final = SectionSpec(
-    anchor_id="section-position-detail",
-    title="Position detail",
-)
-_SECTION_MARKET_DATA: Final = SectionSpec(
+_SECTION_DATA: Final = SectionSpec(
     anchor_id="section-market-data",
-    title="Market data",
+    title="Data and health",
 )
 _SECTIONS: Final = (
     QUEUE_SECTION,
-    _SECTION_COMPLIANCE,
+    _SECTION_STANDING,
     _SECTION_CRASH_SCENARIO,
-    _SECTION_DECISIONS,
-    _SECTION_POSITION_DETAIL,
-    _SECTION_MARKET_DATA,
+    _SECTION_POSITIONS,
+    _SECTION_DATA,
 )
 
 
@@ -381,280 +360,6 @@ def _scenario_numbers(result: ScenarioResult) -> list[Component]:
     ]
 
 
-def _efficiency_sentence(
-    result: ScenarioResult,
-    *,
-    convexity: ConvexityGrading | None,
-    vega_sufficiency_pct: float | None,
-    vega_sufficiency_min_pct: float,
-) -> html.P:
-    """Build the hedge-efficiency sentence: payoff bought per dollar of carry.
-
-    The bridge between "what does this cost" and "what do we get" — Part X
-    #5/#15, the handbook's single "is this hedge worth the money" figure
-    (`HER Metric
-    <https://qwertytam.github.io/deltadewa-handbook/part-6/hedge-efficiency-ratio/#her-metric>`_
-    / `Mathematical Definition of the Ratio
-    <https://qwertytam.github.io/deltadewa-handbook/part-6/hedge-efficiency-ratio/#mathematical-definition-of-the-ratio>`_).
-
-    Deliberately one plain-language sentence with no ``big-number`` and no
-    ``band_bar``: this page already carries five big numbers and two band
-    bars, and M2.4's through-line is that ``/monitor`` reads legibly cold.
-    A sixth headline would work against that.
-
-    The wording names *this scenario* because
-    :attr:`ScenarioResult.efficiency` is scenario-local — at the IPS default
-    dials it is the handbook's ratio, but the spot dial moves it.
-
-    **Wording rule (#304):** the verdict word alone used to read as if the
-    ratio sat *inside* the band ("attractive against the IPS 3-6x band" for
-    a reading several times its ceiling). The sentence now says
-    which side of the band the reading is on: below it (``POOR``), inside
-    it (``ACCEPTABLE``), or how far above the ceiling (``ATTRACTIVE``).
-
-    **The "cheap but too small" combination (#304):** an ``ATTRACTIVE``
-    reading paired with convexity below its target band, or vega
-    sufficiency below its floor, is not a good deal — it is a small book
-    whose tiny carry makes the ratio look extreme. ``convexity`` (the
-    referee's grading, so "below its band" is the same word the strip and
-    the digest use, #434) and ``vega_sufficiency_pct``/
-    ``vega_sufficiency_min_pct`` are book-level facts (not scenario-local
-    like ``result``), passed in by the caller so this function never reads
-    ``ips_config``/``portfolio`` itself.
-
-    Args:
-        result: This scenario's numbers.
-        convexity: The referee's grading of the book's convexity at the IPS
-            crash anchor, or ``None`` when no IPS convexity policy is
-            loaded. Only a ``BELOW`` grade is "too small"; an unmeasured
-            book is not.
-        vega_sufficiency_pct: Book vega sufficiency, portfolio % impact
-            per +10 vol points.
-        vega_sufficiency_min_pct: IPS vega sufficiency band floor.
-
-    """
-    efficiency = result.efficiency
-    if result.unpriced_lots:
-        return html.P(
-            "Hedge efficiency (the payoff bought per dollar of carry) is "
-            f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}, so "
-            "both the payoff and the carry leave it out.",
-            className="plain-language",
-        )
-    # ``verdict`` is None exactly when ``ratio`` is (see HedgeEfficiency), but
-    # that invariant lives in a docstring, so both are checked here rather
-    # than asserted — a renderer should not be the thing that trusts it.
-    if efficiency.ratio is None or efficiency.verdict is None:
-        return html.P(
-            "Hedge efficiency — the payoff bought per dollar of carry — "
-            "can't be stated while the book has no carry: the ratio has no "
-            "denominator.",
-            className="plain-language",
-        )
-
-    if efficiency.ratio <= 0:
-        # A hedge that loses value in the crash. "Buys $-0.50 of payoff" is
-        # not a sentence, and rounding it away would hide the finding.
-        return html.P(
-            "The hedge *loses* "
-            f"{format_money(abs(efficiency.crash_payoff), compact=True)} at "
-            f"this {format_pct(result.spot_pct, of=None, signed=True)} SPX "
-            "scenario, so annual carry buys no payoff here at all — "
-            "efficiency is negative, not merely poor.",
-            className="plain-language",
-        )
-
-    verdict_word = say(efficiency.verdict).lower()
-    edges = format_multiple_band(
-        efficiency.band_min_ratio,
-        efficiency.band_max_ratio,
-        sep="-",
-    )
-    band = f"{edges} band"
-    if efficiency.verdict is EfficiencyVerdict.POOR:
-        position_clause = f"{verdict_word}, below the IPS {band}"
-    elif efficiency.verdict is EfficiencyVerdict.ACCEPTABLE:
-        position_clause = f"{verdict_word}, within the IPS {band}"
-    else:  # ATTRACTIVE
-        above_by = efficiency.ratio / efficiency.band_max_ratio
-        position_clause = (
-            f"{verdict_word}, above the IPS {band}, at "
-            f"{format_multiple(above_by, places=2)} its ceiling"
-        )
-
-    multiple = format_multiple(efficiency.ratio, places=2)
-    sentence = (
-        f"Hedge efficiency is {multiple}: the crash payoff in this "
-        f"{format_pct(result.spot_pct, of=None, signed=True)} SPX scenario, "
-        f"as a multiple of a year's carry — {position_clause}."
-    )
-
-    convexity_short = (
-        convexity is not None and convexity.grade is ConvexityGrade.BELOW
-    )
-    vega_short = (
-        vega_sufficiency_pct is not None
-        and vega_sufficiency_pct < vega_sufficiency_min_pct
-    )
-    if efficiency.verdict is EfficiencyVerdict.ATTRACTIVE and (
-        convexity_short or vega_short
-    ):
-        short_reasons = [
-            reason
-            for reason, is_short in (
-                ("crash convexity is below its target band", convexity_short),
-                ("vega sufficiency is below its floor", vega_short),
-            )
-            if is_short
-        ]
-        sentence += (
-            " The price is low because the book is small, not because it is "
-            f"efficient: {' and '.join(short_reasons)}. Low, but too "
-            "small."
-        )
-
-    return html.P(sentence, className="plain-language")
-
-
-def _cost_panel(
-    result: ScenarioResult,
-    ips_config: IpsConfig,
-    *,
-    convexity: ConvexityGrading | None,
-    vega_sufficiency_pct: float | None,
-) -> list[Component]:
-    """Build the cost-panel children: carry % of notional vs. IPS budget.
-
-    ``convexity``/``vega_sufficiency_pct`` are book-level facts
-    (unaffected by the scenario dials) threaded through to
-    :func:`_efficiency_sentence` for the "cheap but too small" combination
-    check (#304) — see that function's docstring.
-    """
-    budget_pct = ips_config.budget.annual_carry_pct
-    if result.carry.within_budget is None:
-        verdict = (
-            f"{NOT_MEASURED}: {lots_not_priced(result.unpriced_lots)}"
-            if result.unpriced_lots
-            else NO_NOTIONAL
-        )
-        verdict_class = "unmeasured"
-    elif result.carry.earns:
-        verdict = f"{_would(ComplianceStanding.PASS)}: it spends nothing"
-        verdict_class = "within"
-    elif result.carry.within_budget:
-        verdict, verdict_class = _would(ComplianceStanding.PASS), "within"
-    else:
-        verdict, verdict_class = _would(ComplianceStanding.FAIL), "over"
-    return [
-        html.Div(
-            [
-                html.Span(
-                    "Annual carry (theta)",
-                    className="big-number-label",
-                    title=(
-                        "Theta: the option book's daily time-decay cost, "
-                        "annualized"
-                    ),
-                ),
-                html.Span(
-                    format_carry_cost(
-                        result.carry.theta_annual,
-                        compact=True,
-                    ),
-                    id="carry-theta-annual",
-                    title=format_carry_cost(result.carry.theta_annual),
-                    className="big-number",
-                ),
-            ],
-        ),
-        html.Div(
-            [
-                html.Span("Carry", className="big-number-label"),
-                html.Span(
-                    _carry_figure(result, budget_pct),
-                    className="big-number",
-                ),
-                html.Span(
-                    f" of {CARRY_BASIS} vs a budget of "
-                    f"{format_pct(budget_pct, of=CARRY_BASIS, places=2)} "
-                    f"({verdict})",
-                    className=f"cost-verdict cost-verdict--{verdict_class}",
-                ),
-                *(
-                    # A reading that was not taken has no place on a bar.
-                    []
-                    if result.carry.within_budget is None
-                    else [
-                        band_bar(
-                            value=result.carry.carry_pct_of_notional,
-                            low=0.0,
-                            high=budget_pct,
-                            # The strip's own two decimals, and its text
-                            # (#545).
-                            fmt=partial(format_pct, of=None, places=2),
-                            value_text=display_carry(
-                                result.carry.carry_pct_of_notional,
-                                budget_pct,
-                                of=None,
-                            ),
-                        ),
-                    ]
-                ),
-            ],
-        ),
-        html.P(
-            "This "
-            f"{_theta_a_year(result)} "
-            f"{'net theta gain' if result.carry.earns else 'carry cost'}"
-            " doesn't change with the quantity dial — "
-            "only the percentage of book (and the budget verdict) does, "
-            "since a smaller book turns the same dollars into a "
-            "bigger share.",
-            className="plain-language",
-        ),
-        _efficiency_sentence(
-            result,
-            convexity=convexity,
-            vega_sufficiency_pct=vega_sufficiency_pct,
-            vega_sufficiency_min_pct=ips_config.vega.sufficiency_min_pct,
-        ),
-    ]
-
-
-def _carry_figure(result: ScenarioResult, budget_pct: float) -> str:
-    """Say the carry share: what is spent, what is earned, or not measured."""
-    carry = result.carry
-    if carry.within_budget is None:
-        return NOT_MEASURED
-    if carry.earns:
-        earned = format_pct(carry.earned_pct_of_notional, of=None, places=2)
-        return f"earns {earned}"
-    return display_carry(
-        carry.carry_pct_of_notional,
-        budget_pct,
-        of=None,
-    )
-
-
-def _theta_a_year(result: ScenarioResult) -> str:
-    """Say the net theta, unsigned, as a dollar figure a year."""
-    return format_money(
-        abs(result.carry.theta_annual),
-        per=PER_YEAR,
-        compact=True,
-    )
-
-
-def _would(standing: ComplianceStanding) -> str:
-    """Say a what-if's standing as a conditional: ``would pass``.
-
-    The scenario's carry is the dials' what-if, not the book's own reading,
-    so it never wears the compliance row's word (``PASS`` or ``FAIL`` is the
-    book's grade, on the strip above).
-    """
-    return f"would {say(standing).lower()}"
-
-
 def _gains_or_loses(value: float) -> str:
     """Say a signed dollar change in words: ``gains $5.0K``, ``loses $5.0K``.
 
@@ -672,15 +377,16 @@ def _headline_sentence(
 ) -> html.P:
     """Build the always-visible headline scenario sentence.
 
-    The compliance strip's net-loss row scales the underlying by the IPS
-    beta and this figure does not, so at any beta but 1 it says so (#547).
+    The net-loss card scales the underlying by the IPS beta and this figure
+    does not, so at any beta but 1 it says so (#547). It follows the dials:
+    the answer above it stays at the IPS crash.
     """
     beta_note = (
         ""
         if math.isclose(portfolio_beta, 1.0)
         else (
             " The underlying moves one for one with the index here; the "
-            "policy's net-loss row scales it by your beta of "
+            "policy's net-loss reading scales it by your beta of "
             f"{format_band_edge(portfolio_beta)} to SPX."
         )
     )
@@ -745,22 +451,17 @@ def _decision_row(
             className="decision-note",
         )
     else:
-        # The book's figure, the same on every row: say so (#473).
+        # The book's figure, the same on every row: said once above them
+        # (#473, style rule 3).
         trailing = html.Div(
-            [
-                html.Span(
-                    "Book-level crash convexity, % of book at the IPS crash",
-                    className="decision-note",
-                ),
-                band_bar(
-                    value=record.crash_convexity_pct,
-                    low=record.convexity_target_min_pct,
-                    high=record.convexity_target_max_pct,
-                    fmt=partial(format_pct, of=None),
-                    within=record.convexity_target_met,
-                    value_text=record.convexity.display(of=None),
-                ),
-            ],
+            band_bar(
+                value=record.crash_convexity_pct,
+                low=record.convexity_target_min_pct,
+                high=record.convexity_target_max_pct,
+                fmt=partial(format_pct, of=None),
+                within=record.convexity_target_met,
+                value_text=record.convexity.display(of=None),
+            ),
             className="decision-band",
         )
     return html.Div(
@@ -817,26 +518,25 @@ def _decisions_section(
             html.P(plan.unevaluated_reason),
         ]
     else:
-        gain_text = (
-            format_pct(plan.current_gain_pct, of="premium paid")
-            if plan.current_gain_pct is not None
-            else NO_WORD
+        figures = {
+            "sell": plan.recommended_cumulative_sell_pct,
+            "harvest": plan.value_to_harvest,
+        }
+        said = (
+            sentence(
+                "positions.monetization_unread",
+                context=Context.CARD,
+                **figures,
+            )
+            if plan.current_gain_pct is None
+            else sentence(
+                "positions.monetization",
+                context=Context.CARD,
+                gain=plan.current_gain_pct,
+                **figures,
+            )
         )
-        sell_text = format_pct(
-            plan.recommended_cumulative_sell_pct,
-            of="the long puts",
-        )
-        monetization_children = [
-            html.P(
-                f"Current hedge gain (long puts only): {gain_text} — "
-                "recommended cumulative "
-                "sell: "
-                f"{sell_text} "
-                f"({format_money(plan.value_to_harvest, compact=True)} to "
-                "harvest — the dollar amount recommended to sell at this "
-                "gain level).",
-            ),
-        ]
+        monetization_children = [html.P(said)]
     if plan.vol_spike_context is not None:
         monetization_children.append(
             html.P(plan.vol_spike_context, className="vol-spike-context"),
@@ -845,14 +545,13 @@ def _decisions_section(
     return html.Div(
         [
             html.P(
-                "Each position with the roll plan's action for it (ROLL NOW, "
-                "ROLL BY the date the roll window opens, or the last session "
-                "before it when the market is closed that day, DELAY, "
-                f"CHECKED, or {say(RollAction.ON_BREACH)} where only the "
-                "book's convexity shortfall asks) or EXPIRED where it is to "
-                "be settled, and any monetization already recommended by the "
-                "IPS schedule at the current mark. The action queue says how "
-                "soon. An expired leg is excluded from the book's convexity.",
+                [
+                    sentence("positions.rolls_intro", context=Context.CARD),
+                    " ",
+                    sentence("positions.expired_note", context=Context.CARD),
+                    " ",
+                    sentence("positions.convexity_bars", context=Context.CARD),
+                ],
                 className="plain-language",
             ),
             html.Div(roll_rows, className="decision-list"),
@@ -1016,7 +715,7 @@ def _page_footer() -> html.Div:
 
 
 def _build_shape_notice_panel(portfolio: OptionPortfolio) -> Component:
-    """Build the book-shape notice; degrades independently (#363)."""
+    """Build the book-shape footnote; degrades independently (#363)."""
 
     def _build() -> Component:
         return html.Div(
@@ -1028,71 +727,91 @@ def _build_shape_notice_panel(portfolio: OptionPortfolio) -> Component:
     return safe_render(_build)
 
 
-def _build_compliance_panel(
-    app: ProgramDashApp,
-    ips_config: IpsConfig,
-    portfolio: OptionPortfolio,
+def _efficiency(readings: PageReadings) -> HedgeEfficiency | None:
+    """Read the efficiency at the IPS anchor, or ``None`` if it cannot be.
+
+    Read apart from the other four cards: a raise in the scenario costs the
+    efficiency card and leaves the rest standing.
+    """
+    value, _notice = safe_value(
+        lambda: readings.scenario().efficiency,
+        None,
+        failed="The hedge efficiency could not be read.",
+    )
+    return value
+
+
+def _cards(
+    readings: PageReadings,
     queue: Callable[[], QueueOutcome],
 ) -> Component:
-    """Build the IPS compliance strip; degrades independently (#298, #363).
-
-    Computed at the *stored* book and the IPS anchor shock — deliberately
-    not from the scenario explorer's dial-driven numbers — and via
-    ``app.compliance``'s shared section builders + ``build_ips_compliance``
-    the weekly digest's §6 and ``/design``'s own compliance panel call, so
-    this line and the digest's Overall verdict read off one definition of
-    "compliant".
-    """
+    """Build the five Tier-1 cards; degrades independently (#363)."""
 
     def _build() -> Component:
-        sections = compliance_sections_at_ips_anchor(portfolio, ips_config)
-        compliance = build_ips_compliance(*sections)
-        protection_section = sections[1]
-        return compliance_strip(
-            compliance,
-            stale_mark=verdict_stale_mark(
-                app.program_state.resolution,
-                now=program_now(ips_config.program.timezone),
-            ),
-            excluded_expired=protection_section.excluded_expired_legs,
+        sections = readings.sections()
+        cards = reading_cards(
+            tier_one(sections, _efficiency(readings)),
             accepted=accepted_marks(queue),
+        )
+        # #375: a convexity figure that left an expired lot out says so.
+        caveat = expired_legs_caveat(sections[1].excluded_expired_legs)
+        if caveat is None:
+            return cards
+        return html.Div([cards, html.P(caveat, className="plain-language")])
+
+    return safe_render(_build)
+
+
+def _market_read(readings: PageReadings) -> Component:
+    """Build the Tier-2 line from the one assessed environment."""
+
+    def _build() -> Component:
+        return market_line(
+            tier_two(
+                readings.environment(),
+                readings.ips_config.market_environment,
+                readings.decision(),
+            ),
         )
 
     return safe_render(_build)
 
 
+def _standing_answer(readings: PageReadings, mark: str | None) -> str:
+    """Answer "where does the program stand?" from the five cards."""
+    cards = tier_one(readings.sections(), _efficiency(readings))
+    return _with_price_age(standing_answer(cards), mark, how="read")
+
+
 def _build_scenario_explorer_panel(
     app: ProgramDashApp,
-    ips_config: IpsConfig,
-    portfolio: OptionPortfolio,
+    readings: PageReadings,
 ) -> Component:
-    """Build the crash-scenario explorer (dials, curve, numbers, cost panel).
+    """Build the crash scenario: dials, curve, numbers and the dials' reading.
 
     Degrades independently of every other /monitor panel (#363): if a
     raise (e.g. #362's crash-skew wing solve) reaches here, this whole
-    panel — dials included — is replaced by a degraded notice, but the
-    compliance strip, decisions, and position table above and below it
-    still render, and ``register_callbacks``' dial callbacks simply have
-    no matching component to fire against
-    (``suppress_callback_exceptions=True``, ``factory.py``).
+    panel (dials included) is replaced by a degraded notice, but the cards,
+    the roll rows and the position table still render, and
+    ``register_callbacks``' dial callbacks simply have no matching component
+    to fire against (``suppress_callback_exceptions=True``, ``factory.py``).
     """
+    ips_config = readings.ips_config
+    portfolio = readings.state.portfolio
 
     def _build() -> Component:
         if portfolio.unpriced_legs:
-            # The scenario and its carry are figures for the whole book.
+            # The scenario is a figure for the whole book.
             return html.Div(
                 [book_figures_not_measured(portfolio)],
                 className="scenario-explorer",
             )
         convexity = ips_config.convexity
-        spot_pct, vol_points, quantity = ips_anchor_dials(portfolio, ips_config)
-
-        result = build_scenario(
-            portfolio,
-            ips_config,
-            spot_pct=spot_pct,
-            vol_points=vol_points,
-            quantity=quantity,
+        result = readings.scenario()
+        spot_pct, vol_points, quantity = (
+            result.spot_pct,
+            result.vol_points,
+            result.quantity,
         )
         curve = build_scenario_curve(
             portfolio,
@@ -1106,14 +825,6 @@ def _build_scenario_explorer_panel(
             marker_hedge_value=result.hedge_value_shocked,
             ips_crash_pct=convexity.crash_scenario_pct,
         )
-        # Book-level facts for the efficiency sentence's "cheap but too
-        # small" combination (#304) — this panel's own copy of the same
-        # convexity_pct and vega sufficiency the compliance strip grades.
-        _cost, protection_section, vega_section, _loss = (
-            compliance_sections_at_ips_anchor(portfolio, ips_config)
-        )
-        vega_sufficiency_pct = vega_section.sufficiency_pct
-
         return html.Div(
             [
                 html.P(basis_chip("basis: crash-skew (IPS anchor)")),
@@ -1197,18 +908,15 @@ def _build_scenario_explorer_panel(
                     className="scenario-numbers",
                 ),
                 html.Div(
-                    _cost_panel(
+                    _headline_sentence(
                         result,
-                        ips_config,
-                        convexity=protection_section.convexity,
-                        vega_sufficiency_pct=vega_sufficiency_pct,
+                        portfolio_beta=ips_config.sizing.portfolio_beta,
                     ),
-                    id="cost-panel",
-                    className="cost-panel",
+                    id="scenario-reading",
                 ),
-                _headline_sentence(
-                    result,
-                    portfolio_beta=ips_config.sizing.portfolio_beta,
+                html.P(
+                    sentence("crash.dials_footnote", context=Context.CARD),
+                    className="plain-language",
                 ),
                 dcc.Location(id=_RELOAD, refresh=True),
             ],
@@ -1218,34 +926,15 @@ def _build_scenario_explorer_panel(
     return safe_render(_build)
 
 
-def _build_decisions_panel(
-    app: ProgramDashApp,
-    ips_config: IpsConfig,
-    portfolio: OptionPortfolio,
-) -> Component:
-    """Build the DECISIONS section; degrades independently (#363).
-
-    Computes its own roll-status records and market environment rather
-    than sharing :func:`_build_position_detail_panel`'s or
-    :func:`_build_compliance_panel`'s copies — see ``panel_guard``'s
-    module docstring on why that's what makes the isolation real.
-    """
+def _build_roll_status_panel(readings: PageReadings) -> Component:
+    """Build each lot's roll action and monetization; degrades alone (#363)."""
 
     def _build() -> Component:
-        records = evaluate_roll_status(portfolio, ips_config)
-        market_env = assess_market_environment(
-            app.market_data,
-            ips_config.market_environment,
-        )
-        plan = build_monetization_plan(
-            portfolio,
-            ips_config,
-            market_env=market_env,
-        )
+        portfolio = readings.state.portfolio
         return _decisions_section(
-            records,
-            plan,
-            ips_config.triggers,
+            readings.roll_records(),
+            readings.monetization(),
+            readings.ips_config.triggers,
             _unpriced_decisions_note(portfolio),
             unpriced_lots=len(portfolio.unpriced_legs),
         )
@@ -1253,46 +942,68 @@ def _build_decisions_panel(
     return safe_render(_build)
 
 
-def _build_position_detail_panel(
-    ips_config: IpsConfig,
-    portfolio: OptionPortfolio,
-) -> Component:
+def _build_position_detail_panel(readings: PageReadings) -> Component:
     """Build the position-detail table; degrades independently (#363)."""
 
     def _build() -> Component:
-        records = evaluate_roll_status(portfolio, ips_config)
-        return _position_detail_table(records, portfolio)
+        return _position_detail_table(
+            readings.roll_records(),
+            readings.state.portfolio,
+        )
+
+    return safe_render(_build)
+
+
+def _build_cost_block(
+    readings: PageReadings,
+    mark: str | None,
+) -> Component:
+    """Build the cost block: annual carry and the cost since inception.
+
+    Old prices are said once under the figures, as the digest says them over
+    its own (an annual carry read on old prices is not a current one).
+    """
+
+    def _build() -> Component:
+        wanted = ("annual-carry", "realized-cost")
+        numbers = [n for n in _numbers(readings) if n.key in wanted]
+        line = valuation_day_line(
+            readings.state.resolution.priced_session,
+            readings.as_of,
+        )
+        if mark is not None:
+            old = f"These figures are read {mark}."
+            line = old if line is None else f"{line} {old}"
+        return cost_block(numbers, valuation_line=line)
 
     return safe_render(_build)
 
 
 def _market_data_section(
     app: ProgramDashApp,
-    ips_config: IpsConfig,
+    readings: PageReadings,
 ) -> Component:
-    """Build the read-only, collapsed Market data section; degrades alone.
+    """Build zone 5, "Data and health": the prices and the word key.
 
-    Reassesses the market environment and rebuilds the ledger (#363): it
-    shares nothing with the header's, so a raise in either cannot take the
-    other down. It needs no priced book, so the unpriced page shows it too.
-    The heading and its anchor stand outside both guards (N8a).
+    Reads the one assessed environment and rebuilds the ledger (#363): its
+    raise costs this zone and nothing else. It needs no priced book, so the
+    unpriced page shows it too. The heading and its anchor stand outside
+    both guards (N8a).
     """
+    ips_config = readings.ips_config
 
     @cache
     def _read() -> tuple[ProvenanceLedger, datetime]:
         state = app.program_state
-        environment = assess_market_environment(
-            app.market_data,
-            ips_config.market_environment,
-        )
-        now = program_now(ips_config.program.timezone)
+        environment = readings.environment()
+        now = readings.now
         return (
             build_provenance_ledger(
                 environment,
                 state.record,
                 ips_config.review,
                 resolution=state.resolution,
-                as_of=program_trading_date(ips_config.program.timezone).date(),
+                as_of=readings.as_of,
                 now=now,
             ),
             now,
@@ -1301,19 +1012,24 @@ def _market_data_section(
     def _body() -> Component:
         ledger, now = _read()
         state = app.program_state
-        return build_market_data(
-            state.record,
-            state.resolution,
-            ledger,
-            ips_config,
-            now=now,
-            heading=False,
+        return html.Div(
+            [
+                build_market_data(
+                    state.record,
+                    state.resolution,
+                    ledger,
+                    ips_config,
+                    now=now,
+                    heading=False,
+                ),
+                word_key_block(),
+            ],
         )
 
     return section_wrapper(
-        _SECTION_MARKET_DATA,
+        _SECTION_DATA,
         collapsed_section(
-            _SECTION_MARKET_DATA.title,
+            _SECTION_DATA.title,
             PRICED_ON_QUESTION,
             _answer(lambda: heading_answer(_read()[0])),
             safe_render(_body),
@@ -1336,11 +1052,11 @@ def _answer(read: Callable[[], str]) -> str:
     return value
 
 
-def _on_breach_legs(portfolio: OptionPortfolio, ips_config: IpsConfig) -> int:
+def _on_breach_legs(readings: PageReadings) -> int:
     """Count the legs waiting on the breach, as the Roll plan counts them."""
     decided = (
-        leg_action(record, ips_triggers=ips_config.triggers)
-        for record in evaluate_roll_status(portfolio, ips_config)
+        leg_action(record, ips_triggers=readings.ips_config.triggers)
+        for record in readings.roll_records()
     )
     return sum(
         action is not None and action.action is RollAction.ON_BREACH
@@ -1348,56 +1064,51 @@ def _on_breach_legs(portfolio: OptionPortfolio, ips_config: IpsConfig) -> int:
     )
 
 
-def _convexity_unchecked(
-    portfolio: OptionPortfolio,
-    ips_config: IpsConfig,
-) -> str | None:
+def _convexity_unchecked(readings: PageReadings) -> str | None:
     """Say why the rolling answer could not read convexity, if it could not."""
-    records = evaluate_roll_status(portfolio, ips_config)
     return convexity_unchecked(
-        (r.convexity for r in records),
-        unpriced=len(portfolio.unpriced_legs),
+        (r.convexity for r in readings.roll_records()),
+        unpriced=len(readings.state.portfolio.unpriced_legs),
     )
 
 
-def _numbers_by_key(
-    app: ProgramDashApp,
-    ips_config: IpsConfig,
-) -> dict[str, HeadlineNumber]:
-    """Return the five headline numbers, by key."""
-    return {
-        number.key: number
-        for number in build_headline_numbers(
-            app.program_state,
-            ips_config,
-            as_of=program_trading_date(ips_config.program.timezone).date(),
-        )
+def _numbers(readings: PageReadings) -> tuple[HeadlineNumber, ...]:
+    """Return the five headline numbers, each read once for the load."""
+    return readings.once("numbers", lambda: build_headline_numbers(readings))
+
+
+def _crash_answer(readings: PageReadings, *, stale_mark: str | None) -> str:
+    """Answer the crash question from the scenario the numbers are read from."""
+    unpriced = len(readings.state.portfolio.unpriced_legs)
+    if unpriced:
+        return f"{NOT_MEASURED.capitalize()}: {lots_not_priced(unpriced)}."
+    result = readings.scenario()
+    figures = {
+        "change": _gains_or_loses(result.hedge_gain),
+        "shock": result.spot_pct,
     }
+    if result.offset_ratio is None:
+        said = sentence(
+            "crash.answer_no_underlying",
+            context=Context.CARD,
+            **figures,
+        )
+    else:
+        said = sentence(
+            "crash.answer",
+            context=Context.CARD,
+            # Full cover is 1.0: 0.96 is never shown as 1.0.
+            offset=Edged(result.offset_ratio, 1.0),
+            **figures,
+        )
+    return _with_price_age(said, stale_mark, how="read")
 
 
-def _crash_answer(
-    numbers: dict[str, HeadlineNumber],
-    *,
-    stale_mark: str | None,
-) -> str:
-    """Answer the crash question from the same figures printed above it."""
-    gain, offset = numbers["hedge-gain"], numbers["offset-ratio"]
-    if gain.value == NOT_MEASURED:
-        return f"{NOT_MEASURED.capitalize()}: {gain.note}."
-    rest = (
-        "; there is no underlying loss to offset"
-        if offset.value == NO_WORD
-        else f", offsetting {offset.value} of the underlying's loss"
-    )
-    aged = "" if stale_mark is None else f" (read {stale_mark})"
-    return f"It gains {gain.value} {gain.note}{rest}{aged}."
-
-
-def _stale_mark(app: ProgramDashApp, ips_config: IpsConfig) -> str | None:
-    """Return the mark the compliance strip carries, for what sits by it."""
+def _stale_mark(readings: PageReadings) -> str | None:
+    """Return what old prices put beside an answer read on them."""
     return verdict_stale_mark(
-        app.program_state.resolution,
-        now=program_now(ips_config.program.timezone),
+        readings.state.resolution,
+        now=readings.now,
     )
 
 
@@ -1408,92 +1119,139 @@ def _with_price_age(answer: str, mark: str | None, *, how: str) -> str:
     return f"{answer.removesuffix('.')} ({how} {mark})."
 
 
-def _held_answer(state: ProgramState) -> str:
-    """Say how many lots are held, and how many nothing prices."""
-    count = len(state.record.legs)
+def _held_structures(state: ProgramState) -> int:
+    """Count the structures the held lots form: a tag, else the lot itself."""
+    return len(
+        {
+            roll_key(leg.structure_id, leg.position_id)
+            for leg in state.record.legs
+        },
+    )
+
+
+def _next_roll_phrase(readings: PageReadings) -> str:
+    """Say the next roll as the zone's answer does: from the cost figures."""
+    figure = next(n for n in _numbers(readings) if n.key == "next-roll")
+    if figure.value in {"now", "none due", NOT_MEASURED}:
+        # "none due" never hides a leg whose trigger fired with no plan.
+        unplanned = figure.note is not None and figure.note.startswith("but ")
+        if unplanned:
+            return f"{figure.value}, {figure.note}"
+        return figure.value
+    return f"in {figure.value}"
+
+
+def _positions_answer(readings: PageReadings, mark: str | None) -> str:
+    """Answer "what is held, and what rolls next?" with counts and the date."""
+    state = readings.state
     unpriced = len(state.portfolio.unpriced_legs)
-    tail = f"; {lots_not_priced(unpriced)}" if unpriced else ""
-    return f"{format_count(count, 'lot')}{tail}."
+    said = sentence(
+        "positions.answer",
+        context=Context.CARD,
+        lots=len(state.record.legs),
+        structures=_held_structures(state),
+        roll=_next_roll_phrase(readings),
+    )
+    tail = f" {lots_not_priced(unpriced).capitalize()}." if unpriced else ""
+    return _with_price_age(f"{said}{tail}", mark, how="valued")
 
 
-def _standing_section(
-    app: ProgramDashApp,
-    ips_config: IpsConfig,
-    portfolio: OptionPortfolio,
-    numbers: Callable[[], dict[str, HeadlineNumber]],
+def _positions_section(
+    readings: PageReadings,
     queue: Callable[[], QueueOutcome],
+    mark: str | None,
 ) -> Component:
-    """Build "Where the program stands": the strip, then the five numbers.
-
-    It takes the Compliance panel's place (B5): the one panel open by
-    default. The strip answers the question; each half degrades alone.
-    """
+    """Build zone 4, "Positions and rolls": rolls, lots held and the cost."""
     return section_wrapper(
-        _SECTION_COMPLIANCE,
-        html.Div(
-            [
-                html.H2(_SECTION_COMPLIANCE.title),
-                question_line(
-                    "Is the book inside policy, and at what cost?", ""
-                ),
-                _build_compliance_panel(app, ips_config, portfolio, queue),
-                safe_render(
-                    lambda: five_numbers(
-                        list(numbers().values()),
-                        stale_mark=_stale_mark(app, ips_config),
-                        valuation_line=valuation_day_line(
-                            app.program_state.resolution.priced_session,
-                            program_trading_date(
-                                ips_config.program.timezone,
-                            ).date(),
+        _SECTION_POSITIONS,
+        collapsed_section(
+            _SECTION_POSITIONS.title,
+            "What is held, and what rolls next?",
+            _answer(lambda: _positions_answer(readings, mark)),
+            html.Div(
+                [
+                    html.H3("Roll status"),
+                    question_line(
+                        "Do any legs need rolling?",
+                        _answer(
+                            lambda: _with_price_age(
+                                roll_answer(
+                                    queue(),
+                                    unpriced_lots=len(
+                                        readings.state.portfolio.unpriced_legs,
+                                    ),
+                                    on_breach_legs=_on_breach_legs(readings),
+                                    unchecked=_convexity_unchecked(readings),
+                                ),
+                                mark,
+                                how="read",
+                            ),
                         ),
                     ),
-                ),
-            ],
-            className="standing",
+                    _build_roll_status_panel(readings),
+                    html.H3("Position detail"),
+                    _build_position_detail_panel(readings),
+                    html.H3("Cost"),
+                    _build_cost_block(readings, mark),
+                ],
+                className="position-detail",
+            ),
+            class_name="positions",
         ),
     )
 
 
 def render(app: ProgramDashApp) -> html.Div:
-    """Build the /monitor page: crash-led headline, decisions, position detail.
+    """Build the /monitor page in five zones: queue, standing, then three more.
+
+    1. **Does anything need doing?** The queue, one line per item.
+    2. **Where does the program stand?** Five cards and the market line.
+    3. **Crash scenario**, 4. **Positions and rolls** and 5. **Data and
+       health** start closed, each with its answer showing.
 
     Every policy-dependent panel needs ``app.ips_config`` — when it's
     ``None`` there is no crash anchor to render around, so the whole
     page becomes a single "no IPS policy loaded" state rather than
     fabricating one.
 
-    Each panel below is built by its own
-    :func:`~deltadewa.app.panel_guard.safe_render`-wrapped function
-    (#363): a raise in any one panel's analysis calls degrades that
-    panel to a visible notice and leaves the rest of the page intact,
-    where before this the whole page returned HTTP 500.
+    One :class:`~deltadewa.reporting.page_readings.PageReadings` serves the
+    whole load (#549): the queue, the cards and every panel read the same
+    assessment and the same grades, each taken inside the first guard that
+    asks for it. A raise in one part costs the panels that need it
+    (:func:`~deltadewa.app.panel_guard.safe_render`, #363), never the page.
     """
     if app.ips_config is None:
         return _no_ips_layout(app.program_state)
 
     ips_config = app.ips_config
+    readings = page_readings(app, ips_config)
     if not app.program_state.priced:
         return build_unpriced_layout(
             app.program_state,
             title="Monitor",
             page_class="page-monitor",
-            queue=queue_block(app, ips_config),
-            body=[_market_data_section(app, ips_config), _page_footer()],
+            queue=queue_block(
+                app,
+                ips_config,
+                outcome=lambda: build_queue(
+                    app,
+                    ips_config,
+                    readings=readings,
+                ),
+            ),
+            body=[_market_data_section(app, readings), _page_footer()],
         )
     portfolio = app.program_state.portfolio
 
-    # Each is read once for the page, inside whichever guard asks first.
+    # Read once for the page, inside whichever guard asks first.
     @cache
     def queue() -> QueueOutcome:
-        return build_queue(app, ips_config)
+        return build_queue(app, ips_config, readings=readings)
 
-    @cache
-    def numbers() -> dict[str, HeadlineNumber]:
-        return _numbers_by_key(app, ips_config)
+    mark = _stale_mark(readings)
 
     # #357: each anchor wraps the panel's already-built (safe_render'd)
-    # output rather than living inside that closure — see section_nav's
+    # output rather than living inside that closure: see section_nav's
     # module docstring's /monitor case. A raise inside one of these still
     # degrades only that panel; the anchor (and the TOC link to it)
     # survives regardless.
@@ -1504,66 +1262,35 @@ def render(app: ProgramDashApp) -> html.Div:
                 [SectionGroup(label=None, anchor_id=None, sections=_SECTIONS)],
             ),
             queue_block(app, ips_config, outcome=queue),
-            _build_shape_notice_panel(portfolio),
-            _standing_section(app, ips_config, portfolio, numbers, queue),
+            section_wrapper(
+                _SECTION_STANDING,
+                html.Div(
+                    [
+                        html.H2(_SECTION_STANDING.title),
+                        question_line(
+                            "Where does the program stand?",
+                            _answer(lambda: _standing_answer(readings, mark)),
+                        ),
+                        _cards(readings, queue),
+                        _market_read(readings),
+                        _build_shape_notice_panel(portfolio),
+                    ],
+                    className="standing",
+                ),
+            ),
             section_wrapper(
                 _SECTION_CRASH_SCENARIO,
                 collapsed_section(
                     _SECTION_CRASH_SCENARIO.title,
                     "What does the hedge do in the IPS crash?",
                     _answer(
-                        lambda: _crash_answer(
-                            numbers(),
-                            stale_mark=_stale_mark(app, ips_config),
-                        ),
+                        lambda: _crash_answer(readings, stale_mark=mark),
                     ),
-                    _build_scenario_explorer_panel(app, ips_config, portfolio),
+                    _build_scenario_explorer_panel(app, readings),
                 ),
             ),
-            section_wrapper(
-                _SECTION_DECISIONS,
-                collapsed_section(
-                    _SECTION_DECISIONS.title,
-                    "Do any legs need rolling?",
-                    _answer(
-                        lambda: _with_price_age(
-                            roll_answer(
-                                queue(),
-                                unpriced_lots=len(portfolio.unpriced_legs),
-                                on_breach_legs=_on_breach_legs(
-                                    portfolio,
-                                    ips_config,
-                                ),
-                                unchecked=_convexity_unchecked(
-                                    portfolio,
-                                    ips_config,
-                                ),
-                            ),
-                            _stale_mark(app, ips_config),
-                            how="read",
-                        ),
-                    ),
-                    _build_decisions_panel(app, ips_config, portfolio),
-                ),
-            ),
-            section_wrapper(
-                _SECTION_POSITION_DETAIL,
-                collapsed_section(
-                    _SECTION_POSITION_DETAIL.title,
-                    "What is held?",
-                    _answer(
-                        lambda: _with_price_age(
-                            _held_answer(app.program_state),
-                            _stale_mark(app, ips_config),
-                            how="valued",
-                        ),
-                    ),
-                    _build_position_detail_panel(ips_config, portfolio),
-                    class_name="position-detail",
-                ),
-            ),
-            _market_data_section(app, ips_config),
-            word_key_block(),
+            _positions_section(readings, queue, mark),
+            _market_data_section(app, readings),
             _page_footer(),
         ],
         className="page page-monitor",
@@ -1612,7 +1339,7 @@ def register_callbacks(app: ProgramDashApp) -> None:
     @app.callback(
         Output("payoff-curve", "figure", allow_duplicate=True),
         Output("scenario-numbers", "children"),
-        Output("cost-panel", "children"),
+        Output("scenario-reading", "children"),
         Output(_RELOAD, "href"),
         Input("spot-slider", "value"),
         Input("vol-slider", "value"),
@@ -1627,8 +1354,8 @@ def register_callbacks(app: ProgramDashApp) -> None:
         portfolio = app.program_state.portfolio
         if portfolio.unpriced_legs:
             # The page was opened before a lot stopped pricing. Its dials
-            # must not draw a partial figure, and its header, compliance
-            # strip and headline were drawn for the whole book: load it again.
+            # must not draw a partial figure, and its cards and queue were
+            # drawn for the whole book: load it again.
             return no_update, no_update, no_update, _PAGE_PATH
         result = build_scenario(
             portfolio,
@@ -1637,28 +1364,15 @@ def register_callbacks(app: ProgramDashApp) -> None:
             vol_points=vol_points,
             quantity=quantity,
         )
-        # Book-level facts for the efficiency sentence's "cheap but too
-        # small" combination (#304) — read fresh from the live portfolio
-        # on every dial move (never cached across callback firings), but
-        # via the single-shock convexity call (not #298's full 51-point
-        # compute_crash_convexity): unaffected by any of the three dials,
-        # so it would be identical work repeated on every keystroke.
-        convexity = book_convexity_grading(portfolio, ips_config.convexity)
-        vega_sufficiency_pct = PortfolioAnalyzer(
-            portfolio,
-        ).calculate_vega_sufficiency_pct()
-
         patched = Patch()
         patched["data"][4]["x"] = [result.spot_pct]
         patched["data"][4]["y"] = [result.hedge_value_shocked]
         return (
             patched,
             _scenario_numbers(result),
-            _cost_panel(
+            _headline_sentence(
                 result,
-                ips_config,
-                convexity=convexity,
-                vega_sufficiency_pct=vega_sufficiency_pct,
+                portfolio_beta=ips_config.sizing.portfolio_beta,
             ),
             no_update,
         )

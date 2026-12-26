@@ -13,6 +13,7 @@ surface starts building its own, or reading the history differently.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -244,10 +245,10 @@ def _page_numbers(page: Component) -> dict[str, str]:
     return found
 
 
-class TestTheFiveNumbersAgree:
-    """9c.5: /monitor and the digest print one reading of each."""
+class TestTheFiguresAgree:
+    """12b.1: /monitor's figures and cards are the digest's, read once each."""
 
-    def test_monitor_and_digest_print_the_same_five(
+    def test_the_cost_block_prints_the_digests_figures(
         self,
         tmp_path: Path,
     ) -> None:
@@ -258,26 +259,43 @@ class TestTheFiveNumbersAgree:
 
         assert len(digest) == 5
         assert "not measured" not in digest["hedge-gain"]
-        assert _page_numbers(seen.monitor) == digest
+        page_numbers = _page_numbers(seen.monitor)
+        assert set(page_numbers) == {"annual-carry", "realized-cost"}
+        for key, value in page_numbers.items():
+            assert value == digest[key]
+        # The crash zone says the direction the digest's gain does.
+        assert (
+            "gains" if digest["hedge-gain"].startswith("+") else "loses"
+        ) in (collect_text(seen.monitor))
         for number in seen.numbers:
             assert f"| {number.label} | {number.value} |" in seen.digest
 
-    def test_both_print_the_same_strip_sentence(
+    def test_each_card_is_its_row_is_the_digests_line(
         self,
         tmp_path: Path,
     ) -> None:
+        """One grade per metric: card = compliance row = digest §6 line."""
         write_book(tmp_path)
         seen = _Seen(tmp_path, make_provider())
 
-        (strip,) = [
-            node
+        cards = {
+            getattr(node, "to_plotly_json", dict)()
+            .get("props", {})
+            .get("data-reading"): collect_text(node)
             for node in _walk(seen.monitor)
-            if getattr(node, "id", None) == "compliance-strip"
-        ]
-        sentence = strip.children[0].children
+            if "data-reading"
+            in getattr(node, "to_plotly_json", dict)().get("props", {})
+        }
+        rows = re.findall(
+            r"\| [^|]+ \| [^|]+ \| [^|]+ \| [✓✗] (PASS|FAIL) \|", seen.digest
+        )
 
-        assert sentence.startswith("IPS compliance")
-        assert sentence in seen.digest
+        assert len(rows) == 4
+        said = [
+            "PASS" if "PASS" in cards[key] else "FAIL"
+            for key in ("carry", "convexity", "vega", "net-loss")
+        ]
+        assert said == rows
 
 
 def _page_details(page: Component) -> dict[str, list[str]]:
@@ -423,7 +441,7 @@ class TestOldPricesAreSaidBesideTheFiveNumbers:
         page = collect_text(seen.monitor)
 
         assert seen.subject.startswith("PRICING FEED DOWN")
-        assert "These figures are read on prices" in page
+        assert "(valued on prices" in page  # the positions answer
         assert "These figures are read on prices" in seen.digest
         assert "(read on prices" in page  # the crash answer
         assert "a quiet week" not in seen.digest

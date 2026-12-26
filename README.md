@@ -145,15 +145,17 @@ its own audience and purpose.
 
 Read-mostly view of the current book, for routine checks and IC/board reporting.
 
-Open by default: the action queue (what needs doing, and by when) and **Where
-the program stands** (the IPS compliance strip and five headline numbers).
-Everything else is closed, with its question and answer on the line that opens
-it:
+Five zones. Two are open by default: the action queue (one line per item,
+the whole card under it) and **Where the program stands** (five cards: carry,
+convexity, vega sufficiency, hedge efficiency and the net loss in the IPS
+crash, with the market read under them). The other three are closed, with
+their question and answer on the line that opens each:
 
-- Crash scenario — spot/vol/quantity dials, payoff curve, scenario numbers,
-  cost and the hedge-efficiency reading
-- Roll status — each position's roll action with reasons, monetization schedule
-- Position detail ledger and Market data
+- Crash scenario — spot/vol/quantity dials, payoff curve and scenario numbers
+- Positions and rolls — each lot's roll action, the position ledger, the
+  monetization schedule and the cost since inception
+- Data and health — what prices the book and how old the prices are, and the
+  word key
 
 ### 🛠️ `/design` — Hedge Design
 

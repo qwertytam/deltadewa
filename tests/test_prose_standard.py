@@ -32,19 +32,21 @@ if TYPE_CHECKING:
 _SURFACES: Final = ("monitor", "design", "digest")
 
 #: Extra copies of a repeated sentence, by (state, surface), at 12a.1. Lower it
-#: when a layout PR removes a repeat; it never goes up. 12b.1 takes
-#: ``monitor`` to zero, 12b.2 the digest and 12c.3 ``design``.
+#: when a layout PR removes a repeat; it never goes up. 12b.1 took
+#: ``monitor`` from 3/12/3/3 to 1/10/1/1 (what is left is a table cell two
+#: lots share and the feed-down sentences, which 12c.3 and 12e own); 12b.2
+#: takes the digest and 12c.3 ``design``.
 _REPEATED: Final[dict[tuple[str, str], int]] = {
-    ("healthy", "monitor"): 3,
+    ("healthy", "monitor"): 1,
     ("healthy", "design"): 33,
     ("healthy", "digest"): 6,
-    ("down", "monitor"): 12,
+    ("down", "monitor"): 10,
     ("down", "design"): 44,
     ("down", "digest"): 9,
-    ("override", "monitor"): 3,
+    ("override", "monitor"): 1,
     ("override", "design"): 35,
     ("override", "digest"): 8,
-    ("rolled", "monitor"): 3,
+    ("rolled", "monitor"): 1,
     ("rolled", "design"): 30,
     ("rolled", "digest"): 6,
 }

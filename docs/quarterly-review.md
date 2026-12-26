@@ -56,13 +56,15 @@ earlier decision counts.
 
 ### 4. Read "Where the program stands" (3 min)
 
-On `/monitor#section-compliance`. The sentence says whether the book is inside
-its written limits: **PASS**, **FAIL** or **INCOMPLETE** (a figure could not
-be worked out). Under it are five numbers, including what the program has cost
-so far. **Not yet measurable** (the cost, before two marks), **Not checked
-yet** (the cost against the budget, on a record shorter than a year) and **not
-measured** (any figure) are answers too: write down what the line under it says. A breach you accepted
-earlier still reads **FAIL**, with the date you accepted it beside it.
+On `/monitor#section-standing`. The line under the heading counts the five
+cards inside their bands and names any outside or not measured. Each card
+shows a figure, a verdict (**PASS** or **FAIL** for the four limits) and its
+band. **Not measured** (a figure could not be worked out) is an answer too:
+write down why the card's hover gives. A breach you accepted earlier still
+reads **FAIL**, with the date you accepted it beside it. What the program has
+cost so far is under **Positions and rolls**, in its cost block. **Not yet
+measurable** (the cost, before two marks) and **Not checked yet** (the cost
+against the budget, on a record shorter than a year) are answers there too.
 
 For anything outside a limit, note since when: its queue item says so.
 

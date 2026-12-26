@@ -25,20 +25,14 @@ from typing import TYPE_CHECKING
 
 from deltadewa.analysis.book_changes import build_book_change_log
 from deltadewa.analysis.convexity_band import NOT_MEASURED, format_depth
-from deltadewa.analysis.monitor_scenario import (
-    build_scenario,
-    ips_anchor_dials,
-)
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.realized_carry import cost_since_inception
 from deltadewa.analysis.roll_planner import (
     find_next_roll,
     unplanned_note,
 )
-from deltadewa.analysis.roll_status import evaluate_roll_status
 from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.formatters.values import (
-    PER_YEAR,
     format_carry_cost,
     format_date,
     format_days,
@@ -51,9 +45,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import date
 
-    from deltadewa.analysis.monitor_scenario import ScenarioResult
-    from deltadewa.ips_config import IpsConfig
-    from deltadewa.state import ProgramState
+    from deltadewa.reporting.page_readings import PageReadings
 
 __all__ = ["HeadlineNumber", "build_headline_numbers", "valuation_day_line"]
 
@@ -128,44 +120,27 @@ def _guarded(
     )
 
 
-def _scenario(state: ProgramState, ips_config: IpsConfig) -> ScenarioResult:
-    dials = ips_anchor_dials(state.portfolio, ips_config)
-    return build_scenario(
-        state.portfolio,
-        ips_config,
-        spot_pct=dials.spot_pct,
-        vol_points=dials.vol_points,
-        quantity=dials.quantity,
-    )
-
-
 def _whole_book(
-    state: ProgramState,
+    readings: PageReadings,
     build: Callable[[], tuple[str, str | None]],
 ) -> tuple[str, str | None]:
     """Refuse a whole-book figure while any held lot is unpriced."""
-    count = len(state.portfolio.unpriced_legs)
+    count = len(readings.state.portfolio.unpriced_legs)
     if count:
         return _unmeasured(lots_not_priced(count))
     return build()
 
 
-def _hedge_gain(
-    state: ProgramState,
-    ips_config: IpsConfig,
-) -> tuple[str, str | None]:
-    result = _scenario(state, ips_config)
+def _hedge_gain(readings: PageReadings) -> tuple[str, str | None]:
+    result = readings.scenario()
     return (
         format_money(result.hedge_gain, signed=True),
         f"at a {format_depth(result.spot_pct, signed=True)} SPX shock",
     )
 
 
-def _offset_ratio(
-    state: ProgramState,
-    ips_config: IpsConfig,
-) -> tuple[str, str | None]:
-    result = _scenario(state, ips_config)
+def _offset_ratio(readings: PageReadings) -> tuple[str, str | None]:
+    result = readings.scenario()
     if result.offset_ratio is None:
         return NO_WORD, "no underlying loss to offset"
     return (
@@ -174,28 +149,23 @@ def _offset_ratio(
     )
 
 
-def _annual_carry(
-    state: ProgramState,
-    ips_config: IpsConfig,
-) -> tuple[str, str | None]:
-    theta = _scenario(state, ips_config).carry.theta_annual
+def _annual_carry(readings: PageReadings) -> tuple[str, str | None]:
+    theta = readings.scenario().carry.theta_annual
     # Theta is negative when holding costs money, which is the usual case.
     if theta <= 0:
         return format_carry_cost(theta), "what holding the hedge costs"
-    return (
-        format_money(theta, per=PER_YEAR),
-        "the book earns rather than pays",
-    )
+    return format_carry_cost(theta), "the book earns rather than pays"
 
 
 def _realized_cost(
-    state: ProgramState,
-    ips_config: IpsConfig,
+    readings: PageReadings,
 ) -> tuple[str, str | None] | tuple[str, str | None, Detail]:
     """Word the cost since inception: one function, shared with section 4.
 
     It reads no price today, so a lot unpriced now does not unmeasure it.
     """
+    state = readings.state
+    ips_config = readings.ips_config
     store = state.history
     if store is None:
         return _unmeasured("there is no position history here")
@@ -212,12 +182,7 @@ def _realized_cost(
     return lines.figure, lines.note, lines.detail
 
 
-def _next_roll(
-    state: ProgramState,
-    ips_config: IpsConfig,
-    *,
-    as_of: date,
-) -> tuple[str, str | None]:
+def _next_roll(readings: PageReadings) -> tuple[str, str | None]:
     """Days to the next roll date among the legs the plan acts on.
 
     "Now" for a leg at ROLL NOW, or expired and unsettled; otherwise the
@@ -225,13 +190,13 @@ def _next_roll(
     another lot unpriced; "none due" and a count never are, since the
     unpriced one might be sooner.
     """
-    records = evaluate_roll_status(state.portfolio, ips_config)
+    records = readings.roll_records()
     # One reading of "the next roll", shared with a decision's "at the next
     # roll", so the countdown and the act-by help name one date.
-    found = find_next_roll(records, ips_triggers=ips_config.triggers)
+    found = find_next_roll(records, ips_triggers=readings.ips_config.triggers)
     if found is not None and found.due_now:
         return "now", found.why
-    count = len(state.portfolio.unpriced_legs)
+    count = len(readings.state.portfolio.unpriced_legs)
     if count:
         return _unmeasured(lots_not_priced(count))
     if found is None or found.opens is None or found.by is None:
@@ -245,7 +210,7 @@ def _next_roll(
     # The queue's own deadline: the session before a window that opens on a
     # closed day, so the countdown and the queue's "By" are one date.
     due = found.by
-    days = max((due - as_of).days, 0)
+    days = max((due - readings.as_of).days, 0)
     note = f"by {format_date(due)}"
     if due != first:
         note += (
@@ -255,17 +220,14 @@ def _next_roll(
 
 
 def build_headline_numbers(
-    state: ProgramState,
-    ips_config: IpsConfig,
-    *,
-    as_of: date,
+    readings: PageReadings,
 ) -> tuple[HeadlineNumber, ...]:
     """Return the five numbers for a priced book. Never raises.
 
     Args:
-        state: The loaded program state, priced.
-        ips_config: The program's policy.
-        as_of: The program's day, which the roll countdown is counted from.
+        readings: The load's readings: the state, the policy, the day, and
+            the scenario and roll records the figures are read from, each
+            taken once however many surfaces ask (#549).
 
     Returns:
         The five, in the order the design gives them.
@@ -275,35 +237,26 @@ def build_headline_numbers(
         _guarded(
             "hedge-gain",
             "Hedge gain in the IPS crash",
-            lambda: _whole_book(
-                state,
-                lambda: _hedge_gain(state, ips_config),
-            ),
+            lambda: _whole_book(readings, lambda: _hedge_gain(readings)),
         ),
         _guarded(
             "offset-ratio",
             "Offset ratio in the IPS crash",
-            lambda: _whole_book(
-                state,
-                lambda: _offset_ratio(state, ips_config),
-            ),
+            lambda: _whole_book(readings, lambda: _offset_ratio(readings)),
         ),
         _guarded(
             "annual-carry",
             "Annual carry",
-            lambda: _whole_book(
-                state,
-                lambda: _annual_carry(state, ips_config),
-            ),
+            lambda: _whole_book(readings, lambda: _annual_carry(readings)),
         ),
         _guarded(
             "realized-cost",
             "Realized cost since inception",
-            lambda: _realized_cost(state, ips_config),
+            lambda: _realized_cost(readings),
         ),
         _guarded(
             "next-roll",
             "Next roll date",
-            lambda: _next_roll(state, ips_config, as_of=as_of),
+            lambda: _next_roll(readings),
         ),
     )

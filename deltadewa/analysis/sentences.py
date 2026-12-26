@@ -35,7 +35,9 @@ from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.delta_ratio_text import DELTA_RATIO_TEMPLATE
+from deltadewa.analysis.queue_items import Level
 from deltadewa.analysis.vocabulary import VOCABULARY, say
 from deltadewa.formatters.values import (
     EDGE_MAX_PLACES,
@@ -81,6 +83,8 @@ MAX_WORDS: Final = 30
 #: A verdict slot must start within this many words (rule 1).
 VERDICT_WITHIN: Final = 3
 
+#: A percentage from this size up is whole on a card (style rule 4).
+_WHOLE_FROM: Final = 10.0
 #: A day count from which a card says "about N months".
 _ABOUT_MONTHS_FROM: Final = 60
 #: Display rounding only: a span said as months on a card is never a window
@@ -202,15 +206,27 @@ def slots_in(text: str) -> tuple[str, ...]:
     return tuple(_SLOT.findall(text))
 
 
-def _edged(value: Edged) -> str:
-    """Round to the fewest places that keep the reading off the edge."""
-    for places in range(EDGE_MAX_PLACES + 1):
+def _edged(value: Edged, kind: Slot = Slot.PCT) -> str:
+    """Round to the fewest places that keep the reading off the edge.
+
+    A percent from 10 up is whole; one under 10 keeps a place, since a whole
+    number would hide most of it (0.46 as "0%", against a ceiling of 2). A
+    multiple always keeps a place (2.96 is shown as 2.96 against a floor of 3,
+    never as 3.0).
+    """
+    multiple = kind is Slot.MULTIPLE
+    first = 1 if multiple or abs(value.value) < _WHOLE_FROM else 0
+    for places in range(first, EDGE_MAX_PLACES + 1):
         shown = round(value.value, places)
         if (shown >= value.edge) == (value.value >= value.edge) and (
             shown != value.edge or value.value == value.edge
         ):
-            return format_pct(value.value, of=None, places=places)
-    return format_pct(value.value, of=None, places=EDGE_MAX_PLACES)
+            break
+    else:
+        places = EDGE_MAX_PLACES
+    if multiple:
+        return format_multiple(value.value, places=places)
+    return format_pct(value.value, of=None, places=places)
 
 
 def _span(days: float, context: Context) -> str:
@@ -243,8 +259,8 @@ def _number_slot(spec: SlotSpec, value: object, context: Context) -> str:
     """Return a MONEY, PCT, PP, MULTIPLE, SPAN or COUNT blank."""
     card = context is Context.CARD
     kind = spec.kind
-    if kind is Slot.PCT and isinstance(value, Edged) and card:
-        return _edged(value)
+    if kind in {Slot.PCT, Slot.MULTIPLE} and isinstance(value, Edged) and card:
+        return _edged(value, kind)
     number = _number(value)
     if kind is Slot.MONEY:
         return format_money(number, compact=card)
@@ -380,6 +396,29 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
     Sentence("roll.forecast_by", "Forecast: by {date}.", {"date": DATE}),
     Sentence("queue.by", "By {date}.", {"date": DATE}),
     Sentence(
+        "queue.line",
+        "{level} \u00b7 {what} \u00b7 {when} \u00b7 {link}",
+        {
+            "level": word(Level),
+            "what": phrase(12),
+            "when": phrase(7),
+            "link": phrase(7),
+        },
+    ),
+    Sentence(
+        "queue.line_undated",
+        "{level} \u00b7 {what} \u00b7 {link}",
+        {"level": word(Level), "what": phrase(12), "link": phrase(7)},
+    ),
+    Sentence("queue.when_by", "by {date}", {"date": DATE}),
+    Sentence("queue.when_do_now", "do now"),
+    Sentence("queue.when_decide_now", "decide now"),
+    Sentence(
+        "queue.when_decide_now_act_by",
+        "decide now; act by {date}",
+        {"date": DATE},
+    ),
+    Sentence(
         "review.clearing_reprices_carry",
         "Clearing the override reprices the book: carry {was} to {now}.",
         {"was": phrase(10), "now": phrase(10)},
@@ -395,6 +434,57 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
         "price what it stands in for.",
     ),
     Sentence("queue.decide_now", "Decide now."),
+    Sentence(
+        "crash.answer",
+        "The hedge {change} if SPX moves {shock}, offsetting {offset} of the "
+        "loss.",
+        {"change": phrase(3), "shock": PCT, "offset": MULTIPLE},
+    ),
+    Sentence(
+        "crash.answer_no_underlying",
+        "The hedge {change} if SPX moves {shock}; there is no underlying loss "
+        "to offset.",
+        {"change": phrase(3), "shock": PCT},
+    ),
+    Sentence(
+        "crash.dials_footnote",
+        "The dials move this scenario only; the cards above and the annual "
+        "carry stay at the IPS crash.",
+    ),
+    Sentence(
+        "positions.answer",
+        "{lots} in {structures}; next roll: {roll}.",
+        {
+            "lots": count("lot"),
+            "structures": count("structure"),
+            "roll": phrase(6),
+        },
+    ),
+    Sentence(
+        "positions.rolls_intro",
+        "Each lot's roll action, then any monetization the IPS schedule asks "
+        "for.",
+    ),
+    Sentence(
+        "positions.convexity_bars",
+        "Each bar is the whole book's crash convexity at the IPS crash.",
+    ),
+    Sentence(
+        "positions.expired_note",
+        "An expired lot is left out of the book's convexity.",
+    ),
+    Sentence(
+        "positions.monetization",
+        "The long puts' gain on premium paid is {gain}. The IPS schedule sells "
+        "{sell} of them, {harvest} to harvest.",
+        {"gain": PCT, "sell": PCT, "harvest": MONEY},
+    ),
+    Sentence(
+        "positions.monetization_unread",
+        f"The long puts' gain on premium paid is {NOT_MEASURED}. The IPS "
+        "schedule sells {sell} of them, {harvest} to harvest.",
+        {"sell": PCT, "harvest": MONEY},
+    ),
     Sentence(
         "queue.decide_now_act_by",
         "Decide now; act by {date}.",
@@ -417,6 +507,17 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
         {"date": DATE},
     ),
     Sentence("review.none", "Quarterly review (no review recorded yet)"),
+    Sentence(
+        "standing.inside",
+        "{inside} of {total} inside their bands.",
+        {"inside": phrase(1), "total": count("reading")},
+    ),
+    Sentence("standing.outside", "Outside: {names}.", {"names": phrase(14)}),
+    Sentence(
+        "standing.unmeasured",
+        f"{NOT_MEASURED.capitalize()}: {{names}}.",
+        {"names": phrase(14)},
+    ),
     Sentence(
         "triggers.delta_ratio",
         DELTA_RATIO_TEMPLATE,

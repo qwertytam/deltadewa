@@ -162,12 +162,17 @@ def next_roll_words(next_roll: NextRoll | None) -> str:
     headline's countdown reads, so a decision's "at the next roll" and the
     "Next roll date" figure never name two rolls (B10 close-out).
     """
+    return f" ({next_roll_label(next_roll)})"
+
+
+def next_roll_label(next_roll: NextRoll | None) -> str:
+    """Name the next roll: the legs and the day, with no brackets round it."""
     if next_roll is None:
-        return " (no roll is scheduled yet)"
+        return "no roll is scheduled yet"
     label = " / ".join(describe_leg(leg) for leg in next_roll.legs)
     if next_roll.due_now or next_roll.by is None:
-        return f" ({label}, now)"
-    return f" ({label}, by {format_date(next_roll.by)})"
+        return f"{label}, now"
+    return f"{label}, by {format_date(next_roll.by)}"
 
 
 def _longest(
@@ -553,7 +558,10 @@ def _how(
         if verdict is DecisionVerdict.MONETIZE:
             return _monetize_how(plan)
         if chosen:
-            return f"Trim at the next roll{roll} rather than sell now."
+            return (
+                "Trim at the next roll, not now. "
+                f"That roll: {next_roll_label(next_roll)}."
+            )
         return f"If you trim, do it at the next roll{roll}, not now."
     if verdict is DecisionVerdict.AVOID:
         if chosen:
@@ -1806,8 +1814,8 @@ def cliff_items(
             what=f"Plan the roll before the cliff: runway {format_days(days)}",
             why=(
                 f"The {names}, the nearest long put, enters its high-gamma "
-                f"window on {format_date(entry)}, where its convexity decays "
-                "quickly."
+                f"window on {format_date(entry)}. Its convexity decays "
+                "quickly there."
             ),
             by=entry,
             since=None,

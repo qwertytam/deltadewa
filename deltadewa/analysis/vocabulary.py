@@ -778,6 +778,12 @@ TERMS: Final[tuple[Term, ...]] = (
         "underlying's fall less the hedge's gain",
     ),
     _term(
+        "Efficiency",
+        "how many times a year's carry the hedge's gain in the IPS crash "
+        "is; above the band it is cheap for a book that may be too small, "
+        "below it the hedge costs too much for what it pays",
+    ),
+    _term(
         "Vol shock",
         "the rise in implied volatility assumed alongside a fall in the "
         "index, in volatility points",
@@ -897,7 +903,7 @@ def word_key() -> tuple[tuple[str, tuple[Level | None, ...], str], ...]:
     levels[alarm.casefold()] = {_DO: None}
     glosses[alarm.casefold()] = {
         "the feed has not delivered a new close or rate inside the policy "
-        "limit, or nothing can be priced; the book is still priced on the "
+        "limit, or nothing can be priced. The book is still priced on the "
         "last good close, and every verdict says its prices are old": None,
     }
     # ``/health``'s word for a feed series the cache holds nothing of: read

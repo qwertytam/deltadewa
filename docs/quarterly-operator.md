@@ -828,7 +828,8 @@ footnote.
 1. **The freshness header** (A3), one line, in the chrome.
 2. **The action queue**, then "Where the program stands": the five headline
    numbers and the compliance strip. This block replaces the Compliance panel
-   in place, so no panel is added.
+   in place, so no panel is added. *(12b.1 replaced this with five cards and
+   a market line; the strip and the five numbers are gone from `/monitor`.)*
 3. Collapsed: Crash scenario, Roll status (was "Decisions"), Position detail,
    Market data.
 

@@ -1290,6 +1290,7 @@ fieldset.editor-form {
   .decisions-section,
   .position-detail,
   .compliance-strip,
+  .reading-card,
   .market-data-details {
     page-break-inside: avoid;
     break-inside: avoid;
@@ -1500,6 +1501,104 @@ fieldset.trade-leg {
 
 .standing {
   margin-bottom: 20px;
+}
+
+/* Zone 2 (12b.1): five cards, then the market line. A card is a name, a
+ * value, a verdict and a band. The left edge carries the verdict at a glance,
+ * as the strip's did. */
+.reading-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.reading-card {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+  border: 1px solid #e3e3e3;
+  border-left: 4px solid #767676;
+  border-radius: 8px;
+  background: #fff;
+  break-inside: avoid;
+}
+
+.reading-card--inside {
+  border-left-color: #1b7a1b;
+}
+
+.reading-card--outside {
+  border-left-color: #b02a2a;
+}
+
+.reading-card--unmeasured {
+  border-left-color: #55606b;
+}
+
+.reading-card__name {
+  font-size: 0.85rem;
+  color: #444;
+}
+
+.reading-card__value {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.reading-card__verdict {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.reading-card--inside .reading-card__verdict {
+  color: #1b7a1b;
+}
+
+.reading-card--outside .reading-card__verdict {
+  color: #b02a2a;
+}
+
+.reading-card__band {
+  font-size: 0.8rem;
+  color: #555;
+}
+
+.market-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.market-line__name {
+  color: #444;
+}
+
+.market-line__value {
+  font-weight: 600;
+}
+
+.market-line__item--unmeasured .market-line__value {
+  color: #55606b;
+}
+
+/* Zone 1 (12b.1): an item is one line; the card opens under it. */
+.queue-item__line {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.queue-item > details[open] > .queue-item__line {
+  margin-bottom: 6px;
+}
+
+.page-monitor .collapsible h3 {
+  margin: 14px 0 4px;
+  font-size: 1rem;
 }
 
 .headline-numbers {

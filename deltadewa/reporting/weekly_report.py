@@ -94,10 +94,8 @@ from deltadewa.analysis import (
     PortfolioAnalyzer,
     RollVerdict,
     assess_market_environment,
-    build_monetization_plan,
     build_provenance_ledger,
     compute_crash_convexity,
-    evaluate_roll_status,
     verdict_reason,
 )
 from deltadewa.analysis.convexity_band import NOT_MEASURED
@@ -167,6 +165,7 @@ from deltadewa.reporting.history_check import (
     assess_program_history,
     recorded_counts,
 )
+from deltadewa.reporting.page_readings import PageReadings
 from deltadewa.reporting.program_report import (
     HTML_STYLE,
     ProgramReport,
@@ -1508,10 +1507,9 @@ def build_and_render(
         else read_only_provider_for(ips_config)
     )
 
-    shock = CrashShock.from_ips(ips_config.convexity)
     crash_result = compute_crash_convexity(
         portfolio,
-        shock=shock,
+        shock=CrashShock.from_ips(ips_config.convexity),
         ips_convexity=ips_config.convexity,
     )
     market_env = assess_market_environment(
@@ -1519,6 +1517,16 @@ def build_and_render(
         ips_config.market_environment,
     )
     now = program_now(ips_config.program.timezone)
+    # What the digest reads once and shares with the queue and the numbers,
+    # as a page does (#549): its roll records and its monetization plan are
+    # the queue's own.
+    readings = PageReadings(
+        state,
+        ips_config,
+        market_env=lambda: market_env,
+        as_of=as_of,
+        now=now,
+    )
     # The pages' ledger, built the same way (A3): the digest's freshness
     # line, feed alarm and stale marks cannot differ from their header's.
     provenance_ledger = build_provenance_ledger(
@@ -1537,12 +1545,8 @@ def build_and_render(
     # same reason: build_program_report consumes figures, it does not
     # derive them.
     vega_sufficiency_pct = analyzer.calculate_vega_sufficiency_pct()
-    monetization_plan = build_monetization_plan(
-        portfolio,
-        ips_config,
-        market_env=market_env,
-    )
-    roll_records = evaluate_roll_status(portfolio, ips_config)
+    monetization_plan = readings.monetization()
+    roll_records = readings.roll_records()
     # Handbook Rule 2 (#297), book-level: the most-rallied long put, named.
     worst_rally = worst_rally_from_entry(portfolio)
     rally_reading = rally_reason(
@@ -1570,11 +1574,7 @@ def build_and_render(
     # way: a raise in it becomes a line saying so (ACTION QUEUE NOT BUILT),
     # never an unbuilt digest or a missed heartbeat.
     queue = assemble_queue(
-        state,
-        ips_config,
-        market_env=lambda: market_env,
-        as_of=as_of,
-        now=now,
+        readings,
         history=history,
         skipped_snapshots=snapshots.skipped,
         this_week=True,
@@ -1603,7 +1603,7 @@ def build_and_render(
             snapshots=snapshots,
         ),
         ips_triggers=ips_config.triggers,
-        numbers=build_headline_numbers(state, ips_config, as_of=as_of),
+        numbers=build_headline_numbers(readings),
         history_records=_history_counts(state, history),
     )
 
@@ -1668,21 +1668,23 @@ def build_unpriced_notice(  # pylint: disable=too-many-locals  # the notice is o
     )
     snapshots = read_snapshot_history(export_dir, before=as_of)
     queue = assemble_queue(
-        state,
-        ips_config,
-        # Inside the queue's guard, provider and all: this notice reads only
-        # what the load already read, so a broken feed cannot also break the
-        # message that reports it.
-        market_env=lambda: assess_market_environment(
-            (
-                state.market_data
-                if state.market_data is not None
-                else read_only_provider_for(ips_config)
+        PageReadings(
+            state,
+            ips_config,
+            # Inside the queue's guard, provider and all: this notice reads
+            # only what the load already read, so a broken feed cannot also
+            # break the message that reports it.
+            market_env=lambda: assess_market_environment(
+                (
+                    state.market_data
+                    if state.market_data is not None
+                    else read_only_provider_for(ips_config)
+                ),
+                ips_config.market_environment,
             ),
-            ips_config.market_environment,
+            as_of=as_of,
+            now=now,
         ),
-        as_of=as_of,
-        now=now,
         history=snapshots.snapshots,
         skipped_snapshots=snapshots.skipped,
     )
