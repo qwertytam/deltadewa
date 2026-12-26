@@ -1198,7 +1198,7 @@ def _measure_item(
         by=None,
         since=None,
         weeks=None,
-        how="Read each row's note on the compliance strip for the cause.",
+        how="Read each row's note in the compliance table for the cause.",
         source=ItemSource.MEASURE,
         where=Where.COMPLIANCE,
         stale=stale,

@@ -153,6 +153,12 @@ _DATE_CALLS: Final[dict[_Key, str]] = {
     ("portfolio/history.py", "BookMark.to_json"): (
         "stored: the history's JSON"
     ),
+    ("reporting/report_files.py", "report_path"): (
+        "filename: report-<date>.html"
+    ),
+    ("reporting/report_files.py", "report_url"): (
+        "key: the report's address, which is its date"
+    ),
     ("reporting/weekly_report.py", "_write_snapshot"): (
         "filename: snapshot-<date>.json"
     ),

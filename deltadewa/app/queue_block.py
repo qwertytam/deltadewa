@@ -28,7 +28,6 @@ from deltadewa.analysis.queue_items import (
     Level,
     convexity_waits_on,
 )
-from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import PARTLY_UNMEASURED
 from deltadewa.app.legend import legend_block
 from deltadewa.app.panel_guard import NoticeKind, panel_notice, safe_render
@@ -42,8 +41,8 @@ from deltadewa.reporting.queue_render import (
     QUIET_HEADING,
     READING_COLUMNS,
     item_facts,
-    link_label,
     on_breach_sentence,
+    queue_line,
     quiet_line,
     reading_cells,
 )
@@ -225,70 +224,6 @@ def _choices(item: ActionItem) -> list[Component]:
     ]
 
 
-#: The most words a line gives an item's subject; the card has the rest.
-_SUBJECT_WORDS: Final = 12
-
-
-def _subject(item: ActionItem) -> tuple[str, bool]:
-    """Return an item's subject for its line, and whether it was cut short."""
-    words = item.what.split()
-    if len(words) <= _SUBJECT_WORDS:
-        return item.what, False
-    return " ".join(words[:_SUBJECT_WORDS]) + "\u2026", True
-
-
-def _when(item: ActionItem) -> str | None:
-    """Say when an item is due, or ``None`` when it has no day to name.
-
-    A dated item says its day. A Do-this with none says it is owed now; a
-    decision also says the day its action is due when it has one (#677).
-    """
-    context = Context.CARD
-    if item.by is not None:
-        return sentence("queue.when_by", context=context, date=item.by)
-    if item.level is not Level.DO:
-        return None
-    if not item.needs_decision:
-        return sentence("queue.when_do_now", context=context)
-    if item.act_by is None:
-        return sentence("queue.when_decide_now", context=context)
-    return sentence(
-        "queue.when_decide_now_act_by",
-        context=context,
-        date=item.act_by,
-    )
-
-
-def _line(item: ActionItem) -> tuple[str, str, bool]:
-    """Say an item in one line, and name its link: ``(line, link, cut)``.
-
-    ``<LEVEL> \u00b7 <subject> \u00b7 <when> \u00b7 <link>``: the level's
-    word, the subject (at most twelve words), the day or "now", and where
-    it goes.
-    """
-    subject, cut = _subject(item)
-    link = link_label(item)
-    when = _when(item)
-    if when is None:
-        line = sentence(
-            "queue.line_undated",
-            context=Context.CARD,
-            level=item.level,
-            what=subject,
-            link=link,
-        )
-    else:
-        line = sentence(
-            "queue.line",
-            context=Context.CARD,
-            level=item.level,
-            what=subject,
-            when=when,
-            link=link,
-        )
-    return line, link, cut
-
-
 def _item(item: ActionItem, stale_mark: str | None) -> Component:
     """Draw one item as a line, with the whole card under it.
 
@@ -298,7 +233,7 @@ def _item(item: ActionItem, stale_mark: str | None) -> Component:
     whole on the card, and only then.
     """
     facts = item_facts(item, stale_mark)
-    line, link, cut = _line(item)
+    line, link, cut = queue_line(item)
     return html.Li(
         html.Details(
             [

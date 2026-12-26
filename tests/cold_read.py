@@ -250,14 +250,18 @@ class Built:
     Attributes:
         app: The Dash app over the book as read on :data:`READ_ON`.
         state: The loaded program state behind it.
-        digest: Last Monday's email, as Markdown.
-        headline: Its subject.
+        digest: Last Monday's email, as Markdown: the four zones.
+        digest_html: The same email, as the HTML a phone opens.
+        report: The full report that email links to, as Markdown.
+        headline: The email's subject.
 
     """
 
     app: ProgramDashApp
     state: ProgramState
     digest: str
+    digest_html: str
+    report: str
     headline: str
 
 
@@ -306,7 +310,7 @@ def build(root: Path, name: str) -> Built:
         write_book(root, _record())
         ips = feed_ips(root)
 
-    digest = headline = ""
+    digest = digest_html = report = headline = ""
     for week, monday in enumerate(mondays):
         with program_day(monday):
             state = load_state(root, ips, _feed_for(name, week, monday))
@@ -332,7 +336,10 @@ def build(root: Path, name: str) -> Built:
                 export_dir=root,
             )
             _write_snapshot(root, rendered.digest.snapshot)
+            assert rendered.report_markdown is not None
             digest, headline = rendered.markdown, rendered.digest.headline
+            report = rendered.report_markdown
+            digest_html = rendered.html
 
     if name == "rolled":
         day = READ_ON - timedelta(days=1)
@@ -351,7 +358,14 @@ def build(root: Path, name: str) -> Built:
             market_data=market,
             ips_config=state.ips_config,
         )
-    return Built(app=app, state=state, digest=digest, headline=headline)
+    return Built(
+        app=app,
+        state=state,
+        digest=digest,
+        digest_html=digest_html,
+        report=report,
+        headline=headline,
+    )
 
 
 @contextmanager
@@ -550,6 +564,10 @@ def main(argv: list[str] | None = None) -> int:
                     # The subject is the email's own line, not the body's.
                     (pages / "digest.md").write_text(
                         f"Subject: {built.headline}\n\n{built.digest}",
+                        encoding="utf-8",
+                    )
+                    (pages / "report.md").write_text(
+                        built.report,
                         encoding="utf-8",
                     )
                     page = browser.new_page(

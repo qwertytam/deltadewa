@@ -14,8 +14,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from deltadewa.analysis.book_changes import PeriodTrades, RollTotal
 from deltadewa.analysis.breach_text import CARRY_BUDGET_KEY
 from deltadewa.analysis.compliance import (
+    ComplianceStanding,
     HedgeDirection,
     IpsComplianceRow,
     IpsComplianceSection,
@@ -23,6 +25,14 @@ from deltadewa.analysis.compliance import (
 from deltadewa.analysis.convexity_band import (
     ConvexityGrade,
     ConvexityGrading,
+)
+from deltadewa.analysis.decision_matrix import DecisionVerdict
+from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
+from deltadewa.analysis.market_environment import (
+    HedgeCostVerdict,
+    RegimeLabel,
+    TermShape,
+    VixBand,
 )
 from deltadewa.analysis.pricing_resolution import FeedAlarm
 from deltadewa.analysis.queue_items import ItemSource, Level
@@ -43,6 +53,7 @@ from deltadewa.portfolio.position import OptionPosition
 from deltadewa.reporting import queue_inputs as queue_inputs_module
 from deltadewa.reporting import queue_render as queue_render_module
 from deltadewa.reporting import weekly_report as weekly_report_module
+from deltadewa.reporting.digest_glance import Glance
 from deltadewa.reporting.email_smtp import EmailDeliveryError
 from deltadewa.reporting.headline_numbers import HeadlineNumber
 from deltadewa.reporting.program_report import (
@@ -59,6 +70,7 @@ from deltadewa.reporting.program_report import (
     ReturnFramingSection,
     VegaSection,
 )
+from deltadewa.reporting.readings import Reading
 from deltadewa.reporting.weekly_report import (
     WeeklyDigest,
     _expired_leg_count,
@@ -73,6 +85,8 @@ from deltadewa.reporting.weekly_report import (
     main,
     render_weekly_digest_html,
     render_weekly_digest_markdown,
+    render_weekly_report_html,
+    render_weekly_report_markdown,
 )
 from deltadewa.reporting.weekly_snapshot import (
     SnapshotDiff,
@@ -98,6 +112,7 @@ if TYPE_CHECKING:
 
 _NEW_YORK = ZoneInfo("America/New_York")
 _GOLDEN_PATH = Path(__file__).parent / "goldens" / "weekly_digest.md"
+_REPORT_GOLDEN_PATH = Path(__file__).parent / "goldens" / "weekly_report.md"
 _EXAMPLE_IPS_YAML = (
     Path(__file__).parent.parent.parent / "config" / "ips.example.yaml"
 )  # #245: real config/ips.yaml is gitignored; use the tracked example.
@@ -281,6 +296,142 @@ def _prior_snapshot() -> WeeklySnapshot:
         worst_roll_action=None,
         roll_now_keys=None,
         unpriced_lots=0,
+    )
+
+
+def _read_golden(path: Path) -> str:
+    """Read a golden document, or fail naming what to regenerate."""
+    return path.read_text(encoding="utf-8")
+
+
+def _golden_glance() -> Glance:
+    """Return invented zone-2 readings, last week's values beside them.
+
+    The real readings are built from a book in ``test_digest_glance``; here
+    the figures are pinned by hand so the golden holds only the layout.
+    """
+    fail, passed = ComplianceStanding.FAIL, ComplianceStanding.PASS
+    cards = (
+        Reading(
+            "carry",
+            "Carry",
+            "t",
+            "1.15%",
+            1.15,
+            fail,
+            "\u2264 1.00% of notional a year",
+            metric="Annual carry cost",
+            edge=1.0,
+        ),
+        Reading(
+            "convexity",
+            "Convexity",
+            "t",
+            "19%",
+            19.0,
+            passed,
+            "15.0\u201325.0% of book",
+            metric="Crash convexity",
+            edge=15.0,
+        ),
+        Reading(
+            "vega",
+            "Vega sufficiency",
+            "t",
+            "2.5%",
+            2.5,
+            passed,
+            "1.5\u20134.0% per +10 vol pts",
+            metric="Vega sufficiency",
+            edge=1.5,
+        ),
+        Reading(
+            "efficiency",
+            "Efficiency",
+            "t",
+            "4.2\u00d7",
+            4.2,
+            EfficiencyVerdict.ACCEPTABLE,
+            "3\u20136\u00d7",
+            edge=3.0,
+        ),
+        Reading(
+            "net-loss",
+            "Net loss",
+            "t",
+            "6.0%",
+            6.0,
+            passed,
+            "\u2264 15% of book",
+            metric="Net loss",
+            edge=15.0,
+        ),
+    )
+    market = (
+        Reading("vix", "VIX regime", "t", "22.0", 22.0, VixBand.INSIDE, ""),
+        Reading(
+            "skew",
+            "Skew",
+            "t",
+            "45th percentile (trailing 1 year)",
+            0.45,
+            RegimeLabel.NORMAL,
+            "",
+        ),
+        Reading(
+            "term", "Forward volatility", "t", "", 20.0, TermShape.CONTANGO, ""
+        ),
+        Reading(
+            "cost",
+            "Price of protection now",
+            "t",
+            "",
+            None,
+            HedgeCostVerdict.FAIR,
+            "",
+        ),
+        Reading(
+            "timing",
+            "Market timing",
+            "t",
+            "",
+            None,
+            DecisionVerdict.MAINTAIN,
+            "",
+        ),
+    )
+    return Glance(
+        cards=cards,
+        market=market,
+        priors={
+            "carry": "1.0%",
+            "convexity": "18%",
+            "vix": "NORMAL",
+            "skew": "40th",
+            "cost": "FAIR",
+            "timing": "MAINTAIN",
+        },
+        first_run=False,
+        answer="4 of 5 inside their bands. Outside: carry.",
+    )
+
+
+def _golden_trades() -> PeriodTrades:
+    """Return one invented roll and one invented purchase."""
+    return PeriodTrades(
+        rolls=(
+            RollTotal(
+                roll_id="r1",
+                when=_AS_OF - timedelta(days=2),
+                recorded_at=datetime(2026, 8, 3, 15, 0, tzinfo=UTC),
+                paid=5_000.0,
+                received=3_000.0,
+                fees=20.0,
+                net=-2_020.0,
+                since_last_mark=False,
+            ),
+        ),
+        others=("Bought 1 contract of PUT 4,000 at $12.00, fees $2.00",),
     )
 
 
@@ -512,8 +663,8 @@ class TestTheDigestCarriesTheRollPlansAction:
         assert (
             f"approaching the roll window ({shapes._window_sentence(days)})"
         ) in row.reason
-        markdown = render_weekly_digest_markdown(digest)
-        html = render_weekly_digest_html(digest)
+        markdown = render_weekly_report_markdown(digest)
+        html = render_weekly_report_html(digest)
         assert f"| ROLL BY {format_date(opens)} | PUT " in markdown
         assert f"<td>ROLL BY {format_date(opens)}</td>" in html
         assert digest.snapshot.worst_roll_action == row.action
@@ -636,7 +787,7 @@ class TestTheDigestCarriesTheRollPlansAction:
 
         assert digest.roll_legs[0].action is None
         assert digest.snapshot.worst_roll_action is None
-        assert "| \u2014 | PUT " in render_weekly_digest_markdown(digest)
+        assert "| \u2014 | PUT " in render_weekly_report_markdown(digest)
 
     def test_a_hold_leg_and_an_expired_leg_carry_no_action(self) -> None:
         records = [
@@ -770,8 +921,8 @@ class TestDigestNamesTheLegAndReason:
             roll_records=records,
             as_of=_AS_OF,
         )
-        markdown = render_weekly_digest_markdown(digest)
-        html = render_weekly_digest_html(digest)
+        markdown = render_weekly_report_markdown(digest)
+        html = render_weekly_report_html(digest)
 
         assert "Roll status by leg" in markdown
         assert "PUT 4,150" in markdown
@@ -864,7 +1015,7 @@ class TestBuildWeeklyDigest:
         assert digest.snapshot.carry_since == _AS_OF - timedelta(days=7)
         assert (
             f"carry cost since {format_date(_AS_OF - timedelta(days=7))}"
-            in (render_weekly_digest_markdown(digest))
+            in (render_weekly_report_markdown(digest))
         )
         assert digest.weekly_carry_cost == pytest.approx(
             digest.snapshot.cumulative_carry_cost,
@@ -1238,11 +1389,16 @@ class TestGoldenMarkdown:
                 HeadlineNumber("hedge-gain", "Hedge gain", "+$1,000", "a"),
                 HeadlineNumber("next-roll", "Next roll date", "now"),
             ),
+            glance=_golden_glance(),
+            trades=_golden_trades(),
         )
 
-        rendered = render_weekly_digest_markdown(digest)
-
-        assert rendered == _GOLDEN_PATH.read_text(encoding="utf-8")
+        assert render_weekly_digest_markdown(digest) == _read_golden(
+            _GOLDEN_PATH,
+        )
+        assert render_weekly_report_markdown(digest) == _read_golden(
+            _REPORT_GOLDEN_PATH,
+        )
 
 
 class TestRenderWeeklyDigestHtml:
@@ -1273,14 +1429,22 @@ class TestRenderWeeklyDigestHtml:
             load_ips_config(_EXAMPLE_IPS_YAML),
             rows=[row(CARRY, False, HedgeDirection.REDUCE)],
         )
-        html = render_weekly_digest_html(self._digest(queue))
+        digest = self._digest(queue)
+        html = render_weekly_digest_html(digest)
+        report = render_weekly_report_html(digest)
 
+        # The digest is the four zones: the queue first, ahead of the rest.
         assert escape(queue.headline()) in html
-        assert "<h2>The action queue</h2>" in html
-        assert html.index("The action queue") < html.index("What changed")
-        assert "<h2>3. Market Context</h2>" in html
-        assert "<h2>6. IPS Compliance</h2>" in html
-        assert f"<h2>7. {escape(MARKET_TIMING_TITLE)}</h2>" in html
+        assert "<h2>Does anything need doing?</h2>" in html
+        assert html.index("Does anything need doing?") < html.index(
+            "What changed",
+        )
+        assert "<h2>3. Market Context</h2>" not in html
+        # The sections are one link away, in the full report.
+        assert "<h2>The action queue</h2>" in report
+        assert "<h2>3. Market Context</h2>" in report
+        assert "<h2>6. IPS Compliance</h2>" in report
+        assert f"<h2>7. {escape(MARKET_TIMING_TITLE)}</h2>" in report
 
     def test_footer_renders_with_glossary_and_continuity_note(
         self,
@@ -1294,7 +1458,7 @@ class TestRenderWeeklyDigestHtml:
         assert "<footer>" in html
         assert "</footer>" in html
         assert 'class="note"' in html
-        assert "Theta:" in html
+        assert "IPS:" in html
         assert "two weeks" in html
 
     def test_continuity_annex_url_is_a_real_link(
@@ -1353,17 +1517,23 @@ class TestFeedAlarmBanner:
     def test_a_down_feed_is_said_and_marks_both_verdicts(self) -> None:
         digest = self._digest(feed_down=True)
         md = render_weekly_digest_markdown(digest)
+        report = render_weekly_report_markdown(digest)
 
         assert _FEED_DOWN.sentence in md
-        assert "## 6. IPS Compliance (on prices 4 sessions old)" in md
-        assert f"## 7. {MARKET_TIMING_TITLE} (on prices 4 sessions old)" in md
+        assert _FEED_DOWN.sentence in report
+        assert "## 6. IPS Compliance (on prices 4 sessions old)" in report
+        assert (
+            f"## 7. {MARKET_TIMING_TITLE} (on prices 4 sessions old)" in report
+        )
 
     def test_the_html_says_and_marks_it_too(self) -> None:
-        html = render_weekly_digest_html(self._digest(feed_down=True))
+        digest = self._digest(feed_down=True)
+        html = render_weekly_digest_html(digest)
+        report = render_weekly_report_html(digest)
 
         assert 'class="caveat"' in html
         assert "PRICING FEED DOWN" in html
-        assert "(on prices 4 sessions old)</h2>" in html
+        assert "(on prices 4 sessions old)</h2>" in report
 
 
 class TestBackupHeartbeatCaveat:
@@ -1428,7 +1598,7 @@ class TestBackupHeartbeatCaveat:
 
         html = render_weekly_digest_html(digest)
 
-        assert html.count('class="caveat"') == 1
+        assert html.count("Offsite backup heartbeat ping failed") == 1
         assert "Offsite backup heartbeat ping failed" in html
 
     def test_both_caveats_can_render_together(self) -> None:
@@ -1659,7 +1829,7 @@ class TestMainCli:
         assert result == 1
         assert not (tmp_path / "reports" / "weekly").exists()
 
-    def test_writes_three_files_and_a_second_run_finds_the_prior(
+    def test_writes_five_files_and_a_second_run_finds_the_prior(
         self,
         seeded_export_dir: _MainFixture,
     ) -> None:
@@ -1683,6 +1853,8 @@ class TestMainCli:
         assert written == [
             f"digest-{first}.html",
             f"digest-{first}.md",
+            f"report-{first}.html",
+            f"report-{first}.md",
             f"snapshot-{first}.json",
         ]
 
@@ -1998,8 +2170,10 @@ class TestMainWithAQueueThatRaises:
 
         weekly = seeded_export_dir.export_dir / "reports" / "weekly"
         markdown = (weekly / f"digest-{run}.md").read_text("utf-8")
-        assert "## 6. IPS Compliance" in markdown
+        report = (weekly / f"report-{run}.md").read_text("utf-8")
+        assert "## Where does the program stand?" in markdown
         assert "## What changed" in markdown
+        assert "## 6. IPS Compliance" in report
         assert (weekly / f"snapshot-{run}.json").exists()
 
 
@@ -2068,14 +2242,20 @@ class TestEveryQueueAdjacentReadIsGuarded:
         assert written["roll_now_keys"] is None
 
     @pytest.mark.parametrize(
-        ("name", "suffix"),
-        [("_markdown_items", "md"), ("_html_items", "html")],
+        ("name", "stem", "suffix"),
+        [
+            ("_lines_markdown", "digest", "md"),
+            ("_lines_html", "digest", "html"),
+            ("_markdown_items", "report", "md"),
+            ("_html_items", "report", "html"),
+        ],
     )
     def test_drawing_the_queue_cannot_cost_the_digest(
         self,
         seeded_export_dir: _MainFixture,
         monkeypatch: pytest.MonkeyPatch,
         name: str,
+        stem: str,
         suffix: str,
     ) -> None:
         run = str(_today())
@@ -2093,11 +2273,114 @@ class TestEveryQueueAdjacentReadIsGuarded:
             seeded_export_dir.export_dir
             / "reports"
             / "weekly"
-            / f"digest-{run}.{suffix}"
+            / f"{stem}-{run}.{suffix}"
         ).read_text("utf-8")
         assert "could not be built" in written
-        assert "IPS Compliance" in written
         assert "NOTHING NEEDS YOU" not in written
+        # Wherever the queue's drawing failed, the other document is whole.
+        other = "report" if stem == "digest" else "digest"
+        rest = (
+            seeded_export_dir.export_dir
+            / "reports"
+            / "weekly"
+            / f"{other}-{run}.{suffix}"
+        ).read_text("utf-8")
+        assert "IPS Compliance" in (written if stem == "report" else rest)
+        assert "What changed" in (written if stem == "digest" else rest)
+
+
+class TestEveryZoneIsGuarded:
+    """12b.2: a zone that fails says so; the send and the heartbeat go on.
+
+    Each call a zone makes is made to raise in turn, through the real
+    ``main()``: the digest must still be built, written, sent and pinged, the
+    failing zone must say so under its own heading, and every other zone must
+    stand.
+    """
+
+    @pytest.mark.parametrize(
+        ("name", "says", "still_there"),
+        [
+            (
+                "build_glance",
+                "The readings could not be built (RuntimeError)",
+                "## What changed",
+            ),
+            (
+                "glance_markdown",
+                "The readings could not be built (RuntimeError)",
+                "## What changed",
+            ),
+            (
+                "trades_in_period",
+                "This week's trades could not be read (RuntimeError)",
+                "## Where does the program stand?",
+            ),
+            (
+                "_trades_markdown",
+                "What changed could not be worked out (RuntimeError)",
+                "## Where does the program stand?",
+            ),
+            (
+                "_footer_facts",
+                "Running v",
+                "## What changed",
+            ),
+            (
+                "render_weekly_report_markdown",
+                "The full report for this week could not be built",
+                "## Where does the program stand?",
+            ),
+            (
+                "report_url",
+                "The full report for this week could not be built",
+                "## What changed",
+            ),
+        ],
+    )
+    def test_the_rest_of_the_digest_is_sent_and_pinged(
+        self,
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        says: str,
+        still_there: str,
+    ) -> None:
+        run = str(_today())
+        exit_code, send, ping = TestEveryQueueAdjacentReadIsGuarded._run(
+            seeded_export_dir,
+            monkeypatch,
+            weekly_report_module,
+            name,
+        )
+
+        assert exit_code == 0
+        send.assert_called_once()  # type: ignore[attr-defined]
+        ping.assert_called_once()  # type: ignore[attr-defined]
+        weekly = seeded_export_dir.export_dir / "reports" / "weekly"
+        markdown = (weekly / f"digest-{run}.md").read_text("utf-8")
+        assert says in markdown
+        assert still_there in markdown
+        assert "## Does anything need doing?" in markdown
+        assert (weekly / f"snapshot-{run}.json").exists()
+
+    def test_a_report_that_could_not_be_built_is_not_written(
+        self,
+        seeded_export_dir: _MainFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        run = str(_today())
+        TestEveryQueueAdjacentReadIsGuarded._run(
+            seeded_export_dir,
+            monkeypatch,
+            weekly_report_module,
+            "render_weekly_report_html",
+        )
+
+        weekly = seeded_export_dir.export_dir / "reports" / "weekly"
+        assert not (weekly / f"report-{run}.html").exists()
+        assert not (weekly / f"report-{run}.md").exists()
+        assert (weekly / f"digest-{run}.html").exists()
 
 
 class TestMainWithAFailingFeed:

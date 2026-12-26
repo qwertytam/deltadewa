@@ -42,6 +42,7 @@ from deltadewa.app.health_checks import GRADES, run_checks, summarize
 from deltadewa.app.pages import design, monitor
 from deltadewa.app.pages.design.book import BOOK_VERSION_STORE
 from deltadewa.app.panel_guard import safe_chrome, safe_page
+from deltadewa.app.weekly_report_page import serve_weekly_report
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.marketdata import MarketDataError, default_cache_dir
 from deltadewa.marketdata.releases import (
@@ -49,6 +50,7 @@ from deltadewa.marketdata.releases import (
     rate_sessions_behind,
 )
 from deltadewa.reporting.history_check import HistoryHealthCache
+from deltadewa.reporting.report_files import ROUTE
 
 if TYPE_CHECKING:
     from datetime import date, datetime
@@ -714,5 +716,15 @@ def create_app(
                 "history_error": history_error,
             },
         ), 200
+
+    @flask_app.route(ROUTE)
+    def _weekly_report(day: str) -> tuple[Response, int]:
+        """Serve one week's full report, read-only (12b.2).
+
+        The file the digest job wrote from the same build as the email; it is
+        never rebuilt here. An unreadable day, or one with no file, is a
+        sentence and a 404, not a traceback.
+        """
+        return serve_weekly_report(state.state_path.parent, day)
 
     return app

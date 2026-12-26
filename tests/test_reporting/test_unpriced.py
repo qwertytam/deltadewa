@@ -141,8 +141,11 @@ class TestOneUnpricedLot:
         assert "measure:compliance" not in [
             item.key for item in rendered.digest.queue.items
         ]
-        assert "no figure for the whole book is shown" in rendered.markdown
-        assert "✓ PASS" not in rendered.markdown
+        assert rendered.report_markdown is not None
+        assert "no figure for the whole book is shown" in (
+            rendered.report_markdown
+        )
+        assert "✓ PASS" not in rendered.report_markdown
 
 
 class TestADigestWithNothingPriced:

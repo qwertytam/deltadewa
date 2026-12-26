@@ -306,7 +306,8 @@ class TestThePageAndTheDigestNameOneValuationDay:
             as_of=today,
             period_label="week",
             export_dir=tmp_path,
-        ).markdown
+        ).report_markdown
 
         assert expected in page
+        assert digest is not None
         assert expected in digest

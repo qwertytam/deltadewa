@@ -155,11 +155,16 @@ class TestEverySurfaceSaysIt:
             export_dir=tmp_path,
         )
 
-        assert f"## 6. IPS Compliance ({mark})" in rendered.markdown
-        assert f"## 7. {MARKET_TIMING_TITLE} ({mark})" in rendered.markdown
-        assert f"IPS Compliance ({mark})" in rendered.html
-        for body in (rendered.markdown, rendered.html):
+        assert rendered.report_markdown is not None
+        assert rendered.report_html is not None
+        report = rendered.report_markdown
+        assert f"## 6. IPS Compliance ({mark})" in report
+        assert f"## 7. {MARKET_TIMING_TITLE} ({mark})" in report
+        assert f"IPS Compliance ({mark})" in rendered.report_html
+        for body in (report, rendered.report_html):
             assert _SENTENCE in body
+        # Zone 2 of the digest says its figures rest on that old quote too.
+        assert f"These figures are read {mark}." in rendered.markdown
         # The feed is fine, so the subject does not say otherwise.
         assert "PRICING FEED DOWN" not in rendered.digest.headline
 

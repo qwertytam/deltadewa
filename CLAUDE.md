@@ -687,6 +687,27 @@ design in `docs/quarterly-operator.md`, "As built (9c.5)"). The rules:
   take; a new reading is a lazy method on it, never a second build.
 - The **Sizing workbench is gone**: one rung of the Ladder composer.
 
+**12b.2 (the digest in four zones) has shipped.** The rules:
+- **The email is four zones; the rest is `reporting/weekly_report.py`'s
+  `render_weekly_report_*`.** Zone 1 is the queue's one-line items
+  (`queue_render.queue_lines_*`, built from `queue_line`, which `/monitor`
+  calls too); zone 2 is `reporting/digest_glance.py`, reading the same
+  `Reading`s as `/monitor`'s cards, so a digest line is never graded again;
+  zone 3 is crossings, the material moves zone 2 does not carry
+  (`SnapshotChange.carried_by` marks the ones it does) and the week's trades
+  (`analysis/book_changes.trades_in_period`).
+- **Week-over-week comes from the snapshot, with no new key.** A reading
+  with no prior field is named once in a footnote ("No prior reading").
+- **The job writes `exports/reports/weekly/report-<date>.html`/`.md` from the
+  same build as the email**; the app serves it read-only at
+  `/report/weekly/<date>` (`app/weekly_report_page.py`, name parsing in
+  `reporting/report_files.py`) and never rebuilds one.
+- **A zone that fails to build is a sentence, never a missed send or
+  heartbeat** (`_guarded`). The core build (`build_program_report`, the crash
+  reprice) is still unguarded on purpose (#364): a bad build writes nothing.
+- **Four phone screens is a tested bound** (`tests/test_app/test_digest_phone.py`,
+  390 px wide, the four cold-read states).
+
 **B10 close-out PR 5 (the re-read's fixes) has shipped** (#644-#655, #616).
 The rules:
 - **There is no 30-day month and no stand-in policy.** The roll window is

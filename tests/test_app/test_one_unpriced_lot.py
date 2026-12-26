@@ -424,9 +424,11 @@ class TestMonitorAndDigest:
         )
 
         note = "1 lot is not priced: no figure for the whole book is shown"
+        assert rendered.report_markdown is not None
+        assert rendered.report_html is not None
         for body, heading in (
-            (rendered.markdown, "## {}. "),
-            (rendered.html, "<h2>{}. "),
+            (rendered.report_markdown, "## {}. "),
+            (rendered.report_html, "<h2>{}. "),
         ):
             for number in (1, 2, 4):
                 section = body.split(heading.format(number))[1]
@@ -450,7 +452,9 @@ class TestMonitorAndDigest:
             export_dir=tmp_path,
         )
 
-        for body in (rendered.markdown, rendered.html):
+        assert rendered.report_markdown is not None
+        assert rendered.report_html is not None
+        for body in (rendered.report_markdown, rendered.report_html):
             assert "1 lot is not priced (a held long put)" in body
             assert "Estimated value to harvest" not in body
             assert "cost basis unavailable" not in body
@@ -502,7 +506,8 @@ class TestWeekOverWeek:
         restarted = today - timedelta(days=7)
         assert snapshot.carry_since == (restarted if restarts else started)
         assert bool(snapshot.cumulative_carry_cost < 12_345.0) is restarts
-        said = "running carry total starts again" in rendered.markdown
+        assert rendered.report_markdown is not None
+        said = "running carry total starts again" in rendered.report_markdown
         assert said is restarts
 
     @pytest.fixture

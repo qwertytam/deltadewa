@@ -38,7 +38,7 @@ job does, and when it fails the app prices on the last good close and says so.
 - **Ladder composer, strike candidate browser, monetization planner** — drive the
   `/design` page's PLANNING zone
 - **Decision matrix** — structured roll / monetization / re-risk checklist
-- **Program report** — IC/board format, delivered as the emailed weekly digest
+- **Program report** — IC/board format: the full weekly report, linked from the emailed digest
 - **IPS policy contract** — carry budget, convexity and drawdown targets, roll/rally/
   monetization triggers (`config/ips.yaml`)
 - **Live market data (CBOE/FRED; MarketData.app for the option chain)** (optional; disk-cached with a policy-driven TTL
@@ -171,7 +171,9 @@ Workbench mode: load a book and design changes to it. Three zones:
   distribution, vega term exposure
 
 Plus the **weekly digest** (`deltadewa/reporting/weekly_report.py`) — an emailed
-report carrying the Part VII board/IC format, the decision matrix and market context.
+four-zone digest (does anything need doing, the program at a glance, what changed)
+linking to the full report, which carries the Part VII board/IC format, the decision
+matrix and market context.
 
 ### Launch the dashboard
 
