@@ -204,12 +204,9 @@ class RollStatusRecord:
     convexity_target_max_pct: float
     convexity: ConvexityGrading
     verdict: RollVerdict
-    estimated_roll_up_cost: float | None
     time_trigger: TriggerReason
     convexity_trigger: TriggerReason
     rally_trigger: TriggerReason
-    #: Why a roll cost that was wanted is unmeasured, else ``None``.
-    roll_cost_gap: str | None = None
 
     @property
     def convexity_target_met(self) -> bool | None:
@@ -1007,7 +1004,6 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
                     convexity_target_max_pct=convexity.target_max_pct,
                     convexity=convexity_grading,
                     verdict=RollVerdict.EXPIRED,
-                    estimated_roll_up_cost=None,
                     time_trigger=expired_trigger,
                     convexity_trigger=expired_trigger,
                     rally_trigger=expired_trigger,
@@ -1034,28 +1030,6 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
             key=lambda v: _SEVERITY[v],
         )
 
-        estimated_roll_up_cost = None
-        cost_gap = None
-        if (
-            verdict in (RollVerdict.REVIEW, RollVerdict.ROLL)
-            and moneyness.entry_otm_pct is not None
-        ):
-            new_strike = new_strike_for_entry_otm(
-                position.option.option_type,
-                current_spot,
-                moneyness.entry_otm_pct,
-            )
-            try:
-                target_vol = roll_target_vol(portfolio, position, new_strike)
-            except UnmeasuredVolError as exc:
-                cost_gap = roll_cost_gap(exc)
-            else:
-                estimated_roll_up_cost = estimate_roll_up_cost(
-                    position,
-                    new_strike,
-                    target_vol,
-                )
-
         records.append(
             RollStatusRecord(
                 position=position,
@@ -1074,11 +1048,9 @@ def evaluate_roll_status(  # pylint: disable=too-many-locals  # four triggers, t
                 convexity_target_max_pct=convexity.target_max_pct,
                 convexity=convexity_grading,
                 verdict=verdict,
-                estimated_roll_up_cost=estimated_roll_up_cost,
                 time_trigger=time_trigger,
                 convexity_trigger=convexity_trigger,
                 rally_trigger=rally_trigger,
-                roll_cost_gap=cost_gap,
             ),
         )
 

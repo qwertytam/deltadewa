@@ -125,6 +125,22 @@ class TestValuationDateDrivesExpiry:
         )
         return portfolio
 
+    def test_a_book_with_no_option_lot_has_no_expiry_to_read(self) -> None:
+        """#660: no lot is "no expiry", not a 999-day runway."""
+        portfolio = FlatVolPortfolio(
+            underlying_quantity=100.0,
+            spot_price=100.0,
+            volatility=0.2,
+            default_exercise_style=ExerciseStyle.EUROPEAN,
+        )
+
+        triggers = evaluate_hedge_trigger_set(portfolio, hedge_thresholds())
+
+        assert triggers.metrics.days_to_nearest_expiry is None
+        assert triggers.expiry.status is TriggerStatus.UNAVAILABLE
+        assert "999" not in triggers.expiry.reason
+        assert "no option lot" in triggers.expiry.reason
+
     def test_far_valuation_date_is_not_urgent(self) -> None:
         """100 days out -> nearest expiry 100 days, nothing near-expiry."""
         result = _metrics(self._portfolio_asof(100), hedge_thresholds())

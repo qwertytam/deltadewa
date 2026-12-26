@@ -339,7 +339,6 @@ def _roll_record(
             grade=ConvexityGrade.WITHIN,
         ),
         verdict=verdict,
-        estimated_roll_up_cost=None,
         time_trigger=trigger,
         # Convexity is within its band below, so its trigger cannot have
         # fired; an expired leg's three are un-run alike.

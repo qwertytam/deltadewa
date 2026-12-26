@@ -1,7 +1,10 @@
 """Tests for deltadewa.analysis.maturity module."""
 
+from pathlib import Path
+
 import pytest
 
+import deltadewa
 from deltadewa.analysis.base import PortfolioAnalyzer
 from deltadewa.analysis.maturity import (
     DEFAULT_MATURITY_BUCKETS,
@@ -239,3 +242,18 @@ class TestVegaByMaturityBucket:
             v == pytest.approx(0.0, abs=1e-9)
             for v in exposure.vega_by_bucket.values()
         )
+
+
+class TestNoSurfaceFallsBackToTheDefaultEdges:
+    """#660: a page or the digest reads the IPS's edges, never the stand-in."""
+
+    def test_no_rendering_module_names_the_default(self) -> None:
+        package = Path(deltadewa.__file__).parent
+        named = [
+            str(path.relative_to(package))
+            for folder in ("app", "reporting")
+            for path in (package / folder).rglob("*.py")
+            if "DEFAULT_MATURITY_BUCKETS" in path.read_text(encoding="utf-8")
+        ]
+
+        assert named == []

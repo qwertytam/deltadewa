@@ -9,7 +9,7 @@ import pytest
 from deltadewa.analysis.market_environment import (
     DataQuality,
     MarketEnvironment,
-    RegimeLabel,
+    VixBand,
 )
 from deltadewa.analysis.monetization import (
     MonetizationPlan,
@@ -114,7 +114,7 @@ def _portfolio_with_put(
     return portfolio
 
 
-def _make_market_env(regime: RegimeLabel) -> MarketEnvironment:
+def _make_market_env(regime: VixBand) -> MarketEnvironment:
     """Return a minimal MarketEnvironment with the given regime label."""
     return MarketEnvironment(
         vix=None,
@@ -535,21 +535,21 @@ class TestVolSpikeContext:
         assert plan.vol_spike_context is None
 
     def test_high_regime_sets_context(self) -> None:
-        """regime_label=HIGH → vol_spike_context is not None."""
+        """A VIX above the IPS band sets the vol-spike context."""
         portfolio = _portfolio_with_put()
-        env = _make_market_env(RegimeLabel.HIGH)
+        env = _make_market_env(VixBand.ABOVE)
         plan = build_monetization_plan(
             portfolio,
             _THREE_STEP_IPS,
             market_env=env,
         )
         assert plan.vol_spike_context is not None
-        assert "HIGH" in plan.vol_spike_context
+        assert "above the band" in plan.vol_spike_context
 
     def test_normal_regime_no_context(self) -> None:
-        """regime_label=NORMAL → vol_spike_context is None."""
+        """A VIX inside the band sets no vol-spike context."""
         portfolio = _portfolio_with_put()
-        env = _make_market_env(RegimeLabel.NORMAL)
+        env = _make_market_env(VixBand.INSIDE)
         plan = build_monetization_plan(
             portfolio,
             _THREE_STEP_IPS,
@@ -557,10 +557,10 @@ class TestVolSpikeContext:
         )
         assert plan.vol_spike_context is None
 
-    def test_low_regime_no_context(self) -> None:
-        """regime_label=LOW → vol_spike_context is None."""
+    def test_below_band_no_context(self) -> None:
+        """A VIX below the band sets no vol-spike context."""
         portfolio = _portfolio_with_put()
-        env = _make_market_env(RegimeLabel.LOW)
+        env = _make_market_env(VixBand.BELOW)
         plan = build_monetization_plan(
             portfolio,
             _THREE_STEP_IPS,

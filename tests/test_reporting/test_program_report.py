@@ -26,8 +26,8 @@ from deltadewa.analysis.market_environment import (
     DataQuality,
     HedgeCostVerdict,
     MarketEnvironment,
-    RegimeLabel,
     TermShape,
+    VixBand,
 )
 from deltadewa.analysis.monetization import (
     MonetizationPlan,
@@ -212,7 +212,7 @@ def _make_market_env(
     return MarketEnvironment(
         vix=18.0,
         regime_band_position_pct=30.0,
-        regime_label=RegimeLabel.NORMAL,
+        regime_label=VixBand.INSIDE,
         skew_index=130.0,
         skew_percentile=0.45,
         term_structure={
@@ -504,9 +504,20 @@ class TestBuildProgramReport:
         mc = report.market_context
         assert mc.market_readings_quality == "LIVE"
         assert mc.vix == pytest.approx(18.0)
-        assert mc.regime_label == "NORMAL"
+        assert mc.regime_label == "inside the band"
         assert mc.skew_percentile == pytest.approx(0.45)
         assert mc.hedge_cost_verdict == "FAIR"
+
+    def test_the_vix_band_read_is_never_called_a_percentile(self) -> None:
+        """#429: the VIX row prints the band read; the skew row ranks."""
+        report = _build(data_quality=DataQuality.LIVE)
+
+        for text in (render_markdown(report), render_html_body(report)):
+            (row,) = [
+                line for line in text.splitlines() if "VIX regime" in line
+            ]
+            assert "inside the band" in row
+            assert "percentile" not in row.lower()
 
     def test_market_context_static(self) -> None:
         """STATIC readings are said to be STATIC."""

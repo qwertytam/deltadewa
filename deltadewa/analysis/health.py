@@ -1,9 +1,7 @@
 """Health metrics mixin for portfolio analysis."""
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from deltadewa import constants as const
@@ -16,11 +14,6 @@ from deltadewa.clock import days_between
 
 if TYPE_CHECKING:
     from deltadewa.portfolio.core import OptionPortfolio
-
-# Vol-regime rank window. The normalization band (decimal implied vol) is
-# the IPS ``market_environment.vol_regime_low``/``_high``: no band literal
-# lives here, and callers pass the policy value in.
-VOL_REGIME_LOOKBACK_DAYS: Final[int] = 252
 
 # Returned by ``calculate_convexity_cliff_days`` when the book holds no long
 # puts, i.e. there is no convexity to decay and the metric does not apply. Named
@@ -52,113 +45,6 @@ class ConvexityCliff:
 
     days: int
     nearest: tuple[CliffLeg, ...] = ()
-
-
-class VolRegimeBasis(StrEnum):
-    """How a vol-regime figure was derived.
-
-    Distinguishes an honest percentile from the min-max fallback so no caller
-    can present a normalized number as a percentile it never computed.
-    """
-
-    PERCENTILE = "percentile"
-    """True rank of current vol against a VIX history distribution."""
-    NORMALIZED = "normalized"
-    """Min-max normalization between the historical band — NOT a percentile."""
-
-
-@dataclass(frozen=True)
-class VolRegime:
-    """A vol-regime reading and the basis it was computed on.
-
-    Attributes:
-        value: Regime figure on a 0-100 scale (0 = cheap, 100 = expensive).
-        basis: Whether ``value`` is a true percentile or a normalized figure.
-        lookback_days: Rank window in trading days when
-            ``basis is VolRegimeBasis.PERCENTILE``; ``None`` for the normalized
-            fallback (a normalized figure has no lookback).
-        sample_size: Number of historical observations ranked against when
-            ``basis is VolRegimeBasis.PERCENTILE``; ``None`` otherwise.
-
-    """
-
-    value: float
-    basis: VolRegimeBasis
-    lookback_days: int | None
-    sample_size: int | None
-
-
-def _normalized_vol_regime(
-    current_vol: float,
-    low: float,
-    high: float,
-) -> float:
-    """Min-max normalize *current_vol* into 0-100 between *low* and *high*.
-
-    This is the legacy figure: linear interpolation between a hardcoded band,
-    clamped to [0, 100]. It is NOT a percentile — it is only ever returned
-    labelled ``VolRegimeBasis.NORMALIZED``.
-    """
-    if current_vol <= low:
-        return 0.0
-    if current_vol >= high:
-        return 100.0
-    return (current_vol - low) / (high - low) * 100.0
-
-
-def compute_vol_regime(
-    current_vol: float,
-    *,
-    vix_history: Sequence[float] | None,
-    normalized_low: float,
-    normalized_high: float,
-    lookback_days: int = VOL_REGIME_LOOKBACK_DAYS,
-) -> VolRegime:
-    """Rank *current_vol* against VIX history, or normalize honestly.
-
-    When *vix_history* is non-empty, computes a **true** percentile: the
-    fraction of the last *lookback_days* VIX closes at or below *current_vol*,
-    scaled to 0-100 (inclusive ``<=`` rank, the same convention as
-    ``MarketDataProvider.get_skew_percentile``). When it is ``None`` or empty
-    — the offline/no-history case — falls back to min-max normalization
-    between *normalized_low*/*normalized_high* and labels it
-    ``VolRegimeBasis.NORMALIZED`` so it is never mistaken for a percentile.
-
-    Args:
-        current_vol: Current implied volatility as a decimal (e.g. ``0.20``).
-        vix_history: Historical VIX closes in **vol points** (e.g. ``20.0``),
-            as returned by ``MarketDataProvider.get_vix_history``. ``None`` or
-            empty selects the normalized fallback.
-        normalized_low: Historical low vol (decimal) for the fallback.
-        normalized_high: Historical high vol (decimal) for the fallback.
-        lookback_days: Number of trailing observations to rank against.
-
-    Returns:
-        A ``VolRegime`` carrying the figure and its basis.
-
-    """
-    if vix_history:
-        # VIX history is in points; convert to decimal to match current_vol.
-        window = [level / 100.0 for level in list(vix_history)[-lookback_days:]]
-        at_or_below = sum(1 for level in window if level <= current_vol)
-        percentile = at_or_below / len(window) * 100.0
-        return VolRegime(
-            value=percentile,
-            basis=VolRegimeBasis.PERCENTILE,
-            lookback_days=lookback_days,
-            sample_size=len(window),
-        )
-    normalized = _normalized_vol_regime(
-        current_vol,
-        normalized_low,
-        normalized_high,
-    )
-    return VolRegime(
-        value=normalized,
-        basis=VolRegimeBasis.NORMALIZED,
-        lookback_days=None,
-        sample_size=None,
-    )
 
 
 def delta_deviation_from_target(

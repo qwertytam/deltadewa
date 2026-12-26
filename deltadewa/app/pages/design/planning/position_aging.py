@@ -22,7 +22,7 @@ from deltadewa.app.panel_guard import safe_render as _safe_render
 from deltadewa.app.panel_head import MODEL_VALUE_NOTE, question_line
 from deltadewa.app.section_nav import SectionSpec
 from deltadewa.app.unpriced import with_unpriced_note
-from deltadewa.constants import MEAN_DAYS_PER_MONTH
+from deltadewa.constants import MAX_DAYS_PER_MONTH, MEAN_DAYS_PER_MONTH
 from deltadewa.formatters.values import (
     format_date,
     format_day_range,
@@ -102,10 +102,15 @@ def _expiry_window_text(
     nominal_roll_days = windows.roll_months * MEAN_DAYS_PER_MONTH
     roll_days = round(nominal_roll_days)
     review_days = round(nominal_roll_days * windows.review_buffer)
+    # "None" is said only when the longest calendar window still ends before
+    # the soon window does: a mean month would say it of a leg whose own
+    # months are the long ones, and the grading counts those (#660).
+    longest_roll_days = windows.roll_months * MAX_DAYS_PER_MONTH
     roll_due = (
         "none (IPS windows meet)"
-        if nominal_roll_days < windows.soon_days
-        else f"about {format_day_range(windows.soon_days, roll_days)}"
+        if longest_roll_days < windows.soon_days
+        else "about "
+        + format_day_range(windows.soon_days, max(roll_days, windows.soon_days))
     )
     review = (
         "none (IPS windows meet)"

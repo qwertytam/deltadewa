@@ -88,8 +88,10 @@ time it quotes a percentile", so every surface does: `/design` reads
   reports a window change instead of a percentile move. A snapshot written
   before 8c holds 252 once converted for 2.0.0 (the window every earlier
   percentile was in fact ranked over, #527).
-- `get_vix_history`'s 252-session window is a **different metric** (the
-  vol-regime true percentile in `analysis/health.py`) and is unchanged.
+- There is no VIX rank beside the VIX band read. `health.compute_vol_regime`,
+  the one trailing-252 rank of the VIX, was deleted in #429 because nothing
+  called it, and the VIX is read only against the IPS band (below, inside or
+  above).
 
 ## Pricing inputs: the feed (9b, 9c.3)
 

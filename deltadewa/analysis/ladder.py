@@ -150,15 +150,11 @@ class ProposedLadder:
         rungs: At least one rung, no two sharing a (strike, tenor) pair.
         source: Where it came from (IPS policy, the live book, the
             operator's own edit).
-        excluded_leg_count: Legs of the source book that are not live long
-            puts (shorts, calls, expired) and so were left out. Always 0 for an
-            IPS or operator ladder.
 
     """
 
     rungs: tuple[RungSpec, ...]
     source: LadderSource
-    excluded_leg_count: int = 0
 
     def __post_init__(self) -> None:
         """Require rungs, unique keys, and a consistent sizing mode."""
@@ -270,7 +266,7 @@ def ladder_from_book(portfolio: OptionPortfolio) -> ProposedLadder | None:
         The held ladder, or ``None`` when the book holds no live long put.
 
     """
-    held, excluded = _partition_book(portfolio)
+    held, _ = _partition_book(portfolio)
     if not held:
         return None
     rungs = tuple(
@@ -287,7 +283,6 @@ def ladder_from_book(portfolio: OptionPortfolio) -> ProposedLadder | None:
     return ProposedLadder(
         rungs=rungs,
         source=LadderSource.BOOK,
-        excluded_leg_count=excluded,
     )
 
 

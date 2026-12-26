@@ -12,8 +12,8 @@ import pytest
 from deltadewa.analysis.market_environment import (
     DataQuality,
     HedgeCostVerdict,
-    RegimeLabel,
     TermShape,
+    VixBand,
     assess_market_environment,
     classify_vix_regime,
     describe_lookback,
@@ -133,55 +133,51 @@ class _FailingProvider:
 
 
 class TestClassifyVixRegime:
-    """Tests for classify_vix_regime."""
+    """Tests for classify_vix_regime: a band position and a band read."""
 
-    def test_at_or_below_low_is_zero_and_low(self) -> None:
-        """VIX at/below the low band is percentile 0, label LOW."""
-        percentile, label = classify_vix_regime(
-            12.0,
-            low=0.15,
-            high=0.35,
-            label_low_pct=25.0,
-            label_high_pct=75.0,
-        )
-        assert percentile == pytest.approx(0.0)
-        assert label == RegimeLabel.LOW
+    def test_below_low_is_zero_and_below(self) -> None:
+        """VIX under the low edge is position 0, read BELOW the band."""
+        position, band = classify_vix_regime(12.0, low=0.15, high=0.35)
+        assert position == pytest.approx(0.0)
+        assert band is VixBand.BELOW
 
-    def test_at_or_above_high_is_hundred_and_high(self) -> None:
-        """VIX at/above the high band is percentile 100, label HIGH."""
-        percentile, label = classify_vix_regime(
-            40.0,
-            low=0.15,
-            high=0.35,
-            label_low_pct=25.0,
-            label_high_pct=75.0,
-        )
-        assert percentile == pytest.approx(100.0)
-        assert label == RegimeLabel.HIGH
+    def test_above_high_is_hundred_and_above(self) -> None:
+        """VIX over the high edge is position 100, read ABOVE the band."""
+        position, band = classify_vix_regime(40.0, low=0.15, high=0.35)
+        assert position == pytest.approx(100.0)
+        assert band is VixBand.ABOVE
 
-    def test_midpoint_is_fifty_and_normal(self) -> None:
-        """VIX at the band midpoint is percentile 50, label NORMAL."""
-        percentile, label = classify_vix_regime(
-            25.0,
-            low=0.15,
-            high=0.35,
-            label_low_pct=25.0,
-            label_high_pct=75.0,
-        )
-        assert percentile == pytest.approx(50.0)
-        assert label == RegimeLabel.NORMAL
+    def test_midpoint_is_fifty_and_inside(self) -> None:
+        """VIX at the band midpoint is position 50, read INSIDE."""
+        position, band = classify_vix_regime(25.0, low=0.15, high=0.35)
+        assert position == pytest.approx(50.0)
+        assert band is VixBand.INSIDE
 
-    def test_units_conversion_vix_18_against_default_bands(self) -> None:
-        """get_vix()=18.0 (18%) is compared as 0.18 against (0.15, 0.35)."""
-        percentile, label = classify_vix_regime(
-            18.0,
-            low=0.15,
-            high=0.35,
-            label_low_pct=25.0,
-            label_high_pct=75.0,
+    def test_units_conversion_vix_18_against_the_band(self) -> None:
+        """get_vix()=18.0 (18%) is compared as 0.18 against (0.15, 0.35).
+
+        Inside the band, near its low end. The IPS's own edges are the only
+        cuts: there is no quarter of the band that reads LOW (#429).
+        """
+        position, band = classify_vix_regime(18.0, low=0.15, high=0.35)
+        assert position == pytest.approx(15.0)
+        assert band is VixBand.INSIDE
+
+    def test_a_level_on_an_edge_is_inside(self) -> None:
+        """The band's own edges are inside it: only past one is outside."""
+        assert classify_vix_regime(15.0, low=0.15, high=0.35)[1] is (
+            VixBand.INSIDE
         )
-        assert percentile == pytest.approx(15.0)
-        assert label == RegimeLabel.LOW
+        assert classify_vix_regime(35.0, low=0.15, high=0.35)[1] is (
+            VixBand.INSIDE
+        )
+
+    def test_the_band_read_is_not_cut_by_a_label_percentile(self) -> None:
+        """The old 25/75 cut (VIX 20 and 30) no longer reads LOW or HIGH."""
+        for vix in (16.0, 19.9, 30.1, 34.0):
+            assert classify_vix_regime(vix, low=0.15, high=0.35)[1] is (
+                VixBand.INSIDE
+            )
 
 
 class TestTermStructureShape:
@@ -229,9 +225,9 @@ class TestAssessMarketEnvironment:
     """Tests for assess_market_environment."""
 
     def test_calm_market_is_cheap(self) -> None:
-        """Low VIX + low skew + contango term -> CHEAP, data LIVE."""
+        """VIX under the band + low skew + contango term -> CHEAP."""
         provider = _StubProvider(
-            vix=18.0,
+            vix=13.0,
             term=_CALM_TERM,
             skew_percentile=0.20,
         )
@@ -240,8 +236,27 @@ class TestAssessMarketEnvironment:
 
         assert env.hedge_cost_verdict == HedgeCostVerdict.CHEAP
         assert env.data_quality == DataQuality.LIVE
-        assert env.regime_label == RegimeLabel.LOW
+        assert env.regime_label is VixBand.BELOW
         assert env.term_shape == TermShape.CONTANGO
+
+    def test_a_vix_inside_the_band_is_fair_even_when_skew_and_term_are_calm(
+        self,
+    ) -> None:
+        """Only a VIX outside the band can make protection cheap (#429).
+
+        This read CHEAP when the VIX sat in the lowest quarter of the band
+        (a level the IPS does not name). It reads FAIR now.
+        """
+        provider = _StubProvider(
+            vix=18.0,
+            term=_CALM_TERM,
+            skew_percentile=0.20,
+        )
+
+        env = assess_market_environment(provider, MARKET_ENVIRONMENT)
+
+        assert env.regime_label is VixBand.INSIDE
+        assert env.hedge_cost_verdict == HedgeCostVerdict.FAIR
 
     def test_stressed_market_is_expensive(self) -> None:
         """High VIX + high skew + backwardation -> EXPENSIVE."""
@@ -290,7 +305,7 @@ class TestAssessMarketEnvironment:
         IPS ``market_environment`` policy, converted to a 0-1 fraction here.
         """
         provider = _StubProvider(
-            vix=18.0,
+            vix=13.0,
             term=_CALM_TERM,
             skew_percentile=0.40,
         )
@@ -309,7 +324,7 @@ class TestAssessMarketEnvironment:
     def test_ips_regime_band_changes_the_verdict(self) -> None:
         """Narrowing the IPS vol-regime band flips a CHEAP read to FAIR."""
         provider = _StubProvider(
-            vix=18.0,
+            vix=13.0,
             term=_CALM_TERM,
             skew_percentile=0.20,
         )
@@ -324,7 +339,7 @@ class TestAssessMarketEnvironment:
 
         assert default_env.hedge_cost_verdict == HedgeCostVerdict.CHEAP
         assert narrowed_env.hedge_cost_verdict == HedgeCostVerdict.FAIR
-        assert narrowed_env.regime_label == RegimeLabel.HIGH
+        assert narrowed_env.regime_label is VixBand.ABOVE
 
     def test_ips_term_tolerance_changes_the_shape(self) -> None:
         """The IPS term-contango tolerance moves the term-structure shape."""
@@ -588,24 +603,19 @@ class TestSeriesProvenance:
         assert env.oldest_series is None
 
 
-class TestTheVixLabelCutsComeFromThePolicy:
-    """#474: the two label percentiles are the file's, not a code value."""
+class TestTheVixBandReadIsTheIpsBand:
+    """#429: the read is cut by the band's own edges and nothing else."""
 
     @pytest.mark.parametrize(
-        ("low_pct", "high_pct", "label"),
-        [
-            (25.0, 75.0, RegimeLabel.NORMAL),
-            (60.0, 75.0, RegimeLabel.LOW),
-            (25.0, 40.0, RegimeLabel.HIGH),
-        ],
+        ("low_pct", "high_pct"),
+        [(25.0, 75.0), (60.0, 75.0), (25.0, 40.0), (5.0, 10.0)],
     )
-    def test_moving_a_cut_moves_the_label(
+    def test_the_label_percentiles_no_longer_move_the_read(
         self,
         low_pct: float,
         high_pct: float,
-        label: RegimeLabel,
     ) -> None:
-        # VIX 25 sits half way along the invented 15 to 35 band.
+        # The two keys stay required until 12e; nothing reads them.
         policy = replace(
             MARKET_ENVIRONMENT,
             vol_regime_low=0.15,
@@ -619,4 +629,31 @@ class TestTheVixLabelCutsComeFromThePolicy:
             policy,
         )
 
-        assert reading.regime_label is label
+        assert reading.regime_label is VixBand.INSIDE
+
+    @pytest.mark.parametrize(
+        ("low", "high", "band"),
+        [
+            (0.15, 0.35, VixBand.INSIDE),
+            (0.26, 0.35, VixBand.BELOW),
+            (0.15, 0.24, VixBand.ABOVE),
+        ],
+    )
+    def test_moving_an_edge_moves_the_read(
+        self,
+        low: float,
+        high: float,
+        band: VixBand,
+    ) -> None:
+        policy = replace(
+            MARKET_ENVIRONMENT,
+            vol_regime_low=low,
+            vol_regime_high=high,
+        )
+
+        reading = assess_market_environment(
+            StaticProvider(spot_prices={"SPX": 5000.0}, vix=25.0),
+            policy,
+        )
+
+        assert reading.regime_label is band

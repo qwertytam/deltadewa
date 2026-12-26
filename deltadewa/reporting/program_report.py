@@ -250,9 +250,9 @@ class ProtectionSection:
             when unmeasured or when no policy was loaded.
         premium_paid: Total put premium used as the payoff denominator.
         premium_basis: ``"paid"`` or ``"mark (approx)"``.
-        excluded_expired_legs: One human-readable label per long-put leg
-            excluded from the figures above because it was already
-            expired (#375) — see
+        excluded_expired_legs: One human-readable label per option lot
+            left out of the figures above because it was already
+            expired (#375, #635) — see
             ``analysis.crash_payoff.CrashConvexityResult.excluded_expired``
             and ``analysis.crash_repricing.describe_expired_legs``. Empty
             ``()`` when nothing was excluded — the common case, and every
@@ -298,8 +298,9 @@ class MarketContextSection:
 
     Attributes:
         vix: Current VIX level in vol points, or ``None``.
-        regime_label: ``"LOW"``, ``"NORMAL"``, or ``"HIGH"``; ``None``
-            when data quality is UNAVAILABLE.
+        regime_label: Where VIX stands against the IPS band, as the word
+            ``say(VixBand)`` prints; ``None`` when data quality is
+            UNAVAILABLE.
         skew_percentile: SKEW percentile rank as a 0-1 fraction, or
             ``None``.
         skew_lookback_days: The session window ``skew_percentile`` was
@@ -1031,9 +1032,9 @@ def build_protection_section(
 
     Public (no leading underscore): reused by ``/monitor``'s IPS
     compliance strip (#298) — see ``build_cost_section``. Names
-    ``crash_result.excluded_expired`` (#375) — hedge-only, exactly the
-    long-put legs the figures above dropped for being already expired —
-    on both return branches.
+    ``crash_result.excluded_expired`` (#375) — every option lot the
+    convexity figure dropped for being already expired, long put or not
+    (#635) — on both return branches.
     """
     excluded_expired_legs = describe_expired_legs(crash_result.excluded_expired)
     if crash_result.ips_convexity is None:

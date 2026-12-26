@@ -257,7 +257,8 @@ compliance rows: carry budget, crash convexity and vega sufficiency.
 
 `convexity.cliff_threshold_days`, `cliff_review_days`, `cliff_urgent_days`,
 `triggers.roll_review_buffer` and `market_environment.vix_label_low_pct` /
-`vix_label_high_pct` are required. `python -m deltadewa.ips_config --check`
+`vix_label_high_pct` are required (the two `vix_label_*` keys are read by
+nothing since #429 and go in 12e). `python -m deltadewa.ips_config --check`
 names every missing one at once.
 
 ### The pricing feed (`pricing_feed`)

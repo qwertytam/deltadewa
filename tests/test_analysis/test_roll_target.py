@@ -596,6 +596,29 @@ class TestAStructureThatIsNotWhole:
         assert "no netted cost" in short.excluded_reason
         assert "priced in" not in short.excluded_reason
 
+    def test_the_header_and_the_reasoning_count_one_set_of_legs(
+        self,
+        ips: IpsConfig,
+    ) -> None:
+        """#635: "N legs" in the header is "N other legs" plus the leg itself.
+
+        The unpriced lot has no row of its own but rolls with its tag, so the
+        header names it in the count the reasoning already did.
+        """
+        book = _book()
+        _put(book, days=400, tag="s", strike=4000.0)
+        _put(book, days=400, tag="s", strike=3500.0)
+        book.unpriced_legs = (
+            dataclasses.replace(held_lot(3800.0), structure_id="s"),
+        )
+
+        records = build_roll_plan(book, ips)
+        header = collect_text(_roll_plan_panel_view(records))
+
+        assert {r.structure_legs for r in records} == {3}
+        assert "2 other legs." in records[0].rationale
+        assert "s — 3 legs" in header
+
     def test_two_long_puts_each_show_their_own_target(
         self,
         ips: IpsConfig,

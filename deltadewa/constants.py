@@ -24,6 +24,9 @@ BUSINESS_DAYS_PER_YEAR: Final[int] = 252
 # roll window) is read off the calendar instead: ``clock.months_before``.
 MONTHS_PER_YEAR: Final[int] = 12
 MEAN_DAYS_PER_MONTH: Final[float] = DAYS_PER_YEAR / MONTHS_PER_YEAR
+# The longest calendar month. A window of N calendar months spans at most
+# N x this many days, whichever months it crosses (#660).
+MAX_DAYS_PER_MONTH: Final[int] = 31
 
 
 class OptionType(StrEnum):
@@ -55,6 +58,7 @@ __all__ = [
     "DAYS_PER_WEEK",
     "DAYS_PER_YEAR",
     "HOURS_PER_DAY",
+    "MAX_DAYS_PER_MONTH",
     "MEAN_DAYS_PER_MONTH",
     "MONTHS_PER_YEAR",
     "TRADING_DAYS_PER_YEAR",

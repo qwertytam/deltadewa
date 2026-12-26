@@ -16,11 +16,15 @@ from deltadewa.analysis.crash_payoff import (
     crash_scenario_table,
     payoff_vs_premium_multiple,
 )
-from deltadewa.analysis.crash_repricing import CrashShock, crash_hedge_value
+from deltadewa.analysis.crash_repricing import (
+    CrashShock,
+    crash_hedge_value,
+)
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.ips_config import IpsConvexity
 from deltadewa.portfolio.core import OptionPortfolio
 from tests.book_helpers import FlatVolPortfolio
+from tests.clock_helpers import days_from_today
 
 
 def _make_long_put_portfolio(
@@ -380,12 +384,16 @@ class TestExcludedExpired:
         assert len(result.excluded_expired) == 1
         assert result.excluded_expired[0].quantity == 3
 
-    def test_expired_short_put_is_not_named(self) -> None:
-        """A short leg's expiry was never in the long-puts figure."""
+    def test_expired_short_put_is_named(self) -> None:
+        """The convexity figure drops every expired lot, so the caveat names it.
+
+        A short put's expiry was in the convexity figure the caveat sits
+        beside, though never in the payoff curve (#635).
+        """
         portfolio = _make_long_put_portfolio()
         portfolio.add_position(
             strike_price=90.0,
-            maturity_date=datetime.now(tz=UTC) - timedelta(days=5),
+            maturity_date=days_from_today(-5),
             quantity=-3,
             option_type=OptionType.PUT,
             # #365: a deliberately expired fixture leg.
@@ -394,14 +402,14 @@ class TestExcludedExpired:
 
         result = compute_crash_convexity(portfolio, shock=self._shock())
 
-        assert result.excluded_expired == ()
+        assert [p.quantity for p in result.excluded_expired] == [-3]
 
-    def test_expired_call_is_not_named(self) -> None:
-        """An expired call was never in the long-puts figure either."""
+    def test_expired_call_is_named(self) -> None:
+        """An expired call is a lot the convexity figure leaves out too."""
         portfolio = _make_long_put_portfolio()
         portfolio.add_position(
             strike_price=90.0,
-            maturity_date=datetime.now(tz=UTC) - timedelta(days=5),
+            maturity_date=days_from_today(-5),
             quantity=3,
             option_type=OptionType.CALL,
             # #365: a deliberately expired fixture leg.
@@ -410,7 +418,31 @@ class TestExcludedExpired:
 
         result = compute_crash_convexity(portfolio, shock=self._shock())
 
-        assert result.excluded_expired == ()
+        assert len(result.excluded_expired) == 1
+
+    def test_every_lot_the_gauge_ignores_is_one_the_caveat_names(self) -> None:
+        """Referee (#635): the gauge does not move, and the caveat names it."""
+        base = _make_long_put_portfolio()
+        with_expired = _make_long_put_portfolio()
+        with_expired.add_position(
+            strike_price=90.0,
+            maturity_date=days_from_today(-5),
+            quantity=-3,
+            option_type=OptionType.PUT,
+            reject_expired=False,
+        )
+        shock = self._shock()
+
+        gauge = PortfolioAnalyzer(base).calculate_crash_convexity_pct(
+            shock=shock,
+        )
+        gauge_with = PortfolioAnalyzer(
+            with_expired,
+        ).calculate_crash_convexity_pct(shock=shock)
+        result = compute_crash_convexity(with_expired, shock=shock)
+
+        assert gauge_with == pytest.approx(gauge)
+        assert len(result.excluded_expired) == 1
 
 
 class TestNetProtectivePremium:

@@ -516,6 +516,7 @@ class RollPlanRecord:
     gamma: float
     theta: float
     rationale: str
+    structure_legs: int
     driver: RollTriggerName | None = None
     window_opens: date | None = None
     forecast_by: date | None = None
@@ -1122,10 +1123,23 @@ def time_targets(
     }
 
 
+def rolling_leg_count(live: RollStructure) -> int:
+    """Count the legs of a structure that roll together (#635).
+
+    Live legs the chain prices and live legs it does not: an unpriced leg
+    still rolls with its tag, though it has no row of its own on the plan.
+    Expired legs are not here (they settle). The one count the plan's
+    reasoning and its group header both read.
+    """
+    return len(live.legs) + len(live.unpriced)
+
+
 def _excluded(
     record: RollStatusRecord,
     structure: RollStructure,
     reason: str,
+    *,
+    rolling_legs: int,
 ) -> RollPlanRecord:
     """Build a record for a leg this planner declines to recommend on.
 
@@ -1149,6 +1163,7 @@ def _excluded(
         gamma=record.position.option.gamma() * record.position.contract_size,
         theta=record.position.option.theta() * record.position.contract_size,
         rationale=reason,
+        structure_legs=rolling_legs,
         own_trigger_fired=own_trigger(record) is not None,
     )
 
@@ -1952,6 +1967,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
                     record,
                     structure,
                     reason or "no long put in this structure to roll around",
+                    rolling_legs=rolling_leg_count(live),
                 ),
                 leg_target_strike=leg_target,
                 time_target=time_target,
@@ -1965,7 +1981,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
         # this plan now read one grading, so they cannot disagree about
         # whether the target is met for a book they are both describing.
         rationale = decision.rationale
-        others = len(live.legs) + len(live.unpriced) - 1
+        others = rolling_leg_count(live) - 1
         if others:
             netted = "" if unpriced else "; cost is netted"
             rationale = (
@@ -1987,6 +2003,7 @@ def _plan_structure(  # pylint: disable=too-many-arguments,too-many-locals  # on
             gamma=leg.option.gamma() * leg.contract_size,
             theta=leg.option.theta() * leg.contract_size,
             rationale=rationale,
+            structure_legs=rolling_leg_count(live),
             driver=decision.driver,
             window_opens=decision.window_opens,
             forecast_by=decision.forecast_by,

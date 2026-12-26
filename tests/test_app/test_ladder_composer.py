@@ -393,7 +393,7 @@ class TestRender:
         ladder, _ = _parse("20@1.5:35, 30@1.5:40")
         assert ladder is not None
 
-        notes = composer._comparability_notes(book, ladder)
+        notes = composer._comparability_notes(book)
 
         excluded, basis = notes
         assert "2 legs" in excluded
@@ -404,7 +404,7 @@ class TestRender:
         ladder, _ = _parse("20@1.5:35, 30@1.5:40")
         assert ladder is not None
 
-        (note,) = composer._comparability_notes(_held_book(), ladder)
+        (note,) = composer._comparability_notes(_held_book())
 
         assert "rungs are priced from the fetched chain" in note
 

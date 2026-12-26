@@ -156,7 +156,7 @@ default is chipped:
 | 3 | Theta Carry (Insurance Cost) | 1 | `/monitor` — *Crash scenario*, `_cost_panel`; also digest `CostSection` | `analysis/carry.carry_vs_budget` via `monitor_scenario` | **PRESENT** |
 | 4 | Vega Sufficiency Gauge | 1 | `/design` PLANNING — under the *Ladder composer*, `planning/vega_block.vega_sufficiency_block` (in the Sizing workbench until 9c.5); **also `/monitor`'s compliance strip and the digest's §6 since Batch 8a.2 (#409)** | `analysis/health.HealthMixin.calculate_vega_sufficiency_pct`; band from `IpsVega`, graded once by `reporting/program_report.build_vega_section` | **PRESENT** (M2.7; graded for compliance since 8a.2) |
 | 5 | Carry vs. Convexity Chart | 1 | `/monitor` — `_cost_panel`, `_efficiency_sentence`. Both axes separately: cost panel and *Roll status* band bars | `analysis/hedge_efficiency.hedge_efficiency`, on `ScenarioResult.efficiency` | **PRESENT** (M2.7) |
-| 6 | Volatility Regime Indicator | 2 | `/design` PLANNING — *Market environment*; also the digest | `analysis/market_environment.classify_vix_regime` | **PRESENT** (M2.7). The figure beside the label is a band position, not a percentile — renamed `regime_band_position_pct` in 8c (N5) |
+| 6 | Volatility Regime Indicator | 2 | `/design` PLANNING — *Market environment*; also the digest | `analysis/market_environment.classify_vix_regime` | **PRESENT** (M2.7). The word is a band read — `VixBand`, below, inside or above `vol_regime_low`–`vol_regime_high` (#429, 12r.1). The figure beside it is a band position, not a percentile — renamed `regime_band_position_pct` in 8c (N5) |
 | 7 | Skew Percentile Gauge | 2 | `/design` PLANNING — *Market environment*; also the digest | `analysis/market_environment` (`skew_percentile`), `marketdata` `get_skew_percentile` | **PRESENT** (M2.7); window is IPS policy and stated on every surface since 8c (#317) |
 | 8 | Forward Variance Level | 2 | `/design` PLANNING — *Market environment* | `analysis/market_environment.forward_vol` → `MarketEnvironment.forward_vol_front_3m` | **PRESENT** (M2.7) as a level, **unbanded** — the handbook gives no cut; the row says the term shape stands in (8c, #417) |
 | 9 | Skew Exposure / Beta | 3 | `/design` PLANNING — **Skew exposure (skew beta)** | `analysis/skew_beta.calculate_skew_beta` | **PRESENT** (8c, N9) — ungraded: the handbook gives no band |
@@ -1674,3 +1674,34 @@ Each traced import-path-qualified first. **Do not re-add:**
 
 The Monte Carlo cache (item 1) is a decision, recorded below once made.
 
+## One VIX reading, against the IPS band (12r.1, #429)
+
+#429 found two vol-regime readings and nothing comparing them: a true
+trailing rank (`health.compute_vol_regime`, which nothing called) and a band
+position cut at 25/75 into LOW / NORMAL / HIGH (`classify_vix_regime`), whose
+cut points came from neither the IPS nor the handbook. **Decided
+(2026-12-21): the VIX is read against the band the IPS states, and the rank
+is deleted.** With one reading left, "two readings, nothing compares them"
+closes by having one. The relative read is the skew percentile, which states
+its window.
+
+- `VixBand` (`BELOW` / `INSIDE` / `ABOVE`) replaces the LOW / NORMAL / HIGH
+  label for the VIX. A level on either edge is inside. `RegimeLabel` stays,
+  for the skew percentile's own cut (30/70), which the handbook states.
+- **Two verdicts move, because the old label cut the band at its quarters
+  (VIX 20 and 30 on a 15–35 band) and the new read cuts at its edges.** The
+  protection verdict (`CHEAP` needs the VIX *below* the band, `EXPENSIVE`
+  *above* it) reads FAIR more often, and monetization's vol-spike note (now
+  *above* the band) fires less. On a 15–35 band the cases are a VIX from 15
+  to 20 (was LOW, now inside) and from 30 to 35 (was HIGH, now inside); a VIX
+  outside the band reads as before.
+- `vix_label_low_pct` and `vix_label_high_pct` stay required and are read by
+  nothing; 12e deletes them (and `upgrade_to_6` removes them from a live
+  file). `boot-wiring-checker` reports them ORPHAN until then.
+- The snapshot keeps its `regime_label` key and stores the new word, so the
+  week that crosses the change shows one crossing in the digest.
+- Deleted with no caller: `health.compute_vol_regime`, `VolRegime`,
+  `VolRegimeBasis`, `VOL_REGIME_LOOKBACK_DAYS` (so #660's lookback item has no
+  reader left). **Do not re-add a VIX history rank**: it needs a history read
+  inside `assess_market_environment` and a lookback key, which is 12e at the
+  earliest.

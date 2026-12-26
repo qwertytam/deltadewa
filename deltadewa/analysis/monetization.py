@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from deltadewa.analysis.convexity_band import UNMEASURED_NOT_BREACHING
-from deltadewa.analysis.market_environment import RegimeLabel
+from deltadewa.analysis.market_environment import VixBand
 from deltadewa.analysis.priced_book import lots_not_priced
 from deltadewa.analysis.vocabulary import say
 from deltadewa.constants import OptionType
@@ -86,8 +86,8 @@ class MonetizationPlan:
             ``"no_long_put"`` when the book holds none, so there is no
             hedge gain to measure (#589).
         vol_spike_context: Optional note added when market_env.regime_label
-            is HIGH, flagging that elevated vol may argue for harvesting
-            sooner.
+            is above the IPS band, flagging that elevated vol may argue
+            for harvesting sooner.
 
     """
 
@@ -203,7 +203,7 @@ def build_monetization_plan(
         portfolio: Live portfolio supplying current marks and cost basis.
         ips_config: Policy parameters including the monetization schedule.
         market_env: Optional market environment.  When provided and
-            ``regime_label`` is ``RegimeLabel.HIGH``, a vol-spike context
+            ``regime_label`` is ``VixBand.ABOVE``, a vol-spike context
             note is added to the plan.
 
     Returns:
@@ -261,9 +261,9 @@ def build_monetization_plan(
     remaining_sell_capacity = sum(s.sell_pct for s in steps if not s.triggered)
 
     vol_spike_context: str | None = None
-    if market_env is not None and market_env.regime_label == RegimeLabel.HIGH:
+    if market_env is not None and market_env.regime_label is VixBand.ABOVE:
         vol_spike_context = (
-            f"Vol spike detected (VIX regime: {say(RegimeLabel.HIGH)})"
+            f"Vol spike detected (VIX {say(VixBand.ABOVE)})"
             " — consider harvesting gains promptly."
         )
 
