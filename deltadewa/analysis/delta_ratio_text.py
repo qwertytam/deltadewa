@@ -25,8 +25,7 @@ __all__ = ["DELTA_RATIO_TEMPLATE", "delta_ratio_sentence"]
 #: same sentence, so a surface that prints it twice repeats one sentence.
 DELTA_RATIO_TEMPLATE: Final = (
     "The book keeps {net} of the equity's delta (the hedge offsets "
-    "{gross}); the target keeps {target}, so the deviation is {pp} from "
-    "target"
+    "{gross}); the target keeps {target}, so the deviation is {pp}"
 )
 
 

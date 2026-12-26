@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from deltadewa.analysis.compliance import IpsComplianceRow
     from deltadewa.analysis.roll_status import RollStatusRecord
     from deltadewa.portfolio.position import OptionPosition
+    from deltadewa.reporting.page_readings import PageReadings
 
 _POLICY = _ips()
 _TODAY = _put(days=0).option.valuation_date.date()
@@ -75,6 +76,14 @@ def _records(
 ) -> list[RollStatusRecord]:
     _convexity(monkeypatch, convexity)
     return evaluate_roll_status(_book(*positions), _POLICY)
+
+
+def _readings(*positions: OptionPosition) -> PageReadings:
+    """Return the roll records the page reads, for an invented book."""
+    return SimpleNamespace(  # type: ignore[return-value]
+        roll_records=lambda: evaluate_roll_status(_book(*positions), _POLICY),
+        ips_config=_POLICY,
+    )
 
 
 def _quiet_put(**kwargs: object) -> OptionPosition:
@@ -283,8 +292,7 @@ class TestBothPagesAnswerAShortfallAlone:
             queue_of(_POLICY, records=records, as_of=_TODAY),
             unpriced_lots=0,
             on_breach_legs=monitor_page._on_breach_legs(
-                _book(position),
-                _POLICY,
+                _readings(position),
             ),
         )
 
@@ -304,7 +312,7 @@ class TestBothPagesAnswerAShortfallAlone:
         book = _book(*positions)
         planned = build_roll_plan(book, _POLICY)
 
-        assert monitor_page._on_breach_legs(book, _POLICY) == 2
+        assert monitor_page._on_breach_legs(_readings(*positions)) == 2
         assert sum(r.action is RollAction.ON_BREACH for r in planned) == 2
 
     @pytest.mark.parametrize(
@@ -338,17 +346,14 @@ def _next_roll(
     as_of: date,
 ) -> tuple[str, str | None]:
     """Run /monitor's and the digest's next-roll number over *records*."""
-    monkeypatch.setattr(
-        headline_numbers,
-        "evaluate_roll_status",
-        lambda *_args: records,
-    )
-    state = SimpleNamespace(portfolio=SimpleNamespace(unpriced_legs=()))
-    return headline_numbers._next_roll(
-        state,  # type: ignore[arg-type]
-        _POLICY,
+    del monkeypatch
+    readings = SimpleNamespace(
+        roll_records=lambda: records,
+        ips_config=_POLICY,
         as_of=as_of,
+        state=SimpleNamespace(portfolio=SimpleNamespace(unpriced_legs=())),
     )
+    return headline_numbers._next_roll(readings)  # type: ignore[arg-type]
 
 
 class TestTheRollTablePointsAtWhatItWaitsOn:

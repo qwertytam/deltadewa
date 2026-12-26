@@ -27,7 +27,6 @@ from werkzeug.serving import make_server
 
 from deltadewa import __version__
 from deltadewa.analysis.base import PortfolioAnalyzer
-from deltadewa.analysis.convexity_band import grade_convexity
 from deltadewa.analysis.crash_repricing import (
     CrashShock,
     crash_hedge_value,
@@ -35,17 +34,18 @@ from deltadewa.analysis.crash_repricing import (
     hedge_value,
 )
 from deltadewa.analysis.drawdown import grade_crash_loss
-from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
 from deltadewa.analysis.monitor_scenario import ScenarioResult, build_scenario
 from deltadewa.analysis.pricing_resolution import OverrideKind
+from deltadewa.app import queue_block
 from deltadewa.app.factory import ProgramDashApp, create_app
 from deltadewa.app.pages import monitor
 from deltadewa.clock import days_between
 from deltadewa.constants import ExerciseStyle, OptionType
 from deltadewa.formatters.values import format_date, format_multiple
-from deltadewa.ips_config import IpsConvexity, IpsDrawdown
+from deltadewa.ips_config import IpsDrawdown
 from deltadewa.marketdata import StaticProvider
 from deltadewa.reporting import compliance_sections as compliance_module
+from deltadewa.reporting import page_readings as readings_module
 from deltadewa.reporting.compliance_sections import (
     compliance_sections_at_ips_anchor,
 )
@@ -137,6 +137,55 @@ def _find_all_by_class(node: object, class_name: str) -> list[Component]:
     elif isinstance(node, (list, tuple)):
         for child in node:
             found.extend(_find_all_by_class(child, class_name))
+    return found
+
+
+def _find_by_data(
+    node: object,
+    attribute: str,
+    value: str,
+) -> Component | None:
+    """Return the first component whose *attribute* equals *value*."""
+    if isinstance(node, Component):
+        if getattr(node, attribute.replace("-", "_"), None) == value:
+            return node
+        extra = getattr(node, "_prop_names", ())
+        del extra
+        if node.to_plotly_json()["props"].get(attribute) == value:
+            return node
+        return _find_by_data(getattr(node, "children", None), attribute, value)
+    if isinstance(node, (list, tuple)):
+        for child in node:
+            found = _find_by_data(child, attribute, value)
+            if found is not None:
+                return found
+    return None
+
+
+def _ids_in_document_order(node: object) -> list[str]:
+    """Return every string id in the tree, in document order."""
+    found: list[str] = []
+    if isinstance(node, Component):
+        node_id = getattr(node, "id", None)
+        if isinstance(node_id, str):
+            found.append(node_id)
+        found.extend(_ids_in_document_order(getattr(node, "children", None)))
+    elif isinstance(node, (list, tuple)):
+        for child in node:
+            found.extend(_ids_in_document_order(child))
+    return found
+
+
+def _find_all_by_tag(node: object, tag: str) -> list[Component]:
+    """Return every component whose type name is *tag*."""
+    found: list[Component] = []
+    if isinstance(node, Component):
+        if type(node).__name__ == tag:
+            found.append(node)
+        found.extend(_find_all_by_tag(getattr(node, "children", None), tag))
+    elif isinstance(node, (list, tuple)):
+        for child in node:
+            found.extend(_find_all_by_tag(child, tag))
     return found
 
 
@@ -651,10 +700,9 @@ class TestSectionNav:
         assert toc is not None
         assert _hrefs(toc) == [
             "#action-queue",
-            "#section-compliance",
+            "#section-standing",
             "#section-crash-scenario",
-            "#section-roll-status",
-            "#section-position-detail",
+            "#section-positions",
             "#section-market-data",
         ]
 
@@ -694,7 +742,7 @@ class TestMarketDataSection:
         assert details is not None
         summary = collect_text(details.children[0])
         assert summary.startswith(
-            "Market data What is the book priced on?   Prices from",
+            "Data and health What is the book priced on?   Prices from",
         )
         body = collect_text(details.children[1:])
         assert "What is the book priced on?" not in body
@@ -712,7 +760,7 @@ class TestMarketDataSection:
                 children = getattr(node, "children", None)
                 if (
                     type(node).__name__ in {"H2", "H3", "Summary"}
-                    and children == "Market data"
+                    and children == "Data and health"
                 ):
                     found.append(children)
                 found.extend(titles(children))
@@ -721,21 +769,21 @@ class TestMarketDataSection:
                     found.extend(titles(child))
             return found
 
-        assert titles(layout) == ["Market data"]
+        assert titles(layout) == ["Data and health"]
         toc = _find_by_class(layout, "section-nav")
         assert _hrefs(toc).count("#section-market-data") == 1
 
 
-class TestComplianceStrip:
-    """#298: /monitor's one-line IPS compliance strip.
+class TestReadingCards:
+    """12b.1: "Where the program stands" is five cards, one per graded row.
 
-    Structural checks on ``render()``'s own component tree — a FAIL book
-    must not be able to render the page without ``id="compliance-strip"``
-    present, per the issue's acceptance criterion, which this asserts
-    structurally rather than by pinning a rendered string.
+    Structural checks on ``render()``'s own component tree. A card is read
+    from the compliance row it is graded by, so a failing book cannot
+    render the page without its FAIL card, and no card grades a figure of
+    its own (``tests/test_reporting/test_readings.py`` holds the referee).
     """
 
-    def test_a_failing_book_cannot_render_monitor_without_the_strip(
+    def test_a_failing_book_cannot_render_monitor_without_its_card(
         self,
         tmp_path: Path,
     ) -> None:
@@ -743,13 +791,13 @@ class TestComplianceStrip:
 
         layout = monitor.render(app)
 
-        strip = _find_component(layout, "compliance-strip")
-        assert strip is not None
-        text = str(strip)
+        cards = _find_component(layout, "reading-cards")
+        assert cards is not None
+        text = str(cards)
         assert "FAIL" in text
         assert "Crash convexity" in text
 
-    def test_a_passing_book_renders_a_pass_strip(
+    def test_a_passing_book_renders_no_fail_card(
         self,
         tmp_path: Path,
     ) -> None:
@@ -757,23 +805,21 @@ class TestComplianceStrip:
 
         layout = monitor.render(app)
 
-        strip = _find_component(layout, "compliance-strip")
-        assert strip is not None
-        text = str(strip)
+        cards = _find_component(layout, "reading-cards")
+        assert cards is not None
+        text = str(cards)
         assert "PASS" in text
         assert "FAIL" not in text
 
-    def test_the_pass_line_names_every_metric_it_graded(
+    def test_every_graded_row_has_a_card(
         self,
         tmp_path: Path,
     ) -> None:
-        """#409: the PASS sentence is derived from the rows, not written.
+        """#409: a card exists for each row the compliance grader returns.
 
-        The old wording enumerated "carry and crash convexity" as a
-        literal, which stayed narrowly true while ``build_ips_compliance``
-        silently omitted a third banded IPS metric. Asserting against the
-        rows themselves — rather than against a pinned sentence — is what
-        makes this catch the *next* omission rather than only this one.
+        Asserted against the rows themselves, not a pinned list, so it
+        catches the *next* banded metric a card forgets and not only this
+        one.
         """
         app = _app_with_convexity_band(tmp_path, band="around")
         ips_config = app.ips_config
@@ -785,29 +831,27 @@ class TestComplianceStrip:
         compliance = build_ips_compliance(*sections)
 
         layout = monitor.render(app)
-        strip = _find_component(layout, "compliance-strip")
+        cards = _find_component(layout, "reading-cards")
 
-        assert strip is not None
-        text = str(strip)
-        assert compliance.rows  # a PASS over nothing would prove nothing
+        assert cards is not None
+        text = str(cards).lower()
+        assert compliance.rows  # a card for nothing would prove nothing
         for row in compliance.rows:
             first_word = row.metric.split()[0].lower()
-            assert first_word in text.lower(), (
-                f"the PASS line does not name the {row.metric!r} row"
-            )
+            assert first_word in text, f"no card names the {row.metric!r} row"
 
     def test_expired_leg_caveat_present_when_book_has_one(
         self,
         tmp_path: Path,
     ) -> None:
-        """#375: the strip names an expired long put excluded from convexity."""
+        """#375: the cards name an expired long put excluded from convexity."""
         app = _app_with_expired_long_put(tmp_path)
 
         layout = monitor.render(app)
 
-        strip = _find_component(layout, "compliance-strip")
-        assert strip is not None
-        text = str(strip)
+        standing = _find_component(layout, "section-standing")
+        assert standing is not None
+        text = str(standing)
         assert "Convexity excludes 1 expired leg" in text
         assert "4,000 PUT" in text
 
@@ -818,25 +862,25 @@ class TestComplianceStrip:
         """The other direction: no caveat when nothing was excluded."""
         layout = monitor.render(monitor_app.app)
 
-        strip = _find_component(layout, "compliance-strip")
-        assert strip is not None
-        assert "Convexity excludes" not in str(strip)
+        standing = _find_component(layout, "section-standing")
+        assert standing is not None
+        assert "Convexity excludes" not in str(standing)
 
-    def test_strip_is_present_before_the_scenario_explorer(
+    def test_the_cards_come_before_the_scenario_explorer(
         self,
         monitor_app: MonitorAppHandle,
     ) -> None:
-        """The strip must not be scrollable-past before the rest loads."""
+        """The cards must not be scrollable-past before the rest loads."""
         layout = monitor.render(monitor_app.app)
         classes_in_order = _classnames_in_document_order(layout)
 
-        assert "compliance-strip" in classes_in_order
+        assert "reading-cards" in classes_in_order
         assert "scenario-explorer" in classes_in_order
         assert classes_in_order.index(
-            "compliance-strip",
+            "reading-cards",
         ) < classes_in_order.index("scenario-explorer")
 
-    def test_dials_never_change_the_compliance_strip(
+    def test_dials_never_change_the_cards(
         self,
         page: Page,
         monitor_app: MonitorAppHandle,
@@ -844,11 +888,11 @@ class TestComplianceStrip:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
         open_sections(page)
         page.wait_for_selector(
-            "#compliance-strip",
+            "#reading-cards",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
 
-        before_strip = page.inner_text("#compliance-strip")
+        before_cards = page.inner_text("#reading-cards")
         before_numbers = page.inner_text("#scenario-numbers")
 
         spot_slider = page.locator('#spot-slider [role="slider"]')
@@ -862,7 +906,7 @@ class TestComplianceStrip:
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
 
-        assert page.inner_text("#compliance-strip") == before_strip
+        assert page.inner_text("#reading-cards") == before_cards
 
 
 class TestPanelIsolation:
@@ -885,17 +929,16 @@ class TestPanelIsolation:
             msg = "synthetic scenario failure"
             raise RuntimeError(msg)
 
-        monkeypatch.setattr(monitor, "build_scenario", _raise)
+        monkeypatch.setattr(readings_module, "build_scenario", _raise)
 
         layout = monitor.render(monitor_app.app)
 
         # The failing panel's own components are gone...
         assert _find_component(layout, "spot-slider") is None
         assert _find_component(layout, "payoff-curve") is None
-        assert _find_component(layout, "cost-panel") is None
         # ...every other panel is still present...
         assert _find_component(layout, "shape-notice") is not None
-        assert _find_component(layout, "compliance-strip") is not None
+        assert _find_component(layout, "reading-cards") is not None
         assert "Roll status" in str(layout)
         assert "Position detail" in str(layout)
         # ...and the failure is visible on the page, not only in the log.
@@ -910,17 +953,17 @@ class TestPanelIsolation:
             msg = "synthetic monetization failure"
             raise RuntimeError(msg)
 
-        monkeypatch.setattr(monitor, "build_monetization_plan", _raise)
+        monkeypatch.setattr(readings_module, "build_monetization_plan", _raise)
 
         layout = monitor.render(monitor_app.app)
 
         assert _find_component(layout, "monetization-panel") is None
-        assert _find_component(layout, "compliance-strip") is not None
+        assert _find_component(layout, "reading-cards") is not None
         assert _find_component(layout, "spot-slider") is not None
         assert "Position detail" in str(layout)
         assert "Something went wrong" in str(layout)
 
-    def test_shared_crash_convexity_call_degrades_both_its_panels(
+    def test_shared_crash_convexity_call_degrades_only_what_reads_it(
         self,
         monkeypatch: pytest.MonkeyPatch,
         monitor_app: MonitorAppHandle,
@@ -928,12 +971,11 @@ class TestPanelIsolation:
         """The #362 shape: the crash-convexity call itself raises.
 
         ``compute_crash_convexity`` (via
-        ``compliance_sections.compliance_sections_at_ips_anchor``) is called
-        independently by both the compliance strip and the scenario
-        explorer's cost panel — each inside its own ``safe_render``
-        closure — so *both* degrade here, and correctly so: neither
-        panel has a real convexity figure to show. Decisions and
-        position detail don't touch this call and stay intact.
+        ``compliance_sections.compliance_sections_at_ips_anchor``) is read
+        once, by the page's readings, and feeds the cards. They degrade, as
+        they have no convexity figure to show. The crash zone prices its
+        own scenario and the roll rows and position detail don't touch the
+        call, so they stay intact.
         """
 
         def _raise(*_args: object, **_kwargs: object) -> None:
@@ -948,8 +990,8 @@ class TestPanelIsolation:
 
         layout = monitor.render(monitor_app.app)
 
-        assert _find_component(layout, "compliance-strip") is None
-        assert _find_component(layout, "spot-slider") is None
+        assert _find_component(layout, "reading-cards") is None
+        assert _find_component(layout, "spot-slider") is not None
         assert _find_component(layout, "shape-notice") is not None
         assert "Roll status" in str(layout)
         assert "Position detail" in str(layout)
@@ -960,20 +1002,20 @@ class TestPanelIsolation:
         monkeypatch: pytest.MonkeyPatch,
         monitor_app: MonitorAppHandle,
     ) -> None:
-        """assess_market_environment is called independently by two panels.
+        """assess_market_environment is read once, by the page's readings.
 
-        Each panel's own call sits inside its own ``safe_render`` closure
-        (#363's isolation), so the decisions section and the Market data
-        section degrade independently. The compliance strip reads only the
-        priced book, and the scenario explorer, shape notice and position
-        table call none of it.
+        The read sits inside each guard that asks for it (#363, #549), and
+        a raise is not kept, so the decisions section, the market line
+        and the Data and health section degrade on their own. The cards
+        read only the priced book, and the scenario explorer, shape notice
+        and position table call none of it.
         """
 
         def _raise(*_args: object, **_kwargs: object) -> None:
             msg = "synthetic market-data failure"
             raise RuntimeError(msg)
 
-        monkeypatch.setattr(monitor, "assess_market_environment", _raise)
+        monkeypatch.setattr(queue_block, "assess_market_environment", _raise)
 
         layout = monitor.render(monitor_app.app)
 
@@ -984,7 +1026,7 @@ class TestPanelIsolation:
         assert details is not None
         assert "Could not be read" in collect_text(details.children[0])
         assert "panel-notice" in str(details.children[1:])
-        assert _find_component(layout, "compliance-strip") is not None
+        assert _find_component(layout, "reading-cards") is not None
         assert _find_component(layout, "shape-notice") is not None
         assert _find_component(layout, "spot-slider") is not None
         assert "Position detail" in str(layout)
@@ -999,7 +1041,7 @@ class TestPanelIsolation:
         def _raise(*_args: object, **_kwargs: object) -> None:
             raise ValueError("crash skew anchor delta is not bracketed")
 
-        monkeypatch.setattr(monitor, "evaluate_roll_status", _raise)
+        monkeypatch.setattr(readings_module, "evaluate_roll_status", _raise)
 
         layout = monitor.render(monitor_app.app)
 
@@ -1026,7 +1068,7 @@ class TestPanelIsolation:
             msg = "synthetic scenario failure"
             raise RuntimeError(msg)
 
-        monkeypatch.setattr(monitor, "build_scenario", _raise)
+        monkeypatch.setattr(readings_module, "build_scenario", _raise)
 
         layout = monitor.render(monitor_app.app)
 
@@ -1066,7 +1108,7 @@ class TestExpiredLegDoesNotBreakMonitor:
         layout = monitor.render(app)
 
         assert "Something went wrong" not in str(layout)
-        assert _find_component(layout, "compliance-strip") is not None
+        assert _find_component(layout, "reading-cards") is not None
         assert _find_component(layout, "spot-slider") is not None
         assert "Roll status" in str(layout)
         assert "Position detail" in str(layout)
@@ -1269,22 +1311,17 @@ class TestCostSection:
 
     def test_carry_theta_annual_matches_build_scenario(
         self,
-        page: Page,
         monitor_app: MonitorAppHandle,
     ) -> None:
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page)
-        page.wait_for_selector(
-            "#carry-theta-annual",
-            timeout=_PAGE_LOAD_TIMEOUT_MS,
-        )
+        layout = monitor.render(monitor_app.app)
 
-        # Visible text is now a 3-s.f. compact figure; the exact value
-        # lives in the ``title`` tooltip attribute — see Prompt E
-        # decision 1.
-        title_text = page.get_attribute("#carry-theta-annual", "title")
-        assert title_text is not None
-        displayed_value = _parse_dollar_amount(title_text)
+        block = _find_component(layout, "cost-block")
+        assert block is not None
+        figure = _find_by_data(block, "data-number", "annual-carry")
+        assert figure is not None
+        displayed_value = _parse_dollar_amount(
+            collect_text(figure.children[1]),
+        )
 
         ips_config = monitor_app.state.ips_config
         assert ips_config is not None
@@ -1296,24 +1333,21 @@ class TestCostSection:
             quantity=monitor_app.state.portfolio.underlying_quantity,
         )
 
-        # The figure is a magnitude, and the word says which way it points:
-        # "earned" for a gain, nothing for a cost. It rounds to a dollar.
-        theta = result.carry.theta_annual
-        assert displayed_value == pytest.approx(abs(theta), abs=1.0)
-        assert ("earned" in title_text) is bool(theta > 0)
+        # The figure is a magnitude; it rounds to a dollar.
+        assert displayed_value == pytest.approx(
+            abs(result.carry.theta_annual),
+            abs=1.0,
+        )
 
-    def test_cost_panel_band_bar_matches_within_budget(
+    def test_the_carry_card_is_the_budget_row(
         self,
-        page: Page,
         monitor_app_conforming: MonitorAppHandle,
     ) -> None:
-        page.goto(
-            f"{monitor_app_conforming.url}/monitor",
-            timeout=_PAGE_LOAD_TIMEOUT_MS,
-        )
-        open_sections(page)
-        page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        """The card's verdict is within-budget, not a second comparison."""
+        layout = monitor.render(monitor_app_conforming.app)
 
+        card = _find_by_data(layout, "data-reading", "carry")
+        assert card is not None
         ips_config = monitor_app_conforming.state.ips_config
         assert ips_config is not None
         result = build_scenario(
@@ -1323,80 +1357,43 @@ class TestCostSection:
             vol_points=ips_config.convexity.crash_vol_shock,
             quantity=monitor_app_conforming.state.portfolio.underlying_quantity,
         )
+        text = collect_text(card)
+        assert ("PASS" in text) is result.carry.within_budget
+        assert ("FAIL" in text) is not result.carry.within_budget
 
-        marker_class = page.get_attribute(
-            "#cost-panel .band-marker",
-            "class",
-        )
-        assert marker_class is not None
-        expected_modifier = (
-            "band-marker--within"
-            if result.carry.within_budget
-            else "band-marker--outside"
-        )
-        assert expected_modifier in marker_class
-
-    def test_a_book_with_no_underlying_draws_no_carry_bar(
+    def test_a_book_with_no_underlying_reads_the_carry_not_measured(
         self,
-        page: Page,
         monitor_app: MonitorAppHandle,
     ) -> None:
-        """No notional, so no share: no bar is drawn, and it says why (#607)."""
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page)
-        page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        """No notional, so no share: the card says why (#607)."""
+        layout = monitor.render(monitor_app.app)
 
-        text = page.inner_text("#cost-panel")
+        card = _find_by_data(layout, "data-reading", "carry")
+        assert card is not None
+        assert "not measured" in collect_text(card)
 
-        assert "not measured: the book holds no underlying" in text
-        assert page.locator("#cost-panel .band-marker").count() == 0
-
-    def test_qty_dial_changes_cost_panel_but_not_dollar_carry(
+    def test_the_dials_never_change_the_cost_block(
         self,
         page: Page,
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
         open_sections(page)
-        page.wait_for_selector(
-            "#carry-theta-annual",
-            timeout=_PAGE_LOAD_TIMEOUT_MS,
-        )
+        page.wait_for_selector("#cost-block", timeout=_PAGE_LOAD_TIMEOUT_MS)
 
-        before_theta = page.inner_text("#carry-theta-annual")
-        before_cost_panel = page.inner_text("#cost-panel")
+        before_block = page.inner_text("#cost-block")
 
+        before_numbers = page.inner_text("#scenario-numbers")
         qty_input = page.locator("#qty-input")
         qty_input.fill("500")
         qty_input.press("Tab")
         page.wait_for_function(
-            "(before) => document.getElementById('cost-panel')"
+            "(before) => document.getElementById('scenario-numbers')"
             ".innerText !== before",
-            arg=before_cost_panel,
+            arg=before_numbers,
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
-
-        after_theta = page.inner_text("#carry-theta-annual")
-        after_cost_panel = page.inner_text("#cost-panel")
-
-        # The dollar figure is byte-identical; the percent-of-notional
-        # line (part of the same panel) is what actually moved.
-        assert after_theta == before_theta
-        assert after_cost_panel != before_cost_panel
-
-    def test_spot_and_vol_dials_never_change_dollar_carry(
-        self,
-        page: Page,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page)
-        page.wait_for_selector(
-            "#carry-theta-annual",
-            timeout=_PAGE_LOAD_TIMEOUT_MS,
-        )
-
-        before_theta = page.inner_text("#carry-theta-annual")
+        assert page.inner_text("#cost-block") == before_block
 
         before_numbers = page.inner_text("#scenario-numbers")
         spot_slider = page.locator('#spot-slider [role="slider"]')
@@ -1409,448 +1406,144 @@ class TestCostSection:
             arg=before_numbers,
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
-        assert page.inner_text("#carry-theta-annual") == before_theta
-
-        before_numbers = page.inner_text("#scenario-numbers")
-        vol_slider = page.locator('#vol-slider [role="slider"]')
-        vol_slider.focus()
-        for _ in range(5):
-            page.keyboard.press("ArrowRight")
-        page.wait_for_function(
-            "(before) => document.getElementById('scenario-numbers')"
-            ".innerText !== before",
-            arg=before_numbers,
-            timeout=_PAGE_LOAD_TIMEOUT_MS,
-        )
-        assert page.inner_text("#carry-theta-annual") == before_theta
+        assert page.inner_text("#cost-block") == before_block
 
 
-class TestHedgeEfficiencySentence:
-    """Part X #5/#15 on /monitor: one sentence, not a sixth headline.
+class TestEfficiencyCard:
+    """Part X #5/#15 on /monitor: one card, graded by its own band.
 
-    Driven by calling ``_efficiency_sentence`` directly rather than through
-    a browser — it is a pure function of a ``ScenarioResult``, so a live
-    page would only slow down what it can already prove. The one thing that
-    genuinely needs the page (that the sentence is *in* the cost panel and
-    moves with the dials) is the last test in this class.
+    It replaces the efficiency sentence of the old cost panel. The reading
+    is the scorecard's at the IPS anchor, never a dial's.
     """
 
-    @staticmethod
-    def _scenario(
-        handle: MonitorAppHandle,
-        *,
-        spot_pct: float | None = None,
-    ) -> ScenarioResult:
-        ips_config = handle.state.ips_config
-        assert ips_config is not None
-        return build_scenario(
-            handle.state.portfolio,
-            ips_config,
-            spot_pct=(
-                ips_config.convexity.crash_scenario_pct
-                if spot_pct is None
-                else spot_pct
-            ),
-            vol_points=ips_config.convexity.crash_vol_shock,
-            quantity=handle.state.portfolio.underlying_quantity,
-        )
-
-    @staticmethod
-    def _sentence(
-        result: ScenarioResult,
-        *,
-        convexity_pct: float | None = 100.0,
-        convexity_target_min_pct: float | None = 0.0,
-        vega_sufficiency_pct: float | None = 100.0,
-        vega_sufficiency_min_pct: float = 0.0,
-    ) -> str:
-        """Call ``_efficiency_sentence`` with safely in-band book facts.
-
-        Defaults keep convexity/vega well clear of their floors, so a
-        test that isn't exercising the "cheap but too small" combination
-        (#304) never accidentally triggers its caveat text. Returns the
-        rendered ``<p>``'s text content directly, since it is always a
-        single paragraph (the caveat is appended into the same sentence,
-        never a second ``<p>`` — see that function's docstring).
-        """
-        # The sentence reads the referee's grading, so the fixture builds one
-        # from the (reading, floor) pair these tests are written in terms of.
-        convexity = (
-            None
-            if convexity_pct is None or convexity_target_min_pct is None
-            else grade_convexity(
-                convexity_pct,
-                IpsConvexity(
-                    crash_scenario_pct=-25.0,
-                    target_min_pct=convexity_target_min_pct,
-                    target_max_pct=1_000.0,
-                    cliff_threshold_days=180,
-                    cliff_review_days=90,
-                    cliff_urgent_days=30,
-                    crash_vol_shock=0.15,
-                    skew_steepening=0.0,
-                    skew_reference_delta=0.10,
-                    crash_floor_reported=True,
-                    efficiency_min_ratio=3.0,
-                    efficiency_max_ratio=6.0,
-                ),
-                at_shock_pct=-25.0,
-            )
-        )
-        return str(
-            monitor._efficiency_sentence(
-                result,
-                convexity=convexity,
-                vega_sufficiency_pct=vega_sufficiency_pct,
-                vega_sufficiency_min_pct=vega_sufficiency_min_pct,
-            ).children,
-        )
-
-    def test_states_the_ratio_and_its_verdict(
+    def test_the_card_is_the_scorecards_verdict(
         self,
         monitor_app: MonitorAppHandle,
     ) -> None:
-        result = self._scenario(monitor_app)
-        text = self._sentence(result)
-
-        assert "as a multiple of a year's carry" in text
-        assert result.efficiency.verdict.value.lower() in text
-
-    def test_names_the_scenario_not_just_the_ratio(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """The figure is scenario-local, so the sentence has to say so.
-
-        Otherwise a reader who has moved the spot dial to -5% reads a much
-        smaller ratio as if it were the program's headline efficiency.
-        """
-        result = self._scenario(monitor_app, spot_pct=-5.0)
-        text = self._sentence(result)
-
-        assert "-5.0% SPX scenario" in text
-
-    def test_quotes_the_ips_band_not_a_hardcoded_one(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        result = self._scenario(monitor_app)
-        text = self._sentence(result)
-        ips_config = monitor_app.state.ips_config
-        assert ips_config is not None
-
-        assert (
-            f"{ips_config.convexity.efficiency_min_ratio:g}-"
-            f"{ips_config.convexity.efficiency_max_ratio:g}\u00d7 band"
-        ) in text
-
-    def test_zero_carry_says_why_rather_than_printing_a_number(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """An undefined ratio must never render as 0.00x or n/a."""
-        result = self._scenario(monitor_app)
-        no_carry = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=None,
-                verdict=None,
-            ),
-        )
-
-        text = self._sentence(no_carry)
-
-        assert "no denominator" in text
-        assert "band" not in text
-        assert not re.search(r"\d[\u2013-]\d+(?:\.\d+)?\u00d7", text)
-
-    def test_negative_payoff_is_not_dressed_up_as_a_small_ratio(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """A hedge that loses in the crash reads as that, not as "poor"."""
-        result = self._scenario(monitor_app)
-        losing = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=-0.5,
-                crash_payoff=-50_000.0,
-                verdict=EfficiencyVerdict.POOR,
-            ),
-        )
-
-        text = self._sentence(losing)
-
-        assert "loses" in text
-        assert "$-" not in text
-
-    def test_below_band_says_below_not_against(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """#304: a POOR reading must say which side of the band it's on."""
-        result = self._scenario(monitor_app)
-        poor = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=1.0,
-                verdict=EfficiencyVerdict.POOR,
-                band_min_ratio=3.0,
-                band_max_ratio=6.0,
-            ),
-        )
-
-        text = self._sentence(poor)
-
-        assert "below the IPS 3-6\u00d7 band" in text
-        assert "against" not in text
-
-    def test_in_band_says_within_not_against(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """#304: an ACCEPTABLE reading genuinely is "against" the band."""
-        result = self._scenario(monitor_app)
-        acceptable = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=4.5,
-                verdict=EfficiencyVerdict.ACCEPTABLE,
-                band_min_ratio=3.0,
-                band_max_ratio=6.0,
-            ),
-        )
-
-        text = self._sentence(acceptable)
-
-        assert "within the IPS 3-6\u00d7 band" in text
-        assert "against" not in text
-
-    def test_above_band_states_the_multiple_not_against(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """#304: a ratio far above a 3-6x band must not read "against" it.
-
-        "Against" implies in-band. The sentence must instead say how far
-        above the ceiling the reading is.
-        """
-        result = self._scenario(monitor_app)
-        attractive = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=14.19,
-                verdict=EfficiencyVerdict.ATTRACTIVE,
-                band_min_ratio=3.0,
-                band_max_ratio=6.0,
-            ),
-        )
-
-        text = self._sentence(attractive)
-
-        assert "against" not in text
-        assert "above the IPS 3-6\u00d7 band, at 2.36\u00d7 its ceiling" in text
-
-    def test_cheap_but_too_small_when_convexity_is_short(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """#304: an extreme ratio from a tiny, under-hedged book."""
-        result = self._scenario(monitor_app)
-        attractive = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=14.19,
-                verdict=EfficiencyVerdict.ATTRACTIVE,
-                band_min_ratio=3.0,
-                band_max_ratio=6.0,
-            ),
-        )
-
-        text = self._sentence(
-            attractive,
-            convexity_pct=8.0,
-            convexity_target_min_pct=10.0,
-        )
-
-        assert "price is low because the book is small" in text
-        assert "crash convexity is below its target band" in text
-        assert "Low, but too small" in text
-
-    def test_cheap_but_too_small_when_vega_is_short(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        result = self._scenario(monitor_app)
-        attractive = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=14.19,
-                verdict=EfficiencyVerdict.ATTRACTIVE,
-                band_min_ratio=3.0,
-                band_max_ratio=6.0,
-            ),
-        )
-
-        text = self._sentence(
-            attractive,
-            vega_sufficiency_pct=0.8,
-            vega_sufficiency_min_pct=1.5,
-        )
-
-        assert "price is low because the book is small" in text
-        assert "vega sufficiency is below its floor" in text
-
-    def test_no_caveat_when_attractive_and_everything_in_band(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        result = self._scenario(monitor_app)
-        attractive = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=14.19,
-                verdict=EfficiencyVerdict.ATTRACTIVE,
-                band_min_ratio=3.0,
-                band_max_ratio=6.0,
-            ),
-        )
-
-        text = self._sentence(attractive)
-
-        assert "price is low because the book is small" not in text
-
-    def test_no_caveat_when_short_but_not_attractive(
-        self,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """The caveat is specific to ATTRACTIVE — POOR is already the flag."""
-        result = self._scenario(monitor_app)
-        acceptable = dataclasses.replace(
-            result,
-            efficiency=dataclasses.replace(
-                result.efficiency,
-                ratio=4.5,
-                verdict=EfficiencyVerdict.ACCEPTABLE,
-                band_min_ratio=3.0,
-                band_max_ratio=6.0,
-            ),
-        )
-
-        text = self._sentence(
-            acceptable,
-            convexity_pct=8.0,
-            convexity_target_min_pct=10.0,
-        )
-
-        assert "price is low because the book is small" not in text
-
-    def test_sentence_is_in_the_cost_panel_and_moves_with_the_spot_dial(
-        self,
-        page: Page,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page)
-        page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
-
-        before = page.inner_text("#cost-panel")
-        assert "as a multiple of a year's carry" in before
-
-        spot_slider = page.locator('#spot-slider [role="slider"]')
-        spot_slider.focus()
-        for _ in range(5):
-            page.keyboard.press("ArrowRight")
-        page.wait_for_function(
-            "(before) => document.getElementById('cost-panel')"
-            ".innerText !== before",
-            arg=before,
-            timeout=_PAGE_LOAD_TIMEOUT_MS,
-        )
-
-        assert page.inner_text("#cost-panel") != before
-
-    def test_dial_path_at_defaults_equals_the_composer_scorecard(
-        self,
-        page: Page,
-        monitor_app: MonitorAppHandle,
-    ) -> None:
-        """#442: /monitor's efficiency and the scorecard's are one number.
-
-        The opening render and the dial callback (after the spot dial moves
-        and Reset puts it back) both start from ``ips_anchor_dials``, the
-        same dials ``scorecard`` grades the composer with, so the efficiency
-        figure the cost panel prints at defaults is the scorecard's.
-        """
+        """#442: /monitor's efficiency and the composer's are one number."""
+        from deltadewa.analysis.vocabulary import say
         from deltadewa.app.compliance import scorecard
 
         ips_config = monitor_app.state.ips_config
         assert ips_config is not None
         expected = scorecard(monitor_app.state.portfolio, ips_config)
+        assert expected.efficiency.verdict is not None
+
+        layout = monitor.render(monitor_app.app)
+
+        card = _find_by_data(layout, "data-reading", "efficiency")
+        assert card is not None
+        text = collect_text(card)
+        assert say(expected.efficiency.verdict) in text
         assert expected.efficiency.ratio is not None
-        figure = format_multiple(expected.efficiency.ratio, places=2)
+        assert format_multiple(expected.efficiency.ratio, places=1) in text
 
-        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page)
-        page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        assert figure in page.inner_text("#cost-panel")
-
-        before = page.inner_text("#cost-panel")
-        spot_slider = page.locator('#spot-slider [role="slider"]')
-        spot_slider.focus()
-        for _ in range(5):
-            page.keyboard.press("ArrowRight")
-        page.wait_for_function(
-            "(before) => document.getElementById('cost-panel')"
-            ".innerText !== before",
-            arg=before,
-            timeout=_PAGE_LOAD_TIMEOUT_MS,
-        )
-        assert figure not in page.inner_text("#cost-panel")
-
-        page.click("#reset-button")
-        page.wait_for_function(
-            "(figure) => document.getElementById('cost-panel')"
-            ".innerText.includes(figure)",
-            arg=figure,
-            timeout=_PAGE_LOAD_TIMEOUT_MS,
-        )
-        assert figure in page.inner_text("#cost-panel")
-
-    def test_stays_a_sentence_not_a_sixth_headline(
+    def test_it_is_a_card_not_a_sixth_headline(
         self,
-        page: Page,
         monitor_app_conforming: MonitorAppHandle,
     ) -> None:
         """M2.4's through-line: /monitor must read legibly cold.
 
-        The ratio is a bridge between the cost and payoff sections, not a
-        competing headline — so it gets no ``big-number`` and no band bar of
-        its own. Pinned because "just make it a gauge" is the natural drift.
+        Five cards, no more: a sixth reading would be a new row of the
+        compliance grader, or a Tier-2 line item, and says so there.
         """
-        page.goto(
-            f"{monitor_app_conforming.url}/monitor",
+        layout = monitor.render(monitor_app_conforming.app)
+
+        cards = _find_component(layout, "reading-cards")
+        assert cards is not None
+        assert len(cards.children) == 5
+
+
+class TestFiveZones:
+    """12b.1: /monitor is a queue, a standing, and three closed zones."""
+
+    def test_the_zones_stand_in_the_order_of_the_questions(
+        self,
+        monitor_app: MonitorAppHandle,
+    ) -> None:
+        layout = monitor.render(monitor_app.app)
+
+        ids = [
+            "action-queue",
+            "section-standing",
+            "section-crash-scenario",
+            "section-positions",
+            "section-market-data",
+        ]
+        order = [
+            node_id
+            for node_id in _ids_in_document_order(layout)
+            if node_id in ids
+        ]
+        assert order == ids
+
+    def test_each_closed_zone_says_its_answer_beside_its_heading(
+        self,
+        monitor_app: MonitorAppHandle,
+    ) -> None:
+        layout = monitor.render(monitor_app.app)
+
+        standing = collect_text(_find_component(layout, "section-standing"))
+        assert re.search(r"\d of 5 readings? inside their bands", standing) or (
+            "Not measured" in standing
+        )
+        crash = _find_by_class(layout, "collapsible")
+        assert crash is not None
+        assert "The hedge" in collect_text(crash.children[0])
+        positions = _find_by_class(layout, "collapsible positions")
+        assert positions is not None
+        assert re.search(
+            r"\d+ lots? in \d+ structures?; next roll:",
+            (collect_text(positions.children[0])),
+        )
+
+    def test_a_queue_line_is_verdict_subject_date_and_link(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        app = _app_with_convexity_band(tmp_path, band="above")
+
+        layout = monitor.render(app)
+
+        queue = _find_component(layout, "action-queue")
+        assert queue is not None
+        lines = [
+            collect_text(node.children[0])
+            for node in _find_all_by_tag(queue, "Details")
+            if node.children and type(node.children[0]).__name__ == "Summary"
+        ]
+        assert lines, "a queue of no items would prove nothing"
+        for line in lines:
+            parts = line.split(" \u00b7 ")
+            assert len(parts) >= 3, line
+            subject = parts[1]
+            assert len(subject.rstrip("\u2026").split()) <= 12, subject
+
+    def test_the_dials_move_the_crash_reading_and_the_reading_follows(
+        self,
+        page: Page,
+        monitor_app: MonitorAppHandle,
+    ) -> None:
+        page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        open_sections(page)
+        page.wait_for_selector(
+            "#scenario-reading",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
-        open_sections(page)
-        page.wait_for_selector("#cost-panel", timeout=_PAGE_LOAD_TIMEOUT_MS)
+        before = page.inner_text("#scenario-reading")
 
-        efficiency_line = page.locator(
-            "#cost-panel p", has_text="as a multiple of a year's carry"
+        spot_slider = page.locator('#spot-slider [role="slider"]')
+        spot_slider.focus()
+        for _ in range(5):
+            page.keyboard.press("ArrowLeft")
+        page.wait_for_function(
+            "(before) => document.getElementById('scenario-reading')"
+            ".innerText !== before",
+            arg=before,
+            timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
-        assert efficiency_line.count() == 1
-        assert efficiency_line.locator(".big-number").count() == 0
-        assert efficiency_line.locator(".band-bar").count() == 0
-        # The carry bar is the panel's only band bar, before and after.
-        assert page.locator("#cost-panel .band-bar").count() == 1
+
+        assert page.inner_text("#scenario-reading") != before
 
 
 class TestMonetizationUnavailableState:
@@ -1906,7 +1599,7 @@ class TestMonetizationUnavailableState:
 
         panel_text = page.inner_text("#monetization-panel")
         assert "can't be evaluated" not in panel_text
-        assert "Current hedge gain" in panel_text
+        assert "gain on premium paid is" in panel_text
         assert "%" in panel_text
 
 
@@ -1955,13 +1648,13 @@ class TestCollapsedPositionTable:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page, skip="position-detail")
+        open_sections(page, skip="positions")
         page.wait_for_selector(
-            "details.position-detail",
+            "details.positions",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
 
-        assert page.get_attribute("details.position-detail", "open") is None
+        assert page.get_attribute("details.positions", "open") is None
 
     def test_expands_on_summary_click(
         self,
@@ -1969,15 +1662,15 @@ class TestCollapsedPositionTable:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page, skip="position-detail")
+        open_sections(page, skip="positions")
         page.wait_for_selector(
-            "details.position-detail summary",
+            "details.positions > summary",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
 
-        page.click("details.position-detail summary")
+        page.click("details.positions > summary")
 
-        assert page.get_attribute("details.position-detail", "open") is not None
+        assert page.get_attribute("details.positions", "open") is not None
 
     def test_row_matches_portfolio_position(
         self,
@@ -1985,12 +1678,12 @@ class TestCollapsedPositionTable:
         monitor_app: MonitorAppHandle,
     ) -> None:
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page, skip="position-detail")
+        open_sections(page, skip="positions")
         page.wait_for_selector(
-            "details.position-detail summary",
+            "details.positions > summary",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
-        page.click("details.position-detail summary")
+        page.click("details.positions > summary")
         page.wait_for_selector(
             ".position-detail-table tbody tr",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -2037,12 +1730,12 @@ class TestCollapsedPositionTable:
     ) -> None:
         """#337: the total row, not a sum of the rendered row strings."""
         page.goto(f"{monitor_app.url}/monitor", timeout=_PAGE_LOAD_TIMEOUT_MS)
-        open_sections(page, skip="position-detail")
+        open_sections(page, skip="positions")
         page.wait_for_selector(
-            "details.position-detail summary",
+            "details.positions > summary",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
         )
-        page.click("details.position-detail summary")
+        page.click("details.positions > summary")
         page.wait_for_selector(
             ".position-detail-table tfoot tr",
             timeout=_PAGE_LOAD_TIMEOUT_MS,
@@ -2103,7 +1796,7 @@ class TestPageFooter:
         page.wait_for_selector(".page-footer", timeout=_PAGE_LOAD_TIMEOUT_MS)
         assert page.locator(".page-footer").is_visible()
 
-        page.click("details.position-detail summary")
+        page.click("details.positions > summary")
 
         assert page.locator(".page-footer").is_visible()
 

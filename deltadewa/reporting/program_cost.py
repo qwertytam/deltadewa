@@ -310,7 +310,8 @@ def _note(
         parts.append(
             f"not reconciled: {format_count(count, 'reason')}, see the digest"
         )
-    return "; ".join(parts)
+    # One sentence for each clause: a joined note ran past thirty words.
+    return " ".join(f"{part[:1].upper()}{part[1:]}." for part in parts)
 
 
 def _budget_sentence(

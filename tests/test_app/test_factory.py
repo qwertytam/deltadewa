@@ -184,7 +184,7 @@ class TestSharedBookAcrossPages:
         after_text = _collect_text(monitor.render(app)).lower()
         assert "holds no long put" not in after_text
         assert "no entry price is recorded" not in after_text
-        assert "current hedge gain" in after_text
+        assert "gain on premium paid is" in after_text
 
     def test_underlying_quantity_populates_monitors_offset_ratio(
         self,

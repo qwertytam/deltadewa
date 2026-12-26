@@ -623,7 +623,7 @@ class TestEvaluateHedgeTriggerSet:
             self._thresholds(),
         )
 
-        assert "the deviation is +7.0 pp from target" in triggers.delta.reason
+        assert "the deviation is +7.0 pp" in triggers.delta.reason
         assert "inner line 5 pp, outer line 10 pp" in triggers.delta.reason
         assert "inner line 2%" in triggers.gamma.reason
 

@@ -26,8 +26,8 @@ NOT_GRADED: Final = "For information: nothing here passes or fails."
 #: What a position's value is, said under every table that shows one (#584).
 MODEL_VALUE_NOTE: Final = (
     "Model value: the pricing model's value of the lot on its own IV source, "
-    "at the priced close, so it is not the quoted mid times the contract "
-    "size times the contracts."
+    "at the priced close. It is not the quoted mid times the contract size "
+    "times the contracts."
 )
 
 

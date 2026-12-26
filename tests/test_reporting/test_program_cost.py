@@ -134,7 +134,7 @@ class TestHowOldTheMarksPricesWere:
         lines = _lines(self._history(5, 0))
 
         assert (
-            f"the {SAID0} mark was priced 5 sessions old, past the limit "
+            f"The {SAID0} mark was priced 5 sessions old, past the limit "
             "of 3 sessions" in lines.note
         )
         assert lines.ages == (
@@ -145,7 +145,7 @@ class TestHowOldTheMarksPricesWere:
     def test_both_ends_past_the_limit_are_both_said(self) -> None:
         lines = _lines(self._history(4, 6))
 
-        assert f"the {SAID0} mark was priced 4 sessions old and " in lines.note
+        assert f"The {SAID0} mark was priced 4 sessions old and " in lines.note
         assert f"the {SAID1} mark was priced 6 sessions old, past" in lines.note
 
     def test_inside_the_limit_it_is_listed_under_the_figure_only(
@@ -184,9 +184,9 @@ class TestTheNote:
 
         assert lines.figure == "$2,000"
         assert lines.note == (
-            "since 7 Nov 2026, to the 14 Nov 2026 weekly mark: the hedge's "
+            "Since 7 Nov 2026, to the 14 Nov 2026 weekly mark: the hedge's "
             "value lost between weekly marks, with any trades recorded, "
-            "before monetization (protection sold for cash)"
+            "before monetization (protection sold for cash)."
         )
 
     @pytest.mark.parametrize(
@@ -247,7 +247,7 @@ class TestTheNote:
         )
 
         assert (
-            "not reconciled: 1 reason, see the digest" in _lines(history).note
+            "Not reconciled: 1 reason, see the digest" in _lines(history).note
         )
 
     def test_each_repricing_is_named_with_lot_from_to_and_mark(self) -> None:
@@ -261,7 +261,7 @@ class TestTheNote:
 
         lines = _lines(history)
 
-        assert "includes 2 re-pricings, the first: " in lines.note
+        assert "Includes 2 re-pricings, the first: " in lines.note
         assert (
             "its fill price to the feed, at the 14 Nov 2026 mark" in lines.note
         )

@@ -12,14 +12,16 @@ from typing import TYPE_CHECKING
 import pytest
 
 from deltadewa.analysis.history_health import HistoryHealth
+from deltadewa.analysis.market_environment import assess_market_environment
 from deltadewa.app.factory import create_app
 from deltadewa.app.pages import monitor
-from deltadewa.clock import program_trading_date
+from deltadewa.clock import program_now, program_trading_date
 from deltadewa.reporting import headline_numbers as module
 from deltadewa.reporting.headline_numbers import (
     build_headline_numbers,
     valuation_day_line,
 )
+from deltadewa.reporting.page_readings import PageReadings
 from deltadewa.reporting.program_report import (
     RealizedCarrySection,
     ReturnFramingSection,
@@ -61,14 +63,25 @@ def _isolated_cache_dir(
     monkeypatch.setenv("DELTADEWA_CACHE_DIR", str(tmp_path / "cache"))
 
 
+def _readings(state: ProgramState) -> PageReadings:
+    ips = state.ips_config
+    assert ips is not None
+    return PageReadings(
+        state,
+        ips,
+        market_env=lambda: assess_market_environment(
+            make_provider(),
+            ips.market_environment,
+        ),
+        as_of=program_trading_date(ips.program.timezone).date(),
+        now=program_now(ips.program.timezone),
+    )
+
+
 def _numbers(state: ProgramState) -> dict[str, str]:
     ips = state.ips_config
     assert ips is not None
-    built = build_headline_numbers(
-        state,
-        ips,
-        as_of=program_trading_date(ips.program.timezone).date(),
-    )
+    built = build_headline_numbers(_readings(state))
     assert [number.key for number in built] == _KEYS
     return {number.key: number.value for number in built}
 
@@ -144,11 +157,7 @@ class TestARaise:
 def _numbers_in_full(state: ProgramState) -> dict[str, HeadlineNumber]:
     ips = state.ips_config
     assert ips is not None
-    built = build_headline_numbers(
-        state,
-        ips,
-        as_of=program_trading_date(ips.program.timezone).date(),
-    )
+    built = build_headline_numbers(_readings(state))
     return {number.key: number for number in built}
 
 
@@ -205,7 +214,7 @@ class TestTheRealizedCostIsOneFigureEverywhere:
         assert number.value == "$2,000"
         assert number.note is not None
         assert number.note.startswith(
-            "since 7 Nov 2026, to the 14 Nov 2026 weekly mark: the hedge's "
+            "Since 7 Nov 2026, to the 14 Nov 2026 weekly mark: the hedge's "
             "value lost between weekly marks",
         )
 
@@ -242,7 +251,7 @@ class TestTheRealizedCostIsOneFigureEverywhere:
         number = _numbers_in_full(state)["realized-cost"]
 
         assert number.note is not None
-        assert "includes a re-pricing:" in number.note
+        assert "Includes a re-pricing:" in number.note
         assert "its fill price to the feed" in number.note
         assert any("IV changed source" in line for line in number.detail)
 
@@ -260,7 +269,7 @@ class TestTheRealizedCostIsOneFigureEverywhere:
 
         assert number.note is not None
         assert (
-            f"the 14 Nov 2026 mark was priced {limit + 1} sessions old, past "
+            f"The 14 Nov 2026 mark was priced {limit + 1} sessions old, past "
             f"the limit of {limit} sessions" in number.note
         )
 

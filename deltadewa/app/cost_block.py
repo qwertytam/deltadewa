@@ -1,7 +1,10 @@
-"""Draw "Where the program stands": the five headline numbers (9c.5, B5).
+"""Draw the cost block of "Positions and rolls" (12b.1).
 
 The figures are ``reporting.headline_numbers``', the same the weekly digest
-prints. This module only draws them.
+prints, so the page and the email cannot differ. This module only draws them:
+the annual carry in dollars, and the cost since the position history began
+with the sentences that qualify it (its gauge against the budget and any
+re-pricings).
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ if TYPE_CHECKING:
 
     from deltadewa.reporting.headline_numbers import HeadlineNumber
 
-__all__ = ["five_numbers"]
+__all__ = ["cost_block"]
 
 
 def _data_key(
@@ -27,20 +30,17 @@ def _data_key(
     return {name: number.key}
 
 
-def five_numbers(
+def cost_block(
     numbers: Sequence[HeadlineNumber],
     *,
-    stale_mark: str | None = None,
     valuation_line: str | None = None,
 ) -> html.Div:
-    """Return the five figures, each with what it is and what qualifies it.
+    """Return the cost figures, each with what it is and what qualifies it.
 
     A number that goes on to say more (the realized cost's gauge sentence and
-    its re-pricings) has those sentences under the grid, headed by its label.
-
-    With *stale_mark*, the line the strip and the queue carry stands over the
-    figures too: they are read on the same old prices. *valuation_line* says
-    which close prices them and which day they count from.
+    its re-pricings) has those sentences under the figures, headed by its
+    label. *valuation_line* says which close prices them and which day they
+    count from, once.
     """
     grid = html.Div(
         [
@@ -73,7 +73,7 @@ def five_numbers(
         for number in numbers
         if number.detail
     ]
-    body = html.Div(
+    return html.Div(
         [
             grid,
             *(
@@ -83,15 +83,6 @@ def five_numbers(
             ),
             *details,
         ],
-    )
-    if stale_mark is None:
-        return body
-    return html.Div(
-        [
-            html.P(
-                f"These figures are read {stale_mark}.",
-                className="env-verdict env-verdict--warn",
-            ),
-            body,
-        ],
+        className="cost-block",
+        id="cost-block",
     )

@@ -303,7 +303,7 @@ is **deleted**; do not re-add it. The reading is **ungraded, and says so,
 until the span covers a year**, the budget's own period; an unreconciled year
 is ungraded too. It is never a second compliance row and never a queue item:
 the theta carry row stays the budget's one grade, and the sentence says so. It
-sits under the five headline numbers on `/monitor` and under the theta rows in
+sits in `/monitor`'s Positions and rolls zone and under the theta rows in
 digest §4 (`reporting/program_cost.py`).
 
 **`/monitor` is not a gauge wall.** The principle behind every

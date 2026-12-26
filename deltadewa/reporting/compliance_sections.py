@@ -21,10 +21,13 @@ from deltadewa.analysis.convexity_band import (
 )
 from deltadewa.analysis.crash_payoff import compute_crash_convexity
 from deltadewa.analysis.crash_repricing import CrashShock
-from deltadewa.analysis.drawdown import grade_crash_loss
+from deltadewa.analysis.drawdown import CrashLossGrading, grade_crash_loss
 from deltadewa.analysis.maturity import MaturityBuckets
 from deltadewa.analysis.vocabulary import say
 from deltadewa.reporting.program_report import (
+    CostSection,
+    ProtectionSection,
+    VegaSection,
     build_cost_section,
     build_protection_section,
     build_vega_section,
@@ -36,22 +39,28 @@ if TYPE_CHECKING:
     from datetime import date
 
     from deltadewa.analysis.compliance import IpsComplianceSection
-    from deltadewa.analysis.drawdown import CrashLossGrading
     from deltadewa.ips_config import IpsConfig
     from deltadewa.portfolio.core import OptionPortfolio
-    from deltadewa.reporting.program_report import (
-        CostSection,
-        ProtectionSection,
-        VegaSection,
-    )
 
-__all__ = ["compliance_sections_at_ips_anchor", "compliance_sentence"]
+#: The four IPS readings, in the order ``build_ips_compliance`` takes them.
+ComplianceSections = tuple[
+    CostSection,
+    ProtectionSection,
+    VegaSection,
+    CrashLossGrading,
+]
+
+__all__ = [
+    "ComplianceSections",
+    "compliance_sections_at_ips_anchor",
+    "compliance_sentence",
+]
 
 
 def compliance_sections_at_ips_anchor(
     portfolio: OptionPortfolio,
     ips_config: IpsConfig,
-) -> tuple[CostSection, ProtectionSection, VegaSection, CrashLossGrading]:
+) -> ComplianceSections:
     """Build the four IPS-compliance readings for *portfolio* right now.
 
     One per standing IPS limit — carry, crash convexity, vega sufficiency

@@ -13,6 +13,7 @@ from deltadewa.analysis.runs import SkippedSnapshot
 from deltadewa.clock import program_now, program_trading_date
 from deltadewa.marketdata import default_cache_dir, write_cache_manifest
 from deltadewa.reporting import queue_inputs
+from deltadewa.reporting.page_readings import PageReadings
 from deltadewa.reporting.queue_inputs import assemble_queue
 from deltadewa.reporting.weekly_snapshot import load_snapshot_history
 from tests.feed_fixtures import (
@@ -62,7 +63,14 @@ def _assemble(state: ProgramState, **kw: object):  # type: ignore[no-untyped-def
         "history": (),
     }
     args.update(kw)
-    return assemble_queue(state, ips, **args)  # type: ignore[arg-type]
+    readings = PageReadings(
+        state,
+        ips,
+        market_env=args.pop("market_env"),  # type: ignore[arg-type]
+        as_of=args.pop("as_of"),  # type: ignore[arg-type]
+        now=args.pop("now"),  # type: ignore[arg-type]
+    )
+    return assemble_queue(readings, **args)  # type: ignore[arg-type]
 
 
 class TestItNeverRaises:

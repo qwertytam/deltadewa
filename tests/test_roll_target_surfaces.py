@@ -18,6 +18,7 @@ from deltadewa.formatters.values import format_date
 from deltadewa.marketdata import default_cache_dir, write_cache_manifest
 from deltadewa.portfolio.book_record import BookRecord, DividendYield
 from deltadewa.reporting import queue_inputs
+from deltadewa.reporting.page_readings import PageReadings
 from deltadewa.reporting.queue_inputs import assemble_queue
 from deltadewa.reporting.weekly_report import build_and_render
 from tests.chain_builders import DIVIDEND, SPOT
@@ -81,14 +82,16 @@ def _queue(state: ProgramState) -> ActionQueue:
     ips = state.ips_config
     assert ips is not None
     queue = assemble_queue(
-        state,
-        ips,
-        market_env=lambda: assess_market_environment(
-            state.market_data,
-            ips.market_environment,
+        PageReadings(
+            state,
+            ips,
+            market_env=lambda: assess_market_environment(
+                state.market_data,
+                ips.market_environment,
+            ),
+            as_of=program_trading_date(ips.program.timezone).date(),
+            now=program_now(),
         ),
-        as_of=program_trading_date(ips.program.timezone).date(),
-        now=program_now(),
         history=(),
     )
     assert isinstance(queue, ActionQueue)

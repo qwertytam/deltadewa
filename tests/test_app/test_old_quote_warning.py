@@ -136,7 +136,10 @@ class TestEverySurfaceSaysIt:
 
         text = collect_text(page.render(_app(state, provider)))  # type: ignore[attr-defined]
 
-        assert f"IPS compliance ({mark}):" in text
+        said = (
+            f"(read {mark})" if page is monitor else f"IPS compliance ({mark}):"
+        )
+        assert said in text
 
     def test_the_digest(self, tmp_path: Path) -> None:
         state, _ = _stuck(tmp_path)

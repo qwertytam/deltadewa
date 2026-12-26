@@ -134,7 +134,7 @@ def test_every_surface_names_one_date_and_the_same_legs(
 
     # The headline countdown, which the digest's row prints as well.
     today = program_trading_date(ips.program.timezone).date()
-    numbers = build_headline_numbers(app.program_state, ips, as_of=today)
+    numbers = build_headline_numbers(queue_block.page_readings(app, ips))
     (headline,) = [n for n in numbers if n.key == "next-roll"]
     if found.due_now:
         assert headline.value == "now"
@@ -199,8 +199,7 @@ def test_a_hold_only_book_names_one_forecast_date_everywhere(
     outcome = queue_block.build_queue(app, ips)
     assert isinstance(outcome, ActionQueue)
     assert format_date(found.by) in next_roll_words(outcome.next_roll)
-    today = program_trading_date(ips.program.timezone).date()
-    numbers = build_headline_numbers(app.program_state, ips, as_of=today)
+    numbers = build_headline_numbers(queue_block.page_readings(app, ips))
     (headline,) = [n for n in numbers if n.key == "next-roll"]
     assert headline.note is not None
     assert headline.note.startswith(f"by {format_date(found.by)}")

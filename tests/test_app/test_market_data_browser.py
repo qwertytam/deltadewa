@@ -226,5 +226,6 @@ class TestAMonitorPageOpenedBeforeALotStoppedPricing:
         body = page.inner_text("body")
         assert "vol points nets" not in body
         assert "1 lot is not priced" in page.inner_text(_HEADER)
-        assert "IPS compliance: INCOMPLETE" in body
+        # The cards say what the open lot leaves out: every reading is unread.
+        assert "Not measured: " in page.inner_text("#section-standing")
         assert failures == []
