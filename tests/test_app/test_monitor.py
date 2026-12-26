@@ -1333,10 +1333,12 @@ class TestCostSection:
             quantity=monitor_app.state.portfolio.underlying_quantity,
         )
 
-        # The figure is a magnitude; it rounds to a dollar.
-        assert displayed_value == pytest.approx(
-            abs(result.carry.theta_annual),
-            abs=1.0,
+        # The figure is a magnitude, and the word says which way it points:
+        # "earned" for a gain, nothing for a cost. It rounds to a dollar.
+        theta = result.carry.theta_annual
+        assert displayed_value == pytest.approx(abs(theta), abs=1.0)
+        assert ("earned" in collect_text(figure.children[1])) is bool(
+            round(theta) > 0,
         )
 
     def test_the_carry_card_is_the_budget_row(

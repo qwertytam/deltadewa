@@ -33,7 +33,6 @@ from deltadewa.analysis.roll_planner import (
 )
 from deltadewa.analysis.vocabulary import NO_WORD
 from deltadewa.formatters.values import (
-    PER_YEAR,
     format_carry_cost,
     format_date,
     format_days,
@@ -155,10 +154,7 @@ def _annual_carry(readings: PageReadings) -> tuple[str, str | None]:
     # Theta is negative when holding costs money, which is the usual case.
     if theta <= 0:
         return format_carry_cost(theta), "what holding the hedge costs"
-    return (
-        format_money(theta, per=PER_YEAR),
-        "the book earns rather than pays",
-    )
+    return format_carry_cost(theta), "the book earns rather than pays"
 
 
 def _realized_cost(
