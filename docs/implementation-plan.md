@@ -4341,6 +4341,26 @@ prior reading". It is not measured when `unpriced_legs` is non-empty.
 `_action_lead`, for all three producers. That lands in the full report's
 §6; the Tier-1 line says "not measured" in its verdict slot.
 
+**As built (12b.2).** The digest is the header, the three zones and the
+footer; sections, the roll table by leg and each item's card are the full
+report, written by the same job from the same build to
+`exports/reports/weekly/report-<date>.html`/`.md` and served read-only at
+`/report/weekly/<date>`.
+
+- Zone 2's lines are `reporting/digest_glance.py`, reading `readings.Reading`s
+  (`Reading.edge` was added so a prior is shown beside the band it is graded
+  against). Zone 3's moves drop any `SnapshotChange` whose `carried_by` names
+  a zone-2 reading; its trades are `book_changes.trades_in_period`.
+- The old digest golden's "What changed" figures (carry, convexity, VIX
+  moves) are now zone 2's "was" figures, rounded by their kind. The VIX prior
+  is its regime word, as decision 6 sources it from `regime_label`, so the old
+  "18.00 → 22.00" level pair is no longer printed.
+- Each zone is built through `_guarded`; a failing zone is a sentence. The
+  core build stays unguarded (#364).
+- Phone check: the four cold-read states are about two screens above the
+  footer and 3.2 to 3.6 with it, at 390 px (`tests/test_app/test_digest_phone.py`
+  holds them under four).
+
 #### 7. #549: the per-request memo, in 12b.1
 
 **Recommended: take the memo.** Zone 2's cards, the queue and the compliance

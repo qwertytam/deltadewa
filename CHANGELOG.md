@@ -19,6 +19,30 @@ history for that record instead.
 
 ### Changed
 
+- **The digest is four zones, and the rest is one link away (12b.2).** The
+  email now holds the subject, "Does anything need doing?" (one line per
+  item; a quiet week is one sentence), "The program at a glance" (the five
+  readings and the market line, each with last week's reading beside it) and
+  "What changed" (threshold crossings, material moves the glance does not
+  carry, and the week's trades), then the footer. The glance reads the same
+  functions as `/monitor`, so a card and its digest line cannot disagree. A
+  reading the snapshot has no prior for says so once, in a footnote. On a
+  phone the four zones are about two screens, and a browser test holds each
+  state under four. Everything else (the sections, the roll table by leg, each
+  item's full card) is the full report: the job writes
+  `exports/reports/weekly/report-<date>.html` (and `.md`) from the same build
+  as the email, and the app serves it read-only at `/report/weekly/<date>`.
+  The link is built from `BIND_ADDR`, as the `/monitor` one is; with it unset
+  the email names the file. The app never rebuilds a report, and a missing or
+  unreadable file reads as a sentence. A zone that fails to build is replaced
+  by a line saying so; the digest is still sent and its heartbeat pinged.
+  The two new files ride the existing backup of `exports/`.
+- **An efficiency that cannot be expressed is "not measured" (#640)**, and is
+  written through `format_multiple`.
+- **A row that could not be measured is headed "Not measured — <metric>"
+  (#637)** in the program report, the digest and the full report, not
+  "Recommended action".
+
 - **`/monitor` is five zones (12b.1).** The action queue is one line per
   item (verdict, subject, date or cost, link), with the full card a click
   away. "Where the program stands" is five cards (carry, convexity, vega

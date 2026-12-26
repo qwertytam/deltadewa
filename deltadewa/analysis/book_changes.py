@@ -341,3 +341,59 @@ def describe_roll(total: RollTotal) -> str:
         received=total.received,
         fees=total.fees,
     )
+
+
+@dataclass(frozen=True)
+class PeriodTrades:
+    """The trades recorded in one period, for the digest's third zone (12b.2).
+
+    Attributes:
+        rolls: Each roll that took effect in the period, with its cash total
+            from :func:`roll_totals`: the one function that totals a roll.
+        others: A sentence for each other fill (an open, a close or a
+            settlement that is not part of a roll), oldest first.
+
+    """
+
+    rolls: tuple[RollTotal, ...]
+    others: tuple[str, ...]
+
+    def __bool__(self) -> bool:
+        """Whether any trade was recorded in the period."""
+        return bool(self.rolls or self.others)
+
+
+def trades_in_period(
+    history: PositionHistory,
+    *,
+    after: date,
+    through: date,
+) -> PeriodTrades:
+    """Return the trades that took effect after *after*, up to *through*.
+
+    A roll is totalled by :func:`roll_totals`, never again; every other fill
+    in force is said by the sentence the Book changes panel says it with. A
+    fill's day is its trade date, so a back-dated entry is in the week it
+    happened, not the week it was typed.
+
+    Args:
+        history: Everything recorded.
+        after: The day the period starts from, not included: the prior
+            snapshot's date.
+        through: The last day included: the digest's date.
+
+    Returns:
+        The period's rolls and its other fills.
+
+    """
+    rolls = tuple(
+        total
+        for total in sorted(roll_totals(history), key=lambda t: t.when)
+        if after < total.when <= through
+    )
+    others = tuple(
+        _fill_detail(fill)
+        for fill in sorted(history.fills, key=lambda f: f.trade_date)
+        if fill.roll_id is None and after < fill.trade_date <= through
+    )
+    return PeriodTrades(rolls=rolls, others=others)

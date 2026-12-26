@@ -108,7 +108,8 @@ def _digest(state: ProgramState, tmp_path: Path) -> str:
         period_label="this week",
         export_dir=tmp_path,
     )
-    return rendered.markdown
+    assert rendered.report_markdown is not None
+    return rendered.report_markdown
 
 
 def _target(queue: ActionQueue) -> RollTarget:

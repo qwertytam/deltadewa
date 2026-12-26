@@ -11,7 +11,8 @@ Two are tests, because they can be counted on rendered text without judgement:
 * **One word for one thing** (#658): the retired synonyms are not printed.
 
 The surfaces are ``/monitor`` and ``/design`` as built, with every section in
-the tree whether open or closed, and last Monday's digest.
+the tree whether open or closed, last Monday's digest (its four zones) and
+the full report it links to.
 """
 
 from __future__ import annotations
@@ -29,26 +30,32 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-_SURFACES: Final = ("monitor", "design", "digest")
+_SURFACES: Final = ("monitor", "design", "digest", "report")
 
 #: Extra copies of a repeated sentence, by (state, surface), at 12a.1. Lower it
 #: when a layout PR removes a repeat; it never goes up. 12b.1 took
 #: ``monitor`` from 3/12/3/3 to 1/10/1/1 (what is left is a table cell two
 #: lots share and the feed-down sentences, which 12c.3 and 12e own); 12b.2
-#: takes the digest and 12c.3 ``design``.
+#: takes the digest to zero and moves what it repeated to ``report``, the full
+#: report it links to (the queue's cards and sections 1 to 7, unchanged in
+#: wording); 12c.3 takes ``design``.
 _REPEATED: Final[dict[tuple[str, str], int]] = {
     ("healthy", "monitor"): 1,
     ("healthy", "design"): 33,
-    ("healthy", "digest"): 6,
+    ("healthy", "digest"): 0,
+    ("healthy", "report"): 6,
     ("down", "monitor"): 10,
     ("down", "design"): 44,
-    ("down", "digest"): 9,
+    ("down", "digest"): 0,
+    ("down", "report"): 9,
     ("override", "monitor"): 1,
     ("override", "design"): 35,
-    ("override", "digest"): 8,
+    ("override", "digest"): 0,
+    ("override", "report"): 8,
     ("rolled", "monitor"): 1,
     ("rolled", "design"): 30,
-    ("rolled", "digest"): 6,
+    ("rolled", "digest"): 0,
+    ("rolled", "report"): 6,
 }
 
 #: The shortest sentence that counts as one (rule 3 is about sentences, not
@@ -117,6 +124,7 @@ def surfaces(
             "design": list(_strings(design.render(built.app))),
         }
     text["digest"] = built.digest.splitlines()
+    text["report"] = built.report.splitlines()
     return name, text
 
 

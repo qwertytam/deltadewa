@@ -35,7 +35,7 @@ from deltadewa.formatters.values import format_date
 from deltadewa.marketdata.releases import previous_trading_day
 from deltadewa.reporting.weekly_report import (
     build_weekly_digest,
-    render_weekly_digest_markdown,
+    render_weekly_report_markdown,
 )
 from tests.queue_helpers import NO_QUEUE
 
@@ -136,7 +136,7 @@ class TestFiveSurfacesOneStatement:
         assert row.action == label
         assert digest.snapshot.worst_roll_action == label
         assert row.word == label
-        assert f"| {label} | PUT " in render_weekly_digest_markdown(digest)
+        assert f"| {label} | PUT " in render_weekly_report_markdown(digest)
 
         # And the function they all ask.
         assert leg_action_label(status, ips_triggers=ips.triggers) == label
@@ -375,7 +375,7 @@ class TestARallyReviewAcrossTheConvexityGrid:
             ips_triggers=ips.triggers,
         )
         (row,) = digest.roll_legs
-        markdown = render_weekly_digest_markdown(digest)
+        markdown = render_weekly_report_markdown(digest)
 
         assert row.action == label
         assert digest.snapshot.worst_roll_action == label

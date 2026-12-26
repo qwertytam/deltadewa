@@ -365,6 +365,78 @@ def verdict_position(entry: Sentence) -> int | None:
 #: Every registered sentence, by key. A PR that writes a sentence adds it.
 _REGISTERED: Final[tuple[Sentence, ...]] = (
     Sentence(
+        "changes.unavailable",
+        "What changed could not be worked out ({reason}), so no change is "
+        "listed.",
+        {"reason": phrase(6)},
+    ),
+    Sentence(
+        "changes.trades_unavailable",
+        "This week's trades could not be read ({reason}).",
+        {"reason": phrase(6)},
+    ),
+    Sentence("changes.no_trades", "No trade was recorded this week."),
+    Sentence(
+        "digest.report_link",
+        "The full report for this week: {url}",
+        {"url": phrase(1)},
+    ),
+    Sentence(
+        "digest.report_saved",
+        "The full report for this week is saved on the server as {name}.",
+        {"name": phrase(1)},
+    ),
+    Sentence(
+        "digest.report_missing",
+        "The full report for this week could not be built, so there is none "
+        "to read. The log has the cause.",
+    ),
+    Sentence(
+        "glance.line",
+        "{verdict} \u00b7 {what} \u00b7 band {band}",
+        {"verdict": phrase(6), "what": phrase(8), "band": phrase(12)},
+    ),
+    Sentence(
+        "glance.line_was",
+        "{verdict} \u00b7 {what}, was {prior} \u00b7 band {band}",
+        {
+            "verdict": phrase(6),
+            "what": phrase(8),
+            "prior": phrase(4),
+            "band": phrase(10),
+        },
+    ),
+    Sentence(
+        "glance.market",
+        "{verdict} \u00b7 {what}",
+        {"verdict": phrase(3), "what": phrase(12)},
+    ),
+    Sentence(
+        "glance.market_was",
+        "{verdict} \u00b7 {what}, was {prior}",
+        {"verdict": phrase(3), "what": phrase(12), "prior": phrase(4)},
+    ),
+    Sentence(
+        "glance.unmeasured",
+        f"{NOT_MEASURED.capitalize()} \u00b7 {{what}} \u00b7 {{why}}",
+        {"what": phrase(6), "why": phrase(16)},
+    ),
+    Sentence(
+        "glance.unavailable",
+        "The readings could not be built ({reason}), so this digest cannot "
+        "say where the program stands.",
+        {"reason": phrase(6)},
+    ),
+    Sentence(
+        "glance.no_prior",
+        "No prior reading: {names}.",
+        {"names": phrase(20)},
+    ),
+    Sentence(
+        "glance.first_run",
+        "No prior reading yet: this is the first snapshot.",
+    ),
+    Sentence(
         "history.roll_cost",
         "The roll on {date} cost {net} net (paid {paid}, received "
         "{received}, fees {fees}).",
@@ -494,6 +566,21 @@ _REGISTERED: Final[tuple[Sentence, ...]] = (
     Sentence(
         "queue.first_digest_day",
         "{date}, the first weekly digest on record",
+        {"date": DATE},
+    ),
+    Sentence(
+        "report.bad_name",
+        "No report has that name: a report is named by its date.",
+    ),
+    Sentence(
+        "report.missing",
+        "There is no full report for {date}. The weekly job writes one "
+        "when the book is priced.",
+        {"date": DATE},
+    ),
+    Sentence(
+        "report.unreadable",
+        "The full report for {date} is there but could not be read.",
         {"date": DATE},
     ),
     Sentence(

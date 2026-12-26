@@ -149,7 +149,10 @@ def _surfaces(tmp_path: Path, provider: MarketDataProvider) -> _Surfaces:
             period_label="agreement",
             export_dir=tmp_path,
         )
-        digest = rendered.markdown
+        # The week's figures are in the full report; the digest's four zones
+        # are checked against the same readings in test_queue_surfaces_agree.
+        assert rendered.report_markdown is not None
+        digest = rendered.report_markdown
         digest_compliance = rendered.digest.report.ips_compliance
         page_compliance = build_ips_compliance(
             *compliance_sections_at_ips_anchor(app_state.portfolio, ips),

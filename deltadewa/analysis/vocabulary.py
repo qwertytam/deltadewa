@@ -780,8 +780,8 @@ TERMS: Final[tuple[Term, ...]] = (
     _term(
         "Efficiency",
         "how many times a year's carry the hedge's gain in the IPS crash "
-        "is; above the band it is cheap for a book that may be too small, "
-        "below it the hedge costs too much for what it pays",
+        "is. Above the band the book may be too small. Below it the hedge "
+        "costs too much",
     ),
     _term(
         "Vol shock",

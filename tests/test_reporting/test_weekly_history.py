@@ -48,7 +48,8 @@ def _run(export_dir: Path, *extra: str) -> int:
 
 
 def _digest_text(export_dir: Path) -> str:
-    (path,) = (export_dir / "reports" / "weekly").glob("digest-*.md")
+    """Read the full report: §4, where the history is said, is in it."""
+    (path,) = (export_dir / "reports" / "weekly").glob("report-*.md")
     return path.read_text(encoding="utf-8")
 
 
@@ -128,7 +129,7 @@ def test_a_run_after_init_reads_the_history(
     assert "not yet measurable (one mark" in text
     assert "PENDING" not in text
     assert "Theta carry drag (annual, model)" in text
-    (html_path,) = (export_dir / "reports" / "weekly").glob("digest-*.html")
+    (html_path,) = (export_dir / "reports" / "weekly").glob("report-*.html")
     html = html_path.read_text(encoding="utf-8")
     assert "No position history before" in html
     assert "PENDING" not in html
@@ -162,7 +163,7 @@ def test_a_snapshot_that_could_not_be_read_is_named_in_the_digest(
 
     text = _digest_text(export_dir)
     assert "1 weekly snapshot could not be read (snapshot-torn.json)" in text
-    (html_path,) = weekly.glob("digest-*.html")
+    (html_path,) = weekly.glob("report-*.html")
     assert "snapshot-torn.json" in html_path.read_text(encoding="utf-8")
 
 

@@ -97,11 +97,17 @@ class TestAnAcceptedBreachInTheDigest:
         assert not any(m in after.digest.headline for m in metrics)
         for metric in metrics:
             assert f"{metric} outside policy, accepted" in after.markdown
-        # Section 6 and "Where the program stands" both still fail the row.
-        assert "✗ FAIL (accepted " in after.markdown
-        assert "(accepted " in after.markdown.split("## Where the program")[1]
-        assert "Recommended action — " + metrics[0] not in after.markdown
-        assert "(accepted " in after.html
+        # Section 6 of the full report and zone 2 both still fail the row.
+        assert after.report_markdown is not None
+        assert after.report_html is not None
+        assert "✗ FAIL (accepted " in after.report_markdown
+        glance = after.markdown.split("## Where does the program stand?")[1]
+        assert "FAIL accepted " in glance
+        assert "Recommended action — " + metrics[0] not in (
+            after.report_markdown
+        )
+        assert "(accepted " in after.report_html
+        assert "FAIL accepted " in after.html
 
     def test_the_snapshot_records_what_a_re_arm_reads(
         self,

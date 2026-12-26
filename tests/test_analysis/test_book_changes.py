@@ -16,6 +16,7 @@ from deltadewa.analysis.book_changes import (
     build_book_change_log,
     describe_roll,
     roll_totals,
+    trades_in_period,
 )
 from deltadewa.formatters.values import format_date
 from deltadewa.portfolio.history import (
@@ -374,3 +375,107 @@ class TestRollTotals:
 
         assert log.since_last_mark == 0
         assert [row.since_last_mark for row in log.rows] == [False]
+
+
+class TestTradesInPeriod:
+    """12b.2: the digest's "trades this week", from the history alone."""
+
+    AFTER = date(2026, 11, 7)
+    THROUGH = date(2026, 11, 14)
+
+    @staticmethod
+    def _roll(day: date, *, roll_id: str = "r1") -> tuple:
+        return (
+            fill(
+                FillKind.CLOSE,
+                "a",
+                -10,
+                40.0,
+                day=day,
+                fees=1.0,
+                reason=CloseReason.ROUTINE,
+                roll_id=roll_id,
+            ),
+            fill(
+                FillKind.OPEN,
+                "b",
+                10,
+                45.0,
+                day=day,
+                fees=1.0,
+                roll_id=roll_id,
+            ),
+        )
+
+    def test_nothing_recorded_is_no_trades(self) -> None:
+        trades = trades_in_period(
+            PositionHistory(),
+            after=self.AFTER,
+            through=self.THROUGH,
+        )
+
+        assert not trades
+        assert (trades.rolls, trades.others) == ((), ())
+
+    def test_a_roll_in_the_period_is_totalled_by_the_one_function(self) -> None:
+        history = PositionHistory(
+            recorded_fills=self._roll(date(2026, 11, 10)),
+        )
+
+        trades = trades_in_period(
+            history,
+            after=self.AFTER,
+            through=self.THROUGH,
+        )
+
+        assert trades.rolls == roll_totals(history)
+        assert trades.others == ()
+
+    def test_the_period_is_after_the_first_day_and_through_the_last(
+        self,
+    ) -> None:
+        history = PositionHistory(
+            recorded_fills=(
+                *self._roll(self.AFTER, roll_id="before"),
+                *self._roll(self.THROUGH, roll_id="last"),
+            ),
+        )
+
+        trades = trades_in_period(
+            history,
+            after=self.AFTER,
+            through=self.THROUGH,
+        )
+
+        assert [t.roll_id for t in trades.rolls] == ["last"]
+
+    def test_a_fill_that_is_no_roll_is_said_once_by_its_own_sentence(
+        self,
+    ) -> None:
+        opened = fill(FillKind.OPEN, "c", 5, 20.0, day=date(2026, 11, 9))
+        history = PositionHistory(
+            recorded_fills=(opened, *self._roll(date(2026, 11, 10))),
+        )
+
+        trades = trades_in_period(
+            history,
+            after=self.AFTER,
+            through=self.THROUGH,
+        )
+
+        assert len(trades.rolls) == 1
+        assert len(trades.others) == 1
+        assert trades.others[0].startswith("Bought 5 contracts of ")
+
+    def test_a_back_dated_fill_is_in_the_week_it_happened(self) -> None:
+        history = PositionHistory(
+            recorded_fills=(
+                fill(FillKind.OPEN, "c", 5, 20.0, day=date(2026, 10, 1)),
+            ),
+        )
+
+        assert not trades_in_period(
+            history,
+            after=self.AFTER,
+            through=self.THROUGH,
+        )

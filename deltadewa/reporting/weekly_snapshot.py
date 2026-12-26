@@ -549,10 +549,20 @@ def snapshot_from_report(  # pylint: disable=too-many-arguments  # every argumen
 
 @dataclass(frozen=True)
 class SnapshotChange:
-    """One reported change — a threshold crossing or a material move."""
+    """One reported change — a threshold crossing or a material move.
+
+    Attributes:
+        label: What moved.
+        detail: How, in words.
+        carried_by: The key of the zone-2 reading that already says this
+            move with its week-over-week figure (12b.2), or ``None`` when no
+            reading does. A move zone 2 carries is said there alone.
+
+    """
 
     label: str
     detail: str
+    carried_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -629,7 +639,7 @@ def _optional_bool_crossing(
     )
 
 
-def _said(enum: type[StrEnum], stored: str) -> str:
+def said_word(enum: type[StrEnum], stored: str) -> str:
     """Return the word for a stored enum value, or the value if it is none."""
     return say(enum(stored)) if stored in set(enum) else stored
 
@@ -652,6 +662,7 @@ def _material_move(
     floor: float,
     level: Callable[[float], str],
     move: Callable[[float], str],
+    carried_by: str | None = None,
 ) -> SnapshotChange | None:
     """Return a move that reaches *floor*, each part in its own unit.
 
@@ -666,6 +677,7 @@ def _material_move(
     return SnapshotChange(
         label=label,
         detail=f"{level(prior)} → {level(current)} ({move(delta)})",
+        carried_by=carried_by,
     )
 
 
@@ -685,6 +697,7 @@ def _relative_material_move(
     current: float,
     *,
     rel_floor: float,
+    carried_by: str | None = None,
 ) -> SnapshotChange | None:
     if prior == 0:
         return None
@@ -696,6 +709,7 @@ def _relative_material_move(
     return SnapshotChange(
         label=label,
         detail=f"{before} → {after} ({moved})",
+        carried_by=carried_by,
     )
 
 
@@ -750,6 +764,7 @@ def _skew_percentile_move(
             f"{format_ordinal_percentile(value / 100)} percentile"
         ),
         move=lambda delta: f"{_pp_move(delta)}, {window}",
+        carried_by="skew",
     )
 
 
@@ -843,15 +858,15 @@ def diff_snapshots(
     verdict_and_band_candidates = (
         _str_crossing(
             "Market timing verdict",
-            _said(DecisionVerdict, prior.decision_verdict),
-            _said(DecisionVerdict, current.decision_verdict),
+            said_word(DecisionVerdict, prior.decision_verdict),
+            said_word(DecisionVerdict, current.decision_verdict),
         ),
         _worst_roll_crossing(prior, current),
         _expired_leg_crossing(prior, current),
         _str_crossing(
             "Rally trigger (since entry)",
-            _said(TriggerStatus, prior.rally_status),
-            _said(TriggerStatus, current.rally_status),
+            said_word(TriggerStatus, prior.rally_status),
+            said_word(TriggerStatus, current.rally_status),
         ),
         _optional_bool_crossing(
             "Convexity band",
@@ -917,6 +932,7 @@ def diff_snapshots(
             floor=_CONVEXITY_MATERIAL_MOVE_PP,
             level=_pct_level,
             move=_pp_move,
+            carried_by="convexity",
         ),
         _material_move(
             "VIX",
@@ -925,6 +941,7 @@ def diff_snapshots(
             floor=_VIX_MATERIAL_MOVE_PTS,
             level=format_vix_level,
             move=lambda delta: format_vol_points(delta, places=2, signed=True),
+            carried_by="vix",
         ),
         _material_move(
             "Rally since entry (worst leg)",
@@ -944,6 +961,7 @@ def diff_snapshots(
             prior.carry_pct_of_notional,
             current.carry_pct_of_notional,
             rel_floor=_CARRY_MATERIAL_MOVE_REL,
+            carried_by="carry",
         ),
     )
     material_moves: list[SnapshotChange] = [

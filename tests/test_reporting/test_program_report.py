@@ -62,6 +62,7 @@ from deltadewa.reporting.program_report import (
     MARKET_TIMING_SCOPE,
     MARKET_TIMING_TITLE,
     ProgramReport,
+    build_ips_compliance,
     build_program_report,
     build_protection_section,
     expired_legs_caveat,
@@ -1069,6 +1070,67 @@ class TestRenderHtml:
         report = _build(theta_annual=-8_000.0, budget_pct=2.0)
         html = render_html(report)
         assert "Recommended action" not in html
+
+
+class TestUnmeasuredRowLead:
+    """#637: a row that was not measured is headed by what is missing."""
+
+    @staticmethod
+    def _unmeasured_reports() -> dict[str, ProgramReport]:
+        """Return a report per producer of an unmeasured row."""
+        no_underlying = _build(underlying_quantity=0.0)
+        no_policy = _build(convexity_pct=None)
+        base = _build()
+        cost = dataclasses.replace(base.cost, unpriced_lots=1)
+        unpriced = dataclasses.replace(
+            base,
+            cost=cost,
+            ips_compliance=build_ips_compliance(
+                cost,
+                base.protection,
+                base.vega,
+                _PASSING_CRASH_LOSS,
+            ),
+        )
+        return {
+            "carry, no underlying": no_underlying,
+            "convexity, no reading": no_policy,
+            "an unpriced lot": unpriced,
+        }
+
+    @pytest.mark.parametrize(
+        "producer",
+        ["carry, no underlying", "convexity, no reading", "an unpriced lot"],
+    )
+    def test_markdown_heads_it_not_measured(self, producer: str) -> None:
+        report = self._unmeasured_reports()[producer]
+        unmeasured = [
+            row for row in report.ips_compliance.rows if row.passes is None
+        ]
+        assert unmeasured, producer
+        md = render_markdown(report)
+        for row in unmeasured:
+            assert f"**Not measured — {row.metric}:**" in md
+            assert f"Recommended action — {row.metric}" not in md
+
+    @pytest.mark.parametrize(
+        "producer",
+        ["carry, no underlying", "convexity, no reading", "an unpriced lot"],
+    )
+    def test_html_heads_it_not_measured(self, producer: str) -> None:
+        report = self._unmeasured_reports()[producer]
+        html = render_html(report)
+        for row in report.ips_compliance.rows:
+            if row.passes is None:
+                assert f"Not measured &mdash; {escape(row.metric)}:" in html
+                assert (
+                    f"Recommended action &mdash; {escape(row.metric)}"
+                    not in (html)
+                )
+
+    def test_a_failing_row_is_still_an_action(self) -> None:
+        md = render_markdown(_build(theta_annual=-20_000.0, budget_pct=2.0))
+        assert "**Recommended action — Annual carry cost:**" in md
 
 
 # ── MonetizationSection with plan ────────────────────────────────────────

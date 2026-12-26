@@ -30,6 +30,7 @@ from deltadewa.marketdata import (
     default_cache_dir,
     write_cache_manifest,
 )
+from deltadewa.reporting.queue_render import queue_line
 from deltadewa.reporting.weekly_report import (
     build_and_render,
     build_unpriced_notice,
@@ -132,6 +133,8 @@ class _Seen:
             self.queue = rendered.digest.queue
             self.subject = rendered.digest.headline
             self.digest = rendered.markdown
+            assert rendered.report_markdown is not None
+            self.report = rendered.report_markdown
             self.snapshot = rendered.digest.snapshot
         else:
             notice = build_unpriced_notice(
@@ -142,6 +145,7 @@ class _Seen:
             )
             self.subject = notice.headline
             self.digest = notice.markdown
+            self.report = notice.markdown
             self.snapshot = None
 
 
@@ -215,13 +219,16 @@ class TestOneBookThreeSurfaces:
             for text in said:
                 assert text in shown, text
         for text in said:
-            assert text in seen.digest, text
+            assert text in seen.report, text
 
     def test_the_digest_body_names_every_item(self, seen: _Seen) -> None:
         assert seen.queue is not None
 
         for item in seen.queue.items:
-            assert item.what in seen.digest
+            # The full card, whole, is in the report; the digest has its line.
+            assert item.what in seen.report
+            if item.level is not Level.NOTHING:
+                assert queue_line(item)[0] in seen.digest
 
     def test_a_do_this_item_never_sits_under_a_quiet_subject(
         self,
@@ -268,7 +275,7 @@ class TestTheFiguresAgree:
             "gains" if digest["hedge-gain"].startswith("+") else "loses"
         ) in (collect_text(seen.monitor))
         for number in seen.numbers:
-            assert f"| {number.label} | {number.value} |" in seen.digest
+            assert f"| {number.label} | {number.value} |" in seen.report
 
     def test_each_card_is_its_row_is_the_digests_line(
         self,
@@ -287,7 +294,7 @@ class TestTheFiguresAgree:
             in getattr(node, "to_plotly_json", dict)().get("props", {})
         }
         rows = re.findall(
-            r"\| [^|]+ \| [^|]+ \| [^|]+ \| [✓✗] (PASS|FAIL) \|", seen.digest
+            r"\| [^|]+ \| [^|]+ \| [^|]+ \| [✓✗] (PASS|FAIL) \|", seen.report
         )
 
         assert len(rows) == 4
@@ -296,6 +303,15 @@ class TestTheFiguresAgree:
             for key in ("carry", "convexity", "vega", "net-loss")
         ]
         assert said == rows
+        # And the digest's own line for each, in zone 2, says the same word.
+        glance = seen.digest.split("## Where does the program stand?")[1]
+        lines = re.findall(
+            r"^- (PASS|FAIL)[^·]* · (?:Carry|Convexity|Vega sufficiency|"
+            r"Net loss) ",
+            glance,
+            re.M,
+        )
+        assert lines == rows
 
 
 def _page_details(page: Component) -> dict[str, list[str]]:
@@ -340,12 +356,12 @@ class TestTheRealizedCostAgrees:
             number.detail,
         )
         assert number.detail
-        assert f"| {number.label} | {number.value} |" in seen.digest
+        assert f"| {number.label} | {number.value} |" in seen.report
         assert f"Realized carry since 7 Nov 2026, gross | {number.value}" in (
-            seen.digest
+            seen.report
         )
         for line in number.detail:
-            assert line in seen.digest
+            assert line in seen.report
 
 
 class TestAFeedDown:

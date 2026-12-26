@@ -327,6 +327,9 @@ class MarketContextSection:
             close priced on, every active override with its age and the
             feed's figure beside it, each lot nothing prices or priced from a
             fill or a last good quote, a fault, and stale market readings.
+        override_lines: Each active override's sentence alone: the digest
+            says them beside its readings, which they colour, and leaves
+            the rest of ``input_lines`` to the full report.
 
     """
 
@@ -340,6 +343,7 @@ class MarketContextSection:
     skew_lookback_days: int | None = None
     priced_session: datetime.date | None = None
     input_lines: tuple[str, ...] = ()
+    override_lines: tuple[str, ...] = ()
     old_quotes: OldQuotes | None = None
 
 
@@ -1149,6 +1153,9 @@ def _build_market_context(
         priced_session=provenance_ledger.priced_session,
         skew_lookback_days=market_env.skew_lookback_days,
         input_lines=_input_lines(provenance_ledger, zone),
+        override_lines=tuple(
+            note.sentence() for note in provenance_ledger.overrides
+        ),
     )
 
 
@@ -2087,11 +2094,19 @@ def _accepted_words(metric: str, accepted: Mapping[str, date]) -> str:
     return f" ({say(BreachState.ACCEPTED)} {format_date(day)})"
 
 
-def _action_lead(metric: str, accepted: Mapping[str, date]) -> str:
-    """Head a failing row's note: an accepted one recommends no action."""
-    if metric in accepted:
-        return f"{say(BreachState.ACCEPTED).capitalize()} — {metric}"
-    return f"Recommended action — {metric}"
+def _action_lead(row: IpsComplianceRow, accepted: Mapping[str, date]) -> str:
+    """Head a row's note by what it holds (#637).
+
+    A row that could not be measured says what is missing, not an action: its
+    note is the reason, and a reader looking for something to do finds the
+    word "action" over a sentence that asks for none. An accepted breach
+    recommends no action either.
+    """
+    if row.passes is None:
+        return f"{NOT_MEASURED.capitalize()} — {row.metric}"
+    if row.metric in accepted:
+        return f"{say(BreachState.ACCEPTED).capitalize()} — {row.metric}"
+    return f"Recommended action — {row.metric}"
 
 
 def _action_text(
@@ -2587,8 +2602,7 @@ def render_markdown(report: ProgramReport) -> str:
     action_rows = [row for row in ic.rows if row.action is not None]
     if action_rows:
         lines += [
-            f"**{_action_lead(row.metric, accepted)}:** "
-            f"{_action_text(row, accepted)}"
+            f"**{_action_lead(row, accepted)}:** {_action_text(row, accepted)}"
             for row in action_rows
         ]
         lines.append("")
@@ -2754,7 +2768,7 @@ def render_html_body(report: ProgramReport) -> str:
     )
     action_html = "".join(
         f"<p><strong>"
-        f"{escape(_action_lead(r.metric, accepted)).replace('—', '&mdash;')}"
+        f"{escape(_action_lead(r, accepted)).replace('—', '&mdash;')}"
         f":</strong>"
         f" {escape(_action_text(r, accepted))}</p>"
         for r in ic.rows

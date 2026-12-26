@@ -186,7 +186,7 @@ class TestTheSectionReadsTheCarryRow:
         )
 
         markdown = (
-            tmp_path / "reports" / "weekly" / "digest-2026-08-05.md"
+            tmp_path / "reports" / "weekly" / "report-2026-08-05.md"
         ).read_text(encoding="utf-8")
         title = markdown.splitlines()[0]
         assert "BREACH" not in title

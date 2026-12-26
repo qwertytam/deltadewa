@@ -11,10 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 from dash import html
 
-from deltadewa.analysis.breach_escalation import ACCEPTED_WORD
-from deltadewa.analysis.compliance import ComplianceStanding
 from deltadewa.analysis.vocabulary import say
-from deltadewa.formatters.values import format_date
+from deltadewa.reporting.readings import accepted_words
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -44,17 +42,6 @@ def _verdict(reading: Reading) -> str:
     return "" if reading.verdict is None else say(reading.verdict)
 
 
-def _accepted(reading: Reading, accepted: Mapping[str, date]) -> str:
-    """Say a breach was accepted, beside its FAIL and never instead of it."""
-    if (
-        reading.verdict is not ComplianceStanding.FAIL
-        or reading.metric is None
-        or reading.metric not in accepted
-    ):
-        return ""
-    return f"{ACCEPTED_WORD} {format_date(accepted[reading.metric])}"
-
-
 def card(reading: Reading, accepted: Mapping[str, date]) -> html.Div:
     """Draw one card: the name, the value, the verdict word and the band.
 
@@ -74,7 +61,7 @@ def card(reading: Reading, accepted: Mapping[str, date]) -> html.Div:
                     part
                     for part in (
                         _verdict(reading),
-                        _accepted(reading, accepted),
+                        accepted_words(reading, accepted),
                     )
                     if part
                 ),

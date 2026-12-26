@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from html import escape
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from deltadewa.analysis.breach_escalation import BreachState
 from deltadewa.analysis.breach_text import breach_line, needs_word
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CHOICES_HEADING",
+    "QUEUE_QUESTION",
     "QUIET_HEADING",
     "QUIET_SENTENCE",
     "READING_COLUMNS",
@@ -41,6 +42,9 @@ __all__ = [
     "link_label",
     "on_breach_sentence",
     "queue_html",
+    "queue_line",
+    "queue_lines_html",
+    "queue_lines_markdown",
     "queue_markdown",
     "quiet_line",
     "reading_cells",
@@ -91,11 +95,78 @@ _LINKS = {
 }
 
 
+#: Zone 1's question, on the pages and in the digest (12b).
+QUEUE_QUESTION = "Does anything need doing?"
+
+#: The most words a line gives an item's subject; the card has the rest.
+_SUBJECT_WORDS: Final = 12
+
+
 def link_label(item: ActionItem) -> str:
     """Name where an item's link goes."""
     if item.needs_decision:
         return "Record your choice in the quarterly review"
     return _LINKS[item.where]
+
+
+def _subject(item: ActionItem) -> tuple[str, bool]:
+    """Return an item's subject for its line, and whether it was cut short."""
+    words = item.what.split()
+    if len(words) <= _SUBJECT_WORDS:
+        return item.what, False
+    return " ".join(words[:_SUBJECT_WORDS]) + "\u2026", True
+
+
+def _when(item: ActionItem) -> str | None:
+    """Say when an item is due, or ``None`` when it has no day to name.
+
+    A dated item says its day. A Do-this with none says it is owed now; a
+    decision also says the day its action is due when it has one (#677).
+    """
+    context = Context.CARD
+    if item.by is not None:
+        return sentence("queue.when_by", context=context, date=item.by)
+    if item.level is not Level.DO:
+        return None
+    if not item.needs_decision:
+        return sentence("queue.when_do_now", context=context)
+    if item.act_by is None:
+        return sentence("queue.when_decide_now", context=context)
+    return sentence(
+        "queue.when_decide_now_act_by",
+        context=context,
+        date=item.act_by,
+    )
+
+
+def queue_line(item: ActionItem) -> tuple[str, str, bool]:
+    """Say an item in one line, and name its link: ``(line, link, cut)``.
+
+    ``<LEVEL> \u00b7 <subject> \u00b7 <when> \u00b7 <link>``: the level's
+    word, the subject (at most twelve words), the day or "now", and where
+    it goes. The pages and the digest's first zone both say it this way.
+    """
+    subject, cut = _subject(item)
+    link = link_label(item)
+    when = _when(item)
+    if when is None:
+        line = sentence(
+            "queue.line_undated",
+            context=Context.CARD,
+            level=item.level,
+            what=subject,
+            link=link,
+        )
+    else:
+        line = sentence(
+            "queue.line",
+            context=Context.CARD,
+            level=item.level,
+            what=subject,
+            when=when,
+            link=link,
+        )
+    return line, link, cut
 
 
 def reading_cells(item: ActionItem) -> list[tuple[str, str, str, str]]:
@@ -206,10 +277,15 @@ def _notes_html(notes: Sequence[str]) -> list[str]:
     ]
 
 
-def _unavailable_markdown(reason: str, notes: Sequence[str] = ()) -> list[str]:
+def _unavailable_markdown(
+    reason: str,
+    notes: Sequence[str] = (),
+    *,
+    heading: str = "The action queue",
+) -> list[str]:
     """Say the queue could not be built: static text, which cannot raise."""
     return [
-        "## The action queue",
+        f"## {heading}",
         "",
         "> ⚠ " + _UNAVAILABLE_SENTENCE.format(reason=reason),
         "",
@@ -217,13 +293,19 @@ def _unavailable_markdown(reason: str, notes: Sequence[str] = ()) -> list[str]:
     ]
 
 
-def _unavailable_html(reason: str, notes: Sequence[str] = ()) -> str:
+def _unavailable_html(
+    reason: str,
+    notes: Sequence[str] = (),
+    *,
+    heading: str = "The action queue",
+) -> str:
     """Say the queue could not be built, as HTML: static, cannot raise."""
     said = _UNAVAILABLE_SENTENCE.format(reason=reason)
     return "\n".join(
         [
             (
-                '<h2>The action queue</h2>\n<div class="caveat">&#9888;&#160;'
+                f"<h2>{escape(heading)}</h2>\n"
+                '<div class="caveat">&#9888;&#160;'
                 f"<strong>{escape(said)}</strong></div>"
             ),
             *_notes_html(notes),
@@ -355,6 +437,83 @@ def queue_html(outcome: QueueOutcome) -> str:
     except Exception as exc:  # pylint: disable=broad-exception-caught
         _logger.exception("action queue: drawing it in the digest FAILED")
         return _unavailable_html(type(exc).__name__, outcome.notes)
+
+
+def _line_items(outcome: ActionQueue) -> list[str]:
+    """Return the queue's lines, asked-for items first, then the quiet ones."""
+    lines = [
+        queue_line(item)[0] for level in _ASKING for item in outcome.top(level)
+    ]
+    mark = _stale_mark(outcome)
+    return lines + [quiet_line(item, mark) for item in outcome.quiet()]
+
+
+def _lines_markdown(outcome: QueueOutcome) -> list[str]:
+    """Render zone 1 as markdown: one line per item, or one sentence."""
+    if not isinstance(outcome, ActionQueue):
+        return _unavailable_markdown(
+            outcome.reason,
+            outcome.notes,
+            heading=QUEUE_QUESTION,
+        )
+    lines = [f"## {QUEUE_QUESTION}", "", *_notes_markdown(outcome.notes)]
+    if not outcome.items:
+        return [*lines, _NOTHING_SENTENCE, ""]
+    if not outcome.asking():
+        lines += [QUIET_SENTENCE, ""]
+    return [*lines, *(f"- {line}" for line in _line_items(outcome)), ""]
+
+
+def _lines_html(outcome: QueueOutcome) -> str:
+    """Render zone 1 as HTML: one line per item, or one sentence."""
+    if not isinstance(outcome, ActionQueue):
+        return _unavailable_html(
+            outcome.reason,
+            outcome.notes,
+            heading=QUEUE_QUESTION,
+        )
+    parts = [f"<h2>{escape(QUEUE_QUESTION)}</h2>", *_notes_html(outcome.notes)]
+    if not outcome.items:
+        parts.append(f"<p>{escape(_NOTHING_SENTENCE)}</p>")
+        return "\n".join(parts)
+    if not outcome.asking():
+        parts.append(f"<p>{escape(QUIET_SENTENCE)}</p>")
+    rows = "\n".join(
+        f"<li>{escape(line)}</li>" for line in _line_items(outcome)
+    )
+    parts.append(f"<ul>\n{rows}\n</ul>")
+    return "\n".join(parts)
+
+
+def queue_lines_markdown(outcome: QueueOutcome) -> list[str]:
+    """Render the digest's first zone: the queue, one line per item (12b.2).
+
+    The full card for each item is in the full report. Total, for the reason
+    :func:`queue_markdown` is: a raise drawing a line is said in the zone, and
+    never costs the digest.
+    """
+    try:
+        return _lines_markdown(outcome)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("action queue: its lines in the digest FAILED")
+        return _unavailable_markdown(
+            type(exc).__name__,
+            outcome.notes,
+            heading=QUEUE_QUESTION,
+        )
+
+
+def queue_lines_html(outcome: QueueOutcome) -> str:
+    """Render the digest's first zone as HTML; total, like the markdown."""
+    try:
+        return _lines_html(outcome)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("action queue: its lines in the digest FAILED")
+        return _unavailable_html(
+            type(exc).__name__,
+            outcome.notes,
+            heading=QUEUE_QUESTION,
+        )
 
 
 def on_breach_sentence(

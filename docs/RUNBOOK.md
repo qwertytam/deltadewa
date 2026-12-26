@@ -307,6 +307,18 @@ Host cron drives the market-data refresh, the weekly digest email, and the
 `exports/` backup push automatically — see §9 for the crontab lines, §11 to
 run any of them by hand.
 
+**The weekly email links to a full report.** The email is four short zones;
+the sections, the roll table by leg and each item's full card are in a report
+the same job writes to `exports/reports/weekly/report-<date>.html` (and
+`.md`). The app serves it read-only at `/report/weekly/<date>`, and the email's
+link is built from `BIND_ADDR`, as the `/monitor` bookmark is. With `BIND_ADDR`
+unset the email names the file instead of linking it. The app never rebuilds
+a report: a day with no file shows a sentence saying so. A missing page means
+the job wrote none: the book was not priced that week (the email was the
+PRICING FEED DOWN notice, §4.1) or the report failed to build (check
+`logs/weekly_report.log`). A link that does not open at all means the app is
+down or its published port is not 8050, which the link assumes.
+
 ### 4.1. The pricing feed: what prices the book, and when it fails
 
 **The feed prices the program.** The nightly refresh fetches the SPX option
@@ -1346,7 +1358,7 @@ one problem per run; work through it rather than guessing:
   extract of the option chain and the rate, written by the refresh job after
   each live chain fetch, about 9 MB a year, backed up: it is where the book
   gets its last good prices after a restore),
-  `exports/reports/weekly/` (digest + snapshot history),
+  `exports/reports/weekly/` (digest, full report and snapshot history),
   `exports/history/` (see below), `exports/config-backup/` (see below),
   and any autosaves.
 - **`cache/`** — the market-data cache, **outside `exports/` on
@@ -1885,7 +1897,11 @@ deliberately not interchangeable.
 # the cache is its own mount, outside exports/, and starts empty.
 docker compose run --rm --no-deps jobs python -m deltadewa.marketdata.refresh
 
-# Weekly digest — build only, no email (files land under exports/reports/weekly/)
+# Weekly digest — build only, no email (files land under exports/reports/weekly/:
+# the digest, `report-<date>.md`/`.html` (the full report the email links to,
+# served read-only by the app at /report/weekly/<date>), and the snapshot).
+# NOT a scratch preview: it overwrites that day's files, so a link already sent
+# opens the rebuilt report, and the snapshot is next week's baseline.
 docker compose run --rm --no-deps jobs python -m deltadewa.reporting.weekly_report --as-of 2026-08-05
 
 # Weekly digest — build and send
@@ -2019,7 +2035,7 @@ is a documented diagnosis, not a guess:
 
 |Exit|Meaning|Files written?|Heartbeat pinged?|
 |---|---|---|---|
-|`0`|Sent (or, without `--send-email`, built and written). When nothing is priced, the message is the short PRICING FEED DOWN notice|md/html/snapshot, + the week's mark (nothing priced: md/html only, no snapshot and no mark)|Yes — the *only* outcome that pings `DIGEST_HEARTBEAT_URL`|
+|`0`|Sent (or, without `--send-email`, built and written). When nothing is priced, the message is the short PRICING FEED DOWN notice|md/html/snapshot and the full report `report-<date>.md`/`.html`, + the week's mark (nothing priced: digest md/html only, no report, no snapshot and no mark)|Yes — the *only* outcome that pings `DIGEST_HEARTBEAT_URL`|
 |`1`|Refused — no IPS policy, or an empty book|Only the week's mark|No|
 |`2`|Built and written, but `--send-email` delivery failed (missing/invalid env var, or the SMTP relay rejected it)|md/html/snapshot, + the week's mark|No|
 |`3`|Build itself failed (#364) — an input this module does not control raised partway through (provider outage, a repricing edge case)|**No digest file — not even a partial one**, so next week's digest still compares against last week's real snapshot. The week's mark is still written|No. With `--send-email`, a best-effort plain-language failure alert is sent instead (subject `Weekly Hedge Digest — FAILED to build (<date>)`)|
@@ -2042,8 +2058,8 @@ tail -50 ~/deltadewa/logs/refresh.log
 tail -50 ~/deltadewa/logs/weekly_report.log
 sudo tail -50 /var/log/deltadewa-backup.log
 
-# Latest digest + snapshot files
-ls -la ~/deltadewa/exports/reports/weekly/ | tail -5
+# Latest digest, full report (report-<date>.html) + snapshot files
+ls -t ~/deltadewa/exports/reports/weekly/ | head -6
 
 # Market-data cache freshness (mtimes should track the refresh schedule)
 ls -la ~/deltadewa/cache/

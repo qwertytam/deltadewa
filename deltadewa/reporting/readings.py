@@ -27,6 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from deltadewa.analysis.breach_escalation import ACCEPTED_WORD
 from deltadewa.analysis.compliance import ComplianceStanding, HedgeDirection
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.hedge_efficiency import EfficiencyVerdict
@@ -44,6 +45,7 @@ from deltadewa.analysis.sentences import (
     sentence,
 )
 from deltadewa.formatters.values import (
+    format_date,
     format_multiple_band,
     format_percentile_band,
     format_vix_band,
@@ -52,7 +54,8 @@ from deltadewa.formatters.values import (
 from deltadewa.reporting.program_report import build_ips_compliance
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+    from datetime import date
     from enum import StrEnum
 
     from deltadewa.analysis.compliance import IpsComplianceRow
@@ -65,6 +68,7 @@ if TYPE_CHECKING:
 __all__ = [
     "INSIDE",
     "Reading",
+    "accepted_words",
     "standing_answer",
     "tier_one",
     "tier_two",
@@ -132,6 +136,8 @@ class Reading:
         metric: The compliance row's own name, for a surface that says
             beside a breach that it was accepted; ``None`` for a reading
             that is not a row.
+        edge: The band edge it is graded against, so an earlier value of the
+            same reading is rounded the same way; ``None`` when it has none.
 
     """
 
@@ -144,6 +150,7 @@ class Reading:
     band: str
     why: str | None = None
     metric: str | None = None
+    edge: float | None = None
 
     @property
     def inside(self) -> bool | None:
@@ -213,6 +220,7 @@ def _from_row(
         ),
         band=row.target,
         metric=row.metric,
+        edge=edge,
     )
 
 
@@ -284,6 +292,7 @@ def _efficiency_reading(
         value=efficiency.ratio,
         verdict=efficiency.verdict,
         band=band if where is None else f"{band}; {where}",
+        edge=nearest,
     )
 
 
@@ -335,6 +344,7 @@ def tier_one(
             verdict=carry.verdict,
             band=carry.band,
             metric=carry.metric,
+            edge=carry.edge,
         )
     return (
         carry,
@@ -397,11 +407,11 @@ def tier_two(
             vix_band,
         )
     if environment.skew_percentile is None:
-        skew = _unmeasured("skew", "Skew percentile", skew_band, why)
+        skew = _unmeasured("skew", "Skew", skew_band, why)
     else:
         skew = Reading(
             "skew",
-            "Skew percentile",
+            "Skew",
             _HOVERS["skew"],
             describe_skew_percentile(
                 environment.skew_percentile,
@@ -458,6 +468,24 @@ def tier_two(
 def _names(readings: Sequence[Reading]) -> str:
     """Name each reading, lower-cased, comma-joined."""
     return ", ".join(r.name.lower() for r in readings)
+
+
+def accepted_words(
+    reading: Reading,
+    accepted: Mapping[str, date],
+) -> str:
+    """Say a breach was accepted, beside its FAIL and never instead of it.
+
+    The grade never changes with a decision (9c.6): this is said beside it, on
+    every surface that shows the reading, from the queue's own record.
+    """
+    if (
+        reading.verdict is not ComplianceStanding.FAIL
+        or reading.metric is None
+        or reading.metric not in accepted
+    ):
+        return ""
+    return f"{ACCEPTED_WORD} {format_date(accepted[reading.metric])}"
 
 
 def standing_answer(readings: Sequence[Reading]) -> str:

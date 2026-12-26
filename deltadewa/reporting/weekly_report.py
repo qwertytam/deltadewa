@@ -85,7 +85,7 @@ from datetime import UTC, date, datetime, timedelta
 from email.utils import formataddr
 from html import escape
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, TypeVar
 
 from deltadewa import __version__
 from deltadewa.analysis import (
@@ -97,6 +97,11 @@ from deltadewa.analysis import (
     build_provenance_ledger,
     compute_crash_convexity,
     verdict_reason,
+)
+from deltadewa.analysis.book_changes import (
+    PeriodTrades,
+    describe_roll,
+    trades_in_period,
 )
 from deltadewa.analysis.convexity_band import NOT_MEASURED
 from deltadewa.analysis.drawdown import grade_crash_loss
@@ -128,6 +133,7 @@ from deltadewa.analysis.roll_planner import (
     unplanned_note,
 )
 from deltadewa.analysis.runs import WEEK_DAYS, roll_key
+from deltadewa.analysis.sentences import Context, sentence
 from deltadewa.analysis.vocabulary import (
     leg_word,
     legend_lines,
@@ -150,6 +156,15 @@ from deltadewa.history_cli import MarkOutcome, take_mark
 from deltadewa.marketdata import read_only_provider_for
 from deltadewa.reporting.compliance_sections import (
     compliance_sentence,
+)
+from deltadewa.reporting.digest_glance import (
+    Glance,
+    Unavailable,
+    build_glance,
+    glance_html,
+    glance_markdown,
+    glance_unavailable_html,
+    glance_unavailable_markdown,
 )
 from deltadewa.reporting.email_smtp import (
     EmailDeliveryError,
@@ -180,8 +195,11 @@ from deltadewa.reporting.queue_inputs import assemble_queue
 from deltadewa.reporting.queue_render import (
     on_breach_sentence,
     queue_html,
+    queue_lines_html,
+    queue_lines_markdown,
     queue_markdown,
 )
+from deltadewa.reporting.report_files import report_path, report_url
 from deltadewa.reporting.weekly_snapshot import (
     SnapshotChange,
     SnapshotDiff,
@@ -194,7 +212,7 @@ from deltadewa.reporting.weekly_snapshot import (
 from deltadewa.state import ProgramState
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import tzinfo
 
     from deltadewa.analysis.history_health import HistoryHealth
@@ -208,6 +226,8 @@ if TYPE_CHECKING:
     from deltadewa.reporting.weekly_snapshot import SnapshotRead
 
 _logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 _DEFAULT_EXPORT_DIR = Path("exports")
 _DEFAULT_IPS_PATH = Path("config/ips.yaml")
@@ -487,7 +507,15 @@ class WeeklyDigest:
             (actual gap to the prior snapshot, or a nominal week on the
             first run).
         numbers: The five headline numbers (9c.5), as ``/monitor`` prints
-            them; empty only for a digest assembled without them.
+            them; empty only for a digest assembled without them. They are in
+            the full report, not the digest's four zones.
+        glance: Zone 2: the five Tier-1 readings and the Tier-2 line, each
+            with last week's value (12b.2), or why they could not be built.
+            ``None`` is a digest assembled without them, which says so.
+        trades: The trades that took effect since the prior snapshot, or why
+            they could not be read; ``None`` when there is no history to read.
+        report_linked: Whether the full report was written, so the digest may
+            link to it.
         backup_heartbeat_warning: Human-readable caveat when
             ``ops/backup-exports.sh``'s last heartbeat ping failed, or
             ``None`` when it's unconfigured, unavailable, or last
@@ -504,6 +532,9 @@ class WeeklyDigest:
     roll_legs: tuple[RollLegRow, ...] = ()
     backup_heartbeat_warning: str | None = None
     numbers: tuple[HeadlineNumber, ...] = ()
+    glance: Glance | Unavailable | None = None
+    trades: PeriodTrades | Unavailable | None = None
+    report_linked: bool = True
 
     @property
     def headline(self) -> str:
@@ -530,7 +561,7 @@ def _recorded_roll_now_keys(
         return None
 
 
-def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument is a distinct input the caller supplies; the function is pure assembly
+def build_weekly_digest(  # pylint: disable=too-many-arguments,too-many-locals  # every argument is a distinct input the caller supplies; the function is pure assembly
     *,
     report: ProgramReport,
     roll_records: Sequence[RollStatusRecord],
@@ -544,6 +575,8 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
     ips_triggers: IpsTriggers | None = None,
     numbers: Sequence[HeadlineNumber] = (),
     history_records: HistoryRecords | None = None,
+    glance: Glance | Unavailable | None = None,
+    trades: PeriodTrades | Unavailable | None = None,
 ) -> WeeklyDigest:
     """Pure assembly: report + roll records + history -> a WeeklyDigest.
 
@@ -711,6 +744,8 @@ def build_weekly_digest(  # pylint: disable=too-many-arguments  # every argument
         elapsed_days=elapsed_days,
         backup_heartbeat_warning=backup_heartbeat_warning,
         numbers=tuple(numbers),
+        glance=glance,
+        trades=trades,
     )
 
 
@@ -733,9 +768,12 @@ def _monitor_url() -> str | None:
     return f"http://{bind_addr}:{_MONITOR_PORT}/monitor"
 
 
-def _term_fact(term: Term) -> str:
-    """Say a glossary line: the term, its gloss and, where it has one, where."""
-    pointer = _SECTION_POINTERS.get(term.word)
+def _term_fact(term: Term, *, sections: bool) -> str:
+    """Say a glossary line: the term, its gloss and, where it has one, where.
+
+    The digest has no sections to point at: they are in the full report.
+    """
+    pointer = _SECTION_POINTERS.get(term.word) if sections else None
     where = "" if pointer is None else f" ({pointer})"
     return f"{term.word}: {term.gloss}{where}."
 
@@ -745,6 +783,7 @@ def _footer_facts(
     glossary: bool = True,
     legend: bool = True,
     printed: str = "",
+    sections: bool = True,
 ) -> tuple[str, ...]:
     """Facts appended to the digest footer, one per line (#319, Batch 6).
 
@@ -762,7 +801,9 @@ def _footer_facts(
 
     With *glossary*, every status word the registry holds that *printed* (the
     digest's own text) says is explained once, in the registry's gloss, so
-    the glossary cannot fall behind the words a digest prints.
+    the glossary cannot fall behind the words a digest prints. With
+    *sections* false the glossary points at no section, for a message whose
+    sections are in another document (the digest's four zones, 12b.2).
     """
     monitor_url = _monitor_url()
     dashboard_fact = (
@@ -786,7 +827,9 @@ def _footer_facts(
     if legend:
         facts.extend(legend_lines())
     if glossary:
-        facts.extend(_term_fact(term) for term in terms_in(printed))
+        facts.extend(
+            _term_fact(term, sections=sections) for term in terms_in(printed)
+        )
         facts.extend(
             f"{word}: {meaning}" for word, _levels, meaning in words_in(printed)
         )
@@ -861,10 +904,7 @@ def _roll_legs_markdown(
     lines = [
         "## Roll status by leg",
         "",
-        (
-            "Where each leg stands right now. The crossing above reports "
-            "what *changed*; this is the standing state behind it."
-        ),
+        "Where each leg stands right now.",
         "",
     ]
     if (note := _waiting_note(rows, queue)) is not None:
@@ -933,8 +973,7 @@ def _roll_legs_html(
     )
     return (
         "<h2>Roll status by leg</h2>\n"
-        "<p>Where each leg stands right now. The crossing above reports "
-        "what <em>changed</em>; this is the standing state behind it.</p>\n"
+        "<p>Where each leg stands right now.</p>\n"
         f"{waiting}<table>\n"
         "<tr><th>Action</th><th>Leg</th>"
         + ("<th>Rolls to</th>" if moving else "")
@@ -946,12 +985,12 @@ def _roll_legs_html(
 
 def _standing_sentence(digest: WeeklyDigest) -> str:
     """Say the compliance strip, marked stale as §6 is."""
-    sentence, _kind = compliance_sentence(
+    said, _kind = compliance_sentence(
         digest.report.ips_compliance,
         stale_mark=_stale_mark(digest),
         accepted=dict(digest.report.accepted_breaches),
     )
-    return sentence
+    return said
 
 
 def _stale_mark(digest: WeeklyDigest) -> str | None:
@@ -1099,17 +1138,252 @@ def _standing_html(digest: WeeklyDigest) -> str:
     )
 
 
-def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
-    """Render the change-led lede, followed by the full program report."""
-    s = digest.snapshot
-    diff = digest.diff
-    lines: list[str] = [
-        f"# Weekly Digest — {digest.headline}",
+def _guarded(
+    zone: str,
+    build: Callable[[], _T],
+    failed: Callable[[str], _T],
+) -> _T:
+    """Build one zone; a raise becomes that zone saying so, and no more.
+
+    A failing zone never stops the send or the heartbeat (12b.2): the digest
+    still goes, with the zone's heading and a sentence in its place, and the
+    log has the cause. Every zone is built through this, so one defect costs
+    one zone.
+    """
+    try:
+        return build()
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        _logger.exception("weekly_report: the %s zone FAILED", zone)
+        return failed(type(exc).__name__)
+
+
+def _glance_markdown(digest: WeeklyDigest) -> list[str]:
+    """Zone 2 as markdown: the readings, or why there are none."""
+
+    def build() -> list[str]:
+        glance = digest.glance
+        if glance is None:
+            return glance_unavailable_markdown("not assembled")
+        if isinstance(glance, Unavailable):
+            return glance_unavailable_markdown(glance.reason)
+        return glance_markdown(
+            glance,
+            accepted=dict(digest.report.accepted_breaches),
+            stale_note=_aged_line(digest),
+            overrides=digest.report.market_context.override_lines,
+        )
+
+    return _guarded("program at a glance", build, glance_unavailable_markdown)
+
+
+def _glance_html(digest: WeeklyDigest) -> str:
+    """Zone 2 as HTML, the same lines."""
+
+    def build() -> str:
+        glance = digest.glance
+        if glance is None:
+            return glance_unavailable_html("not assembled")
+        if isinstance(glance, Unavailable):
+            return glance_unavailable_html(glance.reason)
+        return glance_html(
+            glance,
+            accepted=dict(digest.report.accepted_breaches),
+            stale_note=_aged_line(digest),
+            overrides=digest.report.market_context.override_lines,
+        )
+
+    return _guarded("program at a glance", build, glance_unavailable_html)
+
+
+def _zone_three_moves(diff: SnapshotDiff) -> tuple[SnapshotChange, ...]:
+    """Return the material moves zone 2 does not carry.
+
+    A move of a reading zone 2 shows with last week's value is said there
+    alone (rule 3), never twice.
+    """
+    return tuple(c for c in diff.material_moves if c.carried_by is None)
+
+
+def _trades_markdown(trades: PeriodTrades | Unavailable | None) -> list[str]:
+    """Say this week's trades: each roll totalled, then any other fill."""
+    if trades is None:
+        return []
+    if isinstance(trades, Unavailable):
+        said = sentence(
+            "changes.trades_unavailable",
+            context=Context.CARD,
+            reason=trades.reason,
+        )
+        return [f"> ⚠ {said}", ""]
+    if not trades:
+        return [sentence("changes.no_trades", context=Context.CARD), ""]
+    lines = ["**Trades this week:**", ""]
+    lines += [f"- {describe_roll(total)}" for total in trades.rolls]
+    lines += [f"- {other}" for other in trades.others]
+    return [*lines, ""]
+
+
+def _trades_html(trades: PeriodTrades | Unavailable | None) -> str:
+    """HTML counterpart of :func:`_trades_markdown`."""
+    if trades is None:
+        return ""
+    if isinstance(trades, Unavailable):
+        said = sentence(
+            "changes.trades_unavailable",
+            context=Context.CARD,
+            reason=trades.reason,
+        )
+        return f'<div class="caveat">&#9888;&#160;{escape(said)}</div>'
+    if not trades:
+        said = sentence("changes.no_trades", context=Context.CARD)
+        return f"<p>{escape(said)}</p>"
+    items = [describe_roll(total) for total in trades.rolls]
+    items += list(trades.others)
+    rows = "\n".join(f"<li>{escape(item)}</li>" for item in items)
+    return f"<p><strong>Trades this week:</strong></p>\n<ul>\n{rows}\n</ul>"
+
+
+def _changes_zone_markdown(digest: WeeklyDigest) -> list[str]:
+    """Zone 3 as markdown: crossings, the moves zone 2 lacks, the trades."""
+
+    def build() -> list[str]:
+        s = digest.snapshot
+        diff = digest.diff
+        lines = ["## What changed", ""]
+        if diff.is_first_run:
+            lines += [
+                (
+                    "This is the first snapshot — there is no prior week to "
+                    "compare against yet. Next week's digest will show real "
+                    "week-over-week changes."
+                ),
+                "",
+            ]
+        else:
+            lines += [_compared_against(diff, s.as_of), ""]
+            crossings_md = _changes_markdown(
+                "Threshold crossings",
+                diff.crossings,
+            )
+            moves_md = _changes_markdown(
+                "Other material moves",
+                _zone_three_moves(diff),
+            )
+            lines += [part for part in (crossings_md, moves_md) if part]
+            if (
+                not diff.crossings
+                and not diff.material_moves
+                and not diff.error
+            ):
+                lines += [_quiet_week(digest), ""]
+        return lines + _trades_markdown(digest.trades)
+
+    def failed(reason: str) -> list[str]:
+        said = sentence(
+            "changes.unavailable",
+            context=Context.CARD,
+            reason=reason,
+        )
+        return ["## What changed", "", f"> ⚠ {said}", ""]
+
+    return _guarded("what changed", build, failed)
+
+
+def _changes_zone_html(digest: WeeklyDigest) -> str:
+    """Zone 3 as HTML, the same lines."""
+
+    def build() -> str:
+        s = digest.snapshot
+        diff = digest.diff
+        if diff.is_first_run:
+            change_html = (
+                "<p>This is the first snapshot — there is no prior week to "
+                "compare against yet.</p>"
+            )
+        else:
+            quiet_html = (
+                f"<p>{escape(_quiet_week(digest))}</p>"
+                if not diff.crossings
+                and not diff.material_moves
+                and not diff.error
+                else ""
+            )
+            change_html = (
+                f"<p>{escape(_compared_against(diff, s.as_of))}</p>"
+                + _changes_html("Threshold crossings", diff.crossings)
+                + _changes_html("Other material moves", _zone_three_moves(diff))
+                + quiet_html
+            )
+        return (
+            f"<h2>What changed</h2>\n{change_html}\n"
+            f"{_trades_html(digest.trades)}"
+        )
+
+    def failed(reason: str) -> str:
+        said = sentence(
+            "changes.unavailable",
+            context=Context.CARD,
+            reason=reason,
+        )
+        return (
+            "<h2>What changed</h2>\n"
+            f'<div class="caveat">&#9888;&#160;{escape(said)}</div>'
+        )
+
+    return _guarded("what changed", build, failed)
+
+
+def _report_link_lines(digest: WeeklyDigest) -> list[str]:
+    """Say where the full report is: the link, or why there is none."""
+    if not digest.report_linked:
+        said = sentence("digest.report_missing", context=Context.CARD)
+        return [f"> ⚠ {said}", ""]
+    day = digest.snapshot.as_of
+    url = report_url(day)
+    if url is None:
+        name = report_path(Path(), day, suffix="html").name
+        return [
+            sentence("digest.report_saved", context=Context.CARD, name=name),
+            "",
+        ]
+    return [sentence("digest.report_link", context=Context.CARD, url=url), ""]
+
+
+def _report_link_markdown(digest: WeeklyDigest) -> list[str]:
+    """Say where the full report is; a raise leaves a sentence, not the send."""
+
+    def failed(_cause: str) -> list[str]:
+        said = sentence("digest.report_missing", context=Context.CARD)
+        return [f"> ⚠ {said}", ""]
+
+    return _guarded("report link", lambda: _report_link_lines(digest), failed)
+
+
+def _report_link_html(digest: WeeklyDigest) -> str:
+    """HTML counterpart of :func:`_report_link_markdown`."""
+    lines = _report_link_markdown(digest)
+    if lines[0].startswith("> "):
+        return f'<div class="caveat">&#9888;&#160;{escape(lines[0][2:])}</div>'
+    return f"<p>{_linkify_urls(escape(lines[0]))}</p>"
+
+
+def _footer(printed: str, *, sections: bool) -> tuple[str, ...]:
+    """Return the footer facts; a raise leaves the version, never the digest."""
+    return _guarded(
+        "footer",
+        lambda: _footer_facts(printed=printed, sections=sections),
+        lambda _reason: (f"Running v{__version__}",),
+    )
+
+
+def _header_markdown(digest: WeeklyDigest, title: str) -> list[str]:
+    """Return the lines a document opens with: title, date, what is wrong."""
+    lines = [
+        f"# {title} — {digest.headline}",
         "",
-        f"**As of:** {format_date(s.as_of)}",
+        f"**As of:** {format_date(digest.snapshot.as_of)}",
         "",
     ]
-
     alarm = digest.report.market_context.alarm
     if alarm is not None:
         lines += [
@@ -1119,55 +1393,70 @@ def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
             ),
             "",
         ]
-
     if digest.backup_heartbeat_warning:
         lines += [f"> ⚠ **{digest.backup_heartbeat_warning}**", ""]
+    return lines
 
+
+def _header_html(digest: WeeklyDigest, title: str) -> str:
+    """HTML counterpart of :func:`_header_markdown`."""
+    caveat_html = ""
+    alarm = digest.report.market_context.alarm
+    if alarm is not None:
+        caveat_html = (
+            '<div class="caveat">&#9888;&#160;<strong>'
+            f"{escape(alarm.sentence)}</strong> Sent anyway, stamped, per "
+            "policy: never silently price on old data.</div>"
+        )
+    backup_html = ""
+    if digest.backup_heartbeat_warning:
+        backup_html = (
+            f'<div class="caveat">&#9888;&#160;<strong>'
+            f"{digest.backup_heartbeat_warning}</strong></div>"
+        )
+    return (
+        f"<h1>{escape(title)} &mdash; {digest.headline}</h1>\n"
+        f"<p><strong>As of:</strong> {format_date(digest.snapshot.as_of)}</p>\n"
+        f"{caveat_html}\n{backup_html}"
+    )
+
+
+def render_weekly_digest_markdown(digest: WeeklyDigest) -> str:
+    """Render the digest: four zones, then a link to the full report.
+
+    The header; zone 1, the queue, one line per item; zone 2, the program at
+    a glance; zone 3, what changed; and the footer. The rest (sections 1 to 7,
+    the roll table by leg and each item's full card) is the full report
+    (:func:`render_weekly_report_markdown`), one link away. Each zone is built
+    on its own, so one that fails says so and the others stand.
+    """
+    lines = _header_markdown(digest, "Weekly Digest")
+    lines += queue_lines_markdown(digest.queue)
+    lines += _glance_markdown(digest)
+    lines += _changes_zone_markdown(digest)
+    lines += _report_link_markdown(digest)
+    body = "\n".join(lines) + "\n"
+    footer = "\n".join(["---", *_footer(body, sections=False)])
+    return body + "\n" + footer + "\n"
+
+
+def render_weekly_report_markdown(digest: WeeklyDigest) -> str:
+    """Render the full report: the queue's cards, the numbers, §1 to §7.
+
+    What the digest's four zones leave out, in one document a reader opens
+    from a link. It is built from the same :class:`WeeklyDigest` as the
+    digest, so the two cannot disagree about the week.
+    """
+    lines = _header_markdown(digest, "Weekly Report")
     lines += queue_markdown(digest.queue)
     lines += _standing_markdown(digest)
-    lines += ["## What changed", ""]
-    if diff.is_first_run:
-        lines += [
-            (
-                "This is the first snapshot — there is no prior week to "
-                "compare against yet. Next week's digest will show real "
-                "week-over-week changes."
-            ),
-            "",
-        ]
-    else:
-        lines.append(_compared_against(diff, s.as_of))
-        lines.append("")
-        crossings_md = _changes_markdown(
-            "Threshold crossings",
-            diff.crossings,
-        )
-        moves_md = _changes_markdown(
-            "Other material moves",
-            diff.material_moves,
-        )
-        if crossings_md:
-            lines.append(crossings_md)
-        if moves_md:
-            lines.append(moves_md)
-        if not diff.crossings and not diff.material_moves and not diff.error:
-            lines += [_quiet_week(digest), ""]
-
     lines += _roll_legs_markdown(digest.roll_legs, digest.queue)
     unpriced = digest.report.cost.unpriced_lots
     if unpriced:
         lines += [f"> ⚠ {_roll_unpriced_note(unpriced)}", ""]
-
-    # Return framing (this week's/cumulative carry cost, point-in-time
-    # premium) used to be repeated here in prose — now rendered once, by
-    # the embedded report's own §4 (Issue #171: this lede's numbers used
-    # to disagree with a PENDING two sections further down the same
-    # document; program_report.build_program_report's §4 is now the
-    # single source, enriched by build_weekly_digest above).
     lines += ["---", ""]
-
     body = "\n".join(lines) + "\n" + render_markdown(digest.report)
-    footer = "\n".join(["---", *_footer_facts(printed=body)])
+    footer = "\n".join(["---", *_footer(body, sections=True)])
     return body + "\n\n" + footer + "\n"
 
 
@@ -1180,75 +1469,14 @@ def _changes_html(title: str, changes: tuple[SnapshotChange, ...]) -> str:
     return f"<p><strong>{title}:</strong></p>\n<ul>\n{items}\n</ul>"
 
 
-def render_weekly_digest_html(digest: WeeklyDigest) -> str:
-    """Render the change-led lede plus the full report as one HTML page."""
-    s = digest.snapshot
-    diff = digest.diff
-
-    caveat_html = ""
-    alarm = digest.report.market_context.alarm
-    if alarm is not None:
-        caveat_html = (
-            '<div class="caveat">&#9888;&#160;<strong>'
-            f"{escape(alarm.sentence)}</strong> Sent anyway, stamped, per "
-            "policy: never silently price on old data.</div>"
-        )
-
-    backup_heartbeat_html = ""
-    if digest.backup_heartbeat_warning:
-        backup_heartbeat_html = (
-            f'<div class="caveat">&#9888;&#160;<strong>'
-            f"{digest.backup_heartbeat_warning}</strong></div>"
-        )
-
-    if diff.is_first_run:
-        change_html = (
-            "<p>This is the first snapshot — there is no prior week to "
-            "compare against yet.</p>"
-        )
-    else:
-        crossings_html = _changes_html("Threshold crossings", diff.crossings)
-        moves_html = _changes_html(
-            "Other material moves",
-            diff.material_moves,
-        )
-        quiet_html = (
-            f"<p>{escape(_quiet_week(digest))}</p>"
-            if not diff.crossings and not diff.material_moves and not diff.error
-            else ""
-        )
-        change_html = (
-            f"<p>{escape(_compared_against(diff, s.as_of))}</p>"
-            f"{crossings_html}{moves_html}{quiet_html}"
-        )
-
-    # Return framing (this week's/cumulative carry cost, point-in-time
-    # premium) used to be repeated here in prose — now rendered once, by
-    # the embedded report's own §4 (Issue #171; see the markdown
-    # renderer's matching comment).
-    lede = f"""<h1>Weekly Digest &mdash; {digest.headline}</h1>
-<p><strong>As of:</strong> {format_date(s.as_of)}</p>
-{caveat_html}
-{backup_heartbeat_html}
-{queue_html(digest.queue)}
-{_standing_html(digest)}
-<h2>What changed</h2>
-{change_html}
-{_roll_legs_html(digest.roll_legs, digest.queue)}
-{_roll_unpriced_html(digest.report.cost.unpriced_lots)}
-<hr>"""
-
-    body_html = f"{lede}\n\n{render_html_body(digest.report)}"
-    footer_html = "\n".join(
-        f'<p class="note">{_linkify_urls(escape(fact))}</p>'
-        for fact in _footer_facts(printed=body_html)
-    )
-
+def _html_page(title: str, body_html: str, footer_html: str) -> str:
+    """Wrap a body and a footer as one HTML page, readable on a phone."""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Weekly Digest &mdash; {digest.headline}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
 <style>
 {HTML_STYLE}
 </style>
@@ -1263,6 +1491,48 @@ def render_weekly_digest_html(digest: WeeklyDigest) -> str:
 
 </body>
 </html>"""
+
+
+def _footer_html(printed: str, *, sections: bool) -> str:
+    """Return the footer facts as HTML paragraphs, URLs made links."""
+    return "\n".join(
+        f'<p class="note">{_linkify_urls(escape(fact))}</p>'
+        for fact in _footer(printed, sections=sections)
+    )
+
+
+def render_weekly_digest_html(digest: WeeklyDigest) -> str:
+    """Render the digest as one HTML page: the same four zones."""
+    body_html = "\n".join(
+        [
+            _header_html(digest, "Weekly Digest"),
+            queue_lines_html(digest.queue),
+            _glance_html(digest),
+            _changes_zone_html(digest),
+            _report_link_html(digest),
+        ],
+    )
+    return _html_page(
+        f"Weekly Digest &mdash; {digest.headline}",
+        body_html,
+        _footer_html(body_html, sections=False),
+    )
+
+
+def render_weekly_report_html(digest: WeeklyDigest) -> str:
+    """Render the full report as one HTML page."""
+    lede = f"""{_header_html(digest, "Weekly Report")}
+{queue_html(digest.queue)}
+{_standing_html(digest)}
+{_roll_legs_html(digest.roll_legs, digest.queue)}
+{_roll_unpriced_html(digest.report.cost.unpriced_lots)}
+<hr>"""
+    body_html = f"{lede}\n\n{render_html_body(digest.report)}"
+    return _html_page(
+        f"Weekly Report &mdash; {digest.headline}",
+        body_html,
+        _footer_html(body_html, sections=True),
+    )
 
 
 # ── Snapshot persistence ────────────────────────────────────────────────
@@ -1461,9 +1731,60 @@ class _RenderedDigest:
     digest: WeeklyDigest
     markdown: str
     html: str
+    report_markdown: str | None = None
+    report_html: str | None = None
 
 
-def build_and_render(
+def _read_glance(
+    readings: PageReadings,
+    prior: WeeklySnapshot | None,
+) -> Glance | Unavailable:
+    """Read zone 2, or say why it could not be: it never costs the digest."""
+
+    def build() -> Glance | Unavailable:
+        return build_glance(readings, prior)
+
+    return _guarded("program at a glance", build, Unavailable)
+
+
+def _read_trades(
+    state: ProgramState,
+    *,
+    after: date,
+    through: date,
+) -> PeriodTrades | Unavailable | None:
+    """Read the week's trades from the history, or say why it could not.
+
+    ``None`` is a run with no history store to read, which has no trades to
+    say; a history that cannot be read is said, never read as a quiet week.
+    """
+    store = state.history
+    if store is None:
+        return None
+
+    def build() -> PeriodTrades | Unavailable:
+        return trades_in_period(store.load(), after=after, through=through)
+
+    return _guarded("trades", build, Unavailable)
+
+
+def _render_report(digest: WeeklyDigest) -> tuple[str, str] | None:
+    """Render the full report, or ``None`` when it could not be built.
+
+    A report that fails costs the week its report and nothing else: the
+    digest still goes, and says there is no report to read.
+    """
+    try:
+        return (
+            render_weekly_report_markdown(digest),
+            render_weekly_report_html(digest),
+        )
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.exception("weekly_report: rendering the full report FAILED")
+        return None
+
+
+def build_and_render(  # pylint: disable=too-many-locals  # the one place every analysis the digest reads is called, so it can be guarded as one
     *,
     state: ProgramState,
     ips_config: IpsConfig,
@@ -1570,6 +1891,7 @@ def build_and_render(
 
     snapshots = read_snapshot_history(export_dir, before=as_of)
     history = snapshots.snapshots
+    prior = history[-1] if history else None
     # The queue the pages show, built by the same function, guarded the same
     # way: a raise in it becomes a line saying so (ACTION QUEUE NOT BUILT),
     # never an unbuilt digest or a missed heartbeat.
@@ -1605,12 +1927,26 @@ def build_and_render(
         ips_triggers=ips_config.triggers,
         numbers=build_headline_numbers(readings),
         history_records=_history_counts(state, history),
+        glance=_read_glance(readings, prior),
+        trades=_read_trades(
+            state,
+            after=(
+                prior.as_of
+                if prior is not None
+                else as_of - timedelta(days=_DEFAULT_ELAPSED_DAYS)
+            ),
+            through=as_of,
+        ),
     )
+    full_report = _render_report(digest)
+    digest = replace(digest, report_linked=full_report is not None)
 
     return _RenderedDigest(
         digest=digest,
         markdown=render_weekly_digest_markdown(digest),
         html=render_weekly_digest_html(digest),
+        report_markdown=None if full_report is None else full_report[0],
+        report_html=None if full_report is None else full_report[1],
     )
 
 
@@ -1985,6 +2321,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _EXIT_REFUSED
 
         snapshot: WeeklySnapshot | None = None
+        full_report: tuple[str, str] | None = None
         if state.priced:
             rendered = build_and_render(
                 state=state,
@@ -1997,6 +2334,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             headline = rendered.digest.headline
             markdown, html_text = rendered.markdown, rendered.html
             snapshot = rendered.digest.snapshot
+            if (
+                rendered.report_markdown is not None
+                and rendered.report_html is not None
+            ):
+                full_report = (rendered.report_markdown, rendered.report_html)
         else:
             notice = build_unpriced_notice(
                 state=state,
@@ -2041,6 +2383,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     md_path.write_text(markdown, encoding="utf-8")
     html_path.write_text(html_text, encoding="utf-8")
     written = [str(md_path), str(html_path)]
+    if full_report is not None:
+        for suffix, text in zip(("md", "html"), full_report, strict=True):
+            path = report_path(args.export_dir, as_of, suffix=suffix)
+            path.write_text(text, encoding="utf-8")
+            written.append(str(path))
     if snapshot is not None:
         written.append(str(_write_snapshot(args.export_dir, snapshot)))
 
